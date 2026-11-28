@@ -13348,7 +13348,122 @@
                 "path": ".tmp/data02-s6-8030-dial-20261128/financial-slice-target-eligibility.json",
                 "sha256": "429ee8a5a3d009e809f37d658c6c1ad546bfe657da2b8c91af64a862879254dc"
               }
-            ]
+            ],
+            "financial_notice_and_bound_s6_followup": {
+              "candidate_sha": "76a15abe635404db317399c7d9d267f064240c80",
+              "development_commit": "f80456c842cb46cb0de38bbcb8b486ddf3f82c34",
+              "target_trade_date": "2026-11-27",
+              "official_ci": {
+                "passed": 10,
+                "manual_publication_run": 46164148426,
+                "url": "https://github.com/guiyinan/agomTradePro/actions/runs/46164148426",
+                "artifact_sha256": "47dbe6164363866372c81ac61f61c54e06d1e509b03d0fd0e8520c95b1cfd680",
+                "tests": 303,
+                "required_tests": 69,
+                "expires_at": "2026-11-29T16:15:14+00:00"
+              },
+              "supplier_evidence": {
+                "acquired_with": "43b8da75dd57f25723a7ba968188dce74553e4ff",
+                "verified_with": "76a15abe635404db317399c7d9d267f064240c80",
+                "target_scope": 5581,
+                "distinct_daily": 5576,
+                "verified_full_day_suspensions": [
+                  "002717.SZ",
+                  "600381.SH",
+                  "603398.SH",
+                  "688121.SH",
+                  "688496.SH"
+                ],
+                "unverified_daily_gaps": [],
+                "original_digests": {
+                  "daily": "7db64c7b0b7cb5f689e8a3745a1dd06a70c0ffb12322d726fb314e99d9e3f7ce",
+                  "suspend_d": "809b884720611213a536b161aca64f919570881a6883d4cff8d4142920fca35a"
+                }
+              },
+              "isolated_financial_sample_diagnostic": {
+                "asset": "688266.SH",
+                "notice_date": "2026-08-01",
+                "report_period": "2026-06-30",
+                "provider_code": 0,
+                "requests": 1,
+                "response_sha256": "909bca7b0dc77233a5f08aecacc43478126b74227e2834f2723990ca58e5d2fa"
+              },
+              "fresh_source_admission": {
+                "status": "blocked_before_reservation",
+                "blocking_predicate": "S6_GRAPH_REFRESH_LATER_VALUATION",
+                "new_attempts": 0,
+                "new_runner_reports": 0,
+                "required_reports": 10,
+                "validator_ran": false,
+                "source_scope": 5581,
+                "later_valuation_rows": 359,
+                "affected_securities": 359,
+                "valuation_dates": [
+                  "2026-11-28"
+                ],
+                "matched_distinct_raw_audits": 359,
+                "valuation_publication_references": 0,
+                "stored_source_response_digests": 0,
+                "snapshot_backup_latest": [
+                  "postgres-20261126T001208Z.dump"
+                ],
+                "production_wal_archiving": "off",
+                "production_streaming_replicas": 0,
+                "new_market_requests": 0,
+                "new_financial_requests": 0
+              },
+              "market_budget": {
+                "cumulative_upper": 542,
+                "ceiling": 646,
+                "reserved": 60,
+                "remaining_unreserved": 44
+              },
+              "prior_runner": {
+                "candidate_sha": "43b8da75dd57f25723a7ba968188dce74553e4ff",
+                "attempt": "ecae0e3b8e734e219c3bed6dd82fda6c",
+                "obtained_reports": 8,
+                "validator_passed": false
+              },
+              "e1_repeated": false,
+              "evidence": [
+                {
+                  "path": ".tmp/data02-s6-notice-budget-20261128/candidate.json",
+                  "sha256": "c0ab59b0122dd0e8d4963b050d83db4c624b36442bbcc15c38270bf30f104b09"
+                },
+                {
+                  "path": ".tmp/data02-s6-notice-budget-20261128/ci/verified.json",
+                  "sha256": "b4d67d4a7445c37a3d0421b9e3ad2e9d3b1faedb44ffe4c5c1f9a6c678524ab2"
+                },
+                {
+                  "path": ".tmp/data02-s6-notice-budget-20261128/publication-window/verified.json",
+                  "sha256": "dc15a23e9804cd999a14fc16c08ad0dbe4ba1d8a4dd2d75ac01f2f02b1582b23"
+                },
+                {
+                  "path": ".tmp/data02-s6-notice-budget-20261128/candidate-source-replay.json",
+                  "sha256": "bb3599c9e768a65a9b76861c64dd7f98a5b5c4b320659f411058acbec50408b5"
+                },
+                {
+                  "path": ".tmp/data02-s6-notice-budget-20261128/n1-isolated-lookup.json",
+                  "sha256": "8ecb6e48309e0f61e622877875b44d7d7bef66c064ddedd4ef1ff18290f3ecb2"
+                },
+                {
+                  "path": ".tmp/data02-s6-notice-budget-20261128/source-conflict.json",
+                  "sha256": "98a2fb7ca7fc58f62fa0ff3bf3a2acb27c00010efb2a0103754013fb08853b17"
+                },
+                {
+                  "path": ".tmp/data02-s6-notice-budget-20261128/exact-scope-later-facts.json",
+                  "sha256": "a76741285b8bc0f915136ba02c45eb4d342f08d93aa0cada7ae2a12de57fdbc8"
+                },
+                {
+                  "path": ".tmp/data02-s6-notice-budget-20261128/dated-snapshot-inventory.json",
+                  "sha256": "a74a7a2ea7453ee89f5a6512a26b1d81cff97d0676d6de46aec30a67f92bd1ea"
+                },
+                {
+                  "path": ".tmp/data02-s6-notice-budget-20261128/continuation.json",
+                  "sha256": "b52675cbe9f3611e67b89a9ed33a9a6709f1599e30663ca0c6f205c4d528f457"
+                }
+              ]
+            }
           }
         }
       }
