@@ -13110,6 +13110,245 @@
               "path": ".tmp/data02-s6-egress-20261128/network-recovery-evidence.json",
               "sha256": "854991e587b912648a912bb5c727ac92bdf43be74a68491628c301b3809caf34"
             }
+          },
+          "supplier_8030_20261128": {
+            "candidate_sha": "43b8da75dd57f25723a7ba968188dce74553e4ff",
+            "target_trade_date": "2026-11-27",
+            "provider_id": 2,
+            "supplier_port": 8030,
+            "authenticated_reads": [
+              {
+                "endpoint": "daily",
+                "http_status": 200,
+                "provider_code": 0,
+                "rows": 5576,
+                "sha256": "7db64c7b0b7cb5f689e8a3745a1dd06a70c0ffb12322d726fb314e99d9e3f7ce"
+              },
+              {
+                "endpoint": "suspend_d",
+                "http_status": 200,
+                "provider_code": 0,
+                "rows": 5,
+                "sha256": "809b884720611213a536b161aca64f919570881a6883d4cff8d4142920fca35a"
+              }
+            ],
+            "dated_membership": {
+              "isolated_probe": {
+                "scope": 5581,
+                "with_daily": 5576,
+                "unresolved": 0
+              },
+              "production_read_only": {
+                "scope": 5568,
+                "with_daily": 5563,
+                "unresolved": 0
+              }
+            },
+            "full_day_suspensions": [
+              "002717.SZ",
+              "600381.SH",
+              "603398.SH",
+              "688121.SH",
+              "688496.SH"
+            ],
+            "official_publication_run": 46141268731,
+            "official_tests": 303,
+            "official_archive_sha256": "0a2a9d43a55dee7714e21b9fd6d82f7275ed80884b1787ed1d7a78021dc18e60",
+            "first_attempt": {
+              "id": "b0ea9da1036146d783122ca03ff7b92a",
+              "result": "prepare_failed",
+              "endpoint": "daily_basic",
+              "http_status": 502,
+              "upstream_error": "dial timeout",
+              "graph_dispatches": 5,
+              "reports": 0
+            },
+            "next_attempt": {
+              "id": "ecae0e3b8e734e219c3bed6dd82fda6c",
+              "starting_market_upper": 467,
+              "isolated_connect_timeout_seconds": 15,
+              "required_reports_obtained": 8,
+              "required_reports": 10,
+              "validator_ran": false,
+              "validator_passed": false,
+              "runner_outcome": "blocked",
+              "error_code": "REHEARSAL_FINANCIAL_SLICE_PROVIDER_OR_CAPTURE_FAILED",
+              "prepare_state": "complete",
+              "graph_dispatches": 14,
+              "per_market_stage_ceiling": 52,
+              "market_stage_dispatches": {
+                "provider_probe": 29,
+                "full_universe_capacity": 30
+              },
+              "cumulative_market_upper": 540,
+              "capacity": {
+                "universe_count": 5581,
+                "measured_asset_count": 5581,
+                "quote_requested_count": 5576,
+                "quote_returned_count": 5576,
+                "excluded_asset_count": 5,
+                "excluded_asset_codes": [
+                  "002717.SZ",
+                  "600381.SH",
+                  "603398.SH",
+                  "688121.SH",
+                  "688496.SH"
+                ],
+                "valuation_requested_count": 5581,
+                "valuation_returned_count": 5581,
+                "valuation_missing_target_session_codes": [],
+                "valuation_outcome": "success",
+                "capacity_margin_ratio": 0.7
+              },
+              "isolated_publications": {
+                "equity.financial.fact": {
+                  "pointer_present": false,
+                  "as_of_local_date": null,
+                  "covered": 0,
+                  "missing": 5581,
+                  "dangling_facts": 0,
+                  "members_reconcile": false
+                },
+                "equity.price.bar": {
+                  "pointer_present": true,
+                  "as_of_local_date": "2026-11-27",
+                  "covered": 5576,
+                  "missing": 5,
+                  "dangling_facts": 0,
+                  "members_reconcile": true
+                },
+                "equity.quote.snapshot": {
+                  "pointer_present": true,
+                  "as_of_local_date": "2026-11-27",
+                  "covered": 5576,
+                  "missing": 5,
+                  "dangling_facts": 0,
+                  "members_reconcile": true
+                },
+                "equity.valuation.fact": {
+                  "pointer_present": true,
+                  "as_of_local_date": "2026-11-27",
+                  "covered": 5576,
+                  "missing": 5,
+                  "dangling_facts": 0,
+                  "members_reconcile": true
+                }
+              },
+              "financial_slice_failure": {
+                "asset": "000858.SZ",
+                "period": "2026-09-30",
+                "chosen_filter": "2026-10-29",
+                "selection_basis": "legacy_available_at_date_untrusted",
+                "verified_notice_date": "2026-10-28",
+                "isolated_stage_egress": 1,
+                "new_facts": 0,
+                "retained_raw_audits": 0,
+                "diagnostic_financial_requests": 2,
+                "date_comparison": [
+                  {
+                    "date": "2026-10-29",
+                    "http": 200,
+                    "provider_code": 9201,
+                    "rows": 0,
+                    "sha256": "ea6528a2204b61a7ee34683a73ca00f8afdc86aadf3f765d4dae39bbfb19dbe7"
+                  },
+                  {
+                    "date": "2026-10-28",
+                    "http": 200,
+                    "provider_code": 0,
+                    "rows": 1,
+                    "sha256": "e1acfe47f0eee9476ea157ba0fc3bc000afefea7d7e5d35b409d0e99dc5f0a75"
+                  }
+                ],
+                "protected_native_metrics": [
+                  "debt_ratio",
+                  "equity",
+                  "net_profit",
+                  "net_profit_growth",
+                  "revenue",
+                  "revenue_growth",
+                  "roa",
+                  "roe",
+                  "total_assets",
+                  "total_liabilities"
+                ]
+              }
+            },
+            "e1_repeated": false,
+            "originals": [
+              {
+                "path": ".tmp/data02-s6-8030-round-20261128/dated-coverage-reconciliation.json",
+                "sha256": "a73238e02c77db977af7766f409986c64348dcace88e3b00c4f7017afde2bfc8"
+              },
+              {
+                "path": ".tmp/data02-s6-8030-round-20261128/probe-verified.json",
+                "sha256": "9d4e02c59136c0f2d53d466d542230e6c04cd6dc213c4e6917db609b95c4e652"
+              },
+              {
+                "path": ".tmp/data02-s6-8030-round-20261128/formal-upstream-attribution.json",
+                "sha256": "1d7c7db4f60632e2c08fe74a0b0cbca9f7f2036880f9a7ecc9c644a15d322fc1"
+              },
+              {
+                "path": ".tmp/data02-s6-8030-dial-20261128/valuation-endpoint-replay.json",
+                "sha256": "aba21eb479e14998a1222b14d0d150d50c461205acf6fc8de1278eb578fe03bb"
+              },
+              {
+                "path": ".tmp/data02-s6-8030-dial-20261128/publication-window/verified.json",
+                "sha256": "b41e3bcef7e63af2d0171b2bf3714d819c515c3de0b97edc4a4830d984aae36d"
+              },
+              {
+                "path": ".tmp/data02-s6-8030-dial-20261128/native-plan.json",
+                "sha256": "3b8f6090006fdbafe192d71adb5f07f66fa7dc4abe93d8616bc4a97808d30326"
+              },
+              {
+                "path": ".tmp/data02-s6-8030-dial-20261128/final-s6-verification.json",
+                "sha256": "3595e24afaaf34d51b0e25d60fffbf1f955b08b80beeddf5b3057704f09052f1"
+              },
+              {
+                "path": ".tmp/data02-s6-8030-dial-20261128/graph-verified.json",
+                "sha256": "e3cca9090a65c55f1ee1f88d72abe712f49acc7a267ed22d6a3a457f4b023c44"
+              },
+              {
+                "path": ".tmp/data02-s6-8030-dial-20261128/diagnostic-verified.json",
+                "sha256": "2d299cd2518698c64ea073c4eb4e7d7067b043ebc4e98d6a4c71df5a3e2884a3"
+              },
+              {
+                "path": ".tmp/data02-s6-8030-dial-20261128/native-capacity-summary.json",
+                "sha256": "6aa7134c20401c928e65979d82c16bbe8020f7bfc81ecd8e956d2fd31bd3c407"
+              },
+              {
+                "path": ".tmp/data02-s6-8030-dial-20261128/publication-readback-after-prepare.json",
+                "sha256": "0a6cdc6ccbd4b7059c2c311e16f477bbecb29dd3742460b300207b7cb5fc1336"
+              },
+              {
+                "path": ".tmp/data02-s6-8030-dial-20261128/publication-readback-after-runner.json",
+                "sha256": "29513ec485520ad75c6f78ccc7a1be2a4441606075acfc7f784e298caf139207"
+              },
+              {
+                "path": ".tmp/data02-s6-8030-dial-20261128/runner-terminal-index.json",
+                "sha256": "6ffdf412d726f5b58c56fae420b7ada59b50cdf8c79fa7d91dae4fa6a193fef6"
+              },
+              {
+                "path": ".tmp/data02-s6-8030-dial-20261128/qa-route-withdrawn.json",
+                "sha256": "d5503e58b663c7fa6ac8807db0a057246aad3f35164e42f4d2a1ef02fbac2432"
+              },
+              {
+                "path": ".tmp/data02-s6-8030-dial-20261128/financial-stage-audit.json",
+                "sha256": "b4414b12c5011ecec13d4987bd73dc5058a888a93e213b75d30ce3807115b123"
+              },
+              {
+                "path": ".tmp/data02-s6-8030-dial-20261128/financial-seed-replay.json",
+                "sha256": "a23a4d5b5407a7b5174595df13ab547c6f1f8e8dce5025ab741703671c105faa"
+              },
+              {
+                "path": ".tmp/data02-s6-8030-dial-20261128/financial-date-comparison.json",
+                "sha256": "66a3e62030a8e36451027eb5b2f7d906d1951caa3f4389eddb3edac87679c605"
+              },
+              {
+                "path": ".tmp/data02-s6-8030-dial-20261128/financial-slice-target-eligibility.json",
+                "sha256": "429ee8a5a3d009e809f37d658c6c1ad546bfe657da2b8c91af64a862879254dc"
+              }
+            ]
           }
         }
       }
