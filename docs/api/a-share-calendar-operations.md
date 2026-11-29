@@ -60,3 +60,13 @@ Owner 在已有 SZSE 正式发布有效时，用同库 Django Session 和 CSRF �
 签发会创建默认关闭的数据库 Beat 条目，每分钟检查一次，任务名为 `data_center.renew_szse_calendar`，队列为 `szse-calendar-renewal`。后续维护窗口需要配置消费该队列的 worker。已启用的任务重新锁定用户、原始授权与委托，核验当前指针及其配对审计，在服务器时钟下计算正式响应的半开有效期。仍有效返回 `noop/still_valid`。到期时锁定并检查调度启用状态，按原范围执行采集、预览和确认。手工发布替换委托所绑定的链头时需要重新委托。
 
 每个成功回执关联 Celery 投递 ID、前后 activation、正式 Audit 事件 ID 和哈希、outbox ID。同一成功投递再次到达会返回 `noop/already_renewed`。不同投递并发时以 PostgreSQL 行锁串行重验；采集、指针、审计、outbox、续期回执和委托链头在同一事务内提交。停止生产续期可先停用调度，再撤销委托；正式日历继续遵循其原有效期。
+
+### 维护窗口的验收顺序
+
+1. 与通道 A 确认窗口后，记录当前 Web、worker、Beat 的版本、可回退的镜像以及对应的 PostgreSQL 备份。对照本次发布候选核验迁移 `data_center.0119_szse_calendar_renewal` 和服务版本。VPS 的 worker 用 `CELERY_WORKER_QUEUES` 选择队列，在原列表中加入 `szse-calendar-renewal`，通过 worker 的 `active_queues` 确认实际订阅。
+2. Owner 对当前有效的正式 SZSE 发布签发限范围、有限期的委托。保持该委托的 Beat 条目关闭，向专用队列投递一次 `data_center.renew_szse_calendar`。在日历有效期内，验收结果为 `outcome=noop`、`reason_code=still_valid`、`stored=0`，并独立读回同一日历指针。若已到期，保留实际阻断原因，重新核对发布链和窗口。
+3. 预检通过后启用该委托的 Beat 条目。观察至少两个自然到期周期，每个周期逐一核对投递 ID、前后 activation、Audit、outbox 和独立读回的指针。回滚时停用该条目并撤销委托，保留已提交的回执。
+
+隔离验收包含 65 项测试，其中 8 项直接验证续期。包含该实现的提交 `6b849ec42` 已通过完整 Nightly；生产启用及自然周期结果另按实际维护窗口登记。[完整 CI 记录](https://github.com/guiyinan/agomTradePro/actions/runs/45997344173)
+
+2026-11-29 在维护版本 `27d25afaf` 的隔离副本上复核了续期改动。Django 能解析签发和撤销路由，迁移图包含 `0119_szse_calendar_renewal` 且前置迁移齐备，Celery 能注册续期任务。此项使用内存 SQLite 检查装配；维护候选冻结后，仍须针对该候选核验 PostgreSQL 与实际 worker 订阅。
