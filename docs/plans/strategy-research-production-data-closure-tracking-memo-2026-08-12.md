@@ -578,3 +578,13 @@ ETF 已覆盖 56/288 个产品月，四只齐全 14/72 个月，2026 年 3 至 1
 - 其余目标月的精确值检索和公开仓库排查未找到合格副本。Wayback 重试后核对了 9 份网页正文，均缺目标基金的精确总份额行。Common Crawl 的 36 次索引请求有 32 次未完成，原因含 TLS 握手失败和超时。
 
 新增 0 个产品月，覆盖 56/288，缺 232 个，四只齐全 14/72 个月。候选窗 2020-11 至 2026-10，早期融资 55 个月留缺，两周期留空。完整登记预演未启动。DATA-02 窗口占用、生产 provider 调用和生产写入均为 0。核验索引 `.tmp/strat01-star50-missing-shares-20261130/review.json`（SHA-256 `0db24792e5fedabdb65587aed25a2c02d0e3a7fcbda2bdcea28ac258bf07dc99`）。
+
+### 科创50 ETF 的 Common Crawl 索引重试与 QMT 口径（2026-11-30）
+
+上轮未完成的 32 个「索引与 URL」组合全部复核。在线 CDX API 完成 12 个，另 20 个仍遇到连接失败。直接读取官方 CDXJ 压缩索引分片后，32 个均完成，在线成功的 12 个与分片结果一致。连同上轮 4 个已完成组合，原范围 36 个全部有结果。另对四个与截止窗相交的索引补查基金首页、市场数据页、四只基金的两个详情入口和原有页面，共 48 个组合。[官方 CDXJ 索引说明](https://commoncrawl.org/cdxj-index)
+
+全部结果共 7 份不同抓取。唯一落在目标收盘至截止区间内的是上交所基金网站首页，抓于 2026 年 3 月 5 日 18:25:40（北京时间），验证了 WARC 记录的 URL、时间、正文摘要，正文没有四只基金 2 月 27 日的精确总份额。2025 年 2、5、6、8 月的月末收盘至截止之间没有 Common Crawl 批次覆盖。2025 年 1、7、11 月有批次覆盖，目标 URL 未返回区间内的份额记录。[官方批次起止时间](https://index.commoncrawl.org/collinfo.json)
+
+QMT 提供 ETF 历史行情与申赎清单。迅投研专属的 `etfstatistics` 支持回看申购赎回的笔数、数量和金额。合约基础信息的 `TotalVolume` 字段没有历史日期参数。公开文档里尚未查到同时给出 ETF 历史日终精确总份额和原始公开时间的接口。本机项目 Python 环境未装 `xtquant`，本轮依据官方文档核对字段，未做券商数据权限或样本实测。[迅投场内基金字段](https://knowledge.thinktrader.net/docs/dictionary/floorfunds.html) · [XtData 合约基础信息](https://dict.thinktrader.net/nativeApi/xtdata.html)
+
+本轮新增 0 条，ETF 覆盖 56/288。融资 55 个月留缺，候选窗 2020-11 至 2026-10，两周期留空，DATA-02 窗口占用为 0。核验索引 `.tmp/strat01-star50-cc-qmt-20261130/review.json`（SHA-256 `bad1e9d4b8b683ca3bae22717c7603dc4a459770d6a5b198bc1442ffca9f945d`）。
