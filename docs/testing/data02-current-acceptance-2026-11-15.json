@@ -13462,7 +13462,363 @@
                   "path": ".tmp/data02-s6-notice-budget-20261128/continuation.json",
                   "sha256": "b52675cbe9f3611e67b89a9ed33a9a6709f1599e30663ca0c6f205c4d528f457"
                 }
-              ]
+              ],
+              "full_s6_20261130": {
+                "candidate_sha": "76a15abe635404db317399c7d9d267f064240c80",
+                "target_trade_date": "2026-11-30",
+                "official_ci": {
+                  "publication_run": "https://github.com/guiyinan/agomTradePro/actions/runs/46375338599",
+                  "publication_zip_sha256": "524e47474436ed8d6cb7923bd54c68de235be3879f420ca7aab7968883735700",
+                  "cases": 303,
+                  "required_cases": 69,
+                  "expires": "2026-12-01T07:38:56+00:00",
+                  "preceding_same_sha_successful_runs": 10
+                },
+                "first_attempt": {
+                  "attempt": "ee9bfde5810444caa3080330ad13f165",
+                  "prepare": {
+                    "state": "failed",
+                    "phase": "candidate_exports",
+                    "exit_code": 60,
+                    "error_code": "S6_GRAPH_REFRESH_COMMAND_FAILED"
+                  },
+                  "cause": "System Audit authority had expired before the source snapshot.",
+                  "snapshot": {
+                    "source_clock": "2026-11-30T13:31:36.076101+00:00",
+                    "snapshot_id": "0000000E-00071392-1",
+                    "sha256": "9d6f5281d3724e5d6148d28bd90a89381e6c08a4e0fec97684f40bc7b3f9f475",
+                    "bytes": 287463531,
+                    "wal": "1B/111AB160",
+                    "fully_read": true
+                  },
+                  "obtained_reports": 0
+                },
+                "attempt": "36864c0b7e8e4411b0311efe4bd817ea",
+                "snapshot": {
+                  "source_clock": "2026-11-30T14:45:19.845060+00:00",
+                  "snapshot_id": "0000000F-00044AE3-1",
+                  "sha256": "edcec9316edd948b24e5b26db8ac3dd0e1065bedb08a3b43e95083d33cf897ac",
+                  "bytes": 287556803,
+                  "wal": "1B/14395B60",
+                  "fully_read": true
+                },
+                "qa_audit_grant_valid_until": "2026-12-01T07:24:47.553966+00:00",
+                "source_valuation_assets_at_snapshot": 274,
+                "prepare": {
+                  "state": "complete",
+                  "phase": "complete",
+                  "exit_code": 0,
+                  "error_code": null
+                },
+                "universe": 5581,
+                "full_day_suspensions": [
+                  "002717.SZ",
+                  "688121.SH",
+                  "688496.SH"
+                ],
+                "unconfirmed_halts": [],
+                "suspend_d_sha256": "2eddb19317385239e9564cba6821f8f2624cfe8547b9a776c9f093dabb2c3caa",
+                "market_budget": {
+                  "first_attempt_opening_upper": 542,
+                  "first_attempt_actual": 1,
+                  "second_attempt_opening_upper": 543,
+                  "second_attempt_graph": 14,
+                  "independent_halt": 1,
+                  "per_market_stage_cap": 14,
+                  "reported_stage_dispatches": {
+                    "provider_probe": 13,
+                    "full_universe_capacity": 14
+                  },
+                  "protected_reserve": 60,
+                  "ceiling": 646,
+                  "financial_ceiling": 22344,
+                  "cumulative_upper": 585
+                },
+                "publication_readback": {
+                  "equity.financial.fact": {
+                    "pointer_present": false,
+                    "as_of_local_date": null,
+                    "covered": 0,
+                    "missing": 5581,
+                    "conflicts": null,
+                    "dangling_facts": 0,
+                    "members_reconcile": false,
+                    "missing_source_published": 0
+                  },
+                  "equity.price.bar": {
+                    "pointer_present": true,
+                    "as_of_local_date": "2026-11-30",
+                    "covered": 5578,
+                    "missing": 3,
+                    "conflicts": 0,
+                    "dangling_facts": 0,
+                    "members_reconcile": true,
+                    "missing_source_published": 5578
+                  },
+                  "equity.quote.snapshot": {
+                    "pointer_present": true,
+                    "as_of_local_date": "2026-11-30",
+                    "covered": 5578,
+                    "missing": 3,
+                    "conflicts": 0,
+                    "dangling_facts": 0,
+                    "members_reconcile": true,
+                    "missing_source_published": 5578
+                  },
+                  "equity.valuation.fact": {
+                    "pointer_present": true,
+                    "as_of_local_date": "2026-11-30",
+                    "covered": 5578,
+                    "missing": 3,
+                    "conflicts": 0,
+                    "dangling_facts": 0,
+                    "members_reconcile": true,
+                    "missing_source_published": 5578
+                  }
+                },
+                "runner": {
+                  "outcome": "partial_evidence",
+                  "current_stage": null,
+                  "completed_stages": [
+                    "build_only",
+                    "docker_identity",
+                    "isolated_database_migrations",
+                    "financial_scope_authorization",
+                    "provider_probe",
+                    "response_replay",
+                    "full_universe_capacity",
+                    "production_policy_parity",
+                    "isolated_postgresql_write",
+                    "github_ci_evidence",
+                    "akshare_financial_slice",
+                    "financial_scope_capacity",
+                    "bundle_build",
+                    "release_validator"
+                  ],
+                  "error_code": null
+                },
+                "required_reports": 10,
+                "obtained_reports": 10,
+                "validator_ran": true,
+                "validator_passed": true,
+                "e1_repeated": false,
+                "validator_exit_code": 0,
+                "manifest_sha256": "bf1539f0437e2a928124003f59e96cac4243a00aef96386727d5d8e135087d4c",
+                "bundle_tree_sha256": "a6ca2e07e112194564e60f2596f4a88591a01d447d1f3c59c0ffab2d39a84684",
+                "receipt_sha256": "2c0ccd6097d904806dd0dfc1814f7c624c70d72d0c1e48657b01a65517ebddcc",
+                "capabilities": {
+                  "financial_refresh": false,
+                  "market_refresh": true
+                },
+                "capacity": {
+                  "universe_count": 5581,
+                  "measured_asset_count": 5581,
+                  "quote_requested_count": 5578,
+                  "quote_returned_count": 5578,
+                  "excluded_asset_count": 3,
+                  "excluded_asset_codes": [
+                    "002717.SZ",
+                    "688121.SH",
+                    "688496.SH"
+                  ],
+                  "valuation_requested_count": 5581,
+                  "valuation_returned_count": 5581,
+                  "valuation_missing_target_session_codes": [],
+                  "valuation_outcome": "success",
+                  "capacity_margin_ratio": 0.86
+                },
+                "financial_slice": {
+                  "outcome": "success",
+                  "asset": "688266.SH",
+                  "announcement_date": "2026-08-01",
+                  "requests": 2,
+                  "typed_facts": 10,
+                  "source_time_witnesses": 10,
+                  "raw_captures": 2
+                },
+                "financial_scope": {
+                  "outcome": "partial",
+                  "universe_count": 5581,
+                  "counts": {
+                    "artifact_writes": 11150,
+                    "captured": 5575,
+                    "conflicts": 0,
+                    "duplicates": 0,
+                    "fact_writes": 0,
+                    "failed_capture": 6,
+                    "logical_requests": 11162,
+                    "missing": 6,
+                    "physical_attempts": 11175,
+                    "publication_writes": 0,
+                    "raw_audit_writes": 11150,
+                    "requested": 5581
+                  },
+                  "blocked_by_reason": {
+                    "FINANCIAL_SCOPE_DISCOVERY_PROVIDER_CAPTURE_FAILED": 6
+                  },
+                  "error_codes": [
+                    "REHEARSAL_FINANCIAL_SCOPE_DISCOVERY_COVERAGE_INCOMPLETE",
+                    "REHEARSAL_FINANCIAL_SCOPE_DISCOVERY_PROVIDER_CAPTURE_FAILED"
+                  ],
+                  "source_report_sha256": "3142de4c9e0e6d80d91efcf79120fb625bdaf57b1b0130a76edb215aca9d147c"
+                },
+                "bundle_recovery": {
+                  "first_outcome": "blocked",
+                  "first_stage": "bundle_build",
+                  "cause": "The builder process could not import apps without the frozen checkout on PYTHONPATH.",
+                  "verified_preceding_stages": 13,
+                  "additional_provider_requests": 0,
+                  "environment_preflight": {
+                    "reason": "REHEARSAL_STAGE_DYNAMIC_PREFLIGHT_INPUT_INVALID",
+                    "action": "Archived the previous create-only environment observation, then ran the native environment preflight again.",
+                    "original_sha256": "1f43a3caf009b0c644d53935a84dce626a4c38f1f838f95ffcfbbbc75207b3bb"
+                  },
+                  "validator_authentication": {
+                    "first_error": "REHEARSAL_GITHUB_TOKEN_UNAVAILABLE",
+                    "client": "gh version 2.45.0 (2025-07-18 Ubuntu 2.45.0-1ubuntu0.3)",
+                    "verified_checkpoint_stages": 14,
+                    "sealed_bundle_reused": true,
+                    "credential_directory_removed": true
+                  }
+                },
+                "financial_capture_gaps": {
+                  "000813.SZ": "FINANCIAL_SCOPE_DISCOVERY_PROVIDER_CAPTURE_FAILED",
+                  "000815.SZ": "FINANCIAL_SCOPE_DISCOVERY_PROVIDER_CAPTURE_FAILED",
+                  "603819.SH": "FINANCIAL_SCOPE_DISCOVERY_PROVIDER_CAPTURE_FAILED",
+                  "603822.SH": "FINANCIAL_SCOPE_DISCOVERY_PROVIDER_CAPTURE_FAILED",
+                  "603823.SH": "FINANCIAL_SCOPE_DISCOVERY_PROVIDER_CAPTURE_FAILED",
+                  "603825.SH": "FINANCIAL_SCOPE_DISCOVERY_PROVIDER_CAPTURE_FAILED"
+                },
+                "financial_request_budget": {
+                  "opening": 4,
+                  "isolated_slice": 2,
+                  "full_scope": 11175,
+                  "cumulative": 11181,
+                  "ceiling": 22344
+                },
+                "evidence": [
+                  {
+                    "path": ".tmp/data02-s6-next-20261130/final-s6-verification.json",
+                    "sha256": "61523a77e71f157a3602831216b641d1e3b288882f12034cebc68bdefb1fcf13"
+                  },
+                  {
+                    "path": ".tmp/data02-s6-next-20261130/authority-lease-facts.json",
+                    "sha256": "15ecf13f83442e9a3b38d136d4b3d91f3ceadd193f9b5c48d3135302eedc5e21"
+                  },
+                  {
+                    "path": ".tmp/data02-s6-next-20261130/first-qa-retired.json",
+                    "sha256": "e8c47280ae28299471191d37d8aa1ff178b55f8c731031dc229001c6409c91be"
+                  },
+                  {
+                    "path": ".tmp/data02-s6-confirm-20261201/native-plan.json",
+                    "sha256": "9a172d7ee9b61d6f06d24f9d86a4516cf8e42ecfc0b347386af75dcc29300825"
+                  },
+                  {
+                    "path": ".tmp/data02-s6-confirm-20261201/prepare-terminal-index.json",
+                    "sha256": "847468bc41bb4a1c5a07ab2d5a7b4b6aace8bed8d1aca836c1e43cf73d75cfb4"
+                  },
+                  {
+                    "path": ".tmp/data02-s6-confirm-20261201/qa-audit-admission.json",
+                    "sha256": "fee5caa7677c83fd75313db0a78ecf9ad7e49b2448a21f22cafb05a7cf97d570"
+                  },
+                  {
+                    "path": ".tmp/data02-s6-confirm-20261201/snapshot-verified.json",
+                    "sha256": "b026be6e0d52ca9cb6bdf14ec43aa519f687ffc63a36cc6815735cd25162f898"
+                  },
+                  {
+                    "path": ".tmp/data02-s6-confirm-20261201/graph-verified.json",
+                    "sha256": "ac9a4de3eeec08b2b0ef3b7685ef9f5c2c68aaac34c4629ec84dbac73e9f918f"
+                  },
+                  {
+                    "path": ".tmp/data02-s6-confirm-20261201/diagnostic-verified.json",
+                    "sha256": "802bebd4c98546ac740036fe922198033b623ab3142fef0741b2c4ca8e25d41d"
+                  },
+                  {
+                    "path": ".tmp/data02-s6-confirm-20261201/halt-verified.json",
+                    "sha256": "8694d36e1f6f314a4a567df8b3fdd4e8823d4358e30f14e822b848555ec9577b"
+                  },
+                  {
+                    "path": ".tmp/data02-s6-confirm-20261201/publication-readback-after-prepare.json",
+                    "sha256": "9aa9217d11a818d849d459d1eb233e2fcc2cba22472c8c01757aaa5a3b17f7de"
+                  },
+                  {
+                    "path": ".tmp/data02-s6-confirm-20261201/publication-readback-after-runner.json",
+                    "sha256": "7417e4c9252d58cb58ef28807bb71ccb98b30b139969762d1b6880a078e4782a"
+                  },
+                  {
+                    "path": ".tmp/data02-s6-confirm-20261201/runner-terminal-index.json",
+                    "sha256": "2b5307e5240498e47e693f5293eab6f020e185b0792e4886402d94a601ed32fb"
+                  },
+                  {
+                    "path": ".tmp/data02-s6-confirm-20261201/final-s6-verification.json",
+                    "sha256": "17b1b2bfd891546f8143ab4b1081273381b84b0f01893f9057f1d047093314a4"
+                  },
+                  {
+                    "path": ".tmp/data02-s6-confirm-20261201/publication-window/verified.json",
+                    "sha256": "a69d43b1f801ec2ce0e883945bc55a12a9fe9d0eb2a40aada2437999d3bec5e1"
+                  },
+                  {
+                    "path": ".tmp/data02-s6-confirm-20261201/bundle-stop-context.json",
+                    "sha256": "779f78c40aa7b3f2e88a35063675f3b9514b4a5ae11450820744922c1784576a"
+                  },
+                  {
+                    "path": ".tmp/data02-s6-validator-20261201/resume-preflight-diagnosis.json",
+                    "sha256": "d738a5623c7b142940188667590b54abe5a783cf2f11ecde1ad6e421c0b4f703"
+                  },
+                  {
+                    "path": ".tmp/data02-s6-final-20261201/preflight-output-preserved.json",
+                    "sha256": "c259909cc10b4582a5bd94ef4202e4144692d9abf67df10ef6119038866ce539"
+                  },
+                  {
+                    "path": ".tmp/data02-s6-final-20261201/final-s6-verification.json",
+                    "sha256": "150e29a9f6df0f7b0912e80280adbd860af112ed893250c2144b98caa19eb9c7"
+                  },
+                  {
+                    "path": ".tmp/data02-s6-final-20261201/validator-client-verified.json",
+                    "sha256": "1bb1fd695a7bbf9fb5fd91c228b2b1fe9d5145e8b89588d7adf5b497b0756c9a"
+                  },
+                  {
+                    "path": ".tmp/data02-s6-final-20261201/checkpoint-continuity.json",
+                    "sha256": "97748ffd5c48fc5e5c616bfcc90130e53b63e83a7194eeeb13084405806b84f4"
+                  },
+                  {
+                    "path": ".tmp/data02-s6-validated-20261201/validator-auth-close.json",
+                    "sha256": "65bd70e1b67313aa2e657346526411e9d19af05d6bddd90a1fcae4c40014cf64"
+                  },
+                  {
+                    "path": ".tmp/data02-s6-validated-20261201/checkpoint-continuity.json",
+                    "sha256": "04a56b4431f27f40aaca7a8206e9e9ac2077440aa0b341d19efab6a4e093e6c7"
+                  },
+                  {
+                    "path": ".tmp/data02-s6-validated-20261201/runner-terminal-index.json",
+                    "sha256": "e9078d8fa83b28e3fad75f1ef696885ec947b90e26f7d11b8c305d18745a15da"
+                  },
+                  {
+                    "path": ".tmp/data02-s6-validated-20261201/runner-terminal/evidence/s6-handoff-receipt.json",
+                    "sha256": "2c0ccd6097d904806dd0dfc1814f7c624c70d72d0c1e48657b01a65517ebddcc"
+                  },
+                  {
+                    "path": ".tmp/data02-s6-validated-20261201/publication-readback-after-runner.json",
+                    "sha256": "80d74f0b64452da15bd93a2c6e0d22f9e4f48759512af6972b0f4c0476d57309"
+                  },
+                  {
+                    "path": ".tmp/data02-s6-validated-20261201/final-s6-verification.json",
+                    "sha256": "64180f0b97434538306958bd2bcb5f0289f30881f4138cb472480cfc416b260e"
+                  },
+                  {
+                    "path": ".tmp/data02-s6-audit-20261130/arrival-backup-local.json",
+                    "sha256": "7d7c670a3194cf7283d6ec7d15a4109af6f25269b03002a86c066d7db6e9d3e9"
+                  },
+                  {
+                    "path": ".tmp/data02-s6-confirm-20261201/qa-isolation-after-build.json",
+                    "sha256": "1428beb0e4f96f6500e60393e534b9152271fe9f4e03bb0e2279c25c58b2e0e8"
+                  },
+                  {
+                    "path": ".tmp/data02-s6-validated-20261201/retained-image-after-runner.json",
+                    "sha256": "0c91ee44c6035a8ea770a3eef34c2312a883e4e5f592a313e2abc91b0d96796a"
+                  }
+                ]
+              }
             }
           }
         }
