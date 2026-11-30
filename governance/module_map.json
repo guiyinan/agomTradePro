@@ -4207,6 +4207,9 @@
           "ReadCurrentCalendarIntent",
           "ReadCurrentCalendarUseCase"
         ],
+        "application/calendar_renewal_task.py": [
+          "renew_szse_calendar"
+        ],
         "application/calendar_workbench.py": [
           "CalendarPublicationWorkbench",
           "CalendarWorkbenchCapturePort",
@@ -5547,6 +5550,8 @@
           "price-limits/publication/current/",
           "price-limits/publication/history/",
           "price-limits/publication/<uuid:publication_id>/",
+          "exchange-calendars/renewals/",
+          "exchange-calendars/renewals/<uuid:grant_id>/revoke/",
           "exchange-calendars/workbench/scope/",
           "exchange-calendars/workbench/current/",
           "exchange-calendars/workbench/prepare/",
@@ -5622,12 +5627,12 @@
         ]
       },
       "layers": {
-        "application": 180,
+        "application": 181,
         "domain": 59,
-        "infrastructure": 247,
-        "interface": 33,
+        "infrastructure": 248,
+        "interface": 34,
         "management": 42,
-        "root": 42
+        "root": 43
       },
       "orm_models": {
         "infrastructure/models.py": [

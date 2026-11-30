@@ -7,9 +7,9 @@
       "beat_schedule": 61,
       "capability_runtime": 25,
       "celery_dispatch_edge": 18,
-      "celery_task": 130,
+      "celery_task": 131,
       "compatibility_facade": 95,
-      "current_data_surface": 99,
+      "current_data_surface": 100,
       "dynamic_import_edge": 15,
       "management_command": 49,
       "management_command_edge": 65,
@@ -19,7 +19,7 @@
       "operational_script": 40,
       "orchestration_entry": 18,
       "public_port": 97,
-      "rest_url": 92,
+      "rest_url": 94,
       "runbook": 7,
       "runtime_config_key": 48,
       "scheduler_writer": 18,
@@ -30,13 +30,13 @@
       "workflow_step": 11
     },
     "by_status": {
-      "active_public": 902,
+      "active_public": 906,
       "adjacent_operational": 344,
       "candidate-review": 39,
       "compatibility": 138,
       "retired_blocked": 0
     },
-    "total": 1423
+    "total": 1427
   },
   "entries": [
     {
@@ -3321,6 +3321,16 @@
     },
     {
       "category": "celery_task",
+      "evidence": "governance/celery_task_contracts.json",
+      "id": "celery_task:apps/data_center/application/calendar_renewal_task.py:renew_szse_calendar:apps.data_center.application.calendar_renewal_task.renew_szse_calendar",
+      "locator": "apps.data_center.application.calendar_renewal_task.renew_szse_calendar",
+      "path": "apps/data_center/application/calendar_renewal_task.py",
+      "status": "active_public",
+      "symbol": "renew_szse_calendar",
+      "target": "apps.data_center.application.calendar_renewal_task.renew_szse_calendar"
+    },
+    {
+      "category": "celery_task",
       "evidence": "legacy retention preview task; canonical writes use plan_retention_task and enforce_retention_task",
       "id": "celery_task:apps/data_center/application/retention_tasks.py:cleanup_expired_raw_payloads_task:apps.data_center.application.tasks.cleanup_expired_raw_payloads_task",
       "locator": "apps.data_center.application.tasks.cleanup_expired_raw_payloads_task",
@@ -5627,6 +5637,16 @@
       "path": "governance/current_data_contracts.json",
       "status": "active_public",
       "symbol": "data_center.quote_observation_provenance",
+      "target": ""
+    },
+    {
+      "category": "current_data_surface",
+      "evidence": "governed current-data contract; source_files=1",
+      "id": "current_data_surface:governance/current_data_contracts.json:data_center.szse_calendar_renewal:Derive renewal eligibility from the verified formal SZSE chain and its original response-age window",
+      "locator": "Derive renewal eligibility from the verified formal SZSE chain and its original response-age window",
+      "path": "governance/current_data_contracts.json",
+      "status": "active_public",
+      "symbol": "data_center.szse_calendar_renewal",
       "target": ""
     },
     {
@@ -10282,6 +10302,26 @@
     {
       "category": "rest_url",
       "evidence": "Data Center-owned URLconf",
+      "id": "rest_url:apps/data_center/interface/api_urls.py:dc-calendar-renewal-grant:exchange-calendars/renewals/",
+      "locator": "exchange-calendars/renewals/",
+      "path": "apps/data_center/interface/api_urls.py",
+      "status": "active_public",
+      "symbol": "dc-calendar-renewal-grant",
+      "target": "CalendarRenewalGrantView.as_view()"
+    },
+    {
+      "category": "rest_url",
+      "evidence": "Data Center-owned URLconf",
+      "id": "rest_url:apps/data_center/interface/api_urls.py:dc-calendar-renewal-revoke:exchange-calendars/renewals/<uuid:grant_id>/revoke/",
+      "locator": "exchange-calendars/renewals/<uuid:grant_id>/revoke/",
+      "path": "apps/data_center/interface/api_urls.py",
+      "status": "active_public",
+      "symbol": "dc-calendar-renewal-revoke",
+      "target": "CalendarRenewalRevokeView.as_view()"
+    },
+    {
+      "category": "rest_url",
+      "evidence": "Data Center-owned URLconf",
       "id": "rest_url:apps/data_center/interface/api_urls.py:dc-calendar-workbench-confirm:exchange-calendars/workbench/confirm/",
       "locator": "exchange-calendars/workbench/confirm/",
       "path": "apps/data_center/interface/api_urls.py",
@@ -10812,11 +10852,11 @@
     {
       "category": "rest_url",
       "evidence": "Data Center-owned URLconf",
-      "id": "rest_url:apps/data_center/interface/api_urls.py:path@234:egress/",
+      "id": "rest_url:apps/data_center/interface/api_urls.py:path@248:egress/",
       "locator": "egress/",
       "path": "apps/data_center/interface/api_urls.py",
       "status": "active_public",
-      "symbol": "path@234",
+      "symbol": "path@248",
       "target": "include('apps.data_center.interface.egress_api_urls')"
     },
     {
@@ -14280,8 +14320,8 @@
     "retired_blocked": "known unsafe or obsolete operational path retained only as blocked evidence"
   },
   "source_contract_counts": {
-    "celery_tasks": 95,
-    "current_data_contracts": 99,
+    "celery_tasks": 96,
+    "current_data_contracts": 100,
     "legacy_entrypoints_and_wrappers": 0,
     "operational_governance_rules": 45,
     "runtime_config_keys": 48
