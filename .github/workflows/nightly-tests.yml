@@ -1243,17 +1243,78 @@ jobs:
             -q --reuse-db --timeout=300 \
             --junitxml=reports/quality/postgres/retention-concurrency.xml
 
+      - name: Exercise native account ownership and provenance ledgers
+        env:
+          AGOM_EVID06_POSTGRES_TEST: '1'
+        run: |
+          psql -X "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "CREATE DATABASE evid06_authority_test TEMPLATE template0"
+          export AGOM_EVID06_POSTGRES_TEST_DATABASE_URL="${DATABASE_URL%/*}/evid06_authority_test"
+          python -m pytest \
+            tests/component/account/test_owner_tenant_authority_v3_repository.py \
+            tests/component/account/test_owner_tenant_authority_v2_repository.py \
+            tests/component/account/test_account_owner_assignment_evidence_v5_repository.py \
+            tests/component/account/test_account_owner_assignment_evidence_v4_repository.py \
+            tests/component/account/test_account_owner_assignment_provenance_receipt_v5_repository.py \
+            tests/component/account/test_account_owner_assignment_provenance_receipt_v4_repository.py \
+            tests/component/account/test_single_owner_policy_actor_composition.py \
+            --ds=core.settings.development_sqlite --confcutdir=tests/component/account \
+            -q -o addopts='' --cov --cov-config=.coveragerc --cov-append --cov-report= \
+            --junitxml=reports/quality/postgres/owner-provenance.xml
+
+      - name: Exercise native financial publication and source provenance
+        env:
+          AGOM_EVID06_POSTGRES_TEST: '1'
+        run: |
+          psql -X "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "CREATE DATABASE agom_release_rehearsal_ci TEMPLATE template0"
+          export AGOM_EVID06_POSTGRES_TEST_DATABASE_URL="${DATABASE_URL%/*}/agom_release_rehearsal_ci"
+          # Measure the production lock-hold budget without Python coverage tracing.
+          python -m pytest \
+            tests/component/data_center/test_publication_read_snapshot_postgres.py::test_activation_5001_members_has_fixed_queries_locks_and_retry \
+            --ds=tests.settings_data_center_sync_identity --confcutdir=tests/component/data_center \
+            -q -o addopts='' --junitxml=reports/quality/postgres/publication-lock-budget.xml
+          python -m pytest \
+            tests/component/data_center/test_publication_read_snapshot_postgres.py \
+            tests/component/data_center/test_financial_fact_repository_postgres_provenance.py \
+            tests/component/data_center/test_publication_fact_lock_postgres.py \
+            --deselect=tests/component/data_center/test_publication_read_snapshot_postgres.py::test_activation_5001_members_has_fixed_queries_locks_and_retry \
+            --ds=tests.settings_data_center_sync_identity --confcutdir=tests/component/data_center \
+            -q -o addopts='' --cov --cov-config=.coveragerc --cov-append --cov-report= \
+            --junitxml=reports/quality/postgres/financial-provenance.xml
+
       - name: Verify PostgreSQL coverage input
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test -s "$COVERAGE_FILE"
           python - <<'PY'
           import os
+          from pathlib import Path
+          from xml.etree import ElementTree
           from coverage import CoverageData
 
           data = CoverageData(basename=os.environ["COVERAGE_FILE"])
           data.read()
           assert data.has_arcs() and any(data.arcs(path) for path in data.measured_files())
+          required_cases = {
+              "publication-lock-budget.xml": {
+                  "test_activation_5001_members_has_fixed_queries_locks_and_retry",
+              },
+              "owner-provenance.xml": {
+                  "test_migration_0062_roundtrip_constraints_and_parent_foreign_keys",
+                  "test_publication_transaction_after_preflight_does_not_inherit_authority_locks",
+              },
+              "financial-provenance.xml": {
+                  "test_financial_capacity_activation_audit_failure_rolls_back_pointer_and_outbox_postgresql",
+                  "test_concurrent_financial_capacity_activations_have_one_postgresql_cas_winner",
+              },
+          }
+          for report, required in required_cases.items():
+              cases = ElementTree.parse(Path("reports/quality/postgres") / report).findall(".//testcase")
+              observed = {case.attrib["name"].split("[", 1)[0] for case in cases}
+              assert required <= observed, (report, sorted(required - observed))
+              assert all(
+                  all(case.find(tag) is None for tag in ("skipped", "error", "failure"))
+                  for case in cases
+              ), report
           PY
 
       - name: Upload PostgreSQL coverage for this run

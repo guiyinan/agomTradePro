@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from threading import Barrier
 from types import SimpleNamespace
 from typing import cast
@@ -47,6 +47,7 @@ from apps.account.infrastructure.owner_tenant_authority_v3_repository import (
     lock_owner_tenant_authority_v3_sources,
     lock_owner_tenant_authority_v3_sources_for_read,
 )
+from apps.data_center.application.control_plane import require_generic_publication_lane
 from apps.data_center.application.current_publication_rebuild import (
     CoreCurrentPublicationRebuildUseCase,
     CurrentPublicationRebuildUseCase,
@@ -686,6 +687,7 @@ def test_publication_transaction_after_preflight_does_not_inherit_authority_lock
     """Core publication starts after preflight locks have left their transaction."""
 
     competing = "evid07_owner_v3_publication_competing"
+    dataset_key = "evid06.lock-boundary"
     with _isolated_connection_aliases(owner_alias, (competing,)):
 
         def authority_preflight(as_of: datetime) -> None:
@@ -703,8 +705,10 @@ def test_publication_transaction_after_preflight_does_not_inherit_authority_lock
             published_at: datetime,
             run_id: str,
             scope_exclusions: Sequence[CurrentPublicationScopeExclusion],
+            required_observation_date: date | None,
         ) -> CanonicalPublication:
             del asset_codes, published_at, run_id, scope_exclusions
+            assert required_observation_date is None
             assert connections[owner_alias].in_atomic_block
             # This second session takes a conflicting lock while the publication
             # transaction is active. Success proves that sequential publication
@@ -719,7 +723,8 @@ def test_publication_transaction_after_preflight_does_not_inherit_authority_lock
         rebuilder = cast(
             CurrentPublicationRebuildUseCase,
             SimpleNamespace(
-                dataset=SimpleNamespace(dataset_key="evid06.lock-boundary"),
+                dataset=SimpleNamespace(dataset_key=dataset_key),
+                validate_execution_lane=lambda: require_generic_publication_lane(dataset_key),
                 execute=publish_probe,
             ),
         )

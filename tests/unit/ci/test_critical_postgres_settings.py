@@ -314,3 +314,43 @@ def test_owner_live_server_files_execute_on_isolated_postgres_with_junit() -> No
         assert path in browser["run"].split()
     assert "reports/quality/postgres/owner-browser.xml" in browser["run"]
     assert "('skipped', 'error', 'failure')" in browser["run"]
+
+
+@pytest.mark.parametrize(
+    ("step_name", "database", "report"),
+    [
+        (
+            "Exercise native account ownership and provenance ledgers",
+            "evid06_authority_test",
+            "owner-provenance.xml",
+        ),
+        (
+            "Exercise native financial publication and source provenance",
+            "agom_release_rehearsal_ci",
+            "financial-provenance.xml",
+        ),
+    ],
+)
+def test_provenance_contracts_run_in_their_own_native_database(
+    step_name: str, database: str, report: str
+) -> None:
+    """Keep each opt-in alias disposable and include its actual run in the coverage gate."""
+    jobs = yaml.load(WORKFLOW_PATH.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)["jobs"]
+    steps = {item.get("name"): item for item in jobs["critical-postgres"]["steps"]}
+    selected = steps[step_name]
+    assert selected["env"]["AGOM_EVID06_POSTGRES_TEST"] == "1"
+    assert f"CREATE DATABASE {database} TEMPLATE template0" in selected["run"]
+    assert '"${DATABASE_URL%/*}/' + database + '"' in selected["run"]
+    assert "--cov-append" in selected["run"]
+    assert "--junitxml=reports/quality/postgres/" + report in selected["run"]
+    assert report in steps["Verify PostgreSQL coverage input"]["run"]
+    if report == "financial-provenance.xml":
+        budget, measured = selected["run"].split("python -m pytest")[1:]
+        case = (
+            "tests/component/data_center/test_publication_read_snapshot_postgres.py::"
+            "test_activation_5001_members_has_fixed_queries_locks_and_retry"
+        )
+        assert case in budget and "--cov" not in budget
+        assert "--deselect=" + case in measured
+        assert "publication-lock-budget.xml" in budget
+        assert "publication-lock-budget.xml" in steps["Verify PostgreSQL coverage input"]["run"]

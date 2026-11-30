@@ -24,6 +24,13 @@ The PostgreSQL job runs the fee confirmation, owner matching and owner cancellat
 browser tests against a disposable database. Its JUnit report must contain all ten
 cases with zero skips, failures or errors.
 
+The same job creates separate empty PostgreSQL databases for account ownership
+and financial publication tests. The fixtures bind their own loopback aliases,
+exercise the native locks and verify source provenance. Each suite contributes
+branch measurements and a JUnit report with zero skips. The 5,001-member
+activation test measures how long PostgreSQL holds its locks. Nightly runs it
+once with coverage tracing off and verifies its separate JUnit result.
+
 Python coverage is projected into independent reports:
 
 | Scope | Included source | Report |

@@ -1338,7 +1338,7 @@ def test_connected_database_identity_returns_real_postgres_address_without_cidr(
     assert database_name == configured["NAME"]
     assert "/" not in server_address
     ipaddress.ip_address(server_address)
-    assert server_port == 5432
+    assert server_port == int(configured["PORT"])
 
     monkeypatch.setenv("AGOM_S6_ISOLATED_DATABASE_MIGRATION", "1")
     monkeypatch.setenv("AGOM_RELEASE_REHEARSAL_DATABASE", "1")
