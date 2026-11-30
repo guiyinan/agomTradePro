@@ -27,16 +27,16 @@
       "sdk": 57,
       "terminal_tui": 32,
       "test_evidence": 121,
-      "workflow_step": 11
+      "workflow_step": 13
     },
     "by_status": {
-      "active_public": 906,
+      "active_public": 908,
       "adjacent_operational": 344,
       "candidate-review": 39,
       "compatibility": 138,
       "retired_blocked": 0
     },
-    "total": 1427
+    "total": 1429
   },
   "entries": [
     {
@@ -14278,6 +14278,26 @@
       "status": "active_public",
       "symbol": "django:migrate",
       "target": "django:migrate"
+    },
+    {
+      "category": "workflow_step",
+      "evidence": "CI-owned database setup or PostgreSQL migration/backup/restore verification step",
+      "id": "workflow_step:.github/workflows/nightly-tests.yml:postgres:pg_dump,postgres:pg_restore:semantic:postgres:pg_dump,postgres:pg_restore:occurrence:1",
+      "locator": "semantic:postgres:pg_dump,postgres:pg_restore:occurrence:1",
+      "path": ".github/workflows/nightly-tests.yml",
+      "status": "active_public",
+      "symbol": "postgres:pg_dump,postgres:pg_restore",
+      "target": "postgres:pg_dump,postgres:pg_restore"
+    },
+    {
+      "category": "workflow_step",
+      "evidence": "CI-owned database setup or PostgreSQL migration/backup/restore verification step",
+      "id": "workflow_step:.github/workflows/nightly-tests.yml:postgres:pg_dump,postgres:pg_restore:semantic:postgres:pg_dump,postgres:pg_restore:occurrence:2",
+      "locator": "semantic:postgres:pg_dump,postgres:pg_restore:occurrence:2",
+      "path": ".github/workflows/nightly-tests.yml",
+      "status": "active_public",
+      "symbol": "postgres:pg_dump,postgres:pg_restore",
+      "target": "postgres:pg_dump,postgres:pg_restore"
     },
     {
       "category": "workflow_step",
