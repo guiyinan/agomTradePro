@@ -27,16 +27,16 @@
       "sdk": 57,
       "terminal_tui": 32,
       "test_evidence": 121,
-      "workflow_step": 13
+      "workflow_step": 15
     },
     "by_status": {
-      "active_public": 908,
+      "active_public": 910,
       "adjacent_operational": 344,
       "candidate-review": 39,
       "compatibility": 138,
       "retired_blocked": 0
     },
-    "total": 1429
+    "total": 1431
   },
   "entries": [
     {
@@ -14274,6 +14274,26 @@
       "evidence": "CI-owned database setup or PostgreSQL migration/backup/restore verification step",
       "id": "workflow_step:.github/workflows/nightly-tests.yml:django:migrate:semantic:django:migrate:occurrence:3",
       "locator": "semantic:django:migrate:occurrence:3",
+      "path": ".github/workflows/nightly-tests.yml",
+      "status": "active_public",
+      "symbol": "django:migrate",
+      "target": "django:migrate"
+    },
+    {
+      "category": "workflow_step",
+      "evidence": "CI-owned database setup or PostgreSQL migration/backup/restore verification step",
+      "id": "workflow_step:.github/workflows/nightly-tests.yml:django:migrate:semantic:django:migrate:occurrence:4",
+      "locator": "semantic:django:migrate:occurrence:4",
+      "path": ".github/workflows/nightly-tests.yml",
+      "status": "active_public",
+      "symbol": "django:migrate",
+      "target": "django:migrate"
+    },
+    {
+      "category": "workflow_step",
+      "evidence": "CI-owned database setup or PostgreSQL migration/backup/restore verification step",
+      "id": "workflow_step:.github/workflows/nightly-tests.yml:django:migrate:semantic:django:migrate:occurrence:5",
+      "locator": "semantic:django:migrate:occurrence:5",
       "path": ".github/workflows/nightly-tests.yml",
       "status": "active_public",
       "symbol": "django:migrate",

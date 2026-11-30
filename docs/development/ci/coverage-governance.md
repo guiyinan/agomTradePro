@@ -14,7 +14,17 @@ from test step outcomes: a coverage report alone never establishes a passing sui
 See [gate evidence boundaries](../../governance/ARCHITECTURE_GUARDRAILS.md#evidence-levels-and-rc-composition)
 for what CI, rehearsal and production acceptance each prove.
 
-Python coverage is collected once and then projected into independent reports:
+Full Nightly runs the registered SQLite contracts, the unit suite and the native
+PostgreSQL tests in separate jobs. The main job checks their outcomes and restores
+the unit coverage file before running the remaining suites. It combines the main
+and PostgreSQL branch measurements from the same run ID and commit SHA, records
+both input hashes and applies the existing thresholds.
+
+The PostgreSQL job runs the fee confirmation, owner matching and owner cancellation
+browser tests against a disposable database. Its JUnit report must contain all ten
+cases with zero skips, failures or errors.
+
+Python coverage is projected into independent reports:
 
 | Scope | Included source | Report |
 |---|---|---|

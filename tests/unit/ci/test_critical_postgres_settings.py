@@ -198,7 +198,7 @@ def test_nightly_component_step_keeps_full_suite_and_fixed_two_worker_contract()
     assert "--cov" in run
     assert "--cov-config=.coveragerc" in run
     assert "--cov-append" in run
-    assert "--cov-report=term-missing" in run
+    assert "--cov-report=" in run.split()
     assert "--junitxml=reports/quality/nightly-component.xml" in run
     assert "--no-migrations" not in run
     assert "--dist=loadfile" not in run
@@ -230,7 +230,7 @@ def test_nightly_api_migrations_keep_bounded_xdist_and_junit_contract() -> None:
     assert "--cov" in run
     assert "--cov-config=.coveragerc" in run
     assert "--cov-append" in run
-    assert "--cov-report=term-missing" in run
+    assert "--cov-report=" in run.split()
     assert "--junitxml=reports/quality/nightly-api-migrations.xml" in run
     assert "--no-migrations" not in run
     assert "--dist=loadfile" not in run
@@ -287,3 +287,30 @@ def test_data02_closure_step_uses_an_isolated_loopback_database_and_required_jun
         if candidate.get("name") == "Upload PostgreSQL backup and restore evidence"
     )
     assert "reports/quality/postgres/" in quality_upload["with"]["path"]
+
+
+def test_owner_live_server_files_execute_on_isolated_postgres_with_junit() -> None:
+    """Route the browser journeys to one isolated native job and require their receipts."""
+    jobs = yaml.load(WORKFLOW_PATH.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)["jobs"]
+    main = next(s for s in jobs["nightly"]["steps"] if s.get("id") == "integration")
+    steps = {s.get("name"): s for s in jobs["critical-postgres"]["steps"]}
+    browser = steps["Run owner order and fee browser journeys on PostgreSQL"]
+    assert browser["env"]["DJANGO_SETTINGS_MODULE"] == "core.settings.critical_postgres_test"
+    assert browser["env"]["AGOM_CRITICAL_TEST_DB_NAME"] == "test_simulated_owner_browser"
+    assert (
+        "python -m playwright install"
+        in steps["Install Python browser runtime for current-data contracts"]["run"]
+    )
+    assert list(steps).index("Install Python browser runtime for current-data contracts") < list(
+        steps
+    ).index("Run owner order and fee browser journeys on PostgreSQL")
+    for module in (
+        "test_fee_correction_confirmation_browser",
+        "test_owner_order_matching_browser",
+        "test_owner_order_operations_browser",
+    ):
+        path = f"tests/integration/simulated_trading/{module}.py"
+        assert "--ignore=" + path in main["run"]
+        assert path in browser["run"].split()
+    assert "reports/quality/postgres/owner-browser.xml" in browser["run"]
+    assert "('skipped', 'error', 'failure')" in browser["run"]
