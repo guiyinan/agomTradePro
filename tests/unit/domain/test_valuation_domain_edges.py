@@ -236,6 +236,26 @@ def test_data_center_fact_rejects_same_day_future_source_observation() -> None:
     assert payload is None
 
 
+def test_utc_source_string_preserves_supplied_price_band_and_requires_an_aware_clock() -> None:
+    today = date(2026, 7, 24)
+    fact = {
+        "valuation_fact_date": today,
+        "source_updated_at": "2026-07-24T08:00:00Z",
+        "extra": {"fair_value": 100, "entry_price_low": 91, "quality_flag": "ok"},
+    }
+    now = datetime(2026, 7, 24, 9, tzinfo=UTC)
+    payload = ValuationPayloadPolicy.build_fact_payload(fact, today=today, now=now)
+    assert payload is not None and payload["entry_price_low"] == 91
+    assert (
+        ValuationPayloadPolicy.build_fact_payload(fact, today=today, now=now.replace(tzinfo=None))
+        is None
+    )
+    assert (
+        ValuationPayloadPolicy.build_fact_payload({**fact, "extra": ["bad"]}, today=today, now=now)
+        is None
+    )
+
+
 @pytest.mark.parametrize(
     ("score", "multiplier"),
     [(80, "1.3"), (60, "1.15"), (40, "1.0"), (39, "0.9")],

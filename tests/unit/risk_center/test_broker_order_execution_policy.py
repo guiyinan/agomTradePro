@@ -64,6 +64,8 @@ def test_decimal_and_timezone_equivalence_are_canonical() -> None:
         activated_at=(NOW + timedelta(minutes=1)).astimezone(timezone(timedelta(hours=8))),
     )
     assert first.content_hash == second.content_hash
+    zero = _controls(min_cash_pct=Decimal("-0.00"))
+    assert zero.to_payload()["min_cash_pct"] == "0"
 
 
 @pytest.mark.parametrize(
@@ -74,6 +76,8 @@ def test_decimal_and_timezone_equivalence_are_canonical() -> None:
         {"force_stop_loss": 1},
         {"hard_exclusions": ("600000.SH", "000001.SZ")},
         {"hard_exclusions": ("600000.SH", "600000.SH")},
+        {"hard_exclusions": ["000001.SZ"]},
+        {"hard_exclusions": (" 000001.SZ",)},
     ],
 )
 def test_controls_fail_closed_on_noncanonical_or_unsafe_values(
@@ -87,6 +91,7 @@ def test_controls_fail_closed_on_noncanonical_or_unsafe_values(
     "changes",
     [
         {"account_id": True},
+        {"controls": {}},
         {"source_snapshot_hash": "A" * 64},
         {"recorded_at": datetime(2026, 8, 13, 8)},
         {"activated_at": NOW - timedelta(seconds=1)},
@@ -118,6 +123,18 @@ def test_successor_binds_exact_predecessor_account_and_advanced_clock() -> None:
         supersedes_policy_hash=previous.content_hash,
     )
     validate_broker_order_execution_policy_successor(previous, successor)
+    with pytest.raises(ValueError, match="changed account identity"):
+        validate_broker_order_execution_policy_successor(
+            previous, replace(successor, account_id=8, content_hash="")
+        )
+    with pytest.raises(ValueError, match="clock must advance"):
+        validate_broker_order_execution_policy_successor(
+            previous, replace(successor, recorded_at=previous.recorded_at, content_hash="")
+        )
+    with pytest.raises(TypeError, match="previous must be an exact policy"):
+        validate_broker_order_execution_policy_successor(previous.to_payload(), successor)
+    with pytest.raises(TypeError, match="successor must be an exact policy"):
+        validate_broker_order_execution_policy_successor(previous, successor.to_payload())
     with pytest.raises(ValueError, match="exact previous"):
         validate_broker_order_execution_policy_successor(
             previous,

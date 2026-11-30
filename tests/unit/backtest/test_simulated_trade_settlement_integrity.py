@@ -72,6 +72,26 @@ def _quote() -> StockTradeSettlementQuote:
     )
 
 
+@pytest.mark.parametrize(
+    ("field", "value", "error"),
+    [
+        ("quantity", True, "quantity must be a positive exact integer"),
+        ("stock_code", "600000 .SH", "stock_code must be a bounded canonical token"),
+        ("price", Decimal("NaN"), "price must be a finite positive Decimal"),
+        ("trade_date", datetime(2026, 10, 16), "trade_date must be an exact date"),
+    ],
+)
+def test_invalid_request_cannot_be_settled_by_a_valid_quote(
+    field: str, value: object, error: str
+) -> None:
+    with pytest.raises(StockTradeSettlementContractError, match=error):
+        validate_settlement_quote(
+            request=replace(_request(), **{field: value}),
+            quote=_quote(),
+            slippage_policy=SettlementSlippagePolicy.FEE_COMPONENT,
+        )
+
+
 def test_notional_must_describe_the_submitted_shares_and_price() -> None:
     """Self-consistent cash arithmetic cannot mask an undercharged notional."""
     forged = replace(_quote(), amount=Decimal("1.00"), cash_delta=Decimal("-7.02"))
