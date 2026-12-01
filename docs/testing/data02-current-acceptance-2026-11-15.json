@@ -13837,6 +13837,83 @@
         },
         "production_batch_acceptance_20261201": {
           "financial_s6_candidate_20261201": {
+            "arrival_and_production_readback_20261201T133118Z": {
+              "source_clock": "2026-12-01T13:31:18.383892+00:00",
+              "scope": 5568,
+              "scope_sha256": "a9751ffc659f1e140c3dbc42f0f0b69300760bf7929e41fce3aa83243e722c79",
+              "complete_dump_sha256": "f204304d5a3ec89e4dcaadc504f123fe9cf164604b7077d95978a85034dd20b6",
+              "archive_bytes": 287662522,
+              "archive_toc_entries": 8093,
+              "target_date_ingestion": {
+                "bars": 0,
+                "quotes": 0,
+                "valuation_codes": [
+                  "000001.SZ",
+                  "000002.SZ",
+                  "000006.SZ",
+                  "000007.SZ"
+                ],
+                "matching_valuation_audits": 4,
+                "valuation_fact_and_audit_body_hashes_present": 0,
+                "target_valuations_in_current_publication": 0
+              },
+              "production_current": {
+                "equity.financial.fact": {
+                  "as_of": null,
+                  "in_scope_assets": 0,
+                  "target_day_in_scope_assets": 0
+                },
+                "equity.price.bar": {
+                  "as_of": "2026-09-30",
+                  "in_scope_assets": 5560,
+                  "target_day_in_scope_assets": 0
+                },
+                "equity.quote.snapshot": {
+                  "as_of": "2026-09-30",
+                  "in_scope_assets": 5567,
+                  "target_day_in_scope_assets": 0
+                },
+                "equity.valuation.fact": {
+                  "as_of": "2026-09-30",
+                  "in_scope_assets": 5567,
+                  "target_day_in_scope_assets": 0
+                }
+              },
+              "production_financial": {
+                "previous_e1_exact_amount_unit_row_digest_and_availability_matches": 10,
+                "native_assets": 1,
+                "scope_imports": 0,
+                "scope_pointers": 0,
+                "ceilings": 0,
+                "workflow_rows": 0
+              },
+              "route_binding": {
+                "registered_endpoint_id": "provider-config-d024521c27d4cd1729236eb3becaf99d39809febc5c294c7eb27e21f8e82b64a",
+                "direct_8030_endpoint_id": "provider-config-be599f059351d54db6cba108bfe2188366066c12acfdd61da470930003b4c23e"
+              },
+              "evidence": [
+                {
+                  "path": ".tmp/data02-s6-financial-20261201/vps/source-with-audit.json",
+                  "sha256": "efe0cc34c188b27e9a7dff8628d8346aa4724a4c8c4c52ac067eeb7774a8f50b"
+                },
+                {
+                  "path": ".tmp/data02-s6-financial-20261201/vps/snapshot-verified.json",
+                  "sha256": "4fb568aeec8e012c47420ef246e65d10c3d55ca8ae71d7aa5c2e19757283ac5d"
+                },
+                {
+                  "path": ".tmp/data02-s6-financial-20261201/arrival-publication-reconciliation.json",
+                  "sha256": "fb4de51c85f81bf0f724d319e29bff4826fc57760f74b6aa7c1b33e89d77832a"
+                },
+                {
+                  "path": ".tmp/data02-s6-financial-20261201/arrival-publication-scope.json",
+                  "sha256": "5b7b3f0069a86dcd1f7f38e3d231a50a5515fbba0f06748c6fa80d2485bae2eb"
+                },
+                {
+                  "path": ".tmp/data02-production-integration-20261201/registered-versus-direct-identity.json",
+                  "sha256": "1fd46dd26f31cbe9891b35b7d9fae5206fd809d1988f048ff4ba6c586bbf1a64"
+                }
+              ]
+            },
             "candidate_sha": "b73d26ff90f461c484ce5348c3aae4926a04ef6f",
             "parent_sha": "76a15abe635404db317399c7d9d267f064240c80",
             "tree": "e106c6eb81d8cae191c2b4032ade0bbf6df205fa",
