@@ -15,6 +15,7 @@ from django.db import models
 
 from apps.data_center.domain.control_plane import PublicationFactReference
 from apps.data_center.domain.entities import QuoteChangePctEvidence
+from apps.data_center.domain.financial_source_evidence import FinancialFactDecisionEvidence
 from apps.data_center.domain.market_time import cn_market_date_start_utc
 
 from .financial_numeric_storage import decode_financial_numeric_row
@@ -312,6 +313,33 @@ def _claimable_raw_payload_scope(row: models.Model, scope: str) -> str:
     return scope if source_record_id.strip() and _is_sha256(raw_payload_hash) else ""
 
 
+def financial_v3_body_scope(
+    row: FinancialFactModel, decision: FinancialFactDecisionEvidence
+) -> str:
+    """Read the typed original's body scope after matching its persisted fact and witness."""
+    witness = decision.source_time_witness_v3
+    original = decision.artifact_reference
+    if (
+        witness is None
+        or row.numeric_schema != "native-decimal-v2"
+        or row.announced_at is not None
+        or row.available_at != witness.available_at
+        or row.asset_code != decision.native_asset_code
+        or row.period_end != decision.native_period_end
+        or row.metric_code != witness.financial_row.metric_code
+        or row.source_record_id != decision.native_row_id
+        or row.raw_payload_hash != original.body_sha256
+    ):
+        raise ValueError("v3 publication row does not match its original date-only source binding")
+    scope = original.evidence.body_scope.value
+    if not isinstance(row.extra, Mapping) or row.extra.get("raw_payload_scope", "") not in (
+        "",
+        scope,
+    ):
+        raise ValueError("v3 publication body scope conflicts with its retained original")
+    return scope
+
+
 def publication_fact_reference(
     row: models.Model,
     *,
@@ -397,6 +425,7 @@ __all__ = [
     "FinancialSourceEvidence",
     "StoredFactEvidence",
     "canonical_fact_content_hash",
+    "financial_v3_body_scope",
     "publication_fact_reference",
     "publication_fact_reference_for_dataset",
     "require_financial_source_evidence",

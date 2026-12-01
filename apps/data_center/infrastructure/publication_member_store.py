@@ -10,7 +10,12 @@ from django.db import models, transaction
 
 from apps.data_center.domain.control_plane import PublicationMember, PublicationState
 
-from .publication_fact_evidence import stored_fact_evidence
+from .financial_decision_evidence_codec import (
+    FinancialDecisionEvidenceCodecError,
+    decode_financial_decision_evidence,
+)
+from .models import FinancialFactModel
+from .publication_fact_evidence import financial_v3_body_scope, stored_fact_evidence
 from .publication_fact_identity import (
     build_publication_fact_identity,
     publication_fact_model_registry,
@@ -146,11 +151,22 @@ def _fact_hash_when_provenance_matches(
                 and any(member.source_published_at is not None for member in members)
             ),
         )
-    except (AttributeError, IndexError, TypeError, ValueError):
+        body_scope = evidence.raw_payload_scope
+        if (
+            isinstance(row, FinancialFactModel)
+            and row.numeric_schema == "native-decimal-v2"
+            and any(member.raw_payload_scope for member in members)
+        ):
+            decision = decode_financial_decision_evidence(row.decision_evidence)
+            if decision is not None and decision.source_time_witness_v3 is not None:
+                body_scope = financial_v3_body_scope(row, decision)
+    except (FinancialDecisionEvidenceCodecError, AttributeError, IndexError, TypeError, ValueError):
         return None
     for member in members:
         if member.fact_content_hash != evidence.fact_content_hash:
             continue
+        # An older member can still carry the empty scope originally stored with the row.
+        expected_scope = body_scope if member.raw_payload_scope else evidence.raw_payload_scope
         if (
             member.natural_key != identity.natural_key
             or member.source != identity.source
@@ -162,7 +178,7 @@ def _fact_hash_when_provenance_matches(
             or member.available_at != evidence.available_at
             or member.fetched_at != evidence.fetched_at
             or member.source_published_at != evidence.source_published_at
-            or member.raw_payload_scope != evidence.raw_payload_scope
+            or member.raw_payload_scope != expected_scope
         ):
             return None
     return evidence.fact_content_hash
