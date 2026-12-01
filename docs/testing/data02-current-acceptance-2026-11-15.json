@@ -13823,6 +13823,77 @@
           }
         },
         "production_batch_acceptance_20261201": {
+          "financial_s6_candidate_20261201": {
+            "candidate_sha": "b73d26ff90f461c484ce5348c3aae4926a04ef6f",
+            "parent_sha": "76a15abe635404db317399c7d9d267f064240c80",
+            "tree": "e106c6eb81d8cae191c2b4032ade0bbf6df205fa",
+            "development_changes": [
+              "090beb71ffdf3a4dcadda66f8c461be0f81b162c",
+              "6774a45f2ab68f3dca38fee93f2a8f1fb15f273e",
+              "0fda09f5e9a54a82fa63588a56d8012a2355f530"
+            ],
+            "local_tests": {
+              "passed": 154,
+              "postgresql_passed": 11,
+              "windows_symlink_skip_covered_on_linux": true
+            },
+            "ci": {
+              "passed": 10,
+              "quote_postgresql_tests": 57,
+              "publication_run": "https://github.com/guiyinan/agomTradePro/actions/runs/46625570704",
+              "publication_artifact_id": 15479730378,
+              "artifact_sha256": "41ee3d35b1f0b3649d24a753ea958c92c5c39f26ad69e8c07f15648538dc1bc2",
+              "junit_files": 12,
+              "passed_cases": 303,
+              "required_cases_present": 69
+            },
+            "target_trade_date": "2026-12-01",
+            "required_window_seconds": 52200,
+            "latest_runner_entry_beijing": "2026-12-02T03:50:25+08:00",
+            "publication_expires_beijing": "2026-12-02T18:20:25+08:00",
+            "authorized_isolated_attempts": 1,
+            "prior_physical_requests": {
+              "market": 585,
+              "financial": 11181
+            },
+            "superseding_cumulative_limits": {
+              "market": 825,
+              "financial": 33525
+            },
+            "market_reserve": 60,
+            "prior_qa_reconciliation": "The 2026-11-30 raw daily body matches seven quote fields and six daily-bar fields for 5,578 published securities. Three additional securities have full-day suspension evidence. All 5,578 quote members carry contract 1.0 without a change_pct field. The original body hash for the selected daily_basic valuations was absent in the checked QA RawPayload and RawAudit stores.",
+            "production_batch": "The last read-only inventory found 5,568 active production securities, 13 fewer than the previous QA universe. The 20 native source-definition versions cover only the existing E1 security and period and had all expired. Independent production scope reviews, an active ceiling and a financial current Publication are outstanding.",
+            "evidence": [
+              {
+                "path": ".tmp/data02-production-integration-20261201/release-ci/ci/verified.json",
+                "sha256": "7dba06642287591201e6b92f6d167167f236a874a3a54d4ba754dc8eb8c9c171"
+              },
+              {
+                "path": ".tmp/data02-s6-financial-20261201/publication-window/verified.json",
+                "sha256": "39d27aac4958ae1b7d1d7b73c369a45f4296c575cb5118c73d1d47c3b4722767"
+              },
+              {
+                "path": ".tmp/data02-production-integration-20261201/next-s6-owner-budget.json",
+                "sha256": "270fcbe78bec6027310349aa10ac97ccd7ec9888aee28182df84dfb3ff210228"
+              },
+              {
+                "path": ".tmp/data02-production-integration-20261201/retained-market-reconciliation.json",
+                "sha256": "7ac20768d581f8630c40489bf89797047d8712c5297119ee5b879d43e1efdba5"
+              },
+              {
+                "path": ".tmp/data02-production-integration-20261201/quote-metric-contract-20261201T110003Z.json",
+                "sha256": "17e07aa607dc82d4e568d79ddb4c43069915405fcd557799bff5d32ff5f23dad"
+              },
+              {
+                "path": ".tmp/data02-production-integration-20261201/published-valuation-envelope.json",
+                "sha256": "771911c2b7256cb16b122c5846759edb2a80e6ae51e3a1f9f463f1eb9e6d56bf"
+              },
+              {
+                "path": ".tmp/data02-production-integration-20261201/production-batch-source-scope-20261201T083255.json",
+                "sha256": "0597b1581708bf0fd73b4170464e08ffedd9288343e8d695da4aaa28cf6dd3bf"
+              }
+            ]
+          },
           "outcome": "blocked_before_production_batch",
           "production_revision": "27d25afaf85909aed26272b98c026a9e7fd4a81e",
           "production_readbacks_utc": [
