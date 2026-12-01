@@ -205,6 +205,7 @@ builder、validator、handoff 和部署入口共同核验 `capabilities={market_
 完整包限 256 MiB。只读盘点封存失败样本的 11020 份原文为 110738068 bytes（约 106 MiB），超过旧的 64 MiB 整包上限；
 新预算容纳原文及完整报告，不改变任何覆盖、身份或审计门槛，也不把该样本作为新验收证据。超出新资源预算仍明确阻断。
 范围源报告使用紧凑规范 JSON，独立 validator 与生产 import 对该全集报告沿用 64 MiB 单文件限制；其他 JSON 元数据仍限 16 MiB。
+生产财务导入器按本机 release policy 分别限制单文件和财务证据累计大小，逐份校验密文。导入要求 manifest 包含全部 10 项报告引用（含 `financial_scope_authorization`）。财务范围回执为 `partial` 时，导入在写入台账前以 `FINANCIAL_SCOPE_IMPORT_CAPABILITY_DISABLED` 结束。
 
 已成功且产物完整的 provider 阶段不会在续跑时重复调用。未成功的 provider 阶段没有可复用的成功证据，显式 `--resume` 会在保留失败产物后重新执行该阶段并再次消耗受控配额；必须先确认原失败根因已修复且剩余配额可用。执行器不会自动循环续跑。
 

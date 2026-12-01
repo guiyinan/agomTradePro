@@ -42,6 +42,7 @@ _REQUIRED_REPORT_KINDS = frozenset(
         "financial_scope_capacity",
         "stage_environment_preflight",
         "isolated_database_migrations",
+        "financial_scope_authorization",
         "candidate_regression_evidence",
     }
 )
