@@ -13821,6 +13821,156 @@
               }
             }
           }
+        },
+        "production_batch_acceptance_20261201": {
+          "outcome": "blocked_before_production_batch",
+          "production_revision": "27d25afaf85909aed26272b98c026a9e7fd4a81e",
+          "production_readbacks_utc": [
+            "2026-12-01T00:48:34.230633+00:00",
+            "2026-12-01T02:11:53.278569+00:00"
+          ],
+          "data02_status": "awaiting_production",
+          "native_facts": {
+            "assets": 1,
+            "asset_code": "000858.SZ",
+            "period_end": "2026-09-30",
+            "exact_values": 10,
+            "with_v3_witness": 10,
+            "runs": 1
+          },
+          "current_universe": 5568,
+          "current_members_by_dataset": {
+            "equity.financial.fact": 0,
+            "equity.price.bar": 5560,
+            "equity.quote.snapshot": 5567,
+            "equity.valuation.fact": 5567
+          },
+          "current_market_pointer_as_of_date": [
+            "2026-09-30"
+          ],
+          "qualification": {
+            "production_scopes": 0,
+            "production_imports": 0,
+            "production_ceilings": 0,
+            "financial_workflow_rows": 0,
+            "periodic_financial_refresh_enabled": false
+          },
+          "frozen_s6": {
+            "candidate": "76a15abe635404db317399c7d9d267f064240c80",
+            "attempt": "36864c0b7e8e4411b0311efe4bd817ea",
+            "target": "2026-11-30",
+            "universe": 5581,
+            "captured_assets": 5575,
+            "gaps_in_production_universe": [
+              "000813.SZ",
+              "000815.SZ",
+              "603819.SH",
+              "603822.SH",
+              "603823.SH",
+              "603825.SH"
+            ],
+            "frozen_assets_outside_current_production": 13,
+            "financial_refresh": false,
+            "error_code": "EGRESS_DNS_TIMEOUT",
+            "failed_physical_attempts": 23,
+            "requests_with_two_timeouts_by_dataset": {
+              "equity.financial.source-time": 2,
+              "equity.financial.fact": 4
+            },
+            "same_qa_dns_only_ms": [
+              71.1,
+              14.5,
+              8.5
+            ]
+          },
+          "development_fix": {
+            "commit": "090beb71ffdf3a4dcadda66f8c461be0f81b162c",
+            "required_manifest_references": 10,
+            "file_bytes": 67108864,
+            "total_bytes": 268435456,
+            "sealed_financial_raw_files": 11150,
+            "sealed_ciphertext_bytes": 113812148,
+            "before": "FINANCIAL_SCOPE_IMPORT_BUNDLE_TOO_LARGE",
+            "after": "FINANCIAL_SCOPE_IMPORT_CAPABILITY_DISABLED",
+            "scope": "Offline read-only replay of the sealed bytes; the positive ledger and atomic publication cases use isolated PostgreSQL fixtures."
+          },
+          "isolated_validation": {
+            "import_and_receipt_passed": 34,
+            "windows_symlink_case_skipped": 1,
+            "postgres_publication_cases_passed": 15
+          },
+          "request_headroom": {
+            "isolated_financial_remaining": 11163,
+            "same_5581_asset_new_run_minimum_including_slice": 11164,
+            "market_remaining_after_reserve": 1,
+            "production_ceiling_records": 0
+          },
+          "remaining": "Bind the formal batch writer to native Main and Balance, source-time witness and exact source numeric readback. Obtain a full financial-enabled receipt on the exact release/production universe, independent production reviews and a batch-specific ceiling. Stage 10/100/full releases and reconcile the four current Publications, coverage, history, freshness, required metrics and governed tolerances.",
+          "provider_http_requests": 0,
+          "production_writes": 0,
+          "e1_repeated": false,
+          "evidence": [
+            {
+              "path": ".tmp/data02-batch-acceptance-20261201/production-readback.json",
+              "sha256": "1e3f6611d15b782b87be36a6564085e39b375a8072e69f1915b74c092e83057a"
+            },
+            {
+              "path": ".tmp/data02-batch-acceptance-20261201/production-native-scope.json",
+              "sha256": "39ccc3c5c47330c86ed11afd41acd2d7284e5cfa29c486b7bf75e9b2824ce490"
+            },
+            {
+              "path": ".tmp/data02-batch-acceptance-20261201/qa-egress-attribution.json",
+              "sha256": "3a78923c310f64d985bae5eeb9e745ec4de6596f64341739e4f6fe5f8386189c"
+            },
+            {
+              "path": ".tmp/data02-batch-acceptance-20261201/sealed-original.json",
+              "sha256": "345f4be64a6fee7673da72133ec001eaca1c8bb4843c0427b055459a390a1112"
+            },
+            {
+              "path": ".tmp/data02-batch-acceptance-20261201/sealed-corrected.json",
+              "sha256": "ae904d4444a2949d8d1dff12d93ef03b6f5a68f2ce1133fb4fc9e9196aadea60"
+            },
+            {
+              "path": ".tmp/data02-batch-acceptance-20261201/sealed-dns.json",
+              "sha256": "bb96f57c68457a881da224e78054f39a57d704771db529f4dc722712811c5f33"
+            },
+            {
+              "path": ".tmp/data02-batch-acceptance-20261201/targeted-red.log",
+              "sha256": "32102eb5fd7fcb84706bb8674e88967a54c873efe8268206dd2373b5757ea9a4"
+            },
+            {
+              "path": ".tmp/data02-batch-acceptance-20261201/import-green.log",
+              "sha256": "6cc0ec1aa3254715f0b3262f90232804dc4fa7bea590e788b5d823d66bd2d227"
+            },
+            {
+              "path": ".tmp/data02-batch-acceptance-20261201/mypy.log",
+              "sha256": "5ba4fad13a81b04a0a55439e46f84ebb25f1dcefaf8a0f67d0e71ba1266e2e69"
+            },
+            {
+              "path": ".tmp/data02-batch-acceptance-20261201/debt.log",
+              "sha256": "def6c561b37227470bcda90c8450d9837ca85dd34af34d05e7d6af2afdf85ab1"
+            },
+            {
+              "path": ".tmp/data02-batch-acceptance-20261201/projection.log",
+              "sha256": "86671ea1e6906343a6dc7f795ed318414a21a1deab91be0c8232973f3743737f"
+            },
+            {
+              "path": ".tmp/data02-batch-acceptance-20261201/postgres-results.json",
+              "sha256": "54d0f44441f2c7e316b1a67640f45f4f00f440b02cd8b30e9fcf2d5259d0e6a5"
+            },
+            {
+              "path": ".tmp/data02-batch-acceptance-20261201/publication-postgres-results.json",
+              "sha256": "fe87db82c93f67f98263675c6a9fd653e6cef02511be8b1e626229167107bf3e"
+            },
+            {
+              "path": ".tmp/data02-batch-acceptance-20261201/local-pg-lie19d6q/junit.xml",
+              "sha256": "964f0f661e34e58a6465124263a4e5e1cb4c1b24450463907fd49e0359a19598"
+            },
+            {
+              "path": ".tmp/data02-batch-acceptance-20261201/local-pg-n787y30g/junit.xml",
+              "sha256": "303dbfc1b6582cdfaa89b9022f6c735605dcb35744dd72ad3ba0e96c4fb0beda"
+            }
+          ]
         }
       }
     }
