@@ -9322,6 +9322,11 @@
           "test_function": "test_v3_readback_pit_selector_and_publication_guard_are_explicit"
         },
         {
+          "case": "v3_financial_publication_body_scope_matches_original_and_frozen_member",
+          "test_file": "tests/unit/data_center/test_financial_v3_e1_verifier.py",
+          "test_function": "test_repository_v3_read_and_publication_keep_announcement_date_absent"
+        },
+        {
           "case": "v3_join_existing_outer_without_savepoint",
           "test_file": "tests/component/data_center/test_financial_v3_current_uow_postgres.py",
           "test_function": "test_v3_current_uow_joins_existing_outer_without_savepoint"

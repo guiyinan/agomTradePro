@@ -36,8 +36,11 @@ from apps.data_center.domain.provider_response import (
     ProviderResponseTransport,
 )
 from apps.data_center.infrastructure.egress_target import (
-    PreparedPublicTarget,
-    prepare_public_target,
+    DEFAULT_DNS_TIMEOUT_SECONDS,
+    MAX_DNS_TIMEOUT_SECONDS,
+)
+from apps.data_center.infrastructure.egress_target import (
+    prepare_public_target as _validate_public_target,
 )
 from apps.data_center.infrastructure.financial_response_capture import (
     CapturedFinancialResponse,
@@ -570,7 +573,18 @@ class EgressHttpTransport:
                 None,
             )
         try:
-            target = _validate_public_target(context.target_url)
+            connect_timeout = self._timeout[0]
+            if (
+                financial_request_scope is not None
+                and attempt == 2
+                and connect_timeout > DEFAULT_DNS_TIMEOUT_SECONDS
+            ):
+                target = _validate_public_target(
+                    context.target_url,
+                    dns_timeout_seconds=min(connect_timeout, MAX_DNS_TIMEOUT_SECONDS),
+                )
+            else:
+                target = _validate_public_target(context.target_url)
         except EgressRoutingError as exc:
             retryable = exc.code in {
                 "EGRESS_DNS_TIMEOUT",
@@ -1054,11 +1068,6 @@ def _proxy_url(endpoint: EgressEndpoint) -> str:
     if endpoint.username or endpoint.password:
         auth = f"{quote(endpoint.username, safe='')}:{quote(endpoint.password, safe='')}@"
     return f"{endpoint.protocol}://{auth}{host}:{endpoint.port}"
-
-
-def _validate_public_target(url: str) -> PreparedPublicTarget:
-    """Resolve and pin the public origin while preserving its HTTP/TLS identity."""
-    return prepare_public_target(url)
 
 
 __all__ = ["EgressHttpTransport", "MODEL_MARKET_DATASET_KEY"]

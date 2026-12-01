@@ -28,8 +28,9 @@ from requests.models import PreparedRequest
 from apps.data_center.domain.egress_routing import EgressRoutingError
 
 _DNS_WORKERS = 4
+DEFAULT_DNS_TIMEOUT_SECONDS = 1.0
+MAX_DNS_TIMEOUT_SECONDS = 5.0
 _MIN_DNS_TIMEOUT_SECONDS = 0.01
-_MAX_DNS_TIMEOUT_SECONDS = 5.0
 _MAX_TARGET_URL_LENGTH = 2048
 _DNS_EXECUTOR = ThreadPoolExecutor(max_workers=_DNS_WORKERS, thread_name_prefix="egress-dns")
 _DNS_SLOTS = threading.BoundedSemaphore(_DNS_WORKERS)
@@ -144,7 +145,9 @@ class PreparedPublicTarget:
     resolved_ip: str
 
 
-def resolve_public_target(url: str, *, dns_timeout_seconds: float = 1.0) -> ResolvedPublicTarget:
+def resolve_public_target(
+    url: str, *, dns_timeout_seconds: float = DEFAULT_DNS_TIMEOUT_SECONDS
+) -> ResolvedPublicTarget:
     """Resolve a public target once and return one validated address."""
 
     parsed, hostname, port, host_header = _parse_target_url(url)
@@ -167,7 +170,9 @@ def resolve_public_target(url: str, *, dns_timeout_seconds: float = 1.0) -> Reso
     )
 
 
-def prepare_public_target(url: str, *, dns_timeout_seconds: float = 1.0) -> PreparedPublicTarget:
+def prepare_public_target(
+    url: str, *, dns_timeout_seconds: float = DEFAULT_DNS_TIMEOUT_SECONDS
+) -> PreparedPublicTarget:
     """Prepare one address-pinned target and its session-scoped adapter."""
 
     resolved = resolve_public_target(url, dns_timeout_seconds=dns_timeout_seconds)
@@ -194,7 +199,7 @@ def _validated_dns_timeout(value: float) -> float:
         isinstance(value, bool)
         or not isinstance(value, (int, float))
         or not math.isfinite(value)
-        or not _MIN_DNS_TIMEOUT_SECONDS <= value <= _MAX_DNS_TIMEOUT_SECONDS
+        or not _MIN_DNS_TIMEOUT_SECONDS <= value <= MAX_DNS_TIMEOUT_SECONDS
     ):
         raise PublicTargetError(
             "DNS timeout is outside the supported range",
@@ -357,6 +362,8 @@ def _rewrite_url(parsed: SplitResult, resolved_ip: str, port: int) -> str:
 
 
 __all__ = [
+    "DEFAULT_DNS_TIMEOUT_SECONDS",
+    "MAX_DNS_TIMEOUT_SECONDS",
     "PinnedAddressAdapter",
     "PreparedPublicTarget",
     "PublicTargetError",

@@ -45,6 +45,9 @@ _FINANCIAL_PROVIDER_IDENTITY: dict[str, object] = {
 _FROZEN_PROVIDER_IDENTITIES = (_FINANCIAL_PROVIDER_IDENTITY,)
 _PROVIDER_DIGEST = canonical_sha256([_FINANCIAL_PROVIDER_IDENTITY])
 _NOW = datetime(2026, 11, 10, 12, 0, tzinfo=UTC)
+_RELEASE_POLICY_PATH = (
+    Path(__file__).resolve().parents[3] / "governance/release_rehearsal_policy.json"
+)
 
 
 def _payloads(
@@ -102,16 +105,8 @@ def _payloads(
         ]
         + [
             {"kind": kind, "path": f"{kind}/report.json", "sha256": "3" * 64}
-            for kind in (
-                "real_response_unit_replay",
-                "full_universe_capacity",
-                "production_policy_parity",
-                "isolated_write_rehearsal",
-                "akshare_financial_slice",
-                "stage_environment_preflight",
-                "isolated_database_migrations",
-                "candidate_regression_evidence",
-            )
+            for kind in json.loads(_RELEASE_POLICY_PATH.read_bytes())["required_reports"]
+            if kind != "financial_scope_capacity"
         ],
     }
     manifest_raw = (json.dumps(manifest, sort_keys=True, indent=2) + "\n").encode("utf-8")
@@ -307,6 +302,19 @@ def test_release_capability_manifest_is_checked_before_financial_import(
             _prepare(payloads)
 
 
+def test_import_rejects_manifest_without_scope_authorization(tmp_path: Path) -> None:
+    payloads = _payloads(tmp_path)
+    reports = cast(list[dict[str, object]], payloads[0]["reports"])
+    assert any(report["kind"] == "financial_scope_authorization" for report in reports)
+    payloads[0]["reports"] = [
+        report for report in reports if report["kind"] != "financial_scope_authorization"
+    ]
+    with pytest.raises(
+        FinancialScopeCapacityImportError, match="FINANCIAL_SCOPE_IMPORT_MANIFEST_INVALID"
+    ):
+        _prepare(payloads)
+
+
 def test_import_record_binds_every_hash_review_event_and_exact_production_ceiling(
     tmp_path: Path,
 ) -> None:
@@ -352,6 +360,47 @@ def test_bundle_reader_revalidates_exact_manifest_receipt_source_and_artifact_gr
     assert snapshot.release_manifest_sha256 == payloads[3]
     assert snapshot.capacity_receipt["receipt_sha256"] == payloads[1]["receipt_sha256"]
     assert len(snapshot.artifacts) == 2
+
+
+@pytest.mark.parametrize(
+    ("file_delta", "total_delta", "expected_error"),
+    [
+        (0, 0, None),
+        (-1, 0, "FINANCIAL_SCOPE_IMPORT_FILE_TOO_LARGE"),
+        (0, -1, "FINANCIAL_SCOPE_IMPORT_BUNDLE_TOO_LARGE"),
+    ],
+)
+def test_bundle_uses_separate_governed_file_and_total_limits(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    file_delta: int,
+    total_delta: int,
+    expected_error: str | None,
+) -> None:
+    bundle = tmp_path / "bundle"
+    payloads = _payloads(bundle)
+    _write_release_manifest(bundle, payloads)
+    sizes = [path.stat().st_size for path in bundle.rglob("*") if path.is_file()]
+    policy = tmp_path / "governance/release_rehearsal_policy.json"
+    policy.parent.mkdir()
+    policy.write_text(
+        json.dumps(
+            {
+                "evidence_bundle": {
+                    "maximum_file_bytes": max(sizes) + file_delta,
+                    "maximum_total_bytes": sum(sizes) + total_delta,
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(import_runtime.settings, "BASE_DIR", tmp_path)
+    if expected_error:
+        with pytest.raises(import_runtime.FinancialScopeCapacityImportRuntimeError) as caught:
+            import_runtime._read_bundle_snapshot(bundle)
+        assert caught.value.code == expected_error
+    else:
+        assert import_runtime._read_bundle_snapshot(bundle).artifacts == payloads[5]
 
 
 def test_bundle_reader_rejects_tampered_ciphertext(tmp_path: Path) -> None:
@@ -410,7 +459,7 @@ def test_bundle_reader_detects_same_size_file_change_during_open(
         import_runtime._read_checked_file(
             tmp_path,
             f"financial_scope_capacity/{payloads[5][0].path}",
-            import_runtime._MAX_BUNDLE_BYTES,
+            artifact.stat().st_size,
         )
 
     assert caught.value.code == "FINANCIAL_SCOPE_IMPORT_FILE_CHANGED"

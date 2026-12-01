@@ -40,6 +40,7 @@ from apps.data_center.application.financial_numeric_qualification import (
 from apps.data_center.application.financial_v3_e1_verification import (
     FinancialV3FactVerificationRequest,
 )
+from apps.data_center.application.publication_utils import publication_member_from_reference
 from apps.data_center.domain.control_plane import SyncRun, SyncRunStatus
 from apps.data_center.domain.entities import FinancialFact, RawAudit
 from apps.data_center.domain.financial_next_session_witness import (
@@ -79,6 +80,7 @@ from apps.data_center.infrastructure.financial_source_time_matchers import (
 )
 from apps.data_center.infrastructure.models import FinancialFactModel, RawAuditModel, SyncRunModel
 from apps.data_center.infrastructure.provider_state_repositories import RawAuditRepository
+from apps.data_center.infrastructure.publication_member_store import publication_fact_content_hashes
 from tests.support.native_postgres_database import assert_native_postgres_test_database
 from tests.unit.data_center.test_financial_next_session_witness import _witness
 
@@ -350,6 +352,23 @@ def test_v3_readback_pit_selector_and_publication_guard_are_explicit() -> None:
                 (fact,),
                 verification_request=publication_request,
             )
+        (reference,) = writer.list_current_publication_candidates(
+            (fact.asset_code,), verification_request=publication_request
+        )
+        assert reference.source_published_at is None
+        assert (
+            reference.raw_payload_scope
+            == witness.financial_row.artifact_reference.evidence.body_scope.value
+        )
+        member = publication_member_from_reference(
+            reference,
+            member_id=str(uuid4()),
+            publication_id=str(uuid4()),
+            dataset_key="equity.financial.fact",
+        )
+        assert publication_fact_content_hashes((member,), lock_rows=True) == {
+            (member.fact_table, member.fact_pk): reference.fact_content_hash
+        }
 
 
 def test_verified_v3_ann_null_replacement_appends_a_new_fact_revision() -> None:

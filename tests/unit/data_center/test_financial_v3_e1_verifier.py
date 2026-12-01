@@ -808,23 +808,30 @@ def test_v3_write_without_composite_verifier_blocks_before_database_access() -> 
         bulk_upsert_financial_facts([fact])
 
 
-def test_repository_v3_read_and_publication_keep_announcement_date_absent() -> None:
-    """The guarded candidate returns available_at while preserving date-only NOTICE."""
+@pytest.mark.parametrize(
+    "endpoint", [AKSHARE_MAIN_FINANCIAL_DATA_ENDPOINT, AKSHARE_BALANCE_FINANCIAL_DATA_ENDPOINT]
+)
+def test_repository_v3_read_and_publication_keep_announcement_date_absent(endpoint: str) -> None:
+    """The candidate and its frozen member retain the verified scope and date-only NOTICE."""
 
     from apps.data_center.application.financial_v3_e1_verification import (
         FinancialV3FactVerificationRequest,
     )
+    from apps.data_center.application.publication_utils import publication_member_from_reference
     from apps.data_center.infrastructure.financial_fact_repository import (
         FinancialFactRepository,
         _financial_publication_reference,
     )
     from apps.data_center.infrastructure.financial_fact_write_guard import _model_from_fact
+    from apps.data_center.infrastructure.publication_member_store import (
+        _fact_hash_when_provenance_matches,
+    )
 
     fact, _witness_value, body, main_contract, balance_contract, request_params = _fact_and_witness(
-        endpoint=AKSHARE_MAIN_FINANCIAL_DATA_ENDPOINT
+        endpoint=endpoint
     )
     verifier, _gate, _numeric = _verifier(
-        endpoint=AKSHARE_MAIN_FINANCIAL_DATA_ENDPOINT,
+        endpoint=endpoint,
         body=body,
         main_contract=main_contract,
         balance_contract=balance_contract,
@@ -853,3 +860,28 @@ def test_repository_v3_read_and_publication_keep_announcement_date_absent() -> N
     )
     assert publication.source_published_at is None
     assert publication.available_at == fact.available_at
+    assert not row.extra.get("raw_payload_scope")
+    assert publication.raw_payload_scope == "batch_response_body"
+    member = publication_member_from_reference(
+        publication,
+        member_id="native-member",
+        publication_id="native-publication",
+        dataset_key="equity.financial.fact",
+    )
+    assert _fact_hash_when_provenance_matches((member,), row) == publication.fact_content_hash
+    assert (
+        _fact_hash_when_provenance_matches(
+            (replace(member, raw_payload_scope="record_response_body"),), row
+        )
+        is None
+    )
+    previous = replace(member, raw_payload_scope="")
+    assert (
+        _fact_hash_when_provenance_matches((previous, member), row) == publication.fact_content_hash
+    )
+    row.extra = {"raw_payload_scope": "record_response_body"}
+    with pytest.raises(FinancialFactProvenanceConflictError, match="conflicts"):
+        _financial_publication_reference(
+            row, v3_evidence_verifier=verifier, v3_verification_request=current_publication
+        )
+    assert _fact_hash_when_provenance_matches((member,), row) is None

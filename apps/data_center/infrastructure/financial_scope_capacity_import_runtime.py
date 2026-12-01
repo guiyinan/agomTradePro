@@ -56,7 +56,6 @@ from apps.data_center.infrastructure.models import (
 )
 from shared.release_rehearsal_file_io import RehearsalFileReadError, read_regular_file
 
-_MAX_BUNDLE_BYTES = 64 * 1024 * 1024
 _MAX_JSON_BYTES = 16 * 1024 * 1024
 _ARTIFACT_RELATIVE_PATH = re.compile(
     r"^agom-s6-financial-scope-[0-9a-f]{32}/v1/[0-9a-f-]{8}-[0-9a-f-]{4}-"
@@ -216,11 +215,28 @@ def _require_production_database() -> None:
         raise FinancialScopeCapacityImportRuntimeError("FINANCIAL_SCOPE_IMPORT_ENVIRONMENT_INVALID")
 
 
+def _bundle_byte_limits() -> tuple[int, int]:
+    """Read the per-file and cumulative budgets from the installed release policy."""
+    policy = _parse_json_object(
+        _read_checked_file(
+            Path(settings.BASE_DIR), "governance/release_rehearsal_policy.json", _MAX_JSON_BYTES
+        )
+    ).get("evidence_bundle")
+    if isinstance(policy, dict):
+        file_limit = policy.get("maximum_file_bytes")
+        total_limit = policy.get("maximum_total_bytes")
+        if type(file_limit) is int and type(total_limit) is int and 0 < file_limit <= total_limit:
+            return file_limit, total_limit
+    raise FinancialScopeCapacityImportRuntimeError("FINANCIAL_SCOPE_IMPORT_BUNDLE_POLICY_INVALID")
+
+
 def _read_bundle_snapshot(bundle_dir: Path) -> _BundleSnapshot:
     root = _checked_bundle_root(bundle_dir)
-    manifest_raw = _read_checked_file(root, _MANIFEST_PATH, _MAX_JSON_BYTES)
+    file_limit, total_limit = _bundle_byte_limits()
+    metadata_limit = min(_MAX_JSON_BYTES, file_limit)
+    manifest_raw = _read_checked_file(root, _MANIFEST_PATH, metadata_limit)
     manifest = _parse_json_object(manifest_raw)
-    receipt_raw = _read_checked_file(root, _REPORT_PATH, _MAX_JSON_BYTES)
+    receipt_raw = _read_checked_file(root, _REPORT_PATH, metadata_limit)
     receipt = _parse_json_object(receipt_raw)
     if _manifest_capacity_digest(manifest) != _sha256(receipt_raw):
         raise FinancialScopeCapacityImportRuntimeError(
@@ -233,7 +249,7 @@ def _read_bundle_snapshot(bundle_dir: Path) -> _BundleSnapshot:
     ):
         raise FinancialScopeCapacityImportRuntimeError("FINANCIAL_SCOPE_IMPORT_SOURCE_INVALID")
     source_path = "financial_scope_capacity/financial-scope-discovery.json"
-    source_raw = _read_checked_file(root, source_path, 64 * 1024 * 1024)
+    source_raw = _read_checked_file(root, source_path, file_limit)
     if source_ref.get("sha256") != _sha256(source_raw):
         raise FinancialScopeCapacityImportRuntimeError(
             "FINANCIAL_SCOPE_IMPORT_SOURCE_DIGEST_INVALID"
@@ -250,6 +266,8 @@ def _read_bundle_snapshot(bundle_dir: Path) -> _BundleSnapshot:
     artifact_digests: list[FinancialScopeCapacityArtifactDigest] = []
     expected_paths: set[str] = set()
     total_bytes = len(manifest_raw) + len(receipt_raw) + len(source_raw)
+    if total_bytes > total_limit:
+        raise FinancialScopeCapacityImportRuntimeError("FINANCIAL_SCOPE_IMPORT_BUNDLE_TOO_LARGE")
     for raw_artifact in raw_artifacts:
         if not isinstance(raw_artifact, Mapping):
             raise FinancialScopeCapacityImportRuntimeError(
@@ -261,9 +279,9 @@ def _read_bundle_snapshot(bundle_dir: Path) -> _BundleSnapshot:
         ):
             raise FinancialScopeCapacityImportRuntimeError("FINANCIAL_SCOPE_IMPORT_PATH_INVALID")
         bundle_relative = f"financial_scope_capacity/{relative}"
-        ciphertext = _read_checked_file(root, bundle_relative, _MAX_BUNDLE_BYTES)
+        ciphertext = _read_checked_file(root, bundle_relative, file_limit)
         total_bytes += len(ciphertext)
-        if total_bytes > _MAX_BUNDLE_BYTES:
+        if total_bytes > total_limit:
             raise FinancialScopeCapacityImportRuntimeError(
                 "FINANCIAL_SCOPE_IMPORT_BUNDLE_TOO_LARGE"
             )

@@ -5,16 +5,22 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
 from decimal import Decimal
-from types import SimpleNamespace
+from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
 
-from apps.data_center.domain.egress_routing import EgressRequestContext
+from apps.data_center.application import egress_service
+from apps.data_center.domain.egress_routing import (
+    EgressRequestContext,
+    EgressRouteRule,
+    EgressStrategy,
+)
 from apps.data_center.domain.financial_response_evidence import (
     FinancialRequestScope,
     FinancialResponseScope,
 )
+from apps.data_center.infrastructure import egress_target
 from apps.data_center.infrastructure import egress_transport as transport_module
 
 
@@ -120,14 +126,8 @@ def _install_transport_doubles(monkeypatch, response: _Response) -> tuple[_Sessi
 
     session = _Session(response)
     releases: list[str] = []
-    target = SimpleNamespace(
-        scheme="https",
-        host_header="data.example.com",
-        adapter=object(),
-        url="https://data.example.com/financial",
-    )
     monkeypatch.setattr(transport_module.requests, "Session", lambda: session)
-    monkeypatch.setattr(transport_module, "_validate_public_target", lambda _url: target)
+    monkeypatch.setattr(egress_target, "_resolve_hostname", lambda *_args: ("93.184.216.34",))
     monkeypatch.setattr(transport_module._shared_state, "circuit_open", lambda _key: False)
     monkeypatch.setattr(transport_module._shared_state, "acquire", lambda *_args, **_kwargs: True)
     monkeypatch.setattr(
@@ -157,6 +157,87 @@ def _capture(
         request_scope=request_scope,
         response_scope=response_scope,
     )
+
+
+@pytest.mark.parametrize(
+    ("connect_timeout", "lookup_seconds", "max_attempts", "expected_windows", "succeeds"),
+    [
+        (8.0, 1.5, 2, [1.0, 5.0], True),
+        (2.0, 2.5, 2, [1.0, 2.0], False),
+        (0.5, 1.5, 2, [1.0, 1.0], False),
+        (8.0, 6.0, 2, [1.0, 5.0], False),
+        (8.0, 1.5, 1, [1.0], False),
+    ],
+)
+def test_financial_dns_wait_stays_within_admitted_attempts(
+    monkeypatch, connect_timeout, lookup_seconds, max_attempts, expected_windows, succeeds
+) -> None:
+    """Exercise the financial retry loop with a deterministic delayed public DNS answer."""
+
+    context = _context()
+    request_scope, response_scope = _scopes()
+    body = b'{"value":1}'
+    session, releases = _install_transport_doubles(monkeypatch, _Response(body))
+    windows: list[float] = []
+
+    def resolve(hostname: str, port: int, timeout: float) -> tuple[str, ...]:
+        assert (hostname, port) == ("data.example.com", 443)
+        windows.append(timeout)
+        if lookup_seconds > timeout:
+            raise egress_target.PublicTargetError("slow lookup", code="EGRESS_DNS_TIMEOUT")
+        return ("93.184.216.34",)
+
+    monkeypatch.setattr(egress_target, "_resolve_hostname", resolve)
+    rules = Mock()
+    rules.list.return_value = (
+        EgressRouteRule(
+            rule_id=7,
+            provider_id=3,
+            dataset_key=context.dataset_key,
+            domain_pattern="data.example.com",
+            deployment_region=context.deployment_region,
+            strategy=EgressStrategy.DIRECT,
+            fixed_egress_id=None,
+            priority=10,
+        ),
+    )
+    monkeypatch.setattr(egress_service, "_rule_repository", rules)
+    monkeypatch.setattr(egress_service, "_audit_writer", Mock())
+    monkeypatch.setattr(
+        egress_service,
+        "_transport",
+        transport_module.EgressHttpTransport(connect_timeout=connect_timeout),
+    )
+    budget = egress_service.FinancialResponseAttemptBudget(max_attempts)
+
+    def capture():
+        return egress_service.execute_financial_response_request(
+            context,
+            request_id=uuid4(),
+            method="GET",
+            params=None,
+            json_body=None,
+            headers=None,
+            request_scope=request_scope,
+            response_scope=response_scope,
+            max_attempts=max_attempts,
+            attempt_budget=budget,
+        )
+
+    if succeeds:
+        captured = capture()
+        assert captured.physical_request_attempts == 2 and captured.raw_body == body
+        assert len(session.calls) == len(releases) == 1
+        assert session.calls[0][0] == "https://93.184.216.34/financial"
+        assert session.calls[0][1]["headers"]["Host"] == "data.example.com"
+    else:
+        with pytest.raises(egress_service.FinancialResponseRequestFailed) as error:
+            capture()
+        assert error.value.code == "EGRESS_DNS_TIMEOUT"
+        assert error.value.observed_attempts == max_attempts
+        assert not session.calls and not releases
+    assert windows == expected_windows
+    assert budget.reserve() is False
 
 
 def test_financial_response_captures_exact_body_once_and_keeps_scope_declared(
