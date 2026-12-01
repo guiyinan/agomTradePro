@@ -13951,6 +13951,77 @@
               "financial": 33525
             },
             "market_reserve": 60,
+            "recovery_and_supplier_diagnostic_20261201T153758Z": {
+              "archive_sha256": "f204304d5a3ec89e4dcaadc504f123fe9cf164604b7077d95978a85034dd20b6",
+              "financial_table_restore": {
+                "legacy_rows": 487624,
+                "native_rows": 10,
+                "indexes": 16,
+                "rejected_sqlstates": [
+                  "23505",
+                  "23514"
+                ],
+                "legacy_id_value_sha256_after_rollback": "a6c8b2f2e6d6f52279045de16a4a09bb9496ddd23f0f94b4f313aab61da82d5d",
+                "independent_connection": true,
+                "production_writes": 0
+              },
+              "quarter_end_20260930": {
+                "metrics": 10,
+                "instruments": 5568,
+                "existing_keys": 10,
+                "absent_keys": 55670,
+                "absent_keys_are_insert_forecast": false
+              },
+              "public_daily_8030": {
+                "target": "20261201",
+                "observed_utc": "2026-12-01T15:37:58.856376+00:00",
+                "credential_sent": false,
+                "http": 200,
+                "provider_code": 40101,
+                "day_rows_received": 0,
+                "diagnostic_charged": 1,
+                "market_cumulative_upper_after": 586,
+                "remaining_diagnostic_sends": 1,
+                "reserve": 60
+              },
+              "exchange_source_documents": {
+                "opening_rule_originals_verified": [
+                  "BSE",
+                  "SSE"
+                ],
+                "exact_revisions_in_arrival": [],
+                "configured_exact_sources_in_arrival": [],
+                "production_registrations": 0
+              },
+              "new_s6_reports": 0,
+              "production_batch_writes": 0,
+              "artifacts": [
+                {
+                  "path": ".tmp/data02-s6-financial-20261201/financial-table-restore-verified.json",
+                  "sha256": "e17688567b31b0b2dbf2e6cb5e4ac6678099b7ed02abb5a986a6950c08aac9d8"
+                },
+                {
+                  "path": ".tmp/data02-s6-financial-20261201/arrival-financial-write-key-inventory.json",
+                  "sha256": "bcb1b609851a480ef8d6c3c75784ef94ab891c1c72d8bba481628aad71bd4aef"
+                },
+                {
+                  "path": ".tmp/data02-s6-financial-20261201/official-route-change/public-daily-20261201.json",
+                  "sha256": "cd80ba73138057859d8d0d84173fbfc284b36d95563290f55d7ee226b5e85cf0"
+                },
+                {
+                  "path": ".tmp/data02-s6-financial-20261201/arrival-registered-exchange-rules.json",
+                  "sha256": "bcf342076fb3c1106c9bd75be70b741f3d2e995199024f9a0f3f06dc98b7b619"
+                },
+                {
+                  "path": ".tmp/data02-production-integration-20261201/official-bse-20261201/verified-source.json",
+                  "sha256": "c1a0524a234d6634cd623dba9afcb29e90f4874b97f186b81aec02374725af91"
+                },
+                {
+                  "path": ".tmp/data02-production-integration-20261201/official-sse-20261201/verified-source.json",
+                  "sha256": "9a347d04d60fef2687e83b92a0d9099ae2de76991597fcb816a4a5af9df1d1b2"
+                }
+              ]
+            },
             "prior_qa_reconciliation": "The 2026-11-30 raw daily body matches seven quote fields and six daily-bar fields for 5,578 published securities. Three additional securities have full-day suspension evidence. All 5,578 quote members carry contract 1.0 without a change_pct field. The original body hash for the selected daily_basic valuations was absent in the checked QA RawPayload and RawAudit stores.",
             "production_batch": "The last read-only inventory found 5,568 active production securities, 13 fewer than the previous QA universe. The 20 native source-definition versions cover only the existing E1 security and period and had all expired. Independent production scope reviews, an active ceiling and a financial current Publication are outstanding.",
             "evidence": [
