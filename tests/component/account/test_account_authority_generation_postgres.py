@@ -78,10 +78,10 @@ _EXPECTED_TABLES: tuple[str, ...] = (
 
 
 @pytest.fixture
-def generation_alias(owner_alias: str) -> Iterator[str]:
+def generation_alias(fresh_v5_parent_alias: str) -> Iterator[str]:
     """Install the production migration operations over the isolated 22-table schema."""
 
-    connection = connections[owner_alias]
+    connection = connections[fresh_v5_parent_alias]
     generation_owner = f"acct_auth_owner_{uuid4().hex}"
     quoted_generation_owner = connection.ops.quote_name(generation_owner)
     public_create_revoked = False
@@ -157,7 +157,7 @@ def generation_alias(owner_alias: str) -> Iterator[str]:
                         f"ALTER TABLE public.{quoted_table} OWNER TO {quoted_generation_owner}"
                     )
             _LOCK_FUNCTION_MIGRATION.install_generation_lock_function(apps, editor)
-        yield owner_alias
+        yield fresh_v5_parent_alias
     finally:
         if generation_model_created:
             with connection.cursor() as cursor:

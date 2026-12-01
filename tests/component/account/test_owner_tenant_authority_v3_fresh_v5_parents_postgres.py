@@ -301,8 +301,8 @@ def _execute_schema_batch(
             cursor.execute(batch)
 
 
-@pytest.fixture(name="owner_alias")
-def owner_alias(
+@pytest.fixture
+def fresh_v5_parent_alias(
     django_db_blocker: _DjangoDbBlocker,
     monkeypatch: pytest.MonkeyPatch,
 ) -> Iterator[str]:
@@ -336,6 +336,12 @@ def owner_alias(
     finally:
         connection.close()
         connections.databases.pop(PG_ALIAS, None)
+
+
+@pytest.fixture
+def owner_alias(fresh_v5_parent_alias: str) -> str:
+    """Keep the local owner fixture bound to the complete V5 schema."""
+    return fresh_v5_parent_alias
 
 
 @contextmanager
