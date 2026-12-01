@@ -13995,6 +13995,40 @@
               },
               "new_s6_reports": 0,
               "production_batch_writes": 0,
+              "vps_followup_20261201T165329Z": {
+                "preclone_free_bytes": 30576316416,
+                "preclone_required_bytes": 29948238871,
+                "active_gateway_port": 8020,
+                "native_attempt_created": false,
+                "scheduled_latest_runner_entry_utc": "2026-12-01T19:50:25+00:00",
+                "isolated_statutory_capture": {
+                  "database": "SQLite",
+                  "SSE": {
+                    "body_bytes": 65302,
+                    "body_sha256": "fc922c433438b2636cb631eab25cca405209712acbb6aaded768c45456ff8888",
+                    "native_audits": 1
+                  },
+                  "BSE": {
+                    "error_code": "EGRESS_REDIRECT_BLOCKED",
+                    "retained_body": false
+                  },
+                  "production_registrations": 0
+                },
+                "receipts": {
+                  "native-preclone-headroom-verified.json": {
+                    "path": ".tmp/data02-s6-financial-20261201/native-preclone-headroom-verified.json",
+                    "sha256": "3d3174e8eeef9b006c9ee44294ac60bd11f91e063d47193cd597f0febb3124d9"
+                  },
+                  "native-admission-after-recovery.json": {
+                    "path": ".tmp/data02-s6-financial-20261201/native-admission-after-recovery.json",
+                    "sha256": "5e7ed5cbf0744392b635a4c96c0ceeb159c01ce5a66dc0c3a4788a4cb699b5e5"
+                  },
+                  "public-documents-vps-native.json": {
+                    "path": ".tmp/data02-s6-financial-20261201/public-documents-vps-native.json",
+                    "sha256": "185de6fa8abfd8cbfbcede6d235f3082719095c0b34feaaaa410415d0e58d84b"
+                  }
+                }
+              },
               "artifacts": [
                 {
                   "path": ".tmp/data02-s6-financial-20261201/financial-table-restore-verified.json",
