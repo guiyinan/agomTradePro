@@ -11164,6 +11164,19 @@
           "independent_review": "luna_max_audit passed original notice/attachment identity and bytes, exact c5 canonical revision digest, date precision, and no capture/Owner/calendar claims",
           "effective_date_scope": "version-level July6; notice deferred clauses still apply, not all-clause activation; previously verified 09:30 opening clauses are outside the listed deferrals",
           "bse_attachment_http_status": "not_captured",
+          "bse_attachment_response_20261201": {
+            "candidate": "b73d26ff90f461c484ce5348c3aae4926a04ef6f",
+            "received_at": "2026-12-01T11:32:21.137Z",
+            "status": 200,
+            "bytes": 82385,
+            "body_sha256": "56145494879dbb8192e9f6e2b5c91cbad102364de83b799c14b263f9a7c50cd2",
+            "source_revision_sha256": "3f7df0d2a2728297b9b249e51efa012c6e5af53d88f79ca7d5bf38ffd440975a",
+            "statutory_source_registered": false,
+            "evidence": {
+              "path": ".tmp/data02-production-integration-20261201/official-bse-20261201/verified-source.json",
+              "sha256": "c1a0524a234d6634cd623dba9afcb29e90f4874b97f186b81aec02374725af91"
+            }
+          },
           "provider_or_db_requests": 0
         }
       },
