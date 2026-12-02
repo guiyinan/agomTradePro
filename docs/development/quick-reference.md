@@ -154,6 +154,7 @@ exec 3<&-
   v4 plan 把两者绑定到同一 attempt。若 fresh prepare 的隔离快照 current graph 已过时，
   或不满足正常 producer 的 activation identity 门时，可在已批准请求预算内于 reserve 显式启用；它会在隔离库
   执行真实全市场 provider refresh，不修写生产 graph。可用 `--graph-max-dispatches N` 在计划中收紧实际 HTTP 发送上限。默认 50 次，最多 50 次，时限 3600 秒。
+  隔离图谱刷新把同一份全市场行情响应按每批最多 200 只写入。每批写前复核权限，写入的行情和该批 RawAudit 均关联到同一份原始响应。
   隐藏重试、不可观测 adapter、重定向、超额或 task 吞掉的 transport guard 均阻断，v2 receipt 保留安全计数。
   新 stage 的调用必须计入该次总预算，不能在原两个 stage 上限外静默加额。该选择进入不可变 attempt plan 和
   prepare receipt，不改变日期、新鲜度、15:00、正常 activation UUID 或 provider-probe 门槛；失败 attempt 不续跑。

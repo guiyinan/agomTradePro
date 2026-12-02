@@ -220,10 +220,10 @@ def _require_isolated_target_session(
     return target_session
 
 
-def _isolated_task_kwargs() -> dict[str, str]:
-    """Use the full-session provider route that can reproduce the locked target date."""
+def _isolated_task_kwargs() -> dict[str, str | int]:
+    """Write each retained session in bounded batches of 200 before the next provider call."""
 
-    return {"source": _ISOLATED_PROVIDER_SOURCE}
+    return {"source": _ISOLATED_PROVIDER_SOURCE, "batch_size": 200}
 
 
 def _check_restored_graph_scope(args: argparse.Namespace, now: datetime) -> date:

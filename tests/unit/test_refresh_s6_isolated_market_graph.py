@@ -35,9 +35,9 @@ def test_require_isolated_target_session_blocks_without_provider_evidence() -> N
 
 
 def test_isolated_refresh_uses_target_session_capable_provider_route() -> None:
-    """An intraday rehearsal must not source yesterday from a live-only quote route."""
+    """Bind the target-day route and the fact batch size used in the isolated graph."""
 
-    assert launcher._isolated_task_kwargs() == {"source": "tushare"}
+    assert launcher._isolated_task_kwargs() == {"source": "tushare", "batch_size": 200}
 
 
 def test_cold_startup_uses_default_authentication_without_db_or_http(tmp_path: Path) -> None:
