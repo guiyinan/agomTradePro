@@ -9,6 +9,7 @@
 - Win rate / Profit factor
 - BenchmarkComponent、PerformanceReport 等实体构造
 """
+
 from datetime import date, timedelta
 
 import pytest
@@ -33,6 +34,7 @@ from apps.simulated_trading.domain.services import PerformanceCalculatorService
 # ---------------------------------------------------------------------------
 # 辅助
 # ---------------------------------------------------------------------------
+
 
 def _make_values(amounts: list[float], start: date | None = None) -> list[tuple[date, float]]:
     start = start or date(2024, 1, 1)
@@ -339,14 +341,18 @@ class TestWeightedBenchmarkReturn:
         assert result == pytest.approx(10.0)
 
     def test_two_components_equal_weight(self):
-        result = PerformanceCalculatorService.calculate_weighted_benchmark_return([(0.5, 10.0), (0.5, 20.0)])
+        result = PerformanceCalculatorService.calculate_weighted_benchmark_return(
+            [(0.5, 10.0), (0.5, 20.0)]
+        )
         assert result == pytest.approx(15.0)
 
     def test_empty_returns_none(self):
         assert PerformanceCalculatorService.calculate_weighted_benchmark_return([]) is None
 
     def test_zero_total_weight_returns_none(self):
-        assert PerformanceCalculatorService.calculate_weighted_benchmark_return([(0.0, 10.0)]) is None
+        assert (
+            PerformanceCalculatorService.calculate_weighted_benchmark_return([(0.0, 10.0)]) is None
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -396,7 +402,9 @@ class TestDomainEntities:
 
     def test_performance_report_frozen(self):
         """PerformanceReport 必须是 frozen（不可变）"""
-        period = PerformancePeriod(start_date=date(2024, 1, 1), end_date=date(2024, 12, 31), days=365)
+        period = PerformancePeriod(
+            start_date=date(2024, 1, 1), end_date=date(2024, 12, 31), days=365
+        )
         report = PerformanceReport(
             period=period,
             returns=PerformanceReturns(twr=10.0, mwr=9.5, annualized_twr=10.0, annualized_mwr=9.5),
@@ -404,7 +412,9 @@ class TestDomainEntities:
             ratios=PerformanceRatios(sharpe=1.2, sortino=1.8, calmar=2.0, treynor=None),
             benchmark=None,
             trade_stats=TradeStats(win_rate=60.0, profit_factor=1.5, total_closed_trades=10),
-            coverage=CoverageInfo(data_start=date(2024, 1, 1), data_end=date(2024, 12, 31), warnings=[]),
+            coverage=CoverageInfo(
+                data_start=date(2024, 1, 1), data_end=date(2024, 12, 31), warnings=[]
+            ),
             warnings=[],
         )
         with pytest.raises((AttributeError, TypeError)):
