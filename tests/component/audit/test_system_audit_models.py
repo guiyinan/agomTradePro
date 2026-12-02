@@ -25,7 +25,7 @@ from tests.unit.audit.test_system_audit_event import make_event
 
 
 @pytest.fixture(scope="module", autouse=True)
-def _audit_event_table(django_db_blocker: object) -> Iterator[None]:
+def _audit_event_table(django_db_setup: None, django_db_blocker: object) -> Iterator[None]:
     with django_db_blocker.unblock():  # type: ignore[attr-defined]
         with isolated_schema((SystemAuditEventModel,)):
             yield

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib
 import os
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
@@ -24,7 +25,7 @@ NOW = datetime(2026, 8, 14, 15, 0, tzinfo=UTC)
 
 
 @pytest.fixture(autouse=True)
-def _schema(django_db_blocker: object) -> None:
+def _schema(django_db_setup: None, django_db_blocker: object) -> Iterator[None]:
     blocker = django_db_blocker
     with blocker.unblock():  # type: ignore[attr-defined]
         with isolated_schema((SystemAuditOutboxModel,)):

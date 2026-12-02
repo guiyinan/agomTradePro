@@ -7,6 +7,7 @@ from typing import cast
 
 import django
 import pytest
+from django.apps import apps
 from django.db import transaction
 
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "tests.settings_audit_system_event")
@@ -33,7 +34,9 @@ from apps.data_center.domain.control_plane import CanonicalPublication
 from tests.support.isolated_schema import isolated_schema
 from tests.unit.audit.test_system_audit_event import make_event
 
-pytestmark = pytest.mark.django_db(transaction=True, available_apps=["apps.audit"])
+pytestmark = pytest.mark.django_db(
+    transaction=True, available_apps=[apps.get_app_config("audit").name]
+)
 
 NOW = datetime(2026, 8, 14, 15, 0, tzinfo=UTC)
 
