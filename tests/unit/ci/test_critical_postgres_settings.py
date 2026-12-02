@@ -105,6 +105,10 @@ def test_critical_step_binds_the_precreated_database() -> None:
             "test_agomtradepro_critical_aud05",
         ),
         (
+            "Run Celery task contract manifest on PostgreSQL",
+            "test_agomtradepro_critical_celery",
+        ),
+        (
             "Run backfill coverage and retention control-plane evidence on PostgreSQL",
             test_name,
         ),
@@ -116,6 +120,14 @@ def test_critical_step_binds_the_precreated_database() -> None:
         if "aud05" in expected_name:
             assert step["env"]["AGOM_AUD05_PG_CONCURRENCY_EVIDENCE"] == "1"
             assert "--create-db" in step["run"]
+
+    celery = next(
+        step
+        for step in steps
+        if step.get("name") == "Run Celery task contract manifest on PostgreSQL"
+    )
+    assert celery["env"]["REDIS_URL"] == "redis://127.0.0.1:6379/11"
+    assert "--no-migrations" not in celery["run"]
 
     browser_install_index = next(
         index
@@ -186,7 +198,7 @@ def test_nightly_component_step_keeps_full_suite_and_fixed_two_worker_contract()
     assert "--cov" in run
     assert "--cov-config=.coveragerc" in run
     assert "--cov-append" in run
-    assert "--cov-report=term-missing" in run
+    assert "--cov-report=" in run.split()
     assert "--junitxml=reports/quality/nightly-component.xml" in run
     assert "--no-migrations" not in run
     assert "--dist=loadfile" not in run
@@ -218,7 +230,7 @@ def test_nightly_api_migrations_keep_bounded_xdist_and_junit_contract() -> None:
     assert "--cov" in run
     assert "--cov-config=.coveragerc" in run
     assert "--cov-append" in run
-    assert "--cov-report=term-missing" in run
+    assert "--cov-report=" in run.split()
     assert "--junitxml=reports/quality/nightly-api-migrations.xml" in run
     assert "--no-migrations" not in run
     assert "--dist=loadfile" not in run
@@ -275,3 +287,70 @@ def test_data02_closure_step_uses_an_isolated_loopback_database_and_required_jun
         if candidate.get("name") == "Upload PostgreSQL backup and restore evidence"
     )
     assert "reports/quality/postgres/" in quality_upload["with"]["path"]
+
+
+def test_owner_live_server_files_execute_on_isolated_postgres_with_junit() -> None:
+    """Route the browser journeys to one isolated native job and require their receipts."""
+    jobs = yaml.load(WORKFLOW_PATH.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)["jobs"]
+    main = next(s for s in jobs["nightly"]["steps"] if s.get("id") == "integration")
+    steps = {s.get("name"): s for s in jobs["critical-postgres"]["steps"]}
+    browser = steps["Run owner order and fee browser journeys on PostgreSQL"]
+    assert browser["env"]["DJANGO_SETTINGS_MODULE"] == "core.settings.critical_postgres_test"
+    assert browser["env"]["AGOM_CRITICAL_TEST_DB_NAME"] == "test_simulated_owner_browser"
+    assert (
+        "python -m playwright install"
+        in steps["Install Python browser runtime for current-data contracts"]["run"]
+    )
+    assert list(steps).index("Install Python browser runtime for current-data contracts") < list(
+        steps
+    ).index("Run owner order and fee browser journeys on PostgreSQL")
+    for module in (
+        "test_fee_correction_confirmation_browser",
+        "test_owner_order_matching_browser",
+        "test_owner_order_operations_browser",
+    ):
+        path = f"tests/integration/simulated_trading/{module}.py"
+        assert "--ignore=" + path in main["run"]
+        assert path in browser["run"].split()
+    assert "reports/quality/postgres/owner-browser.xml" in browser["run"]
+    assert "('skipped', 'error', 'failure')" in browser["run"]
+
+
+@pytest.mark.parametrize(
+    ("step_name", "database", "report"),
+    [
+        (
+            "Exercise native account ownership and provenance ledgers",
+            "evid06_authority_test",
+            "owner-provenance.xml",
+        ),
+        (
+            "Exercise native financial publication and source provenance",
+            "agom_release_rehearsal_ci",
+            "financial-provenance.xml",
+        ),
+    ],
+)
+def test_provenance_contracts_run_in_their_own_native_database(
+    step_name: str, database: str, report: str
+) -> None:
+    """Keep each opt-in alias disposable and include its actual run in the coverage gate."""
+    jobs = yaml.load(WORKFLOW_PATH.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)["jobs"]
+    steps = {item.get("name"): item for item in jobs["critical-postgres"]["steps"]}
+    selected = steps[step_name]
+    assert selected["env"]["AGOM_EVID06_POSTGRES_TEST"] == "1"
+    assert f"CREATE DATABASE {database} TEMPLATE template0" in selected["run"]
+    assert '"${DATABASE_URL%/*}/' + database + '"' in selected["run"]
+    assert "--cov-append" in selected["run"]
+    assert "--junitxml=reports/quality/postgres/" + report in selected["run"]
+    assert report in steps["Verify PostgreSQL coverage input"]["run"]
+    if report == "financial-provenance.xml":
+        budget, measured = selected["run"].split("python -m pytest")[1:]
+        case = (
+            "tests/component/data_center/test_publication_read_snapshot_postgres.py::"
+            "test_activation_5001_members_has_fixed_queries_locks_and_retry"
+        )
+        assert case in budget and "--cov" not in budget
+        assert "--deselect=" + case in measured
+        assert "publication-lock-budget.xml" in budget
+        assert "publication-lock-budget.xml" in steps["Verify PostgreSQL coverage input"]["run"]

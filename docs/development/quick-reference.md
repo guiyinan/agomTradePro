@@ -570,6 +570,9 @@ mypy apps/ --strict
 gh workflow run security-scan.yml --ref dev/next-development
 gh workflow run nightly-tests.yml --ref dev/next-development
 
+# PostgreSQL 专项在 test_agomtradepro_critical_celery 上用完整迁移运行 Celery 契约，共享限流使用该作业的 Redis 逻辑库 11。
+gh workflow run nightly-tests.yml --ref dev/next-development -f suite=critical-pg-only
+
 # ci-fast-feedback 可选传 base_ref（完整祖先 SHA）做累计候选验证
 gh workflow run ci-fast-feedback.yml --ref dev/next-development -f base_ref=<full-sha>
 

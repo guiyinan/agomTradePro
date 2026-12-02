@@ -23,10 +23,17 @@ from apps.config_center.domain.runtime_config import (
     RuntimeValueType,
     StorageBudgetPolicy,
     StorageCapacityObservation,
+    project_public_runtime_values,
 )
 from shared.domain.reliability import ReliabilityStatus
 
 NOW = datetime(2026, 8, 8, tzinfo=UTC)
+
+
+def test_public_projection_rejects_unregistered_keys_without_exposing_values() -> None:
+    with pytest.raises(ValueError) as error:
+        project_public_runtime_values({"missing.key": "private-value"}, {})
+    assert str(error.value) == "runtime public projection contains unknown definitions: missing.key"
 
 
 def _definition(**overrides: object) -> RuntimeConfigDefinition:
