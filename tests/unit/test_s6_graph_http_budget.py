@@ -376,7 +376,9 @@ def test_success_receipt_budget_summary_is_strict_and_secret_free() -> None:
         **identity,
         "http_capture": evidence,
     }
-    _SNAPSHOT._validate_market_graph_refresh_report(report, **identity)
+    _SNAPSHOT._validate_market_graph_refresh_report(report, max_dispatches=50, **identity)
+    with pytest.raises(ValueError, match="S6_GRAPH_REFRESH_RECEIPT_INVALID"):
+        _SNAPSHOT._validate_market_graph_refresh_report(report, max_dispatches=49, **identity)
 
     for changed in (
         {**evidence, "dispatch_count": 51},
@@ -389,7 +391,7 @@ def test_success_receipt_budget_summary_is_strict_and_secret_free() -> None:
             _RECEIPT._validated_http_capture(changed)
         with pytest.raises(ValueError):
             _SNAPSHOT._validate_market_graph_refresh_report(
-                {**report, "http_capture": changed}, **identity
+                {**report, "http_capture": changed}, max_dispatches=50, **identity
             )
 
 
@@ -398,7 +400,9 @@ def test_prepare_shell_passes_exact_reviewed_dispatch_bounds() -> None:
     shell = (_REPO_ROOT / "scripts/prepare_release_rehearsal_attempt.sh").read_text(
         encoding="utf-8"
     )
-    assert "--max-dispatches 50" in shell
+    assert 'expected.get("graph_max_dispatches", 50)' in shell
+    assert '--max-dispatches "$graph_max_dispatches"' in shell
+    assert '--graph-max-dispatches "$graph_max_dispatches"' in shell
     assert "--max-seconds 3600" in shell
 
 

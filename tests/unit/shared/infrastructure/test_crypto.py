@@ -161,11 +161,8 @@ class TestFieldEncryptionService:
         """Encryption logs expose only a stable exception type."""
 
         service = FieldEncryptionService(FieldEncryptionService.generate_key())
-        mocker.patch.object(
-            service.fernet,
-            "encrypt",
-            side_effect=RuntimeError("credential=sk-should-not-leak"),
-        )
+        backend = mocker.patch.object(service, "fernet", spec_set=service.fernet)
+        backend.encrypt.side_effect = RuntimeError("credential=sk-should-not-leak")
 
         with caplog.at_level("ERROR"), pytest.raises(RuntimeError):
             service.encrypt("sk-sensitive")
@@ -180,7 +177,8 @@ class TestFieldEncryptionService:
 
         service = FieldEncryptionService(FieldEncryptionService.generate_key())
         encrypted = service.encrypt("sk-sensitive")
-        mocker.patch.object(service.fernet, "decrypt", return_value="sk-sensitive")
+        backend = mocker.patch.object(service, "fernet", spec_set=service.fernet)
+        backend.decrypt.return_value = "sk-sensitive"
 
         with pytest.raises(TypeError, match="Fernet decryption must return bytes"):
             service.decrypt(encrypted)
