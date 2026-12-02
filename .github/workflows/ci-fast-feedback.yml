@@ -278,7 +278,7 @@ jobs:
 
   incremental-quality:
     name: Incremental quality gates
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # Large cross-app PRs run each changed Domain package in isolation so one
     # app cannot hide another app's coverage. Account's complete unit scope can
     # exceed an hour under coverage instrumentation while remaining healthy.
@@ -451,7 +451,7 @@ jobs:
 
   fast-feedback:
     name: Fast feedback (Python ${{ matrix.python-version }})
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     needs: detect-tests
     if: needs.detect-tests.outputs.runtime-required == 'true'
@@ -568,7 +568,7 @@ jobs:
     name: Institutional calendar native PostgreSQL browser (Python 3.11)
     needs: detect-tests
     if: needs.detect-tests.outputs.calendar-postgres-required == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     services:
       postgres:

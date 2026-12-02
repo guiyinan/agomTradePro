@@ -287,3 +287,5 @@ fe886fedf0275d56a7a919e006a2b560575744f7:apps/data_center/application/data02_pub
 4327cfa9349048369a46009864f8c6597817b8c7:tests/unit/simulated_trading/test_portfolio_risk_order_admission.py:generic-api-key:57
 4327cfa9349048369a46009864f8c6597817b8c7:tests/unit/simulated_trading/test_portfolio_risk_service.py:generic-api-key:303
 524978250b01e98196909652de7538d3923edef5:tests/component/simulated_trading/test_historical_sellable_position_repair.py:generic-api-key:942
+# DATA-02 migration round-trip checksum of ordered FinancialFact row IDs and values.
+a165a8d66ca7befb7105464e5aef4d21b7b19cf5:docs/testing/data02-current-acceptance-2026-11-15.json:generic-api-key:11660

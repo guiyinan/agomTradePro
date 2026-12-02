@@ -12,6 +12,9 @@ def test_python_chromium_is_installed_before_any_runtime_pytest_step() -> None:
     """Account component journeys run even when the TUI change flag is false."""
     path = Path(__file__).resolve().parents[3] / ".github/workflows/ci-fast-feedback.yml"
     workflow = yaml.load(path.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+    for job in workflow["jobs"].values():
+        if any("playwright install" in step.get("run", "") for step in job["steps"]):
+            assert job["runs-on"] == "ubuntu-24.04"
     steps = workflow["jobs"]["fast-feedback"]["steps"]
     browser_index, browser_step = next(
         (index, step)
