@@ -14056,6 +14056,75 @@
                 }
               ]
             },
+            "isolated_s6_20261202": {
+              "candidate_sha": "b73d26ff90f461c484ce5348c3aae4926a04ef6f",
+              "trade_date": "2026-12-01",
+              "attempt": "274c9badbb2148059f60e2892c0fedc4",
+              "publication_ci_run": 46784308409,
+              "ci_artifact_sha256": "fa700118f765a5cd579d94dfd42dfc9955aefa94964bc722be9189b7a8db5145",
+              "production_route_port": 8030,
+              "production_app_revision": "27d25afaf85909aed26272b98c026a9e7fd4a81e",
+              "same_account_market": {
+                "scope": 5568,
+                "daily_in_scope": 5560,
+                "verified_full_day_suspensions": [
+                  "002717.SZ",
+                  "300366.SZ",
+                  "300663.SZ",
+                  "600180.SH",
+                  "603030.SH",
+                  "688059.SH",
+                  "688121.SH",
+                  "688496.SH"
+                ],
+                "unverified": []
+              },
+              "native_graph": {
+                "scope": 5581,
+                "scope_sha256": "aa6ad05b4d519add8e6c2fa10db34614f9f9823e41b5c38c897416b54382d0f8",
+                "added_by_prepare": 13,
+                "daily_in_scope": 5573
+              },
+              "required_reports": {
+                "present": 3,
+                "required": 10
+              },
+              "validator_exit": null,
+              "validator_passed": false,
+              "stopped_stage": "provider_probe",
+              "reason": "REHEARSAL_RESPONSE_FUTURE_DATE",
+              "rejected_response": {
+                "host": "qt.gtimg.cn",
+                "http": 200,
+                "bytes": 243600,
+                "sha256": ""
+              },
+              "cumulative_physical_markets_after_stop": 604,
+              "financial_refresh": null,
+              "isolated_full_financial_scope_qualified": false,
+              "financial_counts": {},
+              "financial_blocked_reasons": {},
+              "publication_scope_covered": {
+                "equity.financial.fact": 0,
+                "equity.price.bar": 5573,
+                "equity.quote.snapshot": 5573,
+                "equity.valuation.fact": 5573
+              },
+              "production_batch_writes_in_this_attempt": false,
+              "single_security_e1_repeated": false,
+              "evidence_root": ".tmp/data02-b73-20261202-window",
+              "native_root": "/opt/agomtradepro/rehearsals/s6-b73d26ff90-274c9badbb2148059f60e2892c0fedc4",
+              "sha256": {
+                "ci.json": "5530e3778bd27fff0700210822e2ad28761cc0e213adff8f3be6149b11223a9f",
+                "source-recovery.json": "2e5642279b8551b2443ac740a4d3bb7ed6f7e2015977d07d8f945eda307dfb00",
+                "formal-market/result.json": "690658574729657889f3f138a49d10b0fe324dac26a8e6e359f42638f75f28bd",
+                "live-route-handoff.json": "719da0f5d9094e3552b2c9819b8a9c9f448296bfea76f1dad374b15e383ab087",
+                "report-index.json": "5095128507faa4f6ee593edf83d1ee0453b7091a1cca02062ff38300798111cf",
+                "four-publications.json": "115d6a1b6057a00a9f64a054abce0bce94782a45246742fc9bb13930dbb33a6b",
+                "post-prepare/274c9badbb2148059f60e2892c0fedc4/financial-s6-assessment.json": "b0d075ff9f2457f58af7dd19dd28629f80d7f1a9587bc29338b1c0aa204343af",
+                "post-prepare/274c9badbb2148059f60e2892c0fedc4/blocked-provider-probe.json": "837b432ab5383e3308f312af451d1bac31e3e114d12df9aabbb3baf690b7f607"
+              }
+            },
             "prior_qa_reconciliation": "The 2026-11-30 raw daily body matches seven quote fields and six daily-bar fields for 5,578 published securities. Three additional securities have full-day suspension evidence. All 5,578 quote members carry contract 1.0 without a change_pct field. The original body hash for the selected daily_basic valuations was absent in the checked QA RawPayload and RawAudit stores.",
             "production_batch": "The last read-only inventory found 5,568 active production securities, 13 fewer than the previous QA universe. The 20 native source-definition versions cover only the existing E1 security and period and had all expired. Independent production scope reviews, an active ceiling and a financial current Publication are outstanding.",
             "evidence": [
