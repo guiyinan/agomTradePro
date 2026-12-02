@@ -491,6 +491,9 @@ jobs:
           PYTHONFAULTHANDLER: "1"
         run: |
           python -m pytest tests/integration/ -v -ra \
+            --ignore=tests/integration/simulated_trading/test_fee_correction_confirmation_browser.py \
+            --ignore=tests/integration/simulated_trading/test_owner_order_matching_browser.py \
+            --ignore=tests/integration/simulated_trading/test_owner_order_operations_browser.py \
             -m "not live_required and not optional_runtime and not diagnostic" \
             -o faulthandler_timeout=900 \
             --timeout=600 \
@@ -1201,6 +1204,34 @@ jobs:
           tests/component/data_center/test_generic_calendar_catalog_pg.py
           --create-db --migrations --cov --cov-config=.coveragerc --cov-append --cov-report= -q -o addopts=''
 
+      - name: Run owner order and fee browser journeys on PostgreSQL
+        env:
+          DJANGO_SETTINGS_MODULE: core.settings.critical_postgres_test
+          AGOM_CRITICAL_TEST_DB_NAME: test_simulated_owner_browser
+          REDIS_URL: redis://127.0.0.1:6379/10
+        run: |
+          python -m pytest \
+            tests/integration/simulated_trading/test_fee_correction_confirmation_browser.py \
+            tests/integration/simulated_trading/test_owner_order_matching_browser.py \
+            tests/integration/simulated_trading/test_owner_order_operations_browser.py \
+            --cov --cov-config=.coveragerc --cov-append --cov-report= \
+            --timeout=600 --timeout-method=thread --durations=20 \
+            --junitxml=reports/quality/postgres/owner-browser.xml
+          python - <<'PY'
+          from collections import Counter
+          from xml.etree import ElementTree
+
+          cases = ElementTree.parse('reports/quality/postgres/owner-browser.xml').findall('.//testcase')
+          modules = Counter(case.attrib['classname'].rsplit('.', 1)[-1] for case in cases)
+          assert modules == {
+              'test_fee_correction_confirmation_browser': 6,
+              'test_owner_order_matching_browser': 2,
+              'test_owner_order_operations_browser': 2,
+          }, modules
+          assert len({(case.attrib['classname'], case.attrib['name']) for case in cases}) == 10
+          assert all(not any(case.find(tag) is not None for tag in ('skipped', 'error', 'failure')) for case in cases)
+          PY
+
       - name: Run full-registry transaction cleanup regressions on PostgreSQL
         timeout-minutes: 10
         env:
@@ -1328,17 +1359,58 @@ jobs:
             --cov --cov-config=.coveragerc --cov-append --cov-report= \
             --junitxml=reports/quality/postgres/retention-concurrency.xml
 
+      - name: Exercise native account ownership and provenance ledgers
+        env:
+          AGOM_EVID06_POSTGRES_TEST: '1'
+        run: |
+          psql -X "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "CREATE DATABASE evid06_authority_test TEMPLATE template0"
+          export AGOM_EVID06_POSTGRES_TEST_DATABASE_URL="${DATABASE_URL%/*}/evid06_authority_test"
+          python -m pytest \
+            tests/component/account/test_owner_tenant_authority_v3_repository.py \
+            tests/component/account/test_owner_tenant_authority_v2_repository.py \
+            tests/component/account/test_account_owner_assignment_evidence_v5_repository.py \
+            tests/component/account/test_account_owner_assignment_evidence_v4_repository.py \
+            tests/component/account/test_account_owner_assignment_provenance_receipt_v5_repository.py \
+            tests/component/account/test_account_owner_assignment_provenance_receipt_v4_repository.py \
+            tests/component/account/test_single_owner_policy_actor_composition.py \
+            --ds=core.settings.development_sqlite --confcutdir=tests/component/account \
+            -q -o addopts='' --cov --cov-config=.coveragerc --cov-append --cov-report= \
+            --junitxml=reports/quality/postgres/owner-provenance.xml
+
       - name: Verify PostgreSQL coverage input
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test -s "$COVERAGE_FILE"
           python - <<'PY'
           import os
+          from pathlib import Path
+          from xml.etree import ElementTree
           from coverage import CoverageData
 
           data = CoverageData(basename=os.environ["COVERAGE_FILE"])
           data.read()
           assert data.has_arcs() and any(data.arcs(path) for path in data.measured_files())
+          required_cases = {
+              "publication-activation-latency.xml": {
+                  "test_activation_5001_members_has_fixed_queries_locks_and_retry",
+              },
+              "owner-provenance.xml": {
+                  "test_migration_0062_roundtrip_constraints_and_parent_foreign_keys",
+                  "test_publication_transaction_after_preflight_does_not_inherit_authority_locks",
+              },
+              "financial-publication-snapshots.xml": {
+                  "test_financial_capacity_activation_audit_failure_rolls_back_pointer_and_outbox_postgresql",
+                  "test_concurrent_financial_capacity_activations_have_one_postgresql_cas_winner",
+              },
+          }
+          for report, required in required_cases.items():
+              cases = ElementTree.parse(Path("reports/quality/postgres") / report).findall(".//testcase")
+              observed = {case.attrib["name"].split("[", 1)[0] for case in cases}
+              assert required <= observed, (report, sorted(required - observed))
+              assert all(
+                  all(case.find(tag) is None for tag in ("skipped", "error", "failure"))
+                  for case in cases
+              ), report
           PY
 
       - name: Upload PostgreSQL coverage for this run

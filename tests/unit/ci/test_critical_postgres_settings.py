@@ -363,3 +363,46 @@ def test_data02_closure_step_uses_an_isolated_loopback_database_and_required_jun
         if candidate.get("name") == "Upload PostgreSQL backup and restore evidence"
     )
     assert "reports/quality/postgres/" in quality_upload["with"]["path"]
+
+
+def test_owner_live_server_files_execute_on_isolated_postgres_with_junit() -> None:
+    """Route the browser journeys to one isolated native job and require their receipts."""
+    jobs = yaml.load(WORKFLOW_PATH.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)["jobs"]
+    main = next(s for s in jobs["nightly"]["steps"] if s.get("id") == "integration")
+    steps = {s.get("name"): s for s in jobs["critical-postgres"]["steps"]}
+    browser = steps["Run owner order and fee browser journeys on PostgreSQL"]
+    assert browser["env"]["DJANGO_SETTINGS_MODULE"] == "core.settings.critical_postgres_test"
+    assert browser["env"]["AGOM_CRITICAL_TEST_DB_NAME"] == "test_simulated_owner_browser"
+    assert (
+        "python -m playwright install"
+        in steps["Install Python browser runtime for current-data contracts"]["run"]
+    )
+    assert list(steps).index("Install Python browser runtime for current-data contracts") < list(
+        steps
+    ).index("Run owner order and fee browser journeys on PostgreSQL")
+    for module in (
+        "test_fee_correction_confirmation_browser",
+        "test_owner_order_matching_browser",
+        "test_owner_order_operations_browser",
+    ):
+        path = f"tests/integration/simulated_trading/{module}.py"
+        assert "--ignore=" + path in main["run"]
+        assert path in browser["run"].split()
+    assert "reports/quality/postgres/owner-browser.xml" in browser["run"]
+    assert "('skipped', 'error', 'failure')" in browser["run"]
+
+
+def test_owner_provenance_contracts_use_an_isolated_native_database() -> None:
+    """Check the ownership ledger database and the receipt consumed by the coverage gate."""
+    jobs = yaml.load(WORKFLOW_PATH.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)["jobs"]
+    steps = {item.get("name"): item for item in jobs["critical-postgres"]["steps"]}
+    selected = steps["Exercise native account ownership and provenance ledgers"]
+    assert selected["env"]["AGOM_EVID06_POSTGRES_TEST"] == "1"
+    assert "CREATE DATABASE evid06_authority_test TEMPLATE template0" in selected["run"]
+    assert '"${DATABASE_URL%/*}/evid06_authority_test"' in selected["run"]
+    assert "--cov-append" in selected["run"]
+    assert "--junitxml=reports/quality/postgres/owner-provenance.xml" in selected["run"]
+    gate = steps["Verify PostgreSQL coverage input"]["run"]
+    assert "owner-provenance.xml" in gate
+    assert "financial-publication-snapshots.xml" in gate
+    assert "publication-activation-latency.xml" in gate

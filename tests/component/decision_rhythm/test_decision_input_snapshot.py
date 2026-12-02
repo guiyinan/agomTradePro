@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -15,6 +16,25 @@ from apps.decision_rhythm.infrastructure.input_snapshot_repository import (
     DecisionInputSnapshotRepository,
 )
 from apps.events.infrastructure.event_store import StoredEventModel
+
+
+@pytest.mark.parametrize(
+    ("changes", "error"),
+    [
+        ({"pit_manifest_id": ""}, "pit_manifest_id is required"),
+        ({"must_not_use": True}, "snapshot is marked must_not_use"),
+        ({"missing_components": ("risk",)}, "missing decision components: risk"),
+        ({"state_hash": "0" * 64}, "state_hash mismatch"),
+    ],
+)
+def test_replay_rechecks_the_persisted_decision_snapshot(
+    changes: dict[str, object], error: str
+) -> None:
+    request = _request(datetime(2025, 3, 1, tzinfo=UTC))
+    snapshot = BuildDecisionInputSnapshotUseCase(InMemorySnapshotRepository()).execute(request)
+    snapshot.verify()
+    with pytest.raises(ValueError, match=error):
+        replace(snapshot, **changes).verify()
 
 
 def _payload_hash(payload: dict) -> str:

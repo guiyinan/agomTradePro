@@ -39,6 +39,9 @@ and snapshot provenance on disposable databases. The publication suite measures 
 cases append to the PostgreSQL coverage file. The financial JUnit reports must
 contain executed cases with zero skips.
 
+The native owner browser journeys and ownership ledger tests use separate disposable
+PostgreSQL databases. The gate checks their JUnit receipts for executed cases.
+
 The combined Python coverage data is projected into these reports:
 
 | Scope | Included source | Report |

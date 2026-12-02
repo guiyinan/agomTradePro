@@ -400,10 +400,15 @@ def test_migration_0062_roundtrip_constraints_and_parent_foreign_keys(
                     constraints = connection.introspection.get_constraints(
                         cursor, AccountOwnerAssignmentEvidenceV5Model._meta.db_table
                     )
-                assert {
-                    constraint.name
-                    for constraint in AccountOwnerAssignmentEvidenceV5Model._meta.constraints
-                } <= set(constraints)
+                # Inspect the schema as of 0062, before successor migrations changed uniqueness.
+                for name in (
+                    "acct_asg_v5_ev_id_uq",
+                    "acct_asg_v5_account_uq",
+                    "acct_asg_v5_underlying_uq",
+                ):
+                    assert constraints[name]["unique"]
+                for name in ("acct_asg_v5_ev_fixed_ck", "acct_asg_v5_ev_clock_ck"):
+                    assert constraints[name]["check"]
                 assert sum(bool(value["foreign_key"]) for value in constraints.values()) == 2
             finally:
                 with connection.schema_editor() as editor:
