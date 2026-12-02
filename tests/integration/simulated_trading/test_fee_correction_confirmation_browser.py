@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -19,6 +20,7 @@ from pathlib import Path
 from typing import Any, TypeVar
 from urllib.parse import urlsplit
 from uuid import uuid4
+from weakref import WeakKeyDictionary
 
 import pytest
 from django.conf import settings
@@ -66,6 +68,9 @@ pytestmark = [
 ]
 PREFIX = "simulated-trading.fee-correction-"
 T = TypeVar("T")
+# Repeated intentional submissions must be distinct under triggerActionForm's guard.
+_ACTION_TRIGGER_GUARD_SECONDS = 0.250
+_last_response: WeakKeyDictionary[Page, tuple[str, float]] = WeakKeyDictionary()
 
 
 @dataclass(frozen=True)
@@ -311,12 +316,13 @@ def _form(page: Page, key: str) -> Locator:
 
 
 def _response(page: Page, key: str, click: Callable[[], object]) -> dict[str, Any]:
-    """Read one actual TUI HTTP envelope after a visible interaction.
+    """Perform one intentional interaction and read its actual TUI HTTP envelope."""
 
-    The explicit 120s budget covers CI runners where the sqlite-backed live
-    server serializes settlement writes far slower than a local machine; the
-    Playwright default of 30s turned that variance into false timeouts.
-    """
+    previous = _last_response.get(page)
+    if previous is not None and previous[0] == key:
+        remaining = _ACTION_TRIGGER_GUARD_SECONDS - (time.monotonic() - previous[1])
+        if remaining > 0:
+            time.sleep(remaining)
 
     with page.expect_response(
         lambda response: urlsplit(response.url).path == f"/api/tui/actions/{key}/run/",
@@ -326,6 +332,7 @@ def _response(page: Page, key: str, click: Callable[[], object]) -> dict[str, An
     response = pending.value
     assert response.status == 200
     assert response.headers["content-type"].startswith("application/json")
+    _last_response[page] = (key, time.monotonic())
     return response.json()
 
 

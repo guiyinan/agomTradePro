@@ -106,6 +106,164 @@ def _publish_command(
     )
 
 
+@pytest.mark.parametrize(
+    ("applicability", "limit", "reason", "exception", "message"),
+    [
+        ("unknown", None, None, TypeError, "exact RiskApplicability"),
+        (RiskApplicability.APPLICABLE, Decimal("NaN"), None, ValueError, "finite Decimal"),
+        (RiskApplicability.APPLICABLE, Decimal("101"), None, ValueError, "within 0..100"),
+        (RiskApplicability.APPLICABLE, Decimal("2"), "override", ValueError, "cannot carry"),
+        (RiskApplicability.NOT_APPLICABLE, Decimal("0"), "unused", ValueError, "numeric limit"),
+        (RiskApplicability.NOT_APPLICABLE, None, " ", ValueError, "owner-supplied reason"),
+        (RiskApplicability.UNKNOWN, Decimal("0"), None, ValueError, "inferred numeric limit"),
+        (RiskApplicability.UNKNOWN, None, "unused", ValueError, "cannot claim"),
+    ],
+)
+def test_condition_separates_applicable_unknown_and_owner_exemptions(
+    applicability: RiskApplicability | str,
+    limit: Decimal | None,
+    reason: str | None,
+    exception: type[Exception],
+    message: str,
+) -> None:
+    with pytest.raises(exception, match=message):
+        M1RiskCondition(applicability, limit, reason)
+
+
+@pytest.mark.parametrize(
+    ("changes", "exception", "message"),
+    [
+        ({"account_id": True}, ValueError, "account_id"),
+        ({"account_owner_user_id": 0}, ValueError, "account_owner_user_id"),
+        ({"account_type": "paper"}, ValueError, "account_type"),
+        ({"account_is_active": 1}, TypeError, "account_is_active"),
+        ({"strategy_selection_state": ""}, ValueError, "selection state"),
+        ({"strategy_version": -1}, ValueError, "strategy_version"),
+        ({"position_rule_source_json": {}}, TypeError, "position_rule_source_json"),
+        ({"strategy_id": 7}, ValueError, "confirmed_unconfigured"),
+        ({"strategy_selection_state": "configured"}, ValueError, "exact strategy_id"),
+        ({"account_stop_loss_pct": Decimal("Infinity")}, ValueError, "finite Decimal"),
+        ({"account_stop_loss_pct": Decimal("-0.01")}, ValueError, "within 0..100"),
+        ({"account_invalid_limit_fields": []}, TypeError, "exact tuple"),
+        (
+            {"account_invalid_limit_fields": ("stop_loss_pct", "stop_loss_pct")},
+            ValueError,
+            "duplicate",
+        ),
+    ],
+)
+def test_invalid_source_facts_cannot_enter_an_owner_revision(
+    changes: dict[str, object], exception: type[Exception], message: str
+) -> None:
+    with pytest.raises(exception, match=message):
+        replace(_source_snapshot(), **changes)
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"risk_policy_version": " "}, "risk_policy_version"),
+        ({"account_id": 0}, "account_id"),
+        ({"actor_user_id": 0}, "actor_user_id"),
+        ({"reason": ""}, "owner reason"),
+        ({"account_id": 702}, "identities differ"),
+        ({"effective_until": EFFECTIVE_FROM}, "must precede"),
+        ({"known_at": EFFECTIVE_UNTIL}, "cannot precede"),
+        ({"revocation_state": "withdrawn"}, "revocation_state"),
+        ({"revoked_at": EFFECTIVE_FROM}, "cannot carry audit"),
+        ({"revocation_state": "revoked"}, "audit effective_at"),
+        (
+            {"revocation_state": "revoked", "revoked_at": KNOWN_AT, "revoked_by_user_id": 0},
+            "real audit actor",
+        ),
+        (
+            {"revocation_state": "revoked", "revoked_at": KNOWN_AT, "revoked_by_user_id": 77},
+            "non-empty audit reason",
+        ),
+        ({"revocation_state": "unknown", "revoked_by_user_id": -1}, "revocation actor"),
+        ({"revocation_state": "unknown", "revocation_reason": " "}, "revocation reason"),
+    ],
+)
+def test_persisted_revision_rejects_invalid_ownership_windows_and_revocations(
+    changes: dict[str, object], message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        replace(_revision(), **changes)
+
+
+def test_missing_source_evidence_names_each_blocker_and_preserves_revocation_uncertainty() -> None:
+    unknown = replace(
+        _source_snapshot(),
+        account_owner_user_id=None,
+        account_type="unknown",
+        account_is_active=None,
+        strategy_selection_state="unavailable",
+    )
+    assert unknown.unknown_source_reasons() == (
+        "ACCOUNT_OWNER_SOURCE_UNKNOWN",
+        "ACCOUNT_TYPE_SOURCE_UNKNOWN",
+        "ACCOUNT_ACTIVE_SOURCE_NOT_VALID",
+        "STRATEGY_SELECTION_SOURCE_UNKNOWN",
+    )
+    real = replace(
+        _source_snapshot(),
+        account_type="real",
+        strategy_selection_state="configured",
+        strategy_id=1,
+        position_rule_id=2,
+    )
+    assert real.unknown_source_reasons() == (
+        "ACCOUNT_TYPE_NOT_SIMULATED",
+        "POSITION_RULE_SOURCE_UNKNOWN",
+    )
+    revision = replace(_revision(), revocation_state="unknown", revoked_at=KNOWN_AT)
+    assert revision.revocation_state == "unknown" and revision.revoked_at == KNOWN_AT
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"dimension": "position_size"}, "unsupported M1 risk dimension"),
+        (
+            {"applicability": RiskApplicability.APPLICABLE, "observed_pct": Decimal("NaN")},
+            "finite Decimal",
+        ),
+        (
+            {"applicability": RiskApplicability.UNKNOWN, "observed_pct": Decimal("0")},
+            "cannot carry a value",
+        ),
+    ],
+)
+def test_runtime_observations_do_not_infer_risk_percentages(
+    changes: dict[str, object], message: str
+) -> None:
+    observation = M1RiskObservation("max_single_position", RiskApplicability.UNKNOWN, None)
+    with pytest.raises(ValueError, match=message):
+        replace(observation, **changes)
+
+
+def test_runtime_observation_requires_an_explicit_applicability_state() -> None:
+    with pytest.raises(TypeError, match="exact RiskApplicability"):
+        M1RiskObservation("max_single_position", "unknown", None)
+
+
+@pytest.mark.parametrize(
+    ("changes", "source_changes", "blocker"),
+    [
+        ({"account_id": 702}, {}, "RISK_SOURCE_ACCOUNT_MISMATCH"),
+        ({}, {"account_type": "real"}, "RISK_SOURCE_ACCOUNT_TYPE_NOT_SIMULATED"),
+        ({}, {"account_is_active": False}, "RISK_SOURCE_ACCOUNT_NOT_ACTIVE"),
+        ({"effective_until": EFFECTIVE_FROM}, {}, "RISK_POLICY_EFFECTIVE_WINDOW_INVALID"),
+        ({"reason": " "}, {}, "RISK_POLICY_OWNER_REASON_REQUIRED"),
+    ],
+)
+def test_owner_publication_returns_the_precise_source_or_decision_blocker(
+    changes: dict[str, object], source_changes: dict[str, object], blocker: str
+) -> None:
+    command = _publish_command(source=replace(_source_snapshot(), **source_changes))
+    assert validate_publish_command(replace(command, **changes)) == (blocker,)
+
+
 def test_owner_m1_revision_qualifies_only_inside_explicit_aware_window() -> None:
     """The stored risk version and effective window are independent of old rule fields."""
 

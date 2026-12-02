@@ -3,7 +3,7 @@ name: Nightly Tests
 on:
   workflow_call:
   schedule:
-    - cron: '0 2 * * *'  # UTC 02:00 (北京时间 10:00)
+    - cron: '0 2 * * *'  # UTC 02:00 (鍖椾含鏃堕棿 10:00)
   workflow_dispatch:
     inputs:
       suite:
@@ -17,35 +17,39 @@ on:
           - critical-pg-only
 
 jobs:
-  nightly:
+  nightly-unit:
+    name: Full unit tests (SQLite)
     if: ${{ github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'critical-pg-only' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 180
     permissions:
       contents: read
-      issues: write
-
     steps:
-      - name: Checkout
+      - &nightly_checkout
+        name: Checkout
         uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
-      - name: Prepare pytest temp parent
+      - &nightly_temp
+        name: Prepare pytest temp parent
         run: mkdir -p .tmp
 
-      - name: Setup Python
+      - &nightly_python
+        name: Setup Python
         uses: actions/setup-python@v6
         with:
           python-version: '3.11'
 
-      - name: Setup Node
+      - &nightly_node
+        name: Setup Node
         uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: npm
 
-      - name: Install dependencies
+      - &nightly_install
+        name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           if [ -f requirements-dev.txt ]; then
@@ -64,36 +68,6 @@ jobs:
 
       - name: Prepare database
         run: python manage.py migrate --noinput
-
-      - name: Run registered current-data contract nodeids
-        if: ${{ github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'unit-only' }}
-        id: current_data
-        run: |
-          python scripts/run_current_data_contract_tests.py \
-            --pytest-arg=-q \
-            --pytest-arg=--reuse-db \
-            --pytest-arg=--timeout=300
-
-      - name: Run registered Celery task contract nodeids
-        if: ${{ github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'unit-only' }}
-        id: celery
-        run: |
-          python scripts/run_celery_task_contract_tests.py \
-            --pytest-arg=-q \
-            --pytest-arg=--reuse-db \
-            --pytest-arg=--no-migrations \
-            --pytest-arg=--timeout=300
-
-      - name: Enforce full-production mypy debt ceiling
-        if: ${{ github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'unit-only' }}
-        run: python scripts/check_mypy_debt_ceiling.py
-
-      - name: Run frontend Node contract tests
-        if: ${{ github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'unit-only' }}
-        id: frontend
-        run: |
-          mkdir -p reports/quality
-          npm run test:tui-js:ci
 
       - name: Run Unit Tests (full)
         id: unit
@@ -347,13 +321,90 @@ jobs:
             --junitxml=reports/quality/nightly-unit.xml; then
             test -s .coverage
             cp -- .coverage reports/quality/nightly-unit.coverage
-            python -m coverage report --rcfile=.coveragerc --data-file=reports/quality/nightly-unit.coverage --show-missing
-            python -m coverage xml --rcfile=.coveragerc --data-file=reports/quality/nightly-unit.coverage -o coverage-unit.xml
-            python -m coverage html --rcfile=.coveragerc --data-file=reports/quality/nightly-unit.coverage -d htmlcov-unit
           else
             pytest_status=$?
             exit "$pytest_status"
           fi
+
+      - name: Upload unit measurements for this run
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: nightly-unit-${{ github.run_id }}-${{ github.sha }}
+          if-no-files-found: error
+          path: |
+            reports/quality/nightly-unit.xml
+            reports/quality/nightly-unit.coverage
+            reports/quality/nightly-coverage-debug.log
+            reports/quality/nightly-fullunit-lifecycle.jsonl
+            reports/quality/nightly-finalization-stack.log
+
+  nightly:
+    needs: [critical-postgres, sqlite-contracts, nightly-unit]
+    if: ${{ !cancelled() && (needs.critical-postgres.result == 'success' || needs.critical-postgres.result == 'skipped') && (github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'critical-pg-only') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    permissions:
+      contents: read
+      issues: write
+
+    steps:
+      - *nightly_checkout
+      - *nightly_temp
+      - *nightly_python
+      - *nightly_node
+      - *nightly_install
+      - name: Prepare database
+        run: python manage.py migrate --noinput
+
+      - name: Verify registered current-data contract result
+        if: ${{ github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'unit-only' }}
+        id: current_data
+        env:
+          CONTRACT_OUTCOME: ${{ needs.sqlite-contracts.outputs.current_data }}
+        run: test "$CONTRACT_OUTCOME" = success
+
+      - name: Verify registered Celery task contract result
+        if: ${{ github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'unit-only' }}
+        id: celery
+        env:
+          CONTRACT_OUTCOME: ${{ needs.sqlite-contracts.outputs.celery }}
+        run: test "$CONTRACT_OUTCOME" = success
+
+      - name: Enforce full-production mypy debt ceiling
+        if: ${{ github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'unit-only' }}
+        run: python scripts/check_mypy_debt_ceiling.py
+
+      - name: Run frontend Node contract tests
+        if: ${{ github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'unit-only' }}
+        id: frontend
+        run: |
+          mkdir -p reports/quality
+          npm run test:tui-js:ci
+
+      - name: Verify full unit test result
+        id: unit
+        env:
+          UNIT_RESULT: ${{ needs.nightly-unit.result }}
+        run: test "$UNIT_RESULT" = success
+
+      - name: Download unit measurements from this run
+        uses: actions/download-artifact@v7
+        with:
+          name: nightly-unit-${{ github.run_id }}-${{ github.sha }}
+          path: reports/quality
+
+      - name: Restore unit coverage and render reports
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -s reports/quality/nightly-unit.xml
+          test -s reports/quality/nightly-unit.coverage
+          cp -- reports/quality/nightly-unit.coverage .coverage
+          python -m coverage report --rcfile=.coveragerc --data-file=reports/quality/nightly-unit.coverage --show-missing
+          python -m coverage xml --rcfile=.coveragerc --data-file=reports/quality/nightly-unit.coverage -o coverage-unit.xml
+          python -m coverage html --rcfile=.coveragerc --data-file=reports/quality/nightly-unit.coverage -d htmlcov-unit
 
       - name: Verify test-tier inventory
         if: ${{ github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'unit-only' }}
@@ -389,7 +440,7 @@ jobs:
             --cov \
             --cov-config=.coveragerc \
             --cov-append \
-            --cov-report=term-missing \
+            --cov-report= \
             --junitxml=reports/quality/nightly-component.xml
 
       - name: Run API And Migration Tests
@@ -413,7 +464,7 @@ jobs:
             --cov \
             --cov-config=.coveragerc \
             --cov-append \
-            --cov-report=term-missing \
+            --cov-report= \
             --junitxml=reports/quality/nightly-api-migrations.xml
 
       - name: Run Critical Reliability (SQLite + Fake Agent)
@@ -430,7 +481,7 @@ jobs:
             --cov \
             --cov-config=.coveragerc \
             --cov-append \
-            --cov-report=term-missing
+            --cov-report=
 
       - name: Run Integration Tests (core)
         if: ${{ github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'unit-only' }}
@@ -440,6 +491,9 @@ jobs:
           PYTHONFAULTHANDLER: "1"
         run: |
           python -m pytest tests/integration/ -v -ra \
+            --ignore=tests/integration/simulated_trading/test_fee_correction_confirmation_browser.py \
+            --ignore=tests/integration/simulated_trading/test_owner_order_matching_browser.py \
+            --ignore=tests/integration/simulated_trading/test_owner_order_operations_browser.py \
             -m "not live_required and not optional_runtime and not diagnostic" \
             -o faulthandler_timeout=900 \
             --timeout=600 \
@@ -448,8 +502,7 @@ jobs:
             --cov \
             --cov-config=.coveragerc \
             --cov-append \
-            --cov-report=xml:coverage-integration.xml \
-            --cov-report=term-missing
+            --cov-report=xml:coverage-integration.xml
 
       - name: Run App-Local Module Tests
         if: ${{ github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'unit-only' }}
@@ -460,7 +513,7 @@ jobs:
             --cov \
             --cov-config=.coveragerc \
             --cov-append \
-            --cov-report=term-missing
+            --cov-report=
 
       - name: Run SDK client tests
         if: ${{ github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'unit-only' }}
@@ -475,7 +528,7 @@ jobs:
             --cov \
             --cov-config=.coveragerc \
             --cov-append \
-            --cov-report=term-missing
+            --cov-report=
 
       - name: Run MCP contract tests
         if: ${{ github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'unit-only' }}
@@ -490,7 +543,7 @@ jobs:
             --cov \
             --cov-config=.coveragerc \
             --cov-append \
-            --cov-report=term-missing
+            --cov-report=
 
       - name: Run Django E2E tests
         if: ${{ github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'unit-only' }}
@@ -504,7 +557,7 @@ jobs:
             --cov \
             --cov-config=.coveragerc \
             --cov-append \
-            --cov-report=term-missing
+            --cov-report=
 
       - name: Run Guardrail Tests
         if: ${{ github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'unit-only' }}
@@ -519,10 +572,24 @@ jobs:
             --cov-append \
             --cov-report=xml:coverage-guardrail.xml
 
+      - name: Download PostgreSQL coverage from this run
+        if: ${{ github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'unit-only' }}
+        uses: actions/download-artifact@v7
+        with:
+          name: postgres-coverage-${{ github.run_id }}-${{ github.sha }}
+          path: ${{ runner.temp }}/postgres-coverage
+
       - name: Build final coverage report and enforce ratchet
         if: ${{ github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'unit-only' }}
         id: coverage_gate
         run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -s .coverage
+          native="$RUNNER_TEMP/postgres-coverage/nightly-postgres.coverage"
+          test -s "$native"
+          sha256sum .coverage "$native" > reports/quality/coverage-inputs.sha256
+          python -m coverage combine --append --keep "$native"
           python -m coverage report
           python scripts/generate_coverage_reports.py --check
 
@@ -596,6 +663,7 @@ jobs:
             reports/quality/coverage-*.xml
             reports/quality/coverage-*.json
             reports/quality/coverage-manifest.json
+            reports/quality/coverage-inputs.sha256
             reports/quality/frontend-node-tests.xml
 
       - name: Upload Quality Report
@@ -664,10 +732,49 @@ jobs:
               core.info('Created new nightly failure issue');
             }
 
+  sqlite-contracts:
+    name: Registered contracts (SQLite)
+    if: ${{ github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || (inputs.suite != 'unit-only' && inputs.suite != 'critical-pg-only') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    permissions:
+      contents: read
+    outputs:
+      current_data: ${{ steps.current_data.outcome }}
+      celery: ${{ steps.celery.outcome }}
+    steps:
+      - *nightly_checkout
+      - *nightly_temp
+      - *nightly_python
+      - *nightly_node
+      - *nightly_install
+      - name: Prepare database
+        run: python manage.py migrate --noinput
+
+      - name: Run registered current-data contract nodeids
+        id: current_data
+        run: |
+          python scripts/run_current_data_contract_tests.py \
+            --pytest-arg=-q \
+            --pytest-arg=--deselect=tests/component/data_center/test_financial_numeric_origin_snapshot_pg.py \
+            --pytest-arg=--deselect=tests/component/data_center/test_financial_v3_current_uow_postgres.py \
+            --pytest-arg=--deselect=tests/component/data_center/test_financial_v3_e1_repository_postgres.py \
+            --pytest-arg=--reuse-db \
+            --pytest-arg=--timeout=300
+
+      - name: Run registered Celery task contract nodeids
+        id: celery
+        run: |
+          python scripts/run_celery_task_contract_tests.py \
+            --pytest-arg=-q \
+            --pytest-arg=--reuse-db \
+            --pytest-arg=--no-migrations \
+            --pytest-arg=--timeout=300
+
   critical-postgres:
     if: ${{ github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'unit-only' }}
     name: Critical Reliability (PostgreSQL)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     services:
       postgres:
@@ -683,7 +790,15 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
+      redis:
+        image: redis@sha256:8b81dd37ff027bec4e516d41acfbe9fe2460070dc6d4a4570a2ac5b9d59df065
+        ports: ['6379:6379']
+        options: >-
+          --cpus 0.25 --memory 64m
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 12
     env:
+      COVERAGE_FILE: .tmp/nightly-postgres.coverage
       DATABASE_URL: postgresql://agomtradepro:critical-test-password@127.0.0.1:5432/agomtradepro_critical
       DJANGO_SETTINGS_MODULE: core.settings.development
       SECRET_KEY: nightly-critical-postgres-secret-key-12345678901234567890
@@ -717,11 +832,23 @@ jobs:
           tests/unit/ci/test_publication_postgres_workflow.py
           -c /dev/null --confcutdir=tests/unit/ci -p no:cacheprovider -q
 
+      - name: Select PostgreSQL 16 client tools for backup and restore
+        run: |
+          set -euo pipefail
+          pg_bin=/usr/lib/postgresql/16/bin
+          if [[ ! -x "$pg_bin/pg_dump" || ! -x "$pg_bin/pg_restore" ]]; then
+            sudo apt-get update
+            sudo apt-get install -y postgresql-client-16
+          fi
+          echo "$pg_bin" >> "$GITHUB_PATH"
+
       - name: Record PostgreSQL runtime versions
         run: |
           mkdir -p reports/quality/postgres
           {
             python --version
+            pg_dump --version
+            pg_restore --version
             psql --version
             psql "$DATABASE_URL" --tuples-only --no-align --command="SELECT version();"
           } > reports/quality/postgres/runtime-versions.txt
@@ -738,6 +865,7 @@ jobs:
           python -m pytest
           tests/component/data_center/test_financial_numeric_catalog_postgres.py
           --ds=core.settings.critical_postgres_test
+          --cov --cov-config=.coveragerc --cov-append --cov-report=
           --create-db
           --migrations
           -q -o addopts=''
@@ -756,6 +884,7 @@ jobs:
           tests/component/data_center/test_financial_v3_current_uow_postgres.py
           tests/component/data_center/test_financial_v3_e1_repository_postgres.py
           --ds=core.settings.critical_postgres_test
+          --cov --cov-config=.coveragerc --cov-append --cov-report=
           --create-db
           --migrations
           -q -o addopts=''
@@ -820,7 +949,7 @@ jobs:
           psql "$DATABASE_URL" --set ON_ERROR_STOP=1 \
             --command="CREATE DATABASE data02_closure_test TEMPLATE template0 OWNER agomtradepro"
           export AGOM_DATA02_POSTGRES_TEST_DATABASE_URL="${DATABASE_URL%/*}/data02_closure_test"
-          python -m pytest tests/component/data_center/test_data02_postgres_closure.py \
+          python -m pytest --cov --cov-config=.coveragerc --cov-append --cov-report= tests/component/data_center/test_data02_postgres_closure.py \
             -s -q -ra \
             --timeout=300 --timeout-method=thread --durations=20 \
             --junitxml=reports/quality/postgres/data02-closure.xml
@@ -874,7 +1003,7 @@ jobs:
           DJANGO_SETTINGS_MODULE: core.settings.critical_postgres_test
           AGOM_CRITICAL_TEST_DB_NAME: test_agomtradepro_critical
         run: |
-          python -m pytest tests/critical/ \
+          python -m pytest --cov --cov-config=.coveragerc --cov-append --cov-report= tests/critical/ \
             tests/component/simulated_trading/test_fee_correction_concurrency.py \
             tests/component/simulated_trading/test_fee_correction_confirmation_concurrency.py \
             tests/migrations/test_simulated_fee_correction_migrations.py \
@@ -983,7 +1112,7 @@ jobs:
           DJANGO_SETTINGS_MODULE: core.settings.critical_postgres_test
           AGOM_CRITICAL_TEST_DB_NAME: test_agomtradepro_critical
         run: |
-          python -m pytest \
+          python -m pytest --cov --cov-config=.coveragerc --cov-append --cov-report= \
             tests/migrations/test_research_integrity_migrations.py \
             tests/migrations/test_data_center_retention_plan_migration.py \
             tests/migrations/test_config_center_decision_state_materialization.py \
@@ -998,7 +1127,7 @@ jobs:
 
       - name: Run canonical publication and runtime-profile evidence on PostgreSQL
         run: |
-          python -m pytest \
+          python -m pytest --cov --cov-config=.coveragerc --cov-append --cov-report= \
             tests/unit/data_center/test_published_query_ports.py \
             tests/unit/data_center/test_reconciliation_and_query_budget.py \
             tests/unit/config_center/test_runtime_config_control_plane.py \
@@ -1018,7 +1147,36 @@ jobs:
           tests/component/data_center/test_formal_exchange_calendar_publication_history_pg.py
           tests/component/data_center/test_calendar_catalog_admin_pg.py
           tests/component/data_center/test_generic_calendar_catalog_pg.py
+          --cov --cov-config=.coveragerc --cov-append --cov-report=
           --create-db --migrations -q -o addopts=''
+
+      - name: Run owner order and fee browser journeys on PostgreSQL
+        env:
+          DJANGO_SETTINGS_MODULE: core.settings.critical_postgres_test
+          AGOM_CRITICAL_TEST_DB_NAME: test_simulated_owner_browser
+          REDIS_URL: redis://127.0.0.1:6379/10
+        run: |
+          python -m pytest \
+            tests/integration/simulated_trading/test_fee_correction_confirmation_browser.py \
+            tests/integration/simulated_trading/test_owner_order_matching_browser.py \
+            tests/integration/simulated_trading/test_owner_order_operations_browser.py \
+            --cov --cov-config=.coveragerc --cov-append --cov-report= \
+            --timeout=600 --timeout-method=thread --durations=20 \
+            --junitxml=reports/quality/postgres/owner-browser.xml
+          python - <<'PY'
+          from collections import Counter
+          from xml.etree import ElementTree
+
+          cases = ElementTree.parse('reports/quality/postgres/owner-browser.xml').findall('.//testcase')
+          modules = Counter(case.attrib['classname'].rsplit('.', 1)[-1] for case in cases)
+          assert modules == {
+              'test_fee_correction_confirmation_browser': 6,
+              'test_owner_order_matching_browser': 2,
+              'test_owner_order_operations_browser': 2,
+          }, modules
+          assert len({(case.attrib['classname'], case.attrib['name']) for case in cases}) == 10
+          assert all(not any(case.find(tag) is not None for tag in ('skipped', 'error', 'failure')) for case in cases)
+          PY
 
       - name: Run full-registry transaction cleanup regressions on PostgreSQL
         timeout-minutes: 10
@@ -1029,7 +1187,7 @@ jobs:
           AGOM_AUD05_PG_CONCURRENCY_EVIDENCE: "1"
         run: |
           # CPython faulthandler watchdog dump crashes during migrations; pytest-timeout and Python's signal handler remain active.
-          python -m pytest \
+          python -m pytest --cov --cov-config=.coveragerc --cov-append --cov-report= \
             tests/component/data_center/test_audited_price_sync_transaction.py \
             tests/component/data_center/test_audited_macro_sync_transaction.py \
             tests/component/config_center/test_aud05_atomic_activation.py \
@@ -1082,6 +1240,7 @@ jobs:
 
       - name: Run current-data contract manifest on PostgreSQL
         env:
+          REDIS_URL: redis://127.0.0.1:6379/0
           DJANGO_SETTINGS_MODULE: core.settings.critical_postgres_test
           AGOM_CRITICAL_TEST_DB_NAME: test_agomtradepro_critical_aud05
           AGOM_AUD05_PG_CONCURRENCY_EVIDENCE: "1"
@@ -1089,15 +1248,26 @@ jobs:
           python scripts/run_current_data_contract_tests.py \
             --pytest-arg=--create-db \
             --pytest-arg=--reuse-db \
+            --pytest-arg=--cov \
+            --pytest-arg=--cov-config=.coveragerc \
+            --pytest-arg=--cov-append \
+            --pytest-arg=--cov-report= \
             --pytest-arg=--disable-warnings \
             --pytest-arg=--junitxml=reports/quality/postgres/current-data.xml \
             --pytest-arg=--maxfail=1
 
       - name: Run Celery task contract manifest on PostgreSQL
+        env:
+          DJANGO_SETTINGS_MODULE: core.settings.critical_postgres_test
+          AGOM_CRITICAL_TEST_DB_NAME: test_agomtradepro_critical_celery
+          REDIS_URL: redis://127.0.0.1:6379/11
         run: |
           python scripts/run_celery_task_contract_tests.py \
             --pytest-arg=--reuse-db \
-            --pytest-arg=--no-migrations \
+            --pytest-arg=--cov \
+            --pytest-arg=--cov-config=.coveragerc \
+            --pytest-arg=--cov-append \
+            --pytest-arg=--cov-report= \
             --pytest-arg=--disable-warnings \
             --pytest-arg=--junitxml=reports/quality/postgres/celery-contracts.xml \
             --pytest-arg=--maxfail=1
@@ -1107,7 +1277,7 @@ jobs:
           DJANGO_SETTINGS_MODULE: core.settings.critical_postgres_test
           AGOM_CRITICAL_TEST_DB_NAME: test_agomtradepro_critical
         run: |
-          python -m pytest \
+          python -m pytest --cov --cov-config=.coveragerc --cov-append --cov-report= \
             tests/unit/data_center/test_core_data_backfill_task.py \
             tests/component/data_center/test_core_data_backfill_control_plane.py \
             tests/component/data_center/test_repositories.py \
@@ -1123,11 +1293,94 @@ jobs:
           DJANGO_SETTINGS_MODULE: core.settings.critical_postgres_test
           AGOM_CRITICAL_TEST_DB_NAME: test_agomtradepro_critical
         run: |
-          python -m pytest \
+          python -m pytest --cov --cov-config=.coveragerc --cov-append --cov-report= \
             tests/component/data_center/test_retention_postgres_concurrency.py \
             tests/component/config_center/test_qlib_training_run_lock.py \
             -q --reuse-db --timeout=300 \
             --junitxml=reports/quality/postgres/retention-concurrency.xml
+
+      - name: Exercise native account ownership and provenance ledgers
+        env:
+          AGOM_EVID06_POSTGRES_TEST: '1'
+        run: |
+          psql -X "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "CREATE DATABASE evid06_authority_test TEMPLATE template0"
+          export AGOM_EVID06_POSTGRES_TEST_DATABASE_URL="${DATABASE_URL%/*}/evid06_authority_test"
+          python -m pytest \
+            tests/component/account/test_owner_tenant_authority_v3_repository.py \
+            tests/component/account/test_owner_tenant_authority_v2_repository.py \
+            tests/component/account/test_account_owner_assignment_evidence_v5_repository.py \
+            tests/component/account/test_account_owner_assignment_evidence_v4_repository.py \
+            tests/component/account/test_account_owner_assignment_provenance_receipt_v5_repository.py \
+            tests/component/account/test_account_owner_assignment_provenance_receipt_v4_repository.py \
+            tests/component/account/test_single_owner_policy_actor_composition.py \
+            --ds=core.settings.development_sqlite --confcutdir=tests/component/account \
+            -q -o addopts='' --cov --cov-config=.coveragerc --cov-append --cov-report= \
+            --junitxml=reports/quality/postgres/owner-provenance.xml
+
+      - name: Exercise native financial publication and source provenance
+        env:
+          AGOM_EVID06_POSTGRES_TEST: '1'
+        run: |
+          psql -X "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "CREATE DATABASE agom_release_rehearsal_ci TEMPLATE template0"
+          export AGOM_EVID06_POSTGRES_TEST_DATABASE_URL="${DATABASE_URL%/*}/agom_release_rehearsal_ci"
+          # Measure the production lock-hold budget without Python coverage tracing.
+          python -m pytest \
+            tests/component/data_center/test_publication_read_snapshot_postgres.py::test_activation_5001_members_has_fixed_queries_locks_and_retry \
+            --ds=tests.settings_data_center_sync_identity --confcutdir=tests/component/data_center \
+            -q -o addopts='' --junitxml=reports/quality/postgres/publication-lock-budget.xml
+          python -m pytest \
+            tests/component/data_center/test_publication_read_snapshot_postgres.py \
+            tests/component/data_center/test_financial_fact_repository_postgres_provenance.py \
+            tests/component/data_center/test_publication_fact_lock_postgres.py \
+            --deselect=tests/component/data_center/test_publication_read_snapshot_postgres.py::test_activation_5001_members_has_fixed_queries_locks_and_retry \
+            --ds=tests.settings_data_center_sync_identity --confcutdir=tests/component/data_center \
+            -q -o addopts='' --cov --cov-config=.coveragerc --cov-append --cov-report= \
+            --junitxml=reports/quality/postgres/financial-provenance.xml
+
+      - name: Verify PostgreSQL coverage input
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -s "$COVERAGE_FILE"
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          from xml.etree import ElementTree
+          from coverage import CoverageData
+
+          data = CoverageData(basename=os.environ["COVERAGE_FILE"])
+          data.read()
+          assert data.has_arcs() and any(data.arcs(path) for path in data.measured_files())
+          required_cases = {
+              "publication-lock-budget.xml": {
+                  "test_activation_5001_members_has_fixed_queries_locks_and_retry",
+              },
+              "owner-provenance.xml": {
+                  "test_migration_0062_roundtrip_constraints_and_parent_foreign_keys",
+                  "test_publication_transaction_after_preflight_does_not_inherit_authority_locks",
+              },
+              "financial-provenance.xml": {
+                  "test_financial_capacity_activation_audit_failure_rolls_back_pointer_and_outbox_postgresql",
+                  "test_concurrent_financial_capacity_activations_have_one_postgresql_cas_winner",
+              },
+          }
+          for report, required in required_cases.items():
+              cases = ElementTree.parse(Path("reports/quality/postgres") / report).findall(".//testcase")
+              observed = {case.attrib["name"].split("[", 1)[0] for case in cases}
+              assert required <= observed, (report, sorted(required - observed))
+              assert all(
+                  all(case.find(tag) is None for tag in ("skipped", "error", "failure"))
+                  for case in cases
+              ), report
+          PY
+
+      - name: Upload PostgreSQL coverage for this run
+        uses: actions/upload-artifact@v6
+        with:
+          name: postgres-coverage-${{ github.run_id }}-${{ github.sha }}
+          path: .tmp/nightly-postgres.coverage
+          if-no-files-found: error
+          include-hidden-files: true
+          overwrite: true
 
       - name: Upload PostgreSQL backup and restore evidence
         if: always()
