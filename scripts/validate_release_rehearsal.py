@@ -250,6 +250,7 @@ REQUIRED_GITHUB_WORKFLOW = "Publication PostgreSQL contracts"
 REQUIRED_GITHUB_ARTIFACT = "publication-postgres-evidence"
 REQUIRED_JUNIT_FILES = {
     "account-authority-final-revalidation-postgres.xml",
+    "account-authority-shadow-postgres.xml",
     "publication-postgres.xml",
     "backfill-control-plane-postgres.xml",
     "financial-capacity-postgres.xml",
@@ -2691,6 +2692,18 @@ def _validate_isolated_write(
                 _fail("REHEARSAL_WRITE_RECEIPT_MISMATCH")
 
 
+def missing_required_postgresql_tests(junit_roots: dict[str, ET.Element]) -> set[str]:
+    """Return required test identities absent from the JUnit files consumed by S6."""
+    if not REQUIRED_JUNIT_FILES <= junit_roots.keys():
+        _fail("REHEARSAL_JUNIT_INVALID")
+    observed = {
+        f"{case.get('classname', '')}::{case.get('name', '')}"
+        for name in REQUIRED_JUNIT_FILES
+        for case in junit_roots[name].iterfind(".//testcase")
+    }
+    return set(REQUIRED_POSTGRESQL_TESTS) - observed
+
+
 def _validate_regression(
     report: dict[str, Any],
     base: Path,
@@ -2739,17 +2752,15 @@ def _validate_regression(
     official_files = _load_github_junit_artifacts(
         expected_github_repository, expected_github_run_id, expected_candidate
     )
-    roots: list[ET.Element] = []
-    observed_names: set[str] = set()
+    roots: dict[str, ET.Element] = {}
     for junit in cast(list[object], junit_artifacts):
         if not isinstance(junit, dict):
             _fail("REHEARSAL_JUNIT_INVALID")
         junit_payload = cast(dict[str, object], junit)
         junit_path = _resolve_artifact(base, junit_payload.get("path"), junit_payload.get("sha256"))
         artifact_name = junit_path.name
-        if artifact_name in observed_names or artifact_name not in REQUIRED_JUNIT_FILES:
+        if artifact_name in roots or artifact_name not in REQUIRED_JUNIT_FILES:
             _fail("REHEARSAL_JUNIT_INVALID")
-        observed_names.add(artifact_name)
         try:
             local_bytes = read_regular_file(junit_path.parent, junit_path.name, 64 * 1024 * 1024)
         except (OSError, RehearsalFileReadError):
@@ -2757,21 +2768,18 @@ def _validate_regression(
         if official_files.get(artifact_name) != local_bytes:
             _fail("REHEARSAL_JUNIT_ARTIFACT_MISMATCH")
         try:
-            roots.append(ET.fromstring(local_bytes))
+            roots[artifact_name] = ET.fromstring(local_bytes)
         except ET.ParseError:
             _fail("REHEARSAL_JUNIT_INVALID")
-    if observed_names != REQUIRED_JUNIT_FILES:
-        _fail("REHEARSAL_JUNIT_INVALID")
-    cases = [case for root in roots for case in root.findall(".//testcase")]
-    if not cases:
+    if not any(root.find(".//testcase") is not None for root in roots.values()):
         _fail("REHEARSAL_JUNIT_EMPTY")
     if any(
         root.findall(".//failure") or root.findall(".//error") or root.findall(".//skipped")
-        for root in roots
+        for root in roots.values()
     ):
         _fail("REHEARSAL_JUNIT_NOT_GREEN")
     suite_timestamps = [
-        suite.get("timestamp") for root in roots for suite in root.findall(".//testsuite")
+        suite.get("timestamp") for root in roots.values() for suite in root.findall(".//testsuite")
     ]
     if any(value is None for value in suite_timestamps):
         _fail("REHEARSAL_JUNIT_TIME_INVALID")
@@ -2779,12 +2787,7 @@ def _validate_regression(
         observed_at = _parse_datetime(value, "REHEARSAL_JUNIT_TIME_INVALID")
         if observed_at > now + timedelta(minutes=5) or now - observed_at > max_age:
             _fail("REHEARSAL_JUNIT_STALE")
-    observed: set[str] = set()
-    for case in cases:
-        name = case.get("name", "")
-        classname = case.get("classname", "")
-        observed.add(f"{classname}::{name}")
-    if not set(cast(list[str], required)) <= observed:
+    if missing_required_postgresql_tests(roots):
         _fail("REHEARSAL_REQUIRED_TEST_MISSING")
 
 

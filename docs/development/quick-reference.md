@@ -88,6 +88,8 @@ JSON 保留实际来源时间与抽样覆盖率，始终标明 `release_approval
 `unverified_codes`；超过缺口上限即停止。上游拒绝时保留可用的整数业务码。
 
 诊断不 reserve attempt、不创建隔离库、不生成 receipt，也不重跑已封存的历史全量回填验收。
+Publication CI 与 S6 共用必需用例的核对函数。预约窗口前，按候选 `REQUIRED_JUNIT_FILES` 读取官方归档，
+其中 `account-authority-shadow-postgres.xml` 提供账户读写与撤销用例。额外上传的 XML 仍逐份检查执行结果。
 抽样通过不能证明全市场覆盖率或完整 S6 已通过。正式候选仍需同 SHA 的五组 CI 和 official artifact，
 再使用新 checkout、新数据库、新 attempt 从 prepare 完整执行；不得拼接旧 SHA 或复用失败 attempt。
 在 Windows 上准备本地候选源快照时，使用较短的绝对 attempt 根目录。导出器会先按普通路径检查

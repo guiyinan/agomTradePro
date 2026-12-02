@@ -826,6 +826,11 @@ def _build_evidence(
         for test_id in required_tests
         if "test_account_authority_final_revalidator_v3_postgres" in test_id
     }
+    account_shadow_tests = {
+        test_id
+        for test_id in required_tests
+        if "test_owner_tenant_authority_v3_composition" in test_id
+    }
     financial_capacity_tests = {
         test_id
         for test_id in required_tests
@@ -846,6 +851,7 @@ def _build_evidence(
     publication_tests = required_tests.difference(
         backfill_tests,
         account_final_tests,
+        account_shadow_tests,
         financial_capacity_tests,
         financial_slice_tests,
         ai_provider_migration_tests,
@@ -854,6 +860,7 @@ def _build_evidence(
         "publication-postgres.xml": publication_tests,
         "backfill-control-plane-postgres.xml": backfill_tests,
         "account-authority-final-revalidation-postgres.xml": account_final_tests,
+        "account-authority-shadow-postgres.xml": account_shadow_tests,
         "financial-capacity-postgres.xml": financial_capacity_tests,
         "financial-slice-sync-contracts.xml": financial_slice_tests,
         "ai-provider-plaintext-removal-postgres.xml": ai_provider_migration_tests,

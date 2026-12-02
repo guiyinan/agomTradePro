@@ -142,6 +142,11 @@ class GithubStub:
             for identity in required
             if "test_account_authority_final_revalidator_v3_postgres" in identity
         ]
+        account_shadow = [
+            identity
+            for identity in required
+            if "test_owner_tenant_authority_v3_composition" in identity
+        ]
         financial_slice = [
             identity
             for identity in required
@@ -165,6 +170,7 @@ class GithubStub:
             for identity in required
             if identity not in backfill
             and identity not in account_final
+            and identity not in account_shadow
             and identity not in financial_slice
             and identity not in financial_capacity
             and identity not in ai_provider_migration
@@ -178,6 +184,9 @@ class GithubStub:
             ),
             "account-authority-final-revalidation-postgres.xml": _junit_bytes(
                 account_final, timestamp, self.skip_required_test
+            ),
+            "account-authority-shadow-postgres.xml": _junit_bytes(
+                account_shadow, timestamp, self.skip_required_test
             ),
             "financial-capacity-postgres.xml": _junit_bytes(
                 financial_capacity, timestamp, self.skip_required_test

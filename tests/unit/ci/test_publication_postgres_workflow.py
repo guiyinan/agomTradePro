@@ -349,47 +349,51 @@ def _evidence_gate_source() -> tuple[str, set[str]]:
 
 
 def test_postgres_evidence_gate_uses_required_inventory_without_suite_counts() -> None:
-    """Every retained JUnit suite is checked against the shared required identities."""
+    """Each S6 suite is retained and every uploaded suite is checked for failures."""
 
     python_source, artifact_junit_files = _evidence_gate_source()
     ast.parse(python_source)
 
-    assert (
-        "from scripts.validate_release_rehearsal import REQUIRED_POSTGRESQL_TESTS" in python_source
-    )
-    assert "set(REQUIRED_POSTGRESQL_TESTS) - observed_tests" in python_source
+    assert _required_junit_files() <= artifact_junit_files
     assert "path.is_file() and path.stat().st_size > 0" in python_source
     assert "assert file_cases" in python_source
     assert "case.find('skipped') is None" in python_source
     assert "case.find('failure') is None and case.find('error') is None" in python_source
-    assert "case.get('classname')" in python_source
-    assert "case.get('name')" in python_source
 
     assert re.search(r"\blen\s*\([^)]*cases[^)]*\)\s*==\s*\d+\b", python_source) is None
     assert artifact_junit_files
     assert all(filename in python_source for filename in artifact_junit_files)
 
 
-def test_postgres_evidence_gate_accepts_additional_testcases(
+@pytest.mark.parametrize(
+    "suite", ["account-authority-shadow-postgres.xml", "authority-lock-postgres.xml"]
+)
+def test_postgres_evidence_gate_requires_cases_in_release_suites(
     tmp_path: Path,
     monkeypatch,
+    suite: str,
 ) -> None:
-    """New observed JUnit cases pass when all shared required identities are present."""
+    """A real shadow case counts only when its suite reaches the release collector."""
 
     python_source, artifact_junit_files = _evidence_gate_source()
     extra_case = "tests.extra.test_future_publication_case::test_added_case"
     required_postgresql_tests = _required_postgresql_tests()
+    (shadow_case,) = (
+        case
+        for case in required_postgresql_tests
+        if "test_owner_tenant_authority_v3_composition" in case
+    )
 
     def testcase(identity: str) -> str:
         classname, name = identity.rsplit("::", maxsplit=1)
         return f'<testcase classname="{classname}" name="{name}" />'
 
     for filename in artifact_junit_files:
-        identities = (
-            (*required_postgresql_tests, extra_case)
-            if filename == "publication-postgres.xml"
-            else (extra_case,)
-        )
+        identities = [extra_case]
+        if filename == "publication-postgres.xml":
+            identities.extend(case for case in required_postgresql_tests if case != shadow_case)
+        if filename == suite:
+            identities.append(shadow_case)
         case_elements = "".join(testcase(identity) for identity in identities)
         (tmp_path / filename).write_text(
             f"<testsuite>{case_elements}</testsuite>",
@@ -409,7 +413,14 @@ def test_postgres_evidence_gate_accepts_additional_testcases(
     )
 
     monkeypatch.chdir(tmp_path)
-    exec(compile(python_source, "publication-postgres-evidence-gate", "exec"), {})
+    gate = compile(python_source, "publication-postgres-evidence-gate", "exec")
+    if suite == "authority-lock-postgres.xml":
+        with pytest.raises(
+            AssertionError, match="test_opt_in_postgres_facade_issues_reads_and_revokes"
+        ):
+            exec(gate, {})
+    else:
+        exec(gate, {})
 
 
 def test_publication_workflow_keeps_standard_dispatch_behavior() -> None:

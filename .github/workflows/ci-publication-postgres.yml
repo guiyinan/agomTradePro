@@ -782,7 +782,7 @@ jobs:
           from pathlib import Path
           from xml.etree import ElementTree
 
-          from scripts.validate_release_rehearsal import REQUIRED_POSTGRESQL_TESTS
+          from scripts.validate_release_rehearsal import missing_required_postgresql_tests
 
           junit_files = (
               'publication-postgres.xml',
@@ -799,12 +799,14 @@ jobs:
               'ash05-cash-posting-postgres.xml',
           )
           cases = []
+          junit_roots = {}
           for filename in junit_files:
               path = Path(filename)
               assert path.is_file() and path.stat().st_size > 0, (
                   f'Missing or empty PostgreSQL evidence: {filename}'
               )
-              file_cases = ElementTree.parse(path).findall('.//testcase')
+              junit_roots[filename] = ElementTree.parse(path).getroot()
+              file_cases = junit_roots[filename].findall('.//testcase')
               assert file_cases, f'PostgreSQL evidence has no testcases: {filename}'
               cases.extend(file_cases)
 
@@ -816,11 +818,7 @@ jobs:
               for case in cases
           )
 
-          observed_tests = {
-              f"{(case.get('classname') or '').strip()}::{(case.get('name') or '').strip()}"
-              for case in cases
-          }
-          missing_tests = set(REQUIRED_POSTGRESQL_TESTS) - observed_tests
+          missing_tests = missing_required_postgresql_tests(junit_roots)
           assert not missing_tests, (
               f'Missing required PostgreSQL test identities: {sorted(missing_tests)}'
           )
