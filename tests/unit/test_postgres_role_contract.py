@@ -323,33 +323,33 @@ def test_remote_deploy_uses_migration_helper_as_the_only_bootstrap_gate() -> Non
         "printf 'migrated_from_sqlite="
     )
 
-    bootstrap_calls = re.findall(
-        r'^[ \t]*bash "\$RELEASE_DIR/scripts/bootstrap_vps_postgres_roles\.sh".*$',
-        helper,
-        flags=re.MULTILINE,
-    )
-    migrate_calls = re.findall(
-        r"^[ \t]*compose run --rm --no-deps migrator python -m scripts\.manage_vps_migrations migrate --noinput$",
-        helper,
-        flags=re.MULTILINE,
-    )
-    assert len(bootstrap_calls) == 6
-    assert len(migrate_calls) == 3
-    bootstrap_positions = [
-        match.start() for match in re.finditer(re.escape(bootstrap_calls[0]), helper)
+    bootstrap = 'bash "$RELEASE_DIR/scripts/bootstrap_vps_postgres_roles.sh" "$TARGET_DIR" --apply "$RELEASE_DIR"'
+    compose = "compose run --rm --no-deps"
+    migrate = "migrator python -m scripts.manage_vps_migrations migrate --noinput"
+    ordinary = f"{compose} {migrate}"
+    atomic = f"{compose} -e AGOM_ATOMIC_UPGRADE_PLAN -e AGOM_ATOMIC_UPGRADE_DATABASE {migrate}"
+    calls = [
+        line.strip()
+        for line in helper.splitlines()
+        if 'bash "$RELEASE_DIR/scripts/bootstrap_vps_postgres_roles.sh"' in line
+        or "scripts.manage_vps_migrations migrate" in line
     ]
-    migrate_positions = [
-        match.start() for match in re.finditer(re.escape(migrate_calls[0]), helper)
+    assert calls == [
+        bootstrap,
+        atomic,
+        ordinary,
+        bootstrap,  # Existing PostgreSQL database.
+        bootstrap,
+        ordinary,
+        bootstrap,  # Empty installation.
+        bootstrap,
+        ordinary,
+        bootstrap,  # Legacy SQLite import.
     ]
-    assert all(
-        before < migrate < after
-        for before, migrate, after in zip(
-            bootstrap_positions[::2],
-            migrate_positions,
-            bootstrap_positions[1::2],
-            strict=True,
-        )
-    )
+    assert (
+        'if [ -n "${AGOM_ATOMIC_UPGRADE_PLAN:-}" ]; then\n'
+        f"    {atomic}\n  else\n    {ordinary}\n  fi"
+    ) in helper
 
 
 def test_vps_deploy_bootstraps_roles_after_readiness_before_migrator() -> None:

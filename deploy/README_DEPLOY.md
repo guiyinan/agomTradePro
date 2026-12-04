@@ -322,6 +322,8 @@ update rows committed by the candidate and that both sets of writes survive.
 
 This path takes the normal production backup and records the database identity,
 complete migration ledger and running services before stopping writers. The
+standby receives the primary's rendered Caddyfile and validated server-side
+Prometheus query credentials with mode 0600 for the credentials file. The
 migrator checks its server address, database name, OID and role against the
 verified production target before applying the forward plan in one transaction.
 Recovery chooses the original image before commit and the qualified standby

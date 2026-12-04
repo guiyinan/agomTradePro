@@ -229,6 +229,10 @@ def _stage_runtime(primary: Path, fallback: Path, primary_tag: str, fallback_tag
     ):
         raise ValueError("Primary runtime environment has a different image")
     lines[matches[0]] = f"WEB_IMAGE=agomtradepro-web:{fallback_tag}\n".encode()
+    # The deployment stages the validated server-side query identity on the primary.
+    # Caddy loads it from the selected release when it is recreated during recovery.
+    auth = "deploy/prometheus-query.env"
+    _replace(fallback / auth, _regular(primary / auth), 0o600)
     _replace(fallback / "deploy/.env", b"".join(lines), 0o600)
     _replace(fallback / "docker/Caddyfile", _regular(primary / "docker/Caddyfile"), 0o644)
 

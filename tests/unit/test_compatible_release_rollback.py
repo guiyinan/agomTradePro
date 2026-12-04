@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from copy import deepcopy
 from pathlib import Path
 
@@ -71,7 +72,20 @@ def test_staging_uses_same_routes_queues_and_database_but_the_other_image(tmp_pa
     (primary / "docker/Caddyfile").write_bytes(b"test-only config\n")
     env = b"POSTGRES_DB=isolated\nWEB_IMAGE=agomtradepro-web:20261204000002\nCELERY_WORKER_QUEUES=celery,other\n"
     (primary / "deploy/.env").write_bytes(env)
+    auth = Path("deploy/prometheus-query.env")
+    with pytest.raises(FileNotFoundError):
+        recovery._stage_runtime(primary, fallback, "20261204000002", "20261204000001")
+    assert not (fallback / "deploy/.env").exists()
+    (primary / auth).write_bytes(b"PROMETHEUS_QUERY_USER=test-only\n")
+    (fallback / auth).write_bytes(b"stale\n")
     recovery._stage_runtime(primary, fallback, "20261204000002", "20261204000001")
+    assert (fallback / auth).read_bytes() == (primary / auth).read_bytes()
+    if os.name == "posix":
+        assert (fallback / auth).stat().st_mode & 0o777 == 0o600
+        (fallback / auth).unlink()
+        (fallback / auth).symlink_to(primary / auth)
+        with pytest.raises(ValueError, match="Invalid release output path"):
+            recovery._stage_runtime(primary, fallback, "20261204000002", "20261204000001")
     assert (fallback / "deploy/.env").read_bytes() == env.replace(
         b"20261204000002", b"20261204000001"
     )

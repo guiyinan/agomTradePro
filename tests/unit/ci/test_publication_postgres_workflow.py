@@ -213,6 +213,7 @@ def test_workflows_run_contract_preflight_before_database_work(
     if filename != "ci-publication-postgres.yml":
         return
     required_paths = {
+        "scripts/compatible_release_rollback.py",
         "tests/component/config_center/test_aud05_atomic_activation.py",
         "tests/support/account_authority_generation_flush.py",
         "tests/unit/ci/test_publication_postgres_workflow.py",
