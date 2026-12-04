@@ -14335,5 +14335,62 @@
     "financial_http_requests_maximum": 2
   },
   "current_numeric_catalog_followup": 13,
-  "current_e1_integrated_followup": "followups[14]"
+  "current_e1_integrated_followup": "followups[14]",
+  "current_joint_s6": {
+    "candidate": "9e36d150dece9d7c6cfeda234afed43206c71eed",
+    "attempt": "fc6e93a8023d4589a5aa780201878827",
+    "target_trade_date": "2026-12-03",
+    "completed_at_utc": "2026-12-04T02:12:37.474732+00:00",
+    "runner": "scripts/run_release_rehearsal.py",
+    "runner_outcome": "success_evidence",
+    "required_reports_passed": 10,
+    "validator": "scripts/validate_release_rehearsal.py",
+    "validator_exit_code": 0,
+    "same_sha_ci_passed": 10,
+    "manual_publication_ci": "https://github.com/guiyinan/agomTradePro/actions/runs/47086390819",
+    "frozen_assets": 5583,
+    "target_day_price_quote_valuation_coverage_each": 5576,
+    "confirmed_full_day_suspensions": [
+      "000877.SZ",
+      "002717.SZ",
+      "600180.SH",
+      "603030.SH",
+      "688059.SH",
+      "688121.SH",
+      "688496.SH"
+    ],
+    "financial_capture": {
+      "captured_assets": 5583,
+      "raw_audits": 11166,
+      "quarantined_rows": 117,
+      "assets_with_quarantined_rows": 51,
+      "batch_fact_writes": 0,
+      "batch_publication_writes": 0,
+      "isolated_publication_coverage": 0,
+      "independent_qa_slice_facts_stored": 10
+    },
+    "physical_requests_this_attempt": {
+      "market": 42,
+      "financial": 11170
+    },
+    "recovery": {
+      "retained_completed_checkpoints": 13,
+      "regenerated_report": "stage_environment_preflight"
+    },
+    "isolated_migration": {
+      "last": "data_center.0119_szse_calendar_renewal",
+      "pending_after": 0
+    },
+    "image_tag": "agomtradepro-web:20261203161820",
+    "image_id": "sha256:60d6461e72fce64f81fe521132dba7b226069d5dc9e00f5f400108593c1337fc",
+    "image_archive_sha256": "b37d08a5410d6b88085b64d5dd42042739160b9b384571d46fd6b897e003268e",
+    "evidence_root": ".tmp/data02-joint-9e36d150d-20261203",
+    "report_index_sha256": "ca1f252cff32e63c8e7349aa88148e0eb12cb6670c2700b2eabf54aa02961122",
+    "manifest_sha256": "a06874ee427fb236aed3c36003a35212be4f39a033ea85cffdb6e0768a90099a",
+    "handoff_receipt_sha256": "7e0b359c7af0c36299f5fcac4fea5c228703105c9d81ee2051deaa7e34a03eb5",
+    "four_publications_sha256": "139aefd896b68e2e3330ca47d12b0b314aa0c878232d64b57be988fd65db8622",
+    "production_batch_executed": false,
+    "data02_exit_met": false,
+    "remaining": "Qualify financial facts in bounded production batches, publish financial snapshots and reconcile coverage, lineage and numeric tolerances across the frozen production universe."
+  }
 }
