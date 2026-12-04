@@ -197,6 +197,11 @@ exec 3<&-
   当前没有加密签名或外部 source-identity proof。
 - 治理真源：`governance/release_rehearsal_policy.json` 的 `required_reports`。
 
+- 若旧应用在迁移后无法读写，生产升级须为备用镜像单独取得 S6 回执。在常规 prebuilt 参数之外，
+  为 `scripts/deploy-vps.ps1` 提供 `-CompatibleRollbackReceipt` 和该文件的 `-CompatibleRollbackReceiptSha256`。
+  两份回执分别绑定不同提交、镜像和 CI，迁移清单须一致。先在隔离 PostgreSQL 验证候选与备用镜像能交叉读写已提交的数据。
+  生产迁移使用单事务，提交前回到原应用，提交后启用已验收的备用镜像。两条路径均使用原生产库。
+
 - 仅当前 `4149/8fb`、`releases/20261101013730` 与空目录 manifest 的一次 legacy bootstrap，允许在
   标准候选 v1/S6/image 校验之后显式提供四项 `--observed-rollback-{baseline,compatibility}-{json,sha256}`。
   它们分别绑定实际只读运行态及隔离备份上的 v2 两阶段迁移原件；未知旧 build 字段保持 null，

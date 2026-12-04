@@ -80,7 +80,11 @@ enter_statement_logging_window
 if [ -f "$MARKER_FILE" ]; then
   echo "[INFO] PostgreSQL migration marker exists; applying schema migrations only"
   bash "$RELEASE_DIR/scripts/bootstrap_vps_postgres_roles.sh" "$TARGET_DIR" --apply "$RELEASE_DIR"
-  compose run --rm --no-deps migrator python -m scripts.manage_vps_migrations migrate --noinput
+  if [ -n "${AGOM_ATOMIC_UPGRADE_PLAN:-}" ]; then
+    compose run --rm --no-deps -e AGOM_ATOMIC_UPGRADE_PLAN migrator python -m scripts.manage_vps_migrations migrate --noinput
+  else
+    compose run --rm --no-deps migrator python -m scripts.manage_vps_migrations migrate --noinput
+  fi
   bash "$RELEASE_DIR/scripts/bootstrap_vps_postgres_roles.sh" "$TARGET_DIR" --apply "$RELEASE_DIR"
   restore_statement_logging
   trap - EXIT HUP INT TERM

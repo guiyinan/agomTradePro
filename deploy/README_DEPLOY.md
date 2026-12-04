@@ -308,7 +308,27 @@ database. For an explicitly selected archive from another backup producer, pass 
 independently recorded digest with `--database-sha256`. Legacy SQLite deployments retain
 the online backup and integrity-check path.
 
-## Rollback Semantics: Code Rollback Is Not Data Rollback
+## Recovery on the current PostgreSQL database
+
+For a prebuilt upgrade that removes a column used by the running application
+or adds a mandatory order field, qualify a writable standby image independently.
+Pass its native S6 handoff file as `-CompatibleRollbackReceipt` and the SHA-256
+of that file as `-CompatibleRollbackReceiptSha256` to `scripts/deploy-vps.ps1`.
+The primary retains its own prebuilt image, manifest and handoff arguments.
+Both native validators must pass for their exact images and distinct CI runs.
+Both migration reports must identify the same pending and applied migrations.
+Use an isolated PostgreSQL database to verify that the standby can read and
+update rows committed by the candidate and that both sets of writes survive.
+
+This path takes the normal production backup and records the database identity,
+complete migration ledger and running services before stopping writers. The
+migrator applies the rehearsed forward plan in one PostgreSQL transaction.
+Recovery chooses the original image before commit and the qualified standby
+after commit. It checks the restored application against the same writable
+database. An unexpected database identity or migration ledger stops recovery.
+The host recovery record is `releases/source-<primary-tag>/.compatible-rollback.json`.
+
+### Ordinary upgrades
 
 The automated rollback paths (deploy-time EXIT trap and
 `scripts/deploy_vps_verify.py --auto-rollback`) restore **code and containers

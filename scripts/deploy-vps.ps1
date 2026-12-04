@@ -36,6 +36,8 @@ param(
     [string]$ReleaseRehearsalReceipt,
     [string]$PrebuiltReleaseTag,
     [string]$PrebuiltImageId,
+    [string]$CompatibleRollbackReceipt,
+    [string]$CompatibleRollbackReceiptSha256,
     [string]$RehearsalTargetDate,
     [string]$RehearsalUniverseSha256,
     [string]$RehearsalProviderIdentitiesSha256,
@@ -267,6 +269,10 @@ try {
         '--timeout', "$BuildTimeoutSeconds"
     )
 
+    if ($CompatibleRollbackReceipt -or $CompatibleRollbackReceiptSha256) {
+        $pyArgs += @('--compatible-rollback-receipt', $CompatibleRollbackReceipt,
+                     '--compatible-rollback-receipt-sha256', $CompatibleRollbackReceiptSha256)
+    }
     if ($null -ne $HttpPort) { $pyArgs += @('--http-port', $HttpPort) }
     if ($IncludeSqlite) { $pyArgs += '--include-sqlite' }
     if ($PreserveDataCenterCatalog) { $pyArgs += '--preserve-data-center-catalog' }
@@ -303,6 +309,9 @@ try {
         if ($null -ne $HttpPort) { $verifyArgs += @('--http-port', $HttpPort) }
         if ($UseCelery) { $verifyArgs += '--expect-celery' }
         if (-not $DisableAutoRollback) { $verifyArgs += '--auto-rollback' }
+        if ($CompatibleRollbackReceipt) {
+            $verifyArgs += @('--compatible-rollback-release-tag', $PrebuiltReleaseTag)
+        }
         Invoke-PostDeployVerification -Verifier {
             & $PythonExe @verifyArgs
         } -ExitCode ([ref]$exitCode)

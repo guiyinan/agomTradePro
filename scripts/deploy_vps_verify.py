@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shlex
 import sys
 import time
@@ -638,10 +639,21 @@ def build_certificate_expiry_command(site_address: str) -> str | None:
     )
 
 
-def build_rollback_command(target_dir: str, http_port: int, expect_celery: bool) -> str:
+def build_rollback_command(
+    target_dir: str, http_port: int, expect_celery: bool, *, compatible_release_tag: str = ""
+) -> str:
     """Atomically restore the release recorded before the current deployment."""
 
     target = shlex.quote(target_dir)
+    if compatible_release_tag:
+        if re.fullmatch(r"[0-9]{14}", compatible_release_tag) is None:
+            raise ValueError("Invalid compatible rollback release tag")
+        release = f"{target_dir}/releases/source-{compatible_release_tag}"
+        return (
+            f"flock -n {shlex.quote(target_dir + '/.application-release.lock')} "
+            f"python3 {shlex.quote(release + '/scripts/compatible_release_rollback.py')} "
+            f"restore {target} {compatible_release_tag}"
+        )
     celery_check = ""
     if expect_celery:
         celery_check = (
@@ -650,7 +662,17 @@ def build_rollback_command(target_dir: str, http_port: int, expect_celery: bool)
             'test "$celery_attempt" -lt 12; sleep 3; done; '
         )
     return (
-        f'target={target}; previous=$(readlink -f "$target/previous"); '
+        f'set -eu; target={target}; test ! -L "$target/.application-release.lock"; '
+        'exec 8>>"$target/.application-release.lock"; flock -n 8; '
+        'current=$(readlink -f "$target/current"); '
+        'if test -L "$target/.pending-compatible-release"; then '
+        'current=$(readlink -e "$target/.pending-compatible-release"); '
+        'test -f "$current/.compatible-rollback.json"; fi; '
+        'if test -f "$current/.compatible-rollback.json"; then '
+        "release_tag=${current##*/source-}; "
+        'exec python3 "$current/scripts/compatible_release_rollback.py" '
+        'restore "$target" "$release_tag"; fi; '
+        'previous=$(readlink -f "$target/previous"); '
         'test -n "$previous"; test -d "$previous"; '
         'current=$(readlink -f "$target/current"); test "$previous" != "$current"; '
         'cd "$current"; compose="docker compose -p agomtradepro -f '
@@ -684,6 +706,7 @@ def main() -> int:
     parser.add_argument("--expect-celery", action="store_true", default=False)
     parser.add_argument("--expected-commit")
     parser.add_argument("--auto-rollback", action="store_true", default=False)
+    parser.add_argument("--compatible-rollback-release-tag", default="")
     parser.add_argument(
         "--timeout",
         type=int,
@@ -882,8 +905,13 @@ def main() -> int:
             print("[WARN] Mandatory verification failed; restoring previous release")
             rollback_code, rollback_out, rollback_err = _run(
                 ssh,
-                build_rollback_command(args.target_dir, args.http_port, args.expect_celery),
-                timeout=max(args.timeout, 180),
+                build_rollback_command(
+                    args.target_dir,
+                    args.http_port,
+                    args.expect_celery,
+                    compatible_release_tag=args.compatible_rollback_release_tag,
+                ),
+                timeout=max(args.timeout, 1800),
             )
             rollback_ok, rollback_summary = evaluate_runtime_command_result(
                 rollback_code, rollback_out, rollback_err

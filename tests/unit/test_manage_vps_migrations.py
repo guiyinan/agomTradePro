@@ -341,3 +341,21 @@ def test_s6_migration_scope_failure_prevents_state_reads_and_migration(
 
     assert calls == []
     assert not result_path.exists()
+
+
+@pytest.mark.parametrize("arguments", [["migrate", "--fake"], ["loaddata", "fixture"]])
+def test_atomic_upgrade_requires_standard_migrate_before_connecting(
+    monkeypatch: pytest.MonkeyPatch, arguments: list[str]
+) -> None:
+    monkeypatch.setenv("AGOM_ATOMIC_UPGRADE_PLAN", '["app.0001"]')
+    with pytest.raises(SystemExit, match="ATOMIC_UPGRADE_COMMAND_INVALID"):
+        migrations.main(arguments)
+
+
+def test_s6_cannot_accidentally_select_production_atomic_mode(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _set_s6_environment(monkeypatch, tmp_path / "report.json")
+    monkeypatch.setenv("AGOM_ATOMIC_UPGRADE_PLAN", '["app.0001"]')
+    with pytest.raises(SystemExit, match="ATOMIC_UPGRADE_COMMAND_INVALID"):
+        migrations.main(["migrate", "--noinput"])

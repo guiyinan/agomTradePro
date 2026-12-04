@@ -58,6 +58,7 @@ MODULE_TEST_MAP: dict[str, list[str]] = {
     # Deployment entrypoints must exercise the wrapper and verifier contracts.
     "deployment": [
         "tests/unit/test_collect_release_regression_evidence.py",
+        "tests/unit/test_compatible_release_rollback.py",
         "tests/unit/test_deploy_vps_verify.py",
         "tests/unit/test_docker_pyqlib_install.py",
         "tests/unit/test_remote_build_deploy_vps.py",
@@ -537,6 +538,8 @@ def get_changed_modules(changed_files: list[str]) -> set[str]:
         normalized = f.replace("\\", "/")
         if normalized in {
             "scripts/deploy-vps.ps1",
+            "scripts/compatible_release_rollback.py",
+            "scripts/migrate-vps-sqlite-to-postgres.sh",
             "scripts/collect_release_regression_evidence.py",
             "scripts/deploy_vps_verify.py",
             "scripts/deploy-on-vps.sh",

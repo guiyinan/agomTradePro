@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import getpass
+import hashlib
 import importlib
 import io
 import ipaddress
@@ -1011,6 +1012,73 @@ def _validate_prebuilt_rehearsal_receipt(
         and expected_capabilities == result.get("capabilities")
     ):
         raise ValueError("Independent release rehearsal validation failed")
+
+
+def _compatible_rollback_inputs(
+    *, receipt_path: Path, pinned_digest: str, candidate_receipt: Path, candidate_sha: str
+) -> tuple[dict[str, str], list[str]]:
+    """Validate the independent image and bind both rehearsals to the same schema transition."""
+    if hashlib.sha256(receipt_path.read_bytes()).hexdigest() != pinned_digest:
+        raise ValueError("Compatible rollback receipt digest mismatch")
+    fallback = verify_evidence_handoff_receipt(receipt_path)
+    primary = verify_evidence_handoff_receipt(candidate_receipt)
+    if (
+        primary["candidate_sha"] != candidate_sha
+        or primary["github_repository"] != fallback["github_repository"]
+        or primary["capabilities"] != {"market_refresh": True, "financial_refresh": True}
+        or primary["capabilities"] != fallback["capabilities"]
+        or any(
+            primary[key] == fallback[key]
+            for key in ("candidate_sha", "candidate_image_id", "release_tag", "github_run_id")
+        )
+    ):
+        raise ValueError("Rollback requires an independently rehearsed, distinct release")
+    _validate_prebuilt_rehearsal_receipt(
+        receipt_path=receipt_path,
+        release_tag=str(fallback["release_tag"]),
+        image_id=str(fallback["candidate_image_id"]),
+        rehearsal_sha256=str(fallback["manifest_sha256"]),
+    )
+    plans: list[list[str]] = []
+    for receipt in (primary, fallback):
+        bundle = Path(str(receipt["bundle_dir"]))
+        manifest_raw = (bundle / "release-rehearsal-manifest.json").read_bytes()
+        if hashlib.sha256(manifest_raw).hexdigest() != receipt["manifest_sha256"]:
+            raise ValueError("Rollback migration manifest changed")
+        reports = json.loads(manifest_raw)["reports"]
+        (entry,) = (item for item in reports if item["kind"] == "isolated_database_migrations")
+        report_path = (bundle / entry["path"]).resolve(strict=True)
+        if not report_path.is_relative_to(bundle.resolve(strict=True)):
+            raise ValueError("Rollback migration report is outside the verified bundle")
+        raw = report_path.read_bytes()
+        if hashlib.sha256(raw).hexdigest() != entry["sha256"]:
+            raise ValueError("Rollback migration report changed")
+        report = json.loads(raw)
+        plan = report["pending_before"]
+        if (
+            report["candidate_sha"] != receipt["candidate_sha"]
+            or report["candidate_image_id"] != receipt["candidate_image_id"]
+            or not isinstance(plan, list)
+            or not plan
+            or any(
+                not isinstance(item, str) or not re.fullmatch(r"\w+\.\w+", item) for item in plan
+            )
+            or plan != sorted(set(plan))
+            or report["applied_migrations"] != plan
+            or report["pending_after"] != []
+        ):
+            raise ValueError("Incomplete isolated migration proof for compatible rollback")
+        plans.append(plan)
+    if plans[0] != plans[1]:
+        raise ValueError("Rollback release has a different rehearsed migration plan")
+    if hashlib.sha256(receipt_path.read_bytes()).hexdigest() != pinned_digest:
+        raise ValueError("Compatible rollback receipt changed during validation")
+    return {
+        "release_tag": str(fallback["release_tag"]),
+        "source_commit": str(fallback["candidate_sha"]),
+        "image_id": str(fallback["candidate_image_id"]),
+        "receipt_sha256": pinned_digest,
+    }, plans[0]
 
 
 def _build_prebuilt_verification_script() -> str:
@@ -2495,6 +2563,13 @@ then
   echo "[ERROR] release provenance validation failed before deployment mutation" >&2
   exit 1
 fi
+[ ! -L "$TARGET_DIR/.application-release.lock" ] || exit 42
+exec 9>>"$TARGET_DIR/.application-release.lock"
+flock -n 9 || { echo "[ERROR] Another application deployment is active" >&2; exit 42; }
+if [ -e "$TARGET_DIR/.pending-compatible-release" ] || [ -L "$TARGET_DIR/.pending-compatible-release" ]; then
+  echo "[ERROR] Complete the recorded schema-specific recovery before another release" >&2
+  exit 42
+fi
 if [ -n "${OBSERVED_ROLLBACK_BASELINE_JSON:-}${OBSERVED_ROLLBACK_BASELINE_SHA256:-}${OBSERVED_ROLLBACK_COMPATIBILITY_JSON:-}${OBSERVED_ROLLBACK_COMPATIBILITY_SHA256:-}" ]; then
   # This candidate owns the one-off numeric legacy path. Never fall through
   # into normal env preparation, generic rollback, migration or pointer logic.
@@ -2574,6 +2649,9 @@ if [ -n "$PREVIOUS_RELEASE" ]; then
     exit 42
   fi
   PREVIOUS_IMAGE="$(grep '^WEB_IMAGE=' "$PREVIOUS_ENV_FILE" | cut -d '=' -f2- || true)"
+  if [ "$ACTION" = "upgrade" ] && [ -z "${COMPATIBLE_ROLLBACK_BINDING:-}" ] && [ -f "$TARGET_DIR/.postgres-migration-complete" ]; then
+    python3 "$RELEASE_DIR/scripts/compatible_release_rollback.py" guard "$TARGET_DIR" "$RELEASE_TAG"
+  fi
 else
   echo "[INFO] No current release exists; there is no automatic rollback target to validate"
 fi
@@ -2582,12 +2660,20 @@ python3 - "$TARGET_DIR" "$RELEASE_DIR" "$PREVIOUS_RELEASE" check <<'PY'
 __PROMETHEUS_QUERY_AUTH_PREPARER__
 PY
 ROLLBACK_READY=0
+COMPATIBLE_ROLLBACK_READY=0
 DEPLOY_SUCCEEDED=0
 OLD_IMAGE_ARCHIVE=""
 
 rollback_deployment() {
   exit_code="$?"
   trap - EXIT
+  if [ "$exit_code" -ne 0 ] && [ "$DEPLOY_SUCCEEDED" != "1" ] && [ "$COMPATIBLE_ROLLBACK_READY" = "1" ]; then
+    python3 "$RELEASE_DIR/scripts/compatible_release_rollback.py" restore "$TARGET_DIR" "$RELEASE_TAG" || {
+      echo "[ERROR] Compatible rollback failed. Keep the database and inspect the recovery record." >&2
+      exit 43
+    }
+    exit "$exit_code"
+  fi
   if [ "$exit_code" -ne 0 ] && [ "$DEPLOY_SUCCEEDED" != "1" ] && [ "$AUTO_ROLLBACK" = "1" ] && [ "$ROLLBACK_READY" = "1" ] && [ -n "$PREVIOUS_RELEASE" ] && [ -d "$PREVIOUS_RELEASE" ]; then
     echo "[WARN] Deployment failed; restoring previous release $PREVIOUS_RELEASE" >&2
     if [ -n "$OLD_IMAGE_ARCHIVE" ] && [ -f "$OLD_IMAGE_ARCHIVE" ]; then
@@ -2652,6 +2738,13 @@ rollback_deployment() {
 }
 trap rollback_deployment EXIT
 cd "$RELEASE_DIR"
+if [ -n "${COMPATIBLE_ROLLBACK_BINDING:-}" ]; then
+  # This upgrade changes application code on the current production route.
+  # Start with the active configuration, including queues and feature flags.
+  [ "$PREVIOUS_RELEASE" != "$RELEASE_DIR" ] || exit 42
+  [ -f "$PREVIOUS_ENV_FILE" ] && [ ! -L "$PREVIOUS_ENV_FILE" ] && [ ! -L deploy/.env ] || exit 42
+  install -m 600 "$PREVIOUS_ENV_FILE" deploy/.env
+fi
 
 get_env_kv() {
   key="$1"
@@ -2762,6 +2855,7 @@ _read_old_keys() {
   [ -z "$OLD_POSTGRES_PASSWORD" ] && OLD_POSTGRES_PASSWORD="$(get_env_kv POSTGRES_PASSWORD "$_src")"
   return 0
 }
+if [ -n "${COMPATIBLE_ROLLBACK_BINDING:-}" ]; then _read_old_keys "$PREVIOUS_ENV_FILE"; fi
 _read_old_keys "$SECRETS_FILE"
 _read_old_keys "$TARGET_DIR/current/deploy/.env"
 if [ -n "$OLD_ENCRYPTION_KEY" ]; then
@@ -2769,19 +2863,25 @@ if [ -n "$OLD_ENCRYPTION_KEY" ]; then
 fi
 
 if [ -n "$PREVIOUS_RELEASE" ] && [ -d "$PREVIOUS_RELEASE" ]; then
-  # A prior interrupted deploy can leave the staging path as a directory;
-  # remove that exact disposable staging path before recreating the symlink.
-  rm -rf "$TARGET_DIR/.previous-next"
-  ln -s "$PREVIOUS_RELEASE" "$TARGET_DIR/.previous-next"
-  # GNU mv may follow an existing destination symlink instead of replacing
-  # the link itself.  Replace only a symlink (including a broken one); never
-  # recursively remove an unexpected real directory at this control path.
-  if [ -e "$TARGET_DIR/previous" ] && [ ! -L "$TARGET_DIR/previous" ]; then
-    echo "[ERROR] refusing to replace non-symlink previous path: $TARGET_DIR/previous" >&2
-    exit 1
+  if [ -n "${COMPATIBLE_ROLLBACK_BINDING:-}" ]; then
+    PRE_UPGRADE_PREVIOUS="$(readlink -f "$TARGET_DIR/previous" 2>/dev/null || true)"
+    if [ ! -L "$TARGET_DIR/previous" ]; then PRE_UPGRADE_PREVIOUS=""; fi
+    export PRE_UPGRADE_PREVIOUS
+  else
+    # A prior interrupted deploy can leave the staging path as a directory;
+    # remove that exact disposable staging path before recreating the symlink.
+    rm -rf "$TARGET_DIR/.previous-next"
+    ln -s "$PREVIOUS_RELEASE" "$TARGET_DIR/.previous-next"
+    # GNU mv may follow an existing destination symlink instead of replacing
+    # the link itself.  Replace only a symlink (including a broken one); never
+    # recursively remove an unexpected real directory at this control path.
+    if [ -e "$TARGET_DIR/previous" ] && [ ! -L "$TARGET_DIR/previous" ]; then
+      echo "[ERROR] refusing to replace non-symlink previous path: $TARGET_DIR/previous" >&2
+      exit 1
+    fi
+    rm -f "$TARGET_DIR/previous"
+    mv -T "$TARGET_DIR/.previous-next" "$TARGET_DIR/previous"
   fi
-  rm -f "$TARGET_DIR/previous"
-  mv -T "$TARGET_DIR/.previous-next" "$TARGET_DIR/previous"
   if [ "$SKIP_PREDEPLOY_BACKUP" = "1" ]; then
     echo "[WARN] Pre-deploy backup skipped by explicit emergency option" >&2
   elif [ "$PREDEPLOY_BACKUP_DONE" = "1" ] && [ "$PREDEPLOY_BACKUP_OF" = "$PREVIOUS_RELEASE" ]; then
@@ -2793,7 +2893,7 @@ if [ -n "$PREVIOUS_RELEASE" ] && [ -d "$PREVIOUS_RELEASE" ]; then
       --backup-dir "$TARGET_DIR/backups" \
       --keep-days 1
   fi
-  ROLLBACK_READY=1
+  if [ -z "${COMPATIBLE_ROLLBACK_BINDING:-}" ]; then ROLLBACK_READY=1; fi
 fi
 
 # Persist outside releases and restore both candidate and rollback env files.
@@ -3156,6 +3256,13 @@ http://$HTTP_REDIRECT_HOST {
 EOF
 fi
 chmod 600 deploy/.env "$SECRETS_FILE"
+if [ -n "${COMPATIBLE_ROLLBACK_BINDING:-}" ]; then
+  cmp -s "$PREVIOUS_RELEASE/docker/Caddyfile.template" docker/Caddyfile.template || {
+    echo "[ERROR] Existing gateway configuration needs a separate migration" >&2
+    exit 42
+  }
+  install -m 644 "$PREVIOUS_RELEASE/docker/Caddyfile" docker/Caddyfile
+fi
 
 compose() {
   $COMPOSE -p agomtradepro -f docker/docker-compose.vps.yml --env-file deploy/.env "$@"
@@ -3200,6 +3307,10 @@ if [ "$ACTION" = "fresh" ]; then
 fi
 
 # Stop all database writers before bootstrap ownership changes and migrations.
+if [ -n "${COMPATIBLE_ROLLBACK_BINDING:-}" ]; then
+  python3 "$RELEASE_DIR/scripts/compatible_release_rollback.py" prepare "$TARGET_DIR" "$RELEASE_TAG"
+  COMPATIBLE_ROLLBACK_READY=1
+fi
 for runtime_service in web celery_worker celery_qlib_worker celery_beat terminal_agent_worker; do
   runtime_container="$(compose ps -q "$runtime_service")"
   if [ -n "$runtime_container" ]; then
@@ -3227,6 +3338,9 @@ fi
 if ! COMPOSE_PROJECT_NAME=agomtradepro sh scripts/migrate-vps-sqlite-to-postgres.sh "$TARGET_DIR" "$RELEASE_DIR"; then
   echo "[ERROR] PostgreSQL initialization or SQLite migration failed" >&2
   exit 1
+fi
+if [ "$COMPATIBLE_ROLLBACK_READY" = "1" ]; then
+  python3 "$RELEASE_DIR/scripts/compatible_release_rollback.py" arm "$TARGET_DIR" "$RELEASE_TAG"
 fi
 
 if ! compose run --rm --no-deps web python manage.py verify_canonical_schema --json; then
@@ -3358,6 +3472,10 @@ fi
 rm -rf "$TARGET_DIR/.current-next"
 ln -s "$RELEASE_DIR" "$TARGET_DIR/.current-next"
 mv -Tf "$TARGET_DIR/.current-next" "$TARGET_DIR/current"
+if [ "$COMPATIBLE_ROLLBACK_READY" = "1" ]; then
+  [ "$(readlink -e "$TARGET_DIR/.pending-compatible-release")" = "$RELEASE_DIR" ] || exit 43
+  rm "$TARGET_DIR/.pending-compatible-release"
+fi
 
 if [ -n "$EFFECTIVE_DOMAIN" ]; then
   HEALTH_URL="https://$EFFECTIVE_DOMAIN/api/health/"
@@ -3603,6 +3721,8 @@ def main() -> int:
     ap.add_argument("--prebuilt-image-id", default="")
     ap.add_argument("--release-rehearsal-sha256", default="")
     ap.add_argument("--release-rehearsal-receipt", default="")
+    ap.add_argument("--compatible-rollback-receipt", default="")
+    ap.add_argument("--compatible-rollback-receipt-sha256", default="")
     ap.add_argument("--observed-rollback-baseline-json", default="")
     ap.add_argument("--observed-rollback-baseline-sha256", default="")
     ap.add_argument("--observed-rollback-compatibility-json", default="")
@@ -3675,6 +3795,30 @@ def main() -> int:
         )
     except ValueError as exc:
         _die(str(exc))
+    rollback_binding: dict[str, str] = {}
+    atomic_plan: list[str] = []
+    if args.compatible_rollback_receipt or args.compatible_rollback_receipt_sha256:
+        if (
+            not prebuilt
+            or observed_rollback
+            or args.action != "upgrade"
+            or args.skip_predeploy_backup
+            or args.disable_auto_rollback
+            or args.wipe_docker
+            or args.wipe_volumes
+            or args.include_sqlite
+            or not args.preserve_data_center_catalog
+        ):
+            _die("Compatible rollback requires a backed-up, prebuilt PostgreSQL upgrade")
+        try:
+            rollback_binding, atomic_plan = _compatible_rollback_inputs(
+                receipt_path=Path(args.compatible_rollback_receipt),
+                pinned_digest=args.compatible_rollback_receipt_sha256,
+                candidate_receipt=Path(args.release_rehearsal_receipt),
+                candidate_sha=source_commit,
+            )
+        except (OSError, ValueError, KeyError, RehearsalBlocked) as exc:
+            _die(f"Compatible rollback qualification failed: {exc}")
     try:
         docker_build_policy = load_docker_build_policy(
             project_root / "governance" / "release_rehearsal_policy.json"
@@ -3809,6 +3953,15 @@ def main() -> int:
                 image_id=args.prebuilt_image_id,
                 rehearsal_sha256=args.release_rehearsal_sha256,
             )
+        if rollback_binding:
+            rechecked = _compatible_rollback_inputs(
+                receipt_path=Path(args.compatible_rollback_receipt),
+                pinned_digest=args.compatible_rollback_receipt_sha256,
+                candidate_receipt=Path(args.release_rehearsal_receipt),
+                candidate_sha=source_commit,
+            )
+            if rechecked != (rollback_binding, atomic_plan):
+                raise ValueError("Compatible rollback inputs changed before deployment")
     except ValueError as exc:
         _die(str(exc))
 
@@ -4031,6 +4184,10 @@ def main() -> int:
         if deploy_after_build:
             remote_deploy_script = _build_remote_deploy_script()
             deploy_env = {
+                "COMPATIBLE_ROLLBACK_BINDING": (
+                    json.dumps(rollback_binding) if rollback_binding else ""
+                ),
+                "AGOM_ATOMIC_UPGRADE_PLAN": json.dumps(atomic_plan) if atomic_plan else "",
                 "HOST": host,
                 "PORT": "" if http_port is None else str(http_port),
                 "TARGET_DIR": args.target_dir,

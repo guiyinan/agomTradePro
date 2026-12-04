@@ -17,11 +17,13 @@ import django  # noqa: E402 - select deployment settings before Django imports
 django.setup()
 
 from django.core.management import (  # noqa: E402 - Django setup must precede migration imports
+    call_command,
     execute_from_command_line,
 )
 from django.db import (  # noqa: E402 - Django setup must precede migration imports
     connection,
     connections,
+    transaction,
 )
 from django.db.backends.base.base import (  # noqa: E402 - Django setup must precede migration imports
     BaseDatabaseWrapper,
@@ -164,6 +166,25 @@ def _run_observed_phase_b() -> None:
         raise SystemExit("OBSERVED_PHASE_B_SCHEMA_INCOMPLETE")
 
 
+def _run_atomic_upgrade(expected: list[str]) -> None:
+    """Commit a rehearsed forward plan and its migration records in one PostgreSQL transaction."""
+    if connection.vendor != "postgresql" or not expected or expected != sorted(set(expected)):
+        raise ValueError("ATOMIC_UPGRADE_PLAN_INVALID")
+    with transaction.atomic(durable=True):
+        with connection.cursor() as cursor:
+            cursor.execute("LOCK TABLE django_migrations IN EXCLUSIVE MODE")
+        executor = MigrationExecutor(connection)
+        plan = executor.migration_plan(executor.loader.graph.leaf_nodes())
+        names = sorted(f"{migration.app_label}.{migration.name}" for migration, _ in plan)
+        if names != expected or any(backwards or not m.atomic for m, backwards in plan):
+            raise ValueError("ATOMIC_UPGRADE_PLAN_MISMATCH")
+        _, applied_before = _migration_state()
+        call_command("migrate", interactive=False)
+        pending, applied_after = _migration_state()
+        if pending or set(applied_after) != set(applied_before).union(expected):
+            raise ValueError("ATOMIC_UPGRADE_SCHEMA_INCOMPLETE")
+
+
 def _write_s6_migration_result(
     *,
     pending_before: list[str],
@@ -220,6 +241,9 @@ def main(argv: list[str] | None = None) -> int:
 
     s6_migration = os.environ.get("AGOM_S6_ISOLATED_DATABASE_MIGRATION") == "1"
     observed_phase = os.environ.get(_OBSERVED_MIGRATION_PHASE_ENV, "")
+    atomic_plan = os.environ.get("AGOM_ATOMIC_UPGRADE_PLAN", "")
+    if atomic_plan and (arguments != ["migrate", "--noinput"] or s6_migration or observed_phase):
+        raise SystemExit("ATOMIC_UPGRADE_COMMAND_INVALID")
     if observed_phase not in {"", "phase_a", "phase_b"}:
         raise SystemExit("observed migration phase is unsupported")
     if observed_phase and (arguments != ["migrate", "--noinput"] or s6_migration):
@@ -231,7 +255,12 @@ def main(argv: list[str] | None = None) -> int:
     validated_database_endpoint = _assert_s6_rehearsal_scope() if s6_migration else None
     if s6_migration and validated_database_endpoint is None:
         raise SystemExit("isolated S6 migration database identity is unavailable")
-    if observed_phase == "phase_a":
+    if atomic_plan:
+        decoded: object = json.loads(atomic_plan)
+        if not isinstance(decoded, list) or not all(isinstance(item, str) for item in decoded):
+            raise SystemExit("ATOMIC_UPGRADE_PLAN_INVALID")
+        _run_atomic_upgrade(decoded)
+    elif observed_phase == "phase_a":
         _run_observed_phase_a()
     elif observed_phase == "phase_b":
         _run_observed_phase_b()
