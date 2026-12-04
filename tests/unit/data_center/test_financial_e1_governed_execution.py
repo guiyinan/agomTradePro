@@ -2,19 +2,88 @@
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime, timedelta
+from io import StringIO
+from pathlib import Path
 from unittest.mock import Mock
+from uuid import UUID
 
 import pytest
 from django.core.management import call_command
 from django.core.management.base import CommandError
+from django.test import override_settings
 
 from apps.audit.application.system_audit_query import SystemAuditReaderContext
 from apps.data_center.application.data02_task_authority import Data02AuthorityRevalidation
 from apps.data_center.domain.egress_routing import EgressRoutingError
 from apps.data_center.infrastructure import financial_e1_governed_execution as _guard_module
+from apps.data_center.management.commands import reconcile_native_financial_batch as batch_command
 from apps.data_center.management.commands import run_financial_e1_discovery as _command_module
 from core.integration import financial_e1_simulated_account_owner as _binding_module
+
+
+@pytest.mark.parametrize(
+    ("writer", "missing", "expected"),
+    [("success", [], "success"), ("success", ["roa"], "partial"), ("partial", [], "partial")],
+)
+def test_native_batch_command_reports_real_gaps_and_checks_the_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, writer: str, missing: list[str], expected: str
+) -> None:
+    """Carry both external pins to readback and return failure for an incomplete batch."""
+    sha = "1" * 40
+    identity = tmp_path / "image.json"
+    identity.write_text(
+        json.dumps({"schema_version": 1, "app_version": "test", "source_commit": sha})
+    )
+    plan_file = tmp_path / "plan.json"
+    loader = Mock()
+    reader = Mock(return_value=[{"writer_outcome": writer, "missing_metrics": missing}])
+    monkeypatch.setattr(batch_command, "load_pinned_financial_e1_plan", loader)
+    monkeypatch.setattr(batch_command, "reconcile_native_batch", reader)
+    run = UUID("00000000-1111-4444-8888-111111111111")
+    output = StringIO()
+    args = [
+        "--run-id",
+        str(run),
+        "--operator",
+        "django-user:7",
+        "--required-metric",
+        "roa",
+        "--slice",
+        str(plan_file),
+        "a" * 64,
+        "b" * 64,
+    ]
+    with override_settings(AGOM_BUILD_IDENTITY_PATH=identity):
+        with pytest.raises(CommandError, match="differs from the candidate"):
+            call_command(
+                "reconcile_native_financial_batch",
+                "--candidate-sha",
+                "2" * 40,
+                *args,
+                stdout=output,
+            )
+        loader.assert_not_called()
+        reader.assert_not_called()
+        if expected == "partial":
+            with pytest.raises(CommandError, match="partial"):
+                call_command(
+                    "reconcile_native_financial_batch", "--candidate-sha", sha, *args, stdout=output
+                )
+        else:
+            call_command(
+                "reconcile_native_financial_batch", "--candidate-sha", sha, *args, stdout=output
+            )
+    loader.assert_called_once_with(plan_file, expected_sha256="a" * 64)
+    reader.assert_called_once_with(
+        run_id=run,
+        operator="django-user:7",
+        slices=((loader.return_value, "b" * 64),),
+        required_metrics=frozenset({"roa"}),
+    )
+    report = json.loads(output.getvalue())
+    assert report["outcome"] == expected and report["slices"][0]["missing_metrics"] == missing
 
 
 def test_real_command_imports_and_refuses_execution_before_reading_a_plan() -> None:

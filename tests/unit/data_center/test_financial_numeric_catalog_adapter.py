@@ -246,6 +246,7 @@ def _resolve(
     qualification: FinancialNumericSourceQualification | None = None,
     entry: FinancialNumericCatalogEntry | None = None,
     endpoint: str = AKSHARE_MAIN_FINANCIAL_DATA_ENDPOINT,
+    qualification_identities: frozenset[str] | None = None,
 ) -> tuple[
     FinancialNumericSourceQualificationResolution | None,
     _FakeCatalogRepository,
@@ -256,7 +257,9 @@ def _resolve(
     selected_qualification = qualification or _qualification()
     repository = _FakeCatalogRepository(selected_qualification)
     reader = _FakeSnapshotReader(entry if entry is not None else _entry(selected_qualification))
-    adapter = FinancialNumericQualificationCatalogAdapter(repository, reader)
+    adapter = FinancialNumericQualificationCatalogAdapter(
+        repository, reader, qualification_identities=qualification_identities
+    )
     result = adapter.resolve_exact(
         selected_qualification.contract.identity,
         endpoint=endpoint,
@@ -265,6 +268,25 @@ def _resolve(
         verification_context=context,
     )
     return result, repository, reader
+
+
+def test_only_the_pinned_qualification_can_verify_the_same_financial_contract() -> None:
+    current = _qualification()
+    other = replace(current, effective_until=current.effective_until + timedelta(days=1))
+    assert (
+        current.contract.identity == other.contract.identity and current.identity != other.identity
+    )
+    context = FinancialNumericVerificationContext(
+        purpose=FinancialNumericVerificationPurpose.CURRENT_READ, known_at=_KNOWN_AT
+    )
+    accepted, _, _ = _resolve(
+        context=context, qualification_identities=frozenset({current.identity})
+    )
+    rejected, _, reader = _resolve(
+        context=context, qualification_identities=frozenset({other.identity})
+    )
+    assert accepted is not None and accepted.qualification == current
+    assert rejected is None and not reader.calls
 
 
 def test_current_read_uses_the_uow_fence_and_returns_persisted_event_metadata() -> None:

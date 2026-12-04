@@ -632,6 +632,99 @@ def _write(setup: _WriterSetup) -> tuple[FinancialFact, ...]:
     )
 
 
+def test_native_batch_readback_binds_the_committed_run_source_and_forecast(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Independently read the committed slice and reject a foreign run or altered forecast."""
+    from unittest.mock import Mock
+
+    from apps.data_center.domain.financial_e1_execution_plan import (
+        FinancialE1OfficialSourceProfilePin,
+        FinancialE1PinnedExecutionPlan,
+    )
+    from apps.data_center.infrastructure import financial_native_batch_readback as batch
+    from apps.data_center.infrastructure.financial_e1_recovery_binding import forecast_digest
+    from apps.data_center.infrastructure.financial_native_batch_readback import read_native_slice
+    from core.exceptions import DataValidationError
+
+    setup = _build_setup()
+    facts = _write(setup)
+    (fact,) = facts
+    verifier = _AcceptSyntheticV3()
+    repository = FinancialFactRepository(v3_evidence_verifier=verifier)
+    run_id = UUID(setup.run.run_id)
+    forecast = forecast_digest(facts)
+    values = {
+        "asset_code": fact.asset_code,
+        "period_end": fact.period_end,
+        "qualifications": (setup.candidate.qualification,),
+        "repository": repository,
+    }
+    with transaction.atomic():
+        result = read_native_slice(run_id=run_id, forecast_sha256=forecast, **values)
+        with pytest.raises(DataValidationError, match="forecast"):
+            read_native_slice(run_id=run_id, forecast_sha256="0" * 64, **values)
+        with pytest.raises(DataValidationError, match="metric"):
+            read_native_slice(run_id=uuid4(), forecast_sha256=forecast, **values)
+    assert [row["metric_code"] for row in result] == [fact.metric_code]
+    assert result[0]["canonical_value"] == str(fact.value)
+    assert result[0]["raw_audit_id"] == setup.main_audit_id
+    assert result[0]["raw_sha256"] == setup.main_audit.response_payload_hash
+    assert all(
+        r.purpose is FinancialNumericVerificationPurpose.CURRENT_READ for r in verifier.requests
+    )
+    from tests.unit.data_center.test_financial_e1_discovery_replay import _plan
+
+    template = _plan()
+    scope = {"request_asset_code": fact.asset_code, "request_period_end": fact.period_end}
+    qualification = setup.candidate.qualification
+    plan = replace(
+        template,
+        asset_code=fact.asset_code,
+        period_end=fact.period_end,
+        qualification_identities=(qualification.identity,),
+        main_request=replace(template.main_request, **scope),
+        balance_request=replace(template.balance_request, **scope),
+    )
+    pin = FinancialE1PinnedExecutionPlan(
+        631,
+        plan,
+        FinancialE1OfficialSourceProfilePin("test-profile", "v1", "SZSE", "exchange", "c" * 64),
+        "a" * 64,
+    )
+    guard = Mock(spec=["assert_current"])
+    monkeypatch.setattr(
+        batch, "preflight_django_financial_e1_actor_simulated_account", Mock(return_value=guard)
+    )
+    loader = Mock()
+    loader.load_source_selection.return_value.qualifications = (qualification,)
+    monkeypatch.setattr(batch, "build_financial_e1_preflight_loader", Mock(return_value=loader))
+    runtime = Mock()
+    runtime.fact_repository.return_value = repository
+    monkeypatch.setattr(batch, "FinancialNativeFactRuntime", Mock(return_value=runtime))
+    required = frozenset({fact.metric_code, "unqualified_metric"})
+    (slice_result,) = batch.reconcile_native_batch(
+        run_id=run_id,
+        operator="django-user:7",
+        slices=((pin, forecast),),
+        required_metrics=required,
+    )
+    assert slice_result["fields"] == result and slice_result["missing_metrics"] == [
+        "unqualified_metric"
+    ]
+    assert slice_result["writer_outcome"] == "success" and guard.assert_current.call_count == 2
+    assert runtime.fact_repository.call_args.kwargs["qualification_identities"] == {
+        qualification.identity
+    }
+    with pytest.raises(DataValidationError, match="committed financial run"):
+        batch.reconcile_native_batch(
+            run_id=uuid4(),
+            operator="django-user:7",
+            slices=((pin, forecast),),
+            required_metrics=required,
+        )
+
+
 @pytest.mark.django_db(transaction=True, available_apps=["apps.data_center", "apps.audit"])
 def test_retained_review_binds_operator_and_exact_material_to_native_forecast(
     tmp_path: Path,

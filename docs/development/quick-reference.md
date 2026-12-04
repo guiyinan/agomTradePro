@@ -195,6 +195,10 @@ exec 3<&-
   只读重验候选、provider/universe、完整 hash/artifact graph 和生产双人 review/owner ceiling，并追加一条 production import ledger；
   需要交互式 superuser 密码、非 DEBUG PostgreSQL，不运行 refresh，也不写 fact/publication。bundle hash graph 依赖既有可信传输/保管边界，
   当前没有加密签名或外部 source-identity proof。
+- 生产原生财务批次提交后，在同一候选镜像中运行
+  `python manage.py reconcile_native_financial_batch --candidate-sha <sha> --run-id <writer-uuid> --operator <actor> --required-metric <code> --slice <plan-file> <plan-sha256> <forecast-sha256>`。
+  将批准范围内的每个指标各传一次 `--required-metric`，每只证券各传一次 `--slice`。预测摘要取自写入前留存的材料。
+  命令逐字段输出原值、单位、精确值和原始审计标识。原始字段缺口在 `missing_metrics` 中列出，部分写入或缺项以非零状态退出。
 - 治理真源：`governance/release_rehearsal_policy.json` 的 `required_reports`。
 
 - 若旧应用在迁移后无法读写，生产升级须为备用镜像单独取得 S6 回执。在常规 prebuilt 参数之外，

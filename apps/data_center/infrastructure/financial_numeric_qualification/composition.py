@@ -54,6 +54,7 @@ def build_django_financial_numeric_endpoint_verifier(
     balance_parser_contract: BalanceCandidateContract,
     using: str = DEFAULT_DB_ALIAS,
     environment: str | None = None,
+    qualification_identities: frozenset[str] | None = None,
 ) -> ContextualFinancialNumericEvidenceVerifier:
     """Build the Main-plus-Balance verifier over exact stores and one DB alias.
 
@@ -98,6 +99,7 @@ def build_django_financial_numeric_endpoint_verifier(
     catalog = DjangoFinancialNumericSourceQualificationCatalogAdapter(
         capture_repository=source_capture_repository,
         using=using,
+        qualification_identities=qualification_identities,
     )
     main_body_reader = FinancialNativeRawBodyReader(
         artifact_repository=response_repository,

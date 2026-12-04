@@ -39,6 +39,8 @@ class FinancialNumericQualificationCatalogAdapter(FinancialNumericSourceQualific
         self,
         repository: FinancialNumericSourceCatalogRepositoryPort,
         snapshot_reader: FinancialNumericCatalogEntrySnapshotReadPort,
+        *,
+        qualification_identities: frozenset[str] | None = None,
     ) -> None:
         """Bind the exact catalog resolver and its persisted-metadata reader."""
 
@@ -46,6 +48,7 @@ class FinancialNumericQualificationCatalogAdapter(FinancialNumericSourceQualific
             raise TypeError("catalog resolver and persisted snapshot reader are required")
         self._repository = repository
         self._snapshot_reader = snapshot_reader
+        self._qualification_identities = qualification_identities
 
     def resolve_exact(
         self,
@@ -96,6 +99,10 @@ class FinancialNumericQualificationCatalogAdapter(FinancialNumericSourceQualific
         if (
             type(qualification) is not FinancialNumericSourceQualification
             or qualification.endpoint != endpoint
+            or (
+                self._qualification_identities is not None
+                and qualification.identity not in self._qualification_identities
+            )
         ):
             return None
         if (

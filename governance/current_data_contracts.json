@@ -4913,6 +4913,8 @@
         "apps/data_center/infrastructure/financial_fact_verification.py",
         "apps/data_center/infrastructure/financial_fact_reads.py",
         "apps/alpha/infrastructure/adapters/simple_adapter.py",
+        "apps/data_center/infrastructure/financial_native_batch_readback.py",
+        "apps/data_center/management/commands/reconcile_native_financial_batch.py",
         "apps/factor/infrastructure/adapters/__init__.py",
         "apps/data_center/domain/entities.py",
         "apps/data_center/infrastructure/financial_fact_hydration.py",
@@ -5012,6 +5014,12 @@
           "ACCESS EXCLUSIVE MODE",
           "ENABLE ALWAYS TRIGGER"
         ],
+        "apps/data_center/infrastructure/financial_native_batch_readback.py": [
+          "FinancialNumericVerificationPurpose.CURRENT_READ",
+          "forecast_digest(facts)",
+          "raw_audit_content_hash(audit)",
+          "missing_metrics"
+        ],
         "apps/data_center/infrastructure/financial_fact_reads.py": [
           "financial knowledge cutoff must be timezone-aware",
           "announced_at__isnull=False",
@@ -5025,6 +5033,16 @@
         ]
       },
       "required_tests": [
+        {
+          "case": "native_batch_reads_qualified_originals_under_the_committed_run_and_forecast",
+          "test_file": "tests/component/data_center/test_financial_v3_e1_repository_postgres.py",
+          "test_function": "test_native_batch_readback_binds_the_committed_run_source_and_forecast"
+        },
+        {
+          "case": "native_batch_reports_missing_metrics_and_partial_writes",
+          "test_file": "tests/unit/data_center/test_financial_e1_governed_execution.py",
+          "test_function": "test_native_batch_command_reports_real_gaps_and_checks_the_build"
+        },
         {
           "case": "repository_honors_as_of_end_date",
           "test_file": "tests/component/data_center/test_core_fact_bulk_upserts.py",
@@ -7041,6 +7059,7 @@
         "apps/data_center/infrastructure/financial_e1_execution_plan_file.py",
         "apps/data_center/infrastructure/financial_e1_discovery_v3_writer.py",
         "apps/data_center/infrastructure/financial_e1_discovery_composition.py",
+        "apps/data_center/infrastructure/financial_native_fact_runtime.py",
         "apps/data_center/infrastructure/financial_e1_governed_execution.py",
         "core/integration/financial_e1_simulated_account_owner.py",
         "apps/data_center/management/commands/run_financial_e1_discovery.py",
@@ -8019,6 +8038,10 @@
           "self._data_fetch_audit_writer.write(observation)"
         ],
         "apps/data_center/infrastructure/financial_e1_discovery_composition.py": [
+          "FinancialNativeFactRuntime(environment=environment)",
+          "runtime.fact_repository("
+        ],
+        "apps/data_center/infrastructure/financial_native_fact_runtime.py": [
           "FinancialFactV3E1EvidenceVerifier(",
           "v3_evidence_verifier=v3_verifier"
         ],

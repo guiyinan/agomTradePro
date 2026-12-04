@@ -5911,9 +5911,9 @@
       "layers": {
         "application": 205,
         "domain": 72,
-        "infrastructure": 300,
+        "infrastructure": 302,
         "interface": 36,
-        "management": 49,
+        "management": 50,
         "root": 55
       },
       "orm_models": {

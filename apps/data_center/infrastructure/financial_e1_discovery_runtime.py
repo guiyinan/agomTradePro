@@ -197,6 +197,17 @@ class DjangoFinancialE1SelectionLoader:
         known_at: datetime,
     ) -> FinancialE1PreparedSelection:
         """Verify every explicit identity, current event, source doc, config, and route."""
+        prepared = self.load_source_selection(plan, known_at=known_at)
+        _validate_plan_egress_routes(plan, provider_id=plan.provider_id)
+        return prepared
+
+    def load_source_selection(
+        self,
+        plan: FinancialE1DiscoveryPlanV2,
+        *,
+        known_at: datetime,
+    ) -> FinancialE1PreparedSelection:
+        """Verify the pinned source selection for an independent retained-body read."""
 
         from apps.data_center.application.financial_e1_discovery_runner import (
             FinancialE1PreflightSnapshot,
@@ -232,10 +243,6 @@ class DjangoFinancialE1SelectionLoader:
             ) from error
         snapshot = FinancialE1PreflightSnapshot(known_at=cutoff, entries=entries)
         _validate_current_entries(snapshot)
-        _validate_plan_egress_routes(
-            plan,
-            provider_id=plan.provider_id,
-        )
         return FinancialE1PreparedSelection(
             plan_identity_sha256=plan.selection_sha256,
             known_at=cutoff,

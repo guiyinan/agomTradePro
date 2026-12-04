@@ -38,6 +38,7 @@ class DjangoFinancialNumericSourceQualificationCatalogAdapter(
         *,
         capture_repository: DjangoFinancialNumericSourceCaptureRepository,
         using: str,
+        qualification_identities: frozenset[str] | None = None,
     ) -> None:
         """Compose resolver and metadata reader with the same checked alias."""
 
@@ -55,6 +56,7 @@ class DjangoFinancialNumericSourceQualificationCatalogAdapter(
         self._adapter = FinancialNumericQualificationCatalogAdapter(
             repository,
             snapshot_reader,
+            qualification_identities=qualification_identities,
         )
         self._using = using
 

@@ -11,7 +11,7 @@
       "compatibility_facade": 95,
       "current_data_surface": 124,
       "dynamic_import_edge": 15,
-      "management_command": 57,
+      "management_command": 58,
       "management_command_edge": 67,
       "mcp_tool": 40,
       "migration_evidence": 14,
@@ -30,13 +30,13 @@
       "workflow_step": 15
     },
     "by_status": {
-      "active_public": 958,
+      "active_public": 959,
       "adjacent_operational": 351,
       "candidate-review": 87,
       "compatibility": 139,
       "retired_blocked": 0
     },
-    "total": 1535
+    "total": 1536
   },
   "entries": [
     {
@@ -5411,7 +5411,7 @@
     },
     {
       "category": "current_data_surface",
-      "evidence": "governed current-data contract; source_files=179",
+      "evidence": "governed current-data contract; source_files=180",
       "id": "current_data_surface:governance/current_data_contracts.json:data_center.core_current_publication_rebuild:Active A-share quote/price/valuation/financial full-universe current publication rebuild and fact remediation",
       "locator": "Active A-share quote/price/valuation/financial full-universe current publication rebuild and fact remediation",
       "path": "governance/current_data_contracts.json",
@@ -5461,7 +5461,7 @@
     },
     {
       "category": "current_data_surface",
-      "evidence": "governed current-data contract; source_files=22",
+      "evidence": "governed current-data contract; source_files=24",
       "id": "current_data_surface:governance/current_data_contracts.json:data_center.financial_as_of_reads:Financial decisions preserve legacy China-market-day-start boundaries and explicit aware decision instants without widening Publication eligibility",
       "locator": "Financial decisions preserve legacy China-market-day-start boundaries and explicit aware decision instants without widening Publication eligibility",
       "path": "governance/current_data_contracts.json",
@@ -6867,6 +6867,16 @@
       "path": "apps/data_center/management/commands/rebuild_active_a_share_core_publications.py",
       "status": "active_public",
       "symbol": "rebuild_active_a_share_core_publications",
+      "target": ""
+    },
+    {
+      "category": "management_command",
+      "evidence": "Data Center-owned Django command",
+      "id": "management_command:apps/data_center/management/commands/reconcile_native_financial_batch.py:reconcile_native_financial_batch:",
+      "locator": "",
+      "path": "apps/data_center/management/commands/reconcile_native_financial_batch.py",
+      "status": "active_public",
+      "symbol": "reconcile_native_financial_batch",
       "target": ""
     },
     {
