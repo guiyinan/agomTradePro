@@ -244,18 +244,17 @@ class FinancialE1V3FactWriterReadback:
         )
         with self._sync_unit_of_work.atomic():
             with financial_v3_current_operation_uow(using=self._using):
+                originals = {
+                    audit.request_params["endpoint"]: reference_from_audit(audit)
+                    for audit in (main_raw_audit, balance_raw_audit)
+                }
+                if any(
+                    originals.get(c.row.endpoint) != c.row.artifact_reference for c in candidates
+                ):
+                    raise DataValidationError(
+                        "Financial fact is not bound to its source endpoint capture."
+                    )
                 if run.trigger == RECOVERY_TRIGGER:
-                    originals = {
-                        audit.request_params["endpoint"]: reference_from_audit(audit)
-                        for audit in (main_raw_audit, balance_raw_audit)
-                    }
-                    if any(
-                        originals.get(c.row.endpoint) != c.row.artifact_reference
-                        for c in candidates
-                    ):
-                        raise DataValidationError(
-                            "Recovery fact is not bound to its source endpoint capture."
-                        )
                     _require_empty_recovery_target(candidates)
                 facts = [
                     self._build_fact(
@@ -312,16 +311,12 @@ class FinancialE1V3FactWriterReadback:
                 primary_reference = main_raw_audit.exact_reference()
                 secondary = balance_raw_audit.exact_reference()
                 observation = DataFetchAuditObservation(
-                    secondary_raw_audit=(
-                        AuditEvidenceRef(
-                            "data_center",
-                            "raw_audit",
-                            secondary.raw_audit_id,
-                            secondary.version,
-                            secondary.content_hash,
-                        )
-                        if run.trigger == RECOVERY_TRIGGER
-                        else None
+                    secondary_raw_audit=AuditEvidenceRef(
+                        "data_center",
+                        "raw_audit",
+                        secondary.raw_audit_id,
+                        secondary.version,
+                        secondary.content_hash,
                     ),
                     provider_key=run.provider_name,
                     capability="financial",

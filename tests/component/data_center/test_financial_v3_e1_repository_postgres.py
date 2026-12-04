@@ -456,7 +456,7 @@ class _WriterSetup:
     balance_audit_id: str
 
 
-def _build_setup(review_sha256: str | None = None) -> _WriterSetup:
+def _build_setup(review_sha256: str | None = None, *, v1_receipt: bool = False) -> _WriterSetup:
     """Persist run/capture metadata before constructing the transaction writer."""
 
     base_fact = _synthetic_v3_fact()
@@ -531,14 +531,18 @@ def _build_setup(review_sha256: str | None = None) -> _WriterSetup:
     assert run_repository.save(run) == run
 
     raw_audit_repository = RawAuditRepository()
+    main_params = {"endpoint": endpoint, "synthetic_capture": "main"}
+    evidence = row.artifact_reference.evidence
     main_audit = raw_audit_repository.log(
         RawAudit(
             provider_name=contract.provider,
             capability="financial",
-            request_params={"endpoint": endpoint, "synthetic_capture": "main"},
+            request_params=main_params,
             status="ok",
-            row_count=1,
-            fetched_at=now - timedelta(seconds=20),
+            row_count=evidence.response_scope.row_count if v1_receipt else 1,
+            fetched_at=(
+                evidence.response_completed_at if v1_receipt else now - timedelta(seconds=20)
+            ),
             extra={
                 "financial_response_artifact": {
                     "schema": "financial-response-artifact-link.v1",
@@ -546,8 +550,13 @@ def _build_setup(review_sha256: str | None = None) -> _WriterSetup:
                     "provider_id": 77,
                 }
             },
-            response_payload_hash=row.artifact_reference.body_sha256,
-            parser_version="synthetic-e1-mechanics.v1",
+            request_params_hash=hashlib.sha256(
+                json.dumps(main_params, sort_keys=True, separators=(",", ":")).encode()
+            ).hexdigest(),
+            response_payload_hash="" if v1_receipt else row.artifact_reference.body_sha256,
+            parser_version=(
+                "financial-response-artifact.v1" if v1_receipt else "synthetic-e1-mechanics.v1"
+            ),
             payload_size_bytes=row.artifact_reference.body_size_bytes,
             run_id=run_id,
             ingested_run_id=run_id,
@@ -632,8 +641,10 @@ def _write(setup: _WriterSetup) -> tuple[FinancialFact, ...]:
     )
 
 
+@pytest.mark.parametrize("v1_receipt", [False, True])
 def test_native_batch_readback_binds_the_committed_run_source_and_forecast(
     monkeypatch: pytest.MonkeyPatch,
+    v1_receipt: bool,
 ) -> None:
     """Independently read the committed slice and reject a foreign run or altered forecast."""
     from unittest.mock import Mock
@@ -647,7 +658,7 @@ def test_native_batch_readback_binds_the_committed_run_source_and_forecast(
     from apps.data_center.infrastructure.financial_native_batch_readback import read_native_slice
     from core.exceptions import DataValidationError
 
-    setup = _build_setup()
+    setup = _build_setup(v1_receipt=v1_receipt)
     facts = _write(setup)
     (fact,) = facts
     verifier = _AcceptSyntheticV3()
@@ -669,7 +680,7 @@ def test_native_batch_readback_binds_the_committed_run_source_and_forecast(
     assert [row["metric_code"] for row in result] == [fact.metric_code]
     assert result[0]["canonical_value"] == str(fact.value)
     assert result[0]["raw_audit_id"] == setup.main_audit_id
-    assert result[0]["raw_sha256"] == setup.main_audit.response_payload_hash
+    assert result[0]["raw_sha256"] == setup.candidate.row.artifact_reference.body_sha256
     assert all(
         r.purpose is FinancialNumericVerificationPurpose.CURRENT_READ for r in verifier.requests
     )
@@ -837,8 +848,15 @@ def test_e1_v3_writer_commits_fact_run_and_canonical_fetch_audit_pair() -> None:
     assert event.capability == "financial"
     assert event.detail["row_count"] == 1
     assert event.resource_id == setup.main_audit_id
-    assert event.evidence_refs[0]["artifact_id"] == setup.main_audit_id
-    assert event.evidence_refs[0]["content_hash"] == setup.main_audit.content_hash
+    assert len(event.evidence_refs) == 2
+    for audit in (setup.main_audit, setup.balance_audit):
+        assert {
+            "owner": "data_center",
+            "artifact_type": "raw_audit",
+            "artifact_id": audit.raw_audit_id,
+            "artifact_version": audit.exact_reference().version,
+            "content_hash": audit.content_hash,
+        } in event.evidence_refs
     assert event.scope_tenant_id == "tenant:e1-mechanics-test"
     assert event.scope_owner_id == "owner:e1-test"
 
@@ -853,6 +871,37 @@ def test_e1_v3_writer_commits_fact_run_and_canonical_fetch_audit_pair() -> None:
         .values_list("pk", flat=True)
     )
     assert persisted_raw_ids == {int(setup.main_audit_id), int(setup.balance_audit_id)}
+
+
+@pytest.mark.django_db(transaction=True, available_apps=["apps.data_center", "apps.audit"])
+def test_native_writer_rejects_another_main_capture_from_the_same_run() -> None:
+    """A valid audit for a different response cannot stand in for the fact's original."""
+    from apps.data_center.infrastructure.financial_response_body_store import _location_for
+    from core.exceptions import DataValidationError
+
+    setup = _build_setup()
+    other_capture = uuid4()
+    original = setup.candidate.row.artifact_reference
+    replacement = replace(original, capture_id=other_capture, location=_location_for(other_capture))
+    other = RawAuditRepository().log(
+        replace(
+            setup.main_audit,
+            raw_audit_id="",
+            content_hash="",
+            extra={
+                "financial_response_artifact": {
+                    **setup.main_audit.extra["financial_response_artifact"],
+                    **replacement.to_dict(),
+                }
+            },
+        )
+    )
+    assert other.exact_reference() != setup.main_audit.exact_reference()
+    with pytest.raises(DataValidationError, match="source endpoint capture"):
+        _write(replace(setup, main_audit=other))
+    assert not FinancialFactModel.objects.filter(ingested_run_id=setup.run.run_id).exists()
+    assert not SystemAuditEventModel.objects.filter(correlations__run_id=setup.run.run_id).exists()
+    assert SyncRunRepository().get(setup.run.run_id) == setup.run
 
 
 @pytest.mark.django_db(transaction=True, available_apps=["apps.data_center", "apps.audit"])

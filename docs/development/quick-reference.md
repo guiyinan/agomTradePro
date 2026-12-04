@@ -199,6 +199,8 @@ exec 3<&-
   `python manage.py reconcile_native_financial_batch --candidate-sha <sha> --run-id <writer-uuid> --operator <actor> --required-metric <code> --slice <plan-file> <plan-sha256> <forecast-sha256>`。
   将批准范围内的每个指标各传一次 `--required-metric`，每只证券各传一次 `--slice`。预测摘要取自写入前留存的材料。
   命令逐字段输出原值、单位、精确值和原始审计标识。原始字段缺口在 `missing_metrics` 中列出，部分写入或缺项以非零状态退出。
+  原生写入器逐字段核对本次对应端点的留存响应，并在同一事务的采集事件中记录 Main、Balance 两份 RawAudit 的标识、版本和内容摘要。
+  验收投递时还须核对该事件对应的已投递 outbox 和接收回执。
 - 治理真源：`governance/release_rehearsal_policy.json` 的 `required_reports`。
 
 - 若旧应用在迁移后无法读写，生产升级须为备用镜像单独取得 S6 回执。在常规 prebuilt 参数之外，

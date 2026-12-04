@@ -10,6 +10,9 @@ from django.db import transaction
 from apps.data_center.application.financial_numeric_qualification import (
     FinancialNumericVerificationPurpose,
 )
+from apps.data_center.application.financial_response_artifact import (
+    matches_financial_response_body_digest,
+)
 from apps.data_center.application.financial_v3_e1_verification import (
     FinancialV3FactVerificationRequest,
     FinancialV3OfficialSourceProfileExpectation,
@@ -202,7 +205,8 @@ def _read_field(
         or raw_audit_content_hash(audit) != audit.content_hash
         or audit.provider_name != fact.source
         or audit.request_params.get("endpoint") != qualification.endpoint
-        or audit.response_payload_hash != numeric.body_sha256
+        or reference.body_sha256 != numeric.body_sha256
+        or not matches_financial_response_body_digest(audit, reference)
         or audit.payload_size_bytes != reference.body_size_bytes
         or reference_from_audit(audit) != reference
     ):
