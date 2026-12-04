@@ -37,6 +37,7 @@ _EVENT_TYPE = "data.asset_master.collection_scope.stopped"
 _EVENT_VERSION = "v1"
 _SCHEMA_VERSION = "1"
 _DETAIL_SCHEMA = "data-center.asset-master-collection-scope-maintenance.v1"
+_SINGLE_DETAIL_SCHEMA = "data-center.single-asset-collection-scope-maintenance.v1"
 _REASON = ("owner_asset_scope_maintenance",)
 
 
@@ -214,7 +215,9 @@ def _event_from_observation(
         capability="instrument_reference",
         publication_id=None,
         evidence_refs=refs,
-        detail_schema=_DETAIL_SCHEMA,
+        detail_schema=(
+            _SINGLE_DETAIL_SCHEMA if len(observation.transitions) == 1 else _DETAIL_SCHEMA
+        ),
         detail=_detail_from_observation(observation),
         stream_id=stream_id,
         sequence_no=1,
@@ -282,7 +285,7 @@ def _pin_payload(pin: SourceOccurrencePin) -> Mapping[str, JSONValue]:
 
 
 def _transition_payload(item: AssetMasterTransition) -> Mapping[str, JSONValue]:
-    """Serialize the five allowed row transitions and their preserved-field digests."""
+    """Serialize the allowed row transitions and their preserved-field digests."""
 
     return {
         "asset_pk": item.asset_pk,
@@ -322,7 +325,7 @@ def _receipt_from_pair(event: SystemAuditEvent, outbox_id: UUID) -> MaintenanceA
         or event.source_app != "data_center"
         or event.source_component != "asset_active_maintenance"
         or event.source_surface != "management_command"
-        or event.detail_schema != _DETAIL_SCHEMA
+        or event.detail_schema not in (_DETAIL_SCHEMA, _SINGLE_DETAIL_SCHEMA)
         or event.capability != "instrument_reference"
         or event.scope is None
         or event.actor.actor_type != "user"
@@ -400,6 +403,8 @@ def _receipt_from_pair(event: SystemAuditEvent, outbox_id: UUID) -> MaintenanceA
     pins_value = detail.get("source_occurrences")
     transitions_value = detail.get("transitions")
     if type(pins_value) is not list or type(transitions_value) is not list:
+        raise AssetActiveMaintenanceContractError("system_audit_detail_scope_invalid")
+    if len(transitions_value) != (1 if event.detail_schema == _SINGLE_DETAIL_SCHEMA else 5):
         raise AssetActiveMaintenanceContractError("system_audit_detail_scope_invalid")
     pins = tuple(_pin_from_payload(item) for item in pins_value)
     transitions = tuple(_transition_from_payload(item) for item in transitions_value)

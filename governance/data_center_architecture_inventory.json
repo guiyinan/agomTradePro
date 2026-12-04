@@ -9020,7 +9020,7 @@
     },
     {
       "path": "apps/data_center/application/asset_active_maintenance.py",
-      "text": "if set(transition_by_code) != set(target_by_code) or len(current) != 5:"
+      "text": "if set(transition_by_code) != set(target_by_code) or len(current) != len(plan.targets):"
     },
     {
       "path": "apps/data_center/application/business_runtime_gateway.py",

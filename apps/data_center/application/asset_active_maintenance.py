@@ -1,6 +1,6 @@
 """Owner-authorized exact-scope maintenance orchestration.
 
-The use case changes only the five explicitly planned AssetMaster rows. It
+The use case changes only the explicitly planned AssetMaster rows. It
 cannot promote source-only listing data into decision or execution evidence.
 """
 
@@ -141,7 +141,7 @@ class AssetMaintenanceClock(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class AssetMaintenanceResult:
-    """Bounded outcome of one exact-five maintenance attempt."""
+    """Bounded outcome of one maintenance attempt."""
 
     outcome: str
     requested: int
@@ -239,8 +239,8 @@ class AssetActiveMaintenance:
                     self._require_current_authority(authority)
                     return AssetMaintenanceResult(
                         outcome="noop",
-                        requested=5,
-                        succeeded=5,
+                        requested=len(targets),
+                        succeeded=len(targets),
                         failed=0,
                         stored=0,
                         plan_digest=plan.digest,
@@ -265,7 +265,7 @@ class AssetActiveMaintenance:
                     updated_at=maintenance_at,
                 )
                 changed = self._repository.deactivate_exact_targets(transitions)
-                if changed != 5:
+                if changed != len(targets):
                     raise AssetActiveMaintenanceError("asset_update_cardinality_invalid")
                 after = self._repository.read_exact_targets(targets)
                 self._validate_after_image(targets, transitions, before, after)
@@ -296,10 +296,10 @@ class AssetActiveMaintenance:
 
         return AssetMaintenanceResult(
             outcome="success",
-            requested=5,
-            succeeded=5,
+            requested=len(targets),
+            succeeded=len(targets),
             failed=0,
-            stored=5,
+            stored=changed,
             plan_digest=plan.digest,
             event_id=receipt.event_id,
         )
@@ -369,7 +369,7 @@ class AssetActiveMaintenance:
         plan: AssetMasterMaintenancePlan,
         candidate: InstrumentReferenceCandidate,
     ) -> Mapping[str, InstrumentReferenceRecord]:
-        """Verify source scope, timestamps, both audits, and all five exact rows."""
+        """Verify source scope, timestamps, both audits, and every planned row."""
 
         try:
             return exact_plan_source_records(plan, candidate)
@@ -383,12 +383,12 @@ class AssetActiveMaintenance:
     ) -> None:
         """Require precisely the planned active stock rows and preimage values."""
 
-        if type(rows) is not tuple or len(rows) != 5:
+        if type(rows) is not tuple or len(rows) != len(targets):
             raise AssetActiveMaintenanceError("asset_target_cardinality_invalid")
         if tuple(row.asset_pk for row in rows) != tuple(sorted(row.asset_pk for row in rows)):
             raise AssetActiveMaintenanceError("asset_lock_order_invalid")
         by_code = {row.code: row for row in rows}
-        if len(by_code) != 5 or set(by_code) != {item.code for item in targets}:
+        if len(by_code) != len(targets) or set(by_code) != {item.code for item in targets}:
             raise AssetActiveMaintenanceError("asset_target_identity_mismatch")
         for target in targets:
             row = by_code[target.code]
@@ -462,11 +462,11 @@ class AssetActiveMaintenance:
         before: tuple[AssetMasterRowSnapshot, ...],
         after: tuple[AssetMasterRowSnapshot, ...],
     ) -> None:
-        """Require only the approved active/date/clock transition on all five rows."""
+        """Require the approved active/date/clock transition on every row."""
 
         before_by_code = {row.code: row for row in before}
         transition_by_code = {item.code: item for item in transitions}
-        if type(after) is not tuple or len(after) != 5:
+        if type(after) is not tuple or len(after) != len(targets):
             raise AssetActiveMaintenanceError("asset_readback_cardinality_invalid")
         if {row.code for row in after} != {target.code for target in targets}:
             raise AssetActiveMaintenanceError("asset_readback_identity_mismatch")
@@ -519,7 +519,7 @@ class AssetActiveMaintenance:
             raise AssetActiveMaintenanceError("maintenance_audit_replay_mismatch")
         target_by_code = {item.code: item for item in plan.targets}
         transition_by_code = {item.code: item for item in receipt.transitions}
-        if set(transition_by_code) != set(target_by_code) or len(current) != 5:
+        if set(transition_by_code) != set(target_by_code) or len(current) != len(plan.targets):
             raise AssetActiveMaintenanceError("maintenance_audit_replay_scope_invalid")
         current_by_code = {row.code: row for row in current}
         for code, target in target_by_code.items():

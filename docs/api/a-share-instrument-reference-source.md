@@ -41,21 +41,27 @@ blocked_reason           = INSTRUMENT_REFERENCE_SOURCE_ONLY_NOT_DECISION_READY
 ## 独立 Owner 主数据维护
 
 `maintain_asset_active_scope` 是独立的显式维护命令，来源采集本身仍不更新主数据。
-它只接受一个外部 SHA-256 固定的五行计划：完整证券代码、主键、当前退市日期、
+计划文件由外部 SHA-256 固定。原有五行格式要求完整证券代码、主键、当前退市日期、
 `updated_at`、全部保留字段的摘要，以及 SSE×D、SZSE×D 两次既有 RawAudit/RawPayload
 的精确身份。计划不含自己的文件哈希；`--plan-sha256` 固定实际 UTF-8 文件字节。
 代码不会根据 L 名录缺行推断退市，也不自动停用其他证券。
+
+单证券摘牌维护使用独立的 `data-center.single-asset-active-maintenance-plan.v1` 格式。
+Owner 逐项核对交易所决定、发行人公告、证券代码和生效日。计划的 `notices` 固定两份公告
+原文各自的 SHA-256，命令接收 `--exchange-notice-file` 和 `--issuer-notice-file` 并核对实际字节。
+两次 D 名录留档中，该证券须有唯一记录且退市日期等于计划目标日。写后读回核对一行，
+审计事件绑定计划并记录这一行对应的凭据。原五行计划继续按原格式重放。
 
 命令通过 `--owner` 与 `--password-fd` 对真实 Django 用户认证；密码只从编号至少为 3
 的管道或 socket 读取，不接受命令行密码、环境变量密码或普通密码文件。用户须具有
 `data_center.change_assetmastermodel`，并通过现有 DATA-02 审计权限预检及提交前重验。
 这次操作固定起始的真实权限快照，后续任何快照变化均阻断；既有长期任务的等价续期规则不变。
 
-在默认 PostgreSQL 库的单个外层事务中，命令按主键顺序锁定五行、重放两份原文并核对
+在默认 PostgreSQL 库的单个外层事务中，命令按主键顺序锁定计划中的全部行、重放两份名录原文并核对
 完整前像，只改变 `is_active=False`、来源声称的 `delist_date` 和本地维护 `updated_at`。
 事务必须为 READ COMMITTED，以便后续重验能读取新提交的权限撤销；其他隔离级别在 DML 前拒绝。
 同一事务写入 USER/SystemAudit 系统操作事件及 Outbox；任何验证或审计失败均回滚。
-重复执行仅在原事件、Outbox、来源、权限和当前五行状态全部精确匹配时返回 `noop`。
+重复执行仅在原事件、Outbox、来源、权限和全部目标行的当前状态精确匹配时返回 `noop`。
 
 `is_active=False` 会影响所有按活跃状态过滤主数据的消费者。名称、别名、上市日期、
 行业、币种、股本、扩展字段、持仓与历史数据均不在维护范围。该操作记录 Owner 的

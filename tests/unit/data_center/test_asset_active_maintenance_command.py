@@ -25,7 +25,9 @@ from apps.audit.system_audit_event_outbox_composition import (
 )
 from apps.data_center.application.asset_active_maintenance import AssetActiveMaintenanceError
 from apps.data_center.domain.asset_active_maintenance import (
+    SINGLE_ASSET_PLAN_SCHEMA,
     AssetActiveMaintenanceContractError,
+    DelistingNoticeHashes,
     MaintenanceOwner,
 )
 from apps.data_center.infrastructure import asset_active_maintenance as repository_module
@@ -58,6 +60,26 @@ def test_plan_tampering_is_blocked_by_external_file_hash() -> None:
     raw = _raw()
     with pytest.raises(AssetActiveMaintenanceContractError, match="plan_file_hash_mismatch"):
         decode_plan(raw + b" ", expected_sha256=hashlib.sha256(raw).hexdigest())
+
+
+def test_single_plan_binds_notices_and_preserves_the_five_row_file_contract() -> None:
+    original = _plan()
+    notices = DelistingNoticeHashes("1" * 64, "2" * 64)
+    single = replace(original, targets=original.targets[:1], notices=notices)
+    raw = json.dumps(single.to_file_payload()).encode()
+    assert _decode(raw) == replace(single, plan_file_sha256=hashlib.sha256(raw).hexdigest())
+    assert single.digest != replace(single, notices=replace(notices, issuer_sha256="3" * 64)).digest
+    old_payload = json.loads(_raw())
+    old_payload["targets"] = old_payload["targets"][:1]
+    with pytest.raises(AssetActiveMaintenanceContractError, match="five_rows"):
+        _decode(json.dumps(old_payload).encode())
+    old_payload["schema"] = SINGLE_ASSET_PLAN_SCHEMA
+    with pytest.raises(AssetActiveMaintenanceContractError, match="shape_invalid"):
+        _decode(json.dumps(old_payload).encode())
+    with pytest.raises(AssetActiveMaintenanceContractError, match="one_row"):
+        replace(original, notices=notices)
+    with pytest.raises(AssetActiveMaintenanceContractError, match="notices_must_be_distinct"):
+        DelistingNoticeHashes("a" * 64, "a" * 64)
 
 
 @pytest.mark.parametrize(
@@ -143,6 +165,45 @@ def test_plan_file_is_bounded_and_regular(tmp_path: Path) -> None:
     path.write_bytes(b"x" * (64 * 1024 + 1))
     with pytest.raises(CommandError, match="plan file invalid"):
         command._read_plan(path)
+
+
+def test_changed_single_asset_notice_blocks_before_opening_the_use_case(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    user = command.get_user_model()(pk=7, username="real-owner", is_active=True)
+    monkeypatch.setattr(command, "authenticate", lambda **kwargs: user)
+    monkeypatch.setattr(
+        command,
+        "create_asset_active_maintenance_use_case",
+        lambda **kwargs: pytest.fail("unexpected write"),
+    )
+    original = _plan()
+    exchange = tmp_path / "exchange.html"
+    issuer = tmp_path / "issuer.pdf"
+    exchange.write_bytes(b"reviewed exchange decision")
+    issuer.write_bytes(b"changed issuer notice")
+    single = replace(
+        original,
+        targets=original.targets[:1],
+        notices=DelistingNoticeHashes(
+            hashlib.sha256(exchange.read_bytes()).hexdigest(),
+            hashlib.sha256(b"original issuer notice").hexdigest(),
+        ),
+    )
+    plan_file = tmp_path / "plan.json"
+    plan_file.write_text(json.dumps(single.to_file_payload()), encoding="utf8")
+    reader, writer = os.pipe()
+    with os.fdopen(writer, "wb") as pipe:
+        pipe.write(b"test-password")
+    with pytest.raises(CommandError, match="notice hash mismatch"):
+        command.Command().handle(
+            owner="real-owner",
+            password_fd=reader,
+            plan_file=str(plan_file),
+            plan_sha256=hashlib.sha256(plan_file.read_bytes()).hexdigest(),
+            exchange_notice_file=str(exchange),
+            issuer_notice_file=str(issuer),
+        )
 
 
 def _issued_context(content_hash: str, at: datetime) -> SystemAuditReaderContext:
@@ -252,6 +313,10 @@ def test_real_audit_mapping_roundtrip_keeps_exact_plan_metadata() -> None:
     assert receipt.plan_metadata.provider_contract_id == _plan().provider_contract.contract_id
     assert receipt.plan_metadata.actor_username == "real-owner"
     assert event.correlations.run_id is None
+    with pytest.raises(AssetActiveMaintenanceContractError, match="detail_scope_invalid"):
+        audit_module._receipt_from_pair(
+            _rehash(event, detail_schema=audit_module._SINGLE_DETAIL_SCHEMA), UUID(int=1)
+        )
 
 
 @pytest.mark.parametrize(

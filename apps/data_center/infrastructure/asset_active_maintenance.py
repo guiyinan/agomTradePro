@@ -274,7 +274,7 @@ class DjangoAssetMasterMaintenanceRepository:
         self._require_postgresql_outer_uow()
         self._verify_asset_master_columns()
         codes = tuple(item.code for item in targets)
-        if len(codes) != 5 or len(set(codes)) != 5:
+        if len(codes) not in (1, 5) or len(set(codes)) != len(codes):
             raise AssetActiveMaintenanceContractError("asset_target_scope_invalid")
         models = tuple(
             AssetMasterModel.objects.using(self._using)
@@ -282,7 +282,7 @@ class DjangoAssetMasterMaintenanceRepository:
             .filter(code__in=codes)
             .order_by("pk")
         )
-        if len(models) != 5 or {model.code for model in models} != set(codes):
+        if len(models) != len(codes) or {model.code for model in models} != set(codes):
             raise AssetActiveMaintenanceContractError("asset_target_cardinality_invalid")
         return tuple(self._snapshot(model) for model in models)
 
@@ -291,7 +291,7 @@ class DjangoAssetMasterMaintenanceRepository:
 
         self._require_postgresql_outer_uow()
         self._verify_asset_master_columns()
-        if type(transitions) is not tuple or len(transitions) != 5:
+        if type(transitions) is not tuple or len(transitions) not in (1, 5):
             raise AssetActiveMaintenanceContractError("asset_transition_scope_invalid")
         changed = 0
         for transition in sorted(transitions, key=lambda item: item.asset_pk):
@@ -319,7 +319,7 @@ class DjangoAssetMasterMaintenanceRepository:
         self,
         targets: tuple[AssetMaintenanceTarget, ...],
     ) -> tuple[AssetMasterRowSnapshot, ...]:
-        """Read all five changed records for an in-transaction exact readback."""
+        """Read the exact planned records for an in-transaction readback."""
 
         self._require_postgresql_outer_uow()
         self._verify_asset_master_columns()
@@ -327,7 +327,11 @@ class DjangoAssetMasterMaintenanceRepository:
         models = tuple(
             AssetMasterModel.objects.using(self._using).filter(code__in=codes).order_by("pk")
         )
-        if len(models) != 5 or {model.code for model in models} != set(codes):
+        if (
+            len(codes) not in (1, 5)
+            or len(models) != len(codes)
+            or {model.code for model in models} != set(codes)
+        ):
             raise AssetActiveMaintenanceContractError("asset_readback_cardinality_invalid")
         return tuple(self._snapshot(model) for model in models)
 

@@ -9,9 +9,12 @@ from datetime import date, datetime
 from typing import cast
 
 from apps.data_center.domain.asset_active_maintenance import (
+    FIVE_ASSET_PLAN_SCHEMA,
+    SINGLE_ASSET_PLAN_SCHEMA,
     AssetActiveMaintenanceContractError,
     AssetMaintenanceTarget,
     AssetMasterMaintenancePlan,
+    DelistingNoticeHashes,
     SourceOccurrencePin,
 )
 from apps.data_center.domain.entities import RawAuditReference
@@ -48,6 +51,9 @@ def _decode_plan(raw: bytes, *, expected_sha256: str) -> AssetMasterMaintenanceP
         )
     except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as error:
         raise AssetActiveMaintenanceContractError("plan_json_invalid") from error
+    schema = parsed.get("schema") if isinstance(parsed, dict) else None
+    if schema not in (FIVE_ASSET_PLAN_SCHEMA, SINGLE_ASSET_PLAN_SCHEMA):
+        raise AssetActiveMaintenanceContractError("plan_schema_unsupported")
     root = _object(
         parsed,
         {
@@ -57,10 +63,16 @@ def _decode_plan(raw: bytes, *, expected_sha256: str) -> AssetMasterMaintenanceP
             "provider_contract",
             "crosswalk",
             "source_occurrences",
-        },
+        }
+        | ({"notices"} if schema == SINGLE_ASSET_PLAN_SCHEMA else set()),
     )
-    if root["schema"] != "data-center.asset-active-maintenance-plan.v1":
-        raise AssetActiveMaintenanceContractError("plan_schema_unsupported")
+    notices = None
+    if schema == SINGLE_ASSET_PLAN_SCHEMA:
+        notice_hashes = _object(root["notices"], {"exchange_sha256", "issuer_sha256"})
+        notices = DelistingNoticeHashes(
+            exchange_sha256=_text(notice_hashes["exchange_sha256"]),
+            issuer_sha256=_text(notice_hashes["issuer_sha256"]),
+        )
     contract_value = _object(
         root["provider_contract"],
         {
@@ -111,6 +123,7 @@ def _decode_plan(raw: bytes, *, expected_sha256: str) -> AssetMasterMaintenanceP
             provider_contract=contract,
             crosswalk=crosswalk,
             source_occurrences=occurrences,
+            notices=notices,
         )
     except (TypeError, ValueError) as error:
         if isinstance(error, AssetActiveMaintenanceContractError):

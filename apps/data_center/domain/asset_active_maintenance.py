@@ -26,6 +26,8 @@ from apps.data_center.domain.instrument_reference_source import (
 
 _SHA256: Final[re.Pattern[str]] = re.compile(r"^[0-9a-f]{64}$")
 _RAW_SHA256: Final[re.Pattern[str]] = re.compile(r"^sha256:[0-9a-f]{64}$")
+FIVE_ASSET_PLAN_SCHEMA: Final = "data-center.asset-active-maintenance-plan.v1"
+SINGLE_ASSET_PLAN_SCHEMA: Final = "data-center.single-asset-active-maintenance-plan.v1"
 _FIELDS: Final[tuple[str, ...]] = (
     "ts_code",
     "name",
@@ -132,8 +134,23 @@ class SourceOccurrencePin:
 
 
 @dataclass(frozen=True, slots=True)
+class DelistingNoticeHashes:
+    """Original exchange decision and issuer notice reviewed for a single effective date."""
+
+    exchange_sha256: str
+    issuer_sha256: str
+
+    def __post_init__(self) -> None:
+        """Require independent SHA-256 pins for both source documents."""
+        _sha256(self.exchange_sha256, "exchange_notice_hash")
+        _sha256(self.issuer_sha256, "issuer_notice_hash")
+        if self.exchange_sha256 == self.issuer_sha256:
+            raise AssetActiveMaintenanceContractError("delisting_notices_must_be_distinct")
+
+
+@dataclass(frozen=True, slots=True)
 class AssetMasterMaintenancePlan:
-    """Hash-bound exact-five maintenance plan with two source occurrences."""
+    """Hash-bound maintenance plan with two retained provider occurrences."""
 
     plan_file_sha256: str
     target_date: date
@@ -141,6 +158,7 @@ class AssetMasterMaintenancePlan:
     provider_contract: InstrumentReferenceProviderContract
     crosswalk: InstrumentReferenceExchangeSuffixCrosswalk
     source_occurrences: tuple[SourceOccurrencePin, ...]
+    notices: DelistingNoticeHashes | None = None
 
     def __post_init__(self) -> None:
         """Require the existing seven-field SSE×D/SZSE×D capture contract."""
@@ -148,14 +166,19 @@ class AssetMasterMaintenancePlan:
         _sha256(self.plan_file_sha256, "plan_file_hash")
         if type(self.target_date) is not date:
             raise AssetActiveMaintenanceContractError("target_date_invalid")
-        if type(self.targets) is not tuple or len(self.targets) != 5:
-            raise AssetActiveMaintenanceContractError("target_scope_must_contain_five_rows")
+        if self.notices is not None and type(self.notices) is not DelistingNoticeHashes:
+            raise AssetActiveMaintenanceContractError("delisting_notices_invalid")
+        if type(self.targets) is not tuple or len(self.targets) != (1 if self.notices else 5):
+            raise AssetActiveMaintenanceContractError(
+                "target_scope_must_contain_one_row"
+                if self.notices
+                else "target_scope_must_contain_five_rows"
+            )
         if any(type(item) is not AssetMaintenanceTarget for item in self.targets):
             raise AssetActiveMaintenanceContractError("target_scope_invalid")
-        if (
-            len({item.code for item in self.targets}) != 5
-            or len({item.asset_pk for item in self.targets}) != 5
-        ):
+        if len({item.code for item in self.targets}) != len(self.targets) or len(
+            {item.asset_pk for item in self.targets}
+        ) != len(self.targets):
             raise AssetActiveMaintenanceContractError("target_scope_duplicate")
         if type(self.provider_contract) is not InstrumentReferenceProviderContract:
             raise AssetActiveMaintenanceContractError("provider_contract_invalid")
@@ -201,9 +224,8 @@ class AssetMasterMaintenancePlan:
             separators=(",", ":"),
             allow_nan=False,
         ).encode("utf-8")
-        return hashlib.sha256(
-            b"data-center.asset-active-maintenance-plan.v1\0" + encoded
-        ).hexdigest()
+        schema = SINGLE_ASSET_PLAN_SCHEMA if self.notices else FIVE_ASSET_PLAN_SCHEMA
+        return hashlib.sha256(schema.encode("ascii") + b"\0" + encoded).hexdigest()
 
     def to_file_payload(self) -> Mapping[str, object]:
         """Return the file content without a recursive self-hash property.
@@ -213,7 +235,17 @@ class AssetMasterMaintenancePlan:
         """
 
         return {
-            "schema": "data-center.asset-active-maintenance-plan.v1",
+            "schema": SINGLE_ASSET_PLAN_SCHEMA if self.notices else FIVE_ASSET_PLAN_SCHEMA,
+            **(
+                {
+                    "notices": {
+                        "exchange_sha256": self.notices.exchange_sha256,
+                        "issuer_sha256": self.notices.issuer_sha256,
+                    }
+                }
+                if self.notices
+                else {}
+            ),
             "target_date": self.target_date.isoformat(),
             "targets": [
                 {
@@ -319,6 +351,7 @@ def exact_plan_source_records(
             or row.source_list_status != "D"
             or row.delist_date is None
             or row.delist_date > plan.target_date
+            or (plan.notices is not None and row.delist_date != plan.target_date)
             or row.source_observed_at is not None
             or row.source_available_at is not None
         ):
@@ -526,7 +559,7 @@ class MaintenanceAuditObservation:
         )
 
     def __post_init__(self) -> None:
-        """Validate exact five transitions and preserve source-only semantics."""
+        """Validate the permitted transition count and preserve source-only semantics."""
 
         _sha256(self.plan_digest, "maintenance_plan_digest")
         _sha256(self.plan_file_sha256, "maintenance_plan_file_hash")
@@ -544,9 +577,9 @@ class MaintenanceAuditObservation:
             raise AssetActiveMaintenanceContractError(
                 "maintenance_audit_source_occurrences_invalid"
             )
-        if type(self.transitions) is not tuple or len(self.transitions) != 5:
+        if type(self.transitions) is not tuple or len(self.transitions) not in (1, 5):
             raise AssetActiveMaintenanceContractError("maintenance_audit_transitions_invalid")
-        if len({item.code for item in self.transitions}) != 5:
+        if len({item.code for item in self.transitions}) != len(self.transitions):
             raise AssetActiveMaintenanceContractError("maintenance_audit_transitions_duplicate")
         if len({item.raw_audit_reference.raw_audit_id for item in self.source_occurrences}) != 2:
             raise AssetActiveMaintenanceContractError("maintenance_audit_source_duplicate")
@@ -598,7 +631,7 @@ class MaintenanceAuditReceipt:
             or type(self.outbox_id) is not UUID
         ):
             raise AssetActiveMaintenanceContractError("maintenance_audit_receipt_invalid")
-        if len(self.source_occurrences) != 2 or len(self.transitions) != 5:
+        if len(self.source_occurrences) != 2 or len(self.transitions) not in (1, 5):
             raise AssetActiveMaintenanceContractError("maintenance_audit_receipt_scope_invalid")
         _aware_utc(self.recorded_at, "maintenance_audit_recorded_at")
         if any(pin.response_completed_at > self.recorded_at for pin in self.source_occurrences):
@@ -607,6 +640,9 @@ class MaintenanceAuditReceipt:
 
 __all__ = [
     "AssetActiveMaintenanceContractError",
+    "DelistingNoticeHashes",
+    "FIVE_ASSET_PLAN_SCHEMA",
+    "SINGLE_ASSET_PLAN_SCHEMA",
     "AssetMaintenanceTarget",
     "AssetMasterMaintenancePlan",
     "AssetMasterRowSnapshot",

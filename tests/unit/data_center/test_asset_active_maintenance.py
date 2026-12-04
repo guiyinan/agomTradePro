@@ -18,6 +18,7 @@ from apps.data_center.domain.asset_active_maintenance import (
     AssetMaintenanceTarget,
     AssetMasterMaintenancePlan,
     AssetMasterRowSnapshot,
+    DelistingNoticeHashes,
     MaintenanceAuditObservation,
     MaintenanceAuditReceipt,
     MaintenanceAuthorityContext,
@@ -564,3 +565,28 @@ def test_authority_and_owner_are_rechecked_after_audit_before_commit(revoked: st
     assert all(state.is_active for state in repository.states)
     assert audit.receipt is None
     assert audit.observations == []
+
+
+def test_single_delisting_replays_both_sources_and_the_exact_committed_row() -> None:
+    source = _source()
+    original = _plan(source)
+    target = original.targets[0]
+    source_row = next(row for row in source.records if row.ts_code == target.code)
+    plan = replace(
+        original,
+        targets=(target,),
+        target_date=source_row.delist_date,
+        notices=DelistingNoticeHashes("1" * 64, "2" * 64),
+    )
+    service, repository, reader, audit = _use_case(candidate=source, states=_states(plan))
+    other_day = replace(plan, target_date=original.target_date)
+    with pytest.raises(AssetActiveMaintenanceError, match="source_target_not_eligible"):
+        service.execute(other_day, expected_plan_file_sha256=other_day.plan_file_sha256)
+    assert repository.updated == []
+    committed = service.execute(plan, expected_plan_file_sha256=plan.plan_file_sha256)
+    replay = service.execute(plan, expected_plan_file_sha256=plan.plan_file_sha256)
+    assert committed.requested == committed.succeeded == committed.stored == 1
+    assert replay.outcome == "noop" and replay.stored == 0 and len(repository.updated) == 1
+    assert audit.receipt is not None and len(audit.receipt.source_occurrences) == 2
+    assert audit.receipt.transitions[0].source_delist_date == source_row.delist_date
+    assert len(audit.observations) == 1 and reader.reads >= 4
