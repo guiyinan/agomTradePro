@@ -322,7 +322,8 @@ update rows committed by the candidate and that both sets of writes survive.
 
 This path takes the normal production backup and records the database identity,
 complete migration ledger and running services before stopping writers. The
-migrator applies the rehearsed forward plan in one PostgreSQL transaction.
+migrator checks its server address, database name, OID and role against the
+verified production target before applying the forward plan in one transaction.
 Recovery chooses the original image before commit and the qualified standby
 after commit. It checks the restored application against the same writable
 database. An unexpected database identity or migration ledger stops recovery.

@@ -359,3 +359,36 @@ def test_s6_cannot_accidentally_select_production_atomic_mode(
     monkeypatch.setenv("AGOM_ATOMIC_UPGRADE_PLAN", '["app.0001"]')
     with pytest.raises(SystemExit, match="ATOMIC_UPGRADE_COMMAND_INVALID"):
         migrations.main(["migrate", "--noinput"])
+
+
+def test_atomic_upgrade_checks_server_before_schema_lock(monkeypatch: pytest.MonkeyPatch) -> None:
+    from contextlib import nullcontext
+    from unittest.mock import Mock
+
+    cursor = Mock()
+    cursor.fetchone.return_value = (
+        "isolated",
+        12,
+        "127.0.0.9",
+        "agomtradepro_migrator",
+        "agomtradepro_owner",
+    )
+    monkeypatch.setattr(
+        migrations,
+        "connection",
+        SimpleNamespace(vendor="postgresql", cursor=lambda: nullcontext(cursor)),
+    )
+    monkeypatch.setattr(migrations.transaction, "atomic", lambda **kwargs: nullcontext())
+    with pytest.raises(ValueError, match="ATOMIC_UPGRADE_DATABASE_MISMATCH"):
+        migrations._run_atomic_upgrade(["data_center.0119"], ("isolated", 12, "127.0.0.1"))
+    assert cursor.execute.call_count == 1
+    assert "inet_server_addr" in cursor.execute.call_args.args[0]
+
+
+def test_atomic_plan_and_database_must_be_supplied_together(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("AGOM_ATOMIC_UPGRADE_PLAN", '["app.0001"]')
+    monkeypatch.delenv("AGOM_ATOMIC_UPGRADE_DATABASE", raising=False)
+    with pytest.raises(SystemExit, match="ATOMIC_UPGRADE_DATABASE_REQUIRED"):
+        migrations.main(["migrate", "--noinput"])

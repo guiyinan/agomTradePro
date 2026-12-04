@@ -12,10 +12,10 @@
       "current_data_surface": 124,
       "dynamic_import_edge": 15,
       "management_command": 57,
-      "management_command_edge": 66,
+      "management_command_edge": 67,
       "mcp_tool": 40,
       "migration_evidence": 14,
-      "operational_dispatch_edge": 75,
+      "operational_dispatch_edge": 76,
       "operational_script": 41,
       "orchestration_entry": 22,
       "public_port": 99,
@@ -26,17 +26,17 @@
       "script": 22,
       "sdk": 57,
       "terminal_tui": 32,
-      "test_evidence": 168,
+      "test_evidence": 169,
       "workflow_step": 15
     },
     "by_status": {
       "active_public": 958,
-      "adjacent_operational": 349,
-      "candidate-review": 86,
+      "adjacent_operational": 351,
+      "candidate-review": 87,
       "compatibility": 139,
       "retired_blocked": 0
     },
-    "total": 1532
+    "total": 1535
   },
   "entries": [
     {
@@ -7771,9 +7771,19 @@
     },
     {
       "category": "management_command_edge",
-      "evidence": "execute_from_command_line target is external or runtime-selected",
+      "evidence": "call_command target is external or runtime-selected",
       "id": "management_command_edge:scripts/manage_vps_migrations.py:migrate:semantic:migrate:occurrence:2",
       "locator": "semantic:migrate:occurrence:2",
+      "path": "scripts/manage_vps_migrations.py",
+      "status": "adjacent_operational",
+      "symbol": "migrate",
+      "target": "migrate"
+    },
+    {
+      "category": "management_command_edge",
+      "evidence": "execute_from_command_line target is external or runtime-selected",
+      "id": "management_command_edge:scripts/manage_vps_migrations.py:migrate:semantic:migrate:occurrence:3",
+      "locator": "semantic:migrate:occurrence:3",
       "path": "scripts/manage_vps_migrations.py",
       "status": "adjacent_operational",
       "symbol": "migrate",
@@ -8892,6 +8902,16 @@
     {
       "category": "operational_dispatch_edge",
       "evidence": "explicitly owned adjacent deployment, backup, restore, development, or scheduler operation",
+      "id": "operational_dispatch_edge:scripts/select_tests.py:migrate-vps-sqlite-to-postgres.sh:token:migrate-vps-sqlite-to-postgres.sh",
+      "locator": "token:migrate-vps-sqlite-to-postgres.sh",
+      "path": "scripts/select_tests.py",
+      "status": "adjacent_operational",
+      "symbol": "migrate-vps-sqlite-to-postgres.sh",
+      "target": "scripts/migrate-vps-sqlite-to-postgres.sh"
+    },
+    {
+      "category": "operational_dispatch_edge",
+      "evidence": "explicitly owned adjacent deployment, backup, restore, development, or scheduler operation",
       "id": "operational_dispatch_edge:scripts/select_tests.py:remote_build_deploy_vps.py:token:remote_build_deploy_vps.py",
       "locator": "token:remote_build_deploy_vps.py",
       "path": "scripts/select_tests.py",
@@ -9407,7 +9427,7 @@
       "path": "scripts/select_tests.py",
       "status": "adjacent_operational",
       "symbol": "__main__",
-      "target": "scripts/deploy-on-vps.sh,scripts/deploy-vps.ps1,scripts/remote_build_deploy_vps.py,scripts/vps-restore.sh"
+      "target": "scripts/deploy-on-vps.sh,scripts/deploy-vps.ps1,scripts/migrate-vps-sqlite-to-postgres.sh,scripts/remote_build_deploy_vps.py,scripts/vps-restore.sh"
     },
     {
       "category": "operational_script",
@@ -15027,6 +15047,16 @@
       "path": "tests/unit/test_build_release_rehearsal_manifest.py",
       "status": "active_public",
       "symbol": "test_build_release_rehearsal_manifest",
+      "target": ""
+    },
+    {
+      "category": "test_evidence",
+      "evidence": "executable operational test/migration evidence; governance review required",
+      "id": "test_evidence:tests/unit/test_compatible_release_rollback.py:test_compatible_release_rollback:",
+      "locator": "",
+      "path": "tests/unit/test_compatible_release_rollback.py",
+      "status": "candidate-review",
+      "symbol": "test_compatible_release_rollback",
       "target": ""
     },
     {

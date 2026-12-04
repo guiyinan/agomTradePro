@@ -81,7 +81,7 @@ if [ -f "$MARKER_FILE" ]; then
   echo "[INFO] PostgreSQL migration marker exists; applying schema migrations only"
   bash "$RELEASE_DIR/scripts/bootstrap_vps_postgres_roles.sh" "$TARGET_DIR" --apply "$RELEASE_DIR"
   if [ -n "${AGOM_ATOMIC_UPGRADE_PLAN:-}" ]; then
-    compose run --rm --no-deps -e AGOM_ATOMIC_UPGRADE_PLAN migrator python -m scripts.manage_vps_migrations migrate --noinput
+    compose run --rm --no-deps -e AGOM_ATOMIC_UPGRADE_PLAN -e AGOM_ATOMIC_UPGRADE_DATABASE migrator python -m scripts.manage_vps_migrations migrate --noinput
   else
     compose run --rm --no-deps migrator python -m scripts.manage_vps_migrations migrate --noinput
   fi

@@ -242,6 +242,50 @@ def _switch(link: Path, destination: Path) -> None:
         os.replace(temp, link)
 
 
+def _check_runtime_database(release: Path, expected: Ledger, *, running: bool = False) -> str:
+    postgres = _run(_compose(release, "ps", "-q", "postgres"))
+    networks = json.loads(
+        _run(["docker", "inspect", "--format", "{{json .NetworkSettings.Networks}}", postgres])
+    )
+    addresses = {
+        address
+        for net in networks.values()
+        for address in (net.get("IPAddress"), net.get("GlobalIPv6Address"))
+        if address
+    }
+    probe = """
+import django, json
+django.setup()
+from django.db import connection
+with connection.cursor() as cursor:
+    cursor.execute("SELECT host(inet_server_addr()), current_database(), "
+                   "(SELECT oid::bigint FROM pg_database WHERE datname=current_database()), "
+                   "session_user, current_user, NOT pg_is_in_recovery(), "
+                   "current_setting('transaction_read_only')='off', "
+                   "has_table_privilege('django_session','INSERT')")
+    print(json.dumps(cursor.fetchone()))
+"""
+    command = (
+        ("exec", "-T", "web", "python")
+        if running
+        else ("run", "--rm", "--no-deps", "--entrypoint", "python", "web")
+    )
+    actual = json.loads(_run(_compose(release, *command, "-c", probe)).splitlines()[-1])
+    if actual[0] not in addresses or actual[1:] != [
+        expected["database"],
+        expected["oid"],
+        "agomtradepro_runtime",
+        "agomtradepro_runtime",
+        True,
+        True,
+        True,
+    ]:
+        raise ValueError(
+            "Application runtime does not use the retained writable PostgreSQL database and role"
+        )
+    return str(actual[0])
+
+
 def _check_runtime_schema(release: Path) -> None:
     # Inspect database metadata only. A normal model SELECT here could require
     # privileges which the runtime deliberately lacks on a protected ledger.
@@ -268,7 +312,7 @@ with transaction.atomic(), connection.cursor() as c:
     )
 
 
-def _prepare(root: Path, primary: Path, state: Path) -> None:
+def _prepare(root: Path, primary: Path, state: Path) -> tuple[str, int, str]:
     binding = json.loads(os.environ["COMPATIBLE_ROLLBACK_BINDING"])
     pending = json.loads(os.environ["AGOM_ATOMIC_UPGRADE_PLAN"])
     if not isinstance(pending, list) or not pending or any(not isinstance(x, str) for x in pending):
@@ -288,6 +332,7 @@ def _prepare(root: Path, primary: Path, state: Path) -> None:
     ):
         raise ValueError("Independent standby identity mismatch")
     before = _ledger(previous)
+    server_address = _check_runtime_database(primary, before)
     services = []
     for service in APPLICATION_SERVICES:
         cid = _run(_compose(previous, "ps", "-q", service))
@@ -337,6 +382,7 @@ def _prepare(root: Path, primary: Path, state: Path) -> None:
     _stage_runtime(primary, fallback, candidate["release_tag"], compatible["release_tag"])
     _replace(state, json.dumps(record, sort_keys=True).encode(), 0o600)
     _switch(root / ".pending-compatible-release", primary)
+    return before["database"], before["oid"], server_address
 
 
 def _check_gateway(previous: Path, primary: Path) -> None:
@@ -470,6 +516,7 @@ def _recover(root: Path, primary: Path, state: Path, *, arm: bool) -> None:
     if arm:
         if selected != record["compatible"]:
             raise ValueError("Post-migration rollback image is not yet eligible")
+        _check_runtime_database(destination, record["before"])
         _check_runtime_schema(destination)
         _switch(root / "previous", destination)
         return
@@ -481,6 +528,7 @@ def _recover(root: Path, primary: Path, state: Path, *, arm: bool) -> None:
         )
     if select_release(record, _ledger(destination)) != selected:
         raise ValueError("Schema changed during recovery")
+    _check_runtime_database(destination, record["before"])
     if selected == record["compatible"]:
         _run(
             [
@@ -536,18 +584,7 @@ def _recover(root: Path, primary: Path, state: Path, *, arm: bool) -> None:
             time.sleep(2)
     else:
         raise RuntimeError("Restored gateway failed the application health check")
-    probe = (
-        "import django,json;django.setup();from django.db import connection;"
-        'c=connection.cursor();c.execute("SELECT current_database(),'
-        "(SELECT oid::bigint FROM pg_database WHERE datname=current_database()),"
-        "NOT pg_is_in_recovery(),current_setting('transaction_read_only')='off',"
-        "has_table_privilege('django_session','INSERT')\");print(json.dumps(c.fetchone()))"
-    )
-    actual_db = json.loads(
-        _run(_compose(destination, "exec", "-T", "web", "python", "-c", probe)).splitlines()[-1]
-    )
-    if actual_db != [record["before"]["database"], record["before"]["oid"], True, True, True]:
-        raise RuntimeError("Restored runtime has no writable primary connection")
+    _check_runtime_database(destination, record["before"], running=True)
     for service in ("celery_worker", "celery_qlib_worker", "terminal_agent_worker"):
         if service in record["services"]:
             _check_worker(destination, service)
@@ -580,7 +617,7 @@ def main() -> int:
     if args.action == "guard":
         _guard_original(root, primary)
     elif args.action == "prepare":
-        _prepare(root, primary, state)
+        print(json.dumps(_prepare(root, primary, state)))
     else:
         _recover(root, primary, state, arm=args.action == "arm")
     return 0

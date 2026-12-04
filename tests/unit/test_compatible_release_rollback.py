@@ -235,6 +235,11 @@ def test_restore_uses_selected_image_and_retains_database(
         "_stage_runtime",
     ):
         monkeypatch.setattr(recovery, name, lambda *args: checked.append(args))
+    monkeypatch.setattr(
+        recovery,
+        "_check_runtime_database",
+        lambda release, expected, **kwargs: checked.append((release, expected)),
+    )
     calls = []
 
     def run(args: list[str], **kwargs: object) -> str:
@@ -303,3 +308,34 @@ def test_postverify_checks_only_the_named_workers_queues(
     with pytest.raises(RuntimeError, match="subscribed"):
         recovery._check_worker(tmp_path, "celery_worker")
     assert commands[-1][commands[-1].index("--destination") + 1] == "celery@worker"
+
+
+@pytest.mark.parametrize(
+    "address,role,accepted",
+    [
+        ("172.30.1.4", "agomtradepro_runtime", True),
+        ("172.30.9.6", "agomtradepro_runtime", False),
+        ("172.30.1.4", "agomtradepro_migrator", False),
+    ],
+)
+def test_runtime_must_reach_same_container_and_use_runtime_role(
+    address: str,
+    role: str,
+    accepted: bool,
+    record: recovery.Recovery,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    answers = iter(
+        [
+            "cid",
+            json.dumps({"isolated": {"IPAddress": "172.30.1.4"}}),
+            json.dumps([address, "prod", 443, role, role, True, True, True]),
+        ]
+    )
+    monkeypatch.setattr(recovery, "_run", lambda args: next(answers))
+    if accepted:
+        recovery._check_runtime_database(tmp_path, record["before"])
+    else:
+        with pytest.raises(ValueError, match="retained writable"):
+            recovery._check_runtime_database(tmp_path, record["before"])

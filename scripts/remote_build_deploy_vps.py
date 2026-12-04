@@ -3308,7 +3308,8 @@ fi
 
 # Stop all database writers before bootstrap ownership changes and migrations.
 if [ -n "${COMPATIBLE_ROLLBACK_BINDING:-}" ]; then
-  python3 "$RELEASE_DIR/scripts/compatible_release_rollback.py" prepare "$TARGET_DIR" "$RELEASE_TAG"
+  AGOM_ATOMIC_UPGRADE_DATABASE="$(python3 "$RELEASE_DIR/scripts/compatible_release_rollback.py" prepare "$TARGET_DIR" "$RELEASE_TAG")"
+  export AGOM_ATOMIC_UPGRADE_DATABASE
   COMPATIBLE_ROLLBACK_READY=1
 fi
 for runtime_service in web celery_worker celery_qlib_worker celery_beat terminal_agent_worker; do

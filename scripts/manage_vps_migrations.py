@@ -166,12 +166,19 @@ def _run_observed_phase_b() -> None:
         raise SystemExit("OBSERVED_PHASE_B_SCHEMA_INCOMPLETE")
 
 
-def _run_atomic_upgrade(expected: list[str]) -> None:
+def _run_atomic_upgrade(expected: list[str], database: tuple[str, int, str]) -> None:
     """Commit a rehearsed forward plan and its migration records in one PostgreSQL transaction."""
     if connection.vendor != "postgresql" or not expected or expected != sorted(set(expected)):
         raise ValueError("ATOMIC_UPGRADE_PLAN_INVALID")
     with transaction.atomic(durable=True):
         with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT current_database(), (SELECT oid::bigint FROM pg_database "
+                "WHERE datname=current_database()), host(inet_server_addr()), "
+                "session_user, current_user"
+            )
+            if cursor.fetchone() != (*database, _MIGRATOR_ROLE, _OWNER_ROLE):
+                raise ValueError("ATOMIC_UPGRADE_DATABASE_MISMATCH")
             cursor.execute("LOCK TABLE django_migrations IN EXCLUSIVE MODE")
         executor = MigrationExecutor(connection)
         plan = executor.migration_plan(executor.loader.graph.leaf_nodes())
@@ -242,8 +249,11 @@ def main(argv: list[str] | None = None) -> int:
     s6_migration = os.environ.get("AGOM_S6_ISOLATED_DATABASE_MIGRATION") == "1"
     observed_phase = os.environ.get(_OBSERVED_MIGRATION_PHASE_ENV, "")
     atomic_plan = os.environ.get("AGOM_ATOMIC_UPGRADE_PLAN", "")
+    atomic_database = os.environ.get("AGOM_ATOMIC_UPGRADE_DATABASE", "")
     if atomic_plan and (arguments != ["migrate", "--noinput"] or s6_migration or observed_phase):
         raise SystemExit("ATOMIC_UPGRADE_COMMAND_INVALID")
+    if bool(atomic_database) != bool(atomic_plan):
+        raise SystemExit("ATOMIC_UPGRADE_DATABASE_REQUIRED")
     if observed_phase not in {"", "phase_a", "phase_b"}:
         raise SystemExit("observed migration phase is unsupported")
     if observed_phase and (arguments != ["migrate", "--noinput"] or s6_migration):
@@ -259,7 +269,16 @@ def main(argv: list[str] | None = None) -> int:
         decoded: object = json.loads(atomic_plan)
         if not isinstance(decoded, list) or not all(isinstance(item, str) for item in decoded):
             raise SystemExit("ATOMIC_UPGRADE_PLAN_INVALID")
-        _run_atomic_upgrade(decoded)
+        target: object = json.loads(atomic_database)
+        if (
+            not isinstance(target, list)
+            or len(target) != 3
+            or not isinstance(target[0], str)
+            or type(target[1]) is not int
+            or not isinstance(target[2], str)
+        ):
+            raise SystemExit("ATOMIC_UPGRADE_DATABASE_INVALID")
+        _run_atomic_upgrade(decoded, (target[0], target[1], target[2]))
     elif observed_phase == "phase_a":
         _run_observed_phase_a()
     elif observed_phase == "phase_b":
