@@ -195,6 +195,7 @@ exec 3<&-
   只读重验候选、provider/universe、完整 hash/artifact graph 和生产双人 review/owner ceiling，并追加一条 production import ledger；
   需要交互式 superuser 密码、非 DEBUG PostgreSQL，不运行 refresh，也不写 fact/publication。bundle hash graph 依赖既有可信传输/保管边界，
   当前没有加密签名或外部 source-identity proof。
+- 导入后，使用 `python manage.py record_financial_scope_manifest_pointer --production-import-id <import-uuid> --expected-revision <revision> --actor <superuser>` 选用该记录封存的范围。首次选用的预期版本为 0。入口复核当前候选、生产范围、两份签批及额度，并在一个事务中核对写后的指针。相同输入重试会读回原版本。正式批次启动时另行校验每只证券的来源时间证据。
 - 在候选镜像挂载审核过的批次索引、发行人原文及每只证券的来源计划。运行
   `python manage.py prepare_native_financial_batch_inputs --inputs <absolute-path> --sha256 <index-sha256>` 校验这些原件。
   索引绑定候选完整 SHA、workflow、生产导入编号、全范围摘要、操作人、要求的指标和逐证券字段。每个字段指定数值资格、单位、发行人披露值及其比较精度。经授权启用时加 `--activate --reason <reason>`，将路径和摘要写入同一生产配置版本。

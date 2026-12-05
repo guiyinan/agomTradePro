@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import replace
 from datetime import datetime
 from uuid import UUID
 
-from django.db import DatabaseError, IntegrityError, connection
+from django.db import DatabaseError, IntegrityError, connection, transaction
+from django.utils import timezone
 
 from apps.data_center.application.financial_capacity_contracts import (
     FinancialCapacityBinding,
@@ -16,6 +18,8 @@ from apps.data_center.application.financial_capacity_contracts import (
 )
 from apps.data_center.application.financial_scope_capacity_input import (
     FinancialScopeCapacityInputError,
+    FinancialScopeManifestCurrentPointer,
+    prepare_financial_scope_manifest_pointer,
     resolve_current_financial_scope_capacity_input,
 )
 from apps.data_center.application.financial_scope_capacity_receipt import canonical_sha256
@@ -25,8 +29,11 @@ from apps.data_center.infrastructure.financial_publication_capacity_runtime impo
     DjangoFinancialCapacityManifestSource,
 )
 from apps.data_center.infrastructure.financial_scope_capacity_import_runtime import (
+    _load_active_asset_codes,
     _load_production_ceiling,
+    _lock_authority_rows,
     _production_ceiling_event_identity,
+    _require_production_database,
 )
 from apps.data_center.infrastructure.financial_scope_discovery_governance import (
     DjangoFinancialScopeManifestReviewSource,
@@ -52,6 +59,69 @@ class DjangoFinancialScopeCapacityImportAuthoritySource:
         self._manifest_source = DjangoFinancialCapacityManifestSource()
         self._pointer_source = DjangoFinancialScopeManifestCurrentPointerSource()
         self._review_source = DjangoFinancialScopeManifestReviewSource()
+
+    def install_reviewed_pointer(
+        self, *, import_id: UUID, expected_revision: int, actor: str
+    ) -> FinancialScopeManifestCurrentPointer:
+        """Select a sealed production import after rechecking its current authorities."""
+
+        _require_production_database()
+        if type(expected_revision) is not int or expected_revision < 0:
+            raise FinancialCapacityWorkflowError(
+                "financial_capacity_scope_pointer_invalid_revision"
+            )
+        with transaction.atomic():
+            row = (
+                FinancialScopeCapacityImportModel._default_manager.select_for_update()
+                .filter(import_id=import_id)
+                .first()
+            )
+            if row is None or row.environment != "production" or not _record_matches_indexes(row):
+                raise FinancialCapacityWorkflowError("financial_capacity_scope_import_invalid")
+            _lock_authority_rows(
+                owner_approval_id=row.owner_approval_id,
+                reviewer_approval_id=row.reviewer_approval_id,
+                ceiling_approval_id=row.production_ceiling_approval_id,
+            )
+            FinancialScopeManifestCurrentPointerModel._default_manager.select_for_update().filter(
+                environment="production"
+            ).first()
+            now = timezone.now()
+            binding = self._binding_source.snapshot(
+                environment="production", candidate_sha=row.candidate_sha
+            )
+            if row.record_payload.get("runtime_binding") != binding.to_dict():
+                raise FinancialCapacityWorkflowError(
+                    "financial_capacity_scope_import_candidate_drift"
+                )
+            if canonical_sha256(list(_load_active_asset_codes())) != row.financial_universe_sha256:
+                raise FinancialCapacityWorkflowError("financial_capacity_scope_drift")
+            prepared = prepare_financial_scope_manifest_pointer(
+                report_payload=row.record_payload.get("scope_report"),
+                environment="production",
+                review_source=self._review_source,
+                updated_by=actor,
+                now=now,
+            )
+            current = self._pointer_source.get_current(environment="production")
+            if current is not None and replace(current, revision=0, updated_by=actor) == prepared:
+                if expected_revision not in {current.revision, current.revision - 1}:
+                    raise FinancialCapacityWorkflowError("financial_capacity_scope_pointer_stale")
+                pointer = current
+            else:
+                if FinancialScopeCapacityImportConsumptionModel._default_manager.filter(
+                    scope_import=row
+                ).exists():
+                    raise FinancialCapacityWorkflowError(
+                        "financial_capacity_scope_import_already_consumed"
+                    )
+                pointer = self._pointer_source.set_current(
+                    prepared, expected_revision=expected_revision
+                )
+            reason = self._validate_reviewed_scope_and_ceiling(row=row, binding=binding, now=now)
+            if reason is not None:
+                raise FinancialCapacityWorkflowError(reason)
+            return pointer
 
     def load_record_sha256(self, import_id: str) -> str | None:
         """Return only a stored record digest whose payload hash and indexes agree."""
@@ -243,52 +313,9 @@ class DjangoFinancialScopeCapacityImportAuthoritySource:
                 environment="production"
             ).first()
 
-        try:
-            scope_input = resolve_current_financial_scope_capacity_input(
-                pointer_source=self._pointer_source,
-                review_source=self._review_source,
-                binding=binding,
-                environment="production",
-                now=now,
-            )
-        except (FinancialScopeCapacityInputError, OSError, RuntimeError, TypeError, ValueError):
-            return "financial_capacity_scope_import_review_or_pointer_drift"
-        reviewed = scope_input.reviewed_manifest
-        candidate = reviewed.candidate
-        if (
-            scope_input.report_sha256 != row.scope_report_review_sha256
-            or candidate.manifest_sha256 != row.scope_manifest_sha256
-            or candidate.universe_sha256 != row.financial_universe_sha256
-            or candidate.binding.provider_id != row.financial_provider_id
-            or candidate.binding.provider_identity_sha256 != row.financial_provider_identity_sha256
-            or reviewed.owner_approval_id != row.owner_approval_id
-            or reviewed.owner_event_id != row.owner_event_id
-            or reviewed.reviewer_approval_id != row.reviewer_approval_id
-            or reviewed.reviewer_event_id != row.reviewer_event_id
-        ):
-            return "financial_capacity_scope_import_review_or_pointer_drift"
-
-        receipt = payload.get("capacity_receipt")
-        if not isinstance(receipt, Mapping):
-            return "financial_capacity_scope_import_invalid"
-        receipt_sha256 = receipt.get("receipt_sha256")
-        if type(receipt_sha256) is not str or receipt_sha256 != row.receipt_sha256:
-            return "financial_capacity_scope_import_invalid"
-        try:
-            ceiling = _load_production_ceiling(
-                receipt_sha256=receipt_sha256,
-                candidate_sha=row.candidate_sha,
-                manifest_sha256=row.scope_manifest_sha256,
-            )
-            event_id, ceiling_record_sha256 = _production_ceiling_event_identity(ceiling)
-        except (OSError, RuntimeError, TypeError, ValueError):
-            return "financial_capacity_scope_import_ceiling_revoked_or_expired"
-        if (
-            ceiling.approval_id != row.production_ceiling_approval_id
-            or event_id != row.production_ceiling_event_id
-            or ceiling_record_sha256 != row.production_ceiling_record_sha256
-        ):
-            return "financial_capacity_scope_import_ceiling_drift"
+        reason = self._validate_reviewed_scope_and_ceiling(row=row, binding=binding, now=now)
+        if reason is not None:
+            return reason
 
         try:
             snapshot = self._manifest_source.freeze(
@@ -316,6 +343,71 @@ class DjangoFinancialScopeCapacityImportAuthoritySource:
             binding_payload=binding.to_dict(),
             expected_consumed=expected_consumed,
         )
+
+    def _validate_reviewed_scope_and_ceiling(
+        self,
+        *,
+        row: FinancialScopeCapacityImportModel,
+        binding: FinancialCapacityBinding,
+        now: datetime,
+    ) -> str | None:
+        """Verify the selected report, both review events and its current production ceiling."""
+
+        try:
+            scope_input = resolve_current_financial_scope_capacity_input(
+                pointer_source=self._pointer_source,
+                review_source=self._review_source,
+                binding=binding,
+                environment="production",
+                now=now,
+            )
+        except (FinancialScopeCapacityInputError, OSError, RuntimeError, TypeError, ValueError):
+            return "financial_capacity_scope_import_review_or_pointer_drift"
+        reviewed = scope_input.reviewed_manifest
+        candidate = reviewed.candidate
+        if (
+            scope_input.report_sha256 != row.scope_report_review_sha256
+            or candidate.manifest_sha256 != row.scope_manifest_sha256
+            or candidate.universe_sha256 != row.financial_universe_sha256
+            or candidate.binding.provider_id != row.financial_provider_id
+            or candidate.binding.provider_identity_sha256 != row.financial_provider_identity_sha256
+            or reviewed.owner_approval_id != row.owner_approval_id
+            or reviewed.owner_event_id != row.owner_event_id
+            or reviewed.reviewer_approval_id != row.reviewer_approval_id
+            or reviewed.reviewer_event_id != row.reviewer_event_id
+        ):
+            return "financial_capacity_scope_import_review_or_pointer_drift"
+
+        receipt = row.record_payload.get("capacity_receipt")
+        if not isinstance(receipt, Mapping):
+            return "financial_capacity_scope_import_invalid"
+        receipt_sha256 = receipt.get("receipt_sha256")
+        if type(receipt_sha256) is not str or receipt_sha256 != row.receipt_sha256:
+            return "financial_capacity_scope_import_invalid"
+        try:
+            ceiling = _load_production_ceiling(
+                receipt_sha256=receipt_sha256,
+                candidate_sha=row.candidate_sha,
+                manifest_sha256=row.scope_manifest_sha256,
+            )
+            event_id, ceiling_record_sha256 = _production_ceiling_event_identity(ceiling)
+        except (OSError, RuntimeError, TypeError, ValueError):
+            return "financial_capacity_scope_import_ceiling_revoked_or_expired"
+        if (
+            not ceiling.approved
+            or ceiling.binding != binding
+            or ceiling.approved_at > now
+            or ceiling.expires_at <= now
+        ):
+            return "financial_capacity_scope_import_ceiling_revoked_or_expired"
+        if (
+            ceiling.approval_id != row.production_ceiling_approval_id
+            or event_id != row.production_ceiling_event_id
+            or ceiling_record_sha256 != row.production_ceiling_record_sha256
+        ):
+            return "financial_capacity_scope_import_ceiling_drift"
+
+        return None
 
     def _validate_consumption(
         self,

@@ -5,12 +5,15 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from dataclasses import replace
+from dataclasses import asdict, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Literal, cast
 
 import pytest
+from django.contrib.auth import get_user_model
+from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.db import connection
 
 from apps.data_center.application.financial_capacity_contracts import (
@@ -25,9 +28,19 @@ from apps.data_center.application.financial_scope_capacity_import import (
 from apps.data_center.application.financial_scope_capacity_receipt import canonical_sha256
 from apps.data_center.domain.financial_scope_discovery import FinancialScopeManifestReview
 from apps.data_center.infrastructure import (
+    financial_scope_capacity_import_authority as import_authority,
+)
+from apps.data_center.infrastructure import (
     financial_scope_capacity_import_runtime as import_runtime,
 )
-from apps.data_center.infrastructure.models import FinancialScopeCapacityImportModel
+from apps.data_center.infrastructure.models import (
+    FinancialCapacityGovernanceRecordModel,
+    FinancialCapacityGovernanceRevocationModel,
+    FinancialCapacityOwnerApprovalEventModel,
+    FinancialScopeCapacityImportConsumptionModel,
+    FinancialScopeCapacityImportModel,
+    FinancialScopeManifestCurrentPointerModel,
+)
 from tests.unit.financial_scope_capacity_fixtures import write_financial_scope_capacity_fixture
 
 _CANDIDATE = "a" * 40
@@ -523,6 +536,92 @@ def _table_counts() -> dict[str, int]:
             row = cursor.fetchone()
             counts[table] = 0 if row is None else int(row[0])
     return counts
+
+
+@pytest.mark.django_db
+def test_production_pointer_command_selects_only_a_live_reviewed_import(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Select a sealed import once and roll back selection when any live authority has expired."""
+
+    payloads = _payloads(tmp_path)
+    _write_release_manifest(tmp_path, payloads)
+    _, receipt, source, *_ = payloads
+    reviews, ceiling = _reviews(source), _ceiling(receipt)
+    for signed in (*reviews, ceiling):
+        payload = asdict(signed)
+        payload["approved_at"] = signed.approved_at.isoformat()
+        payload["expires_at"] = signed.expires_at.isoformat()
+        if isinstance(signed, FinancialScopeManifestReview):
+            stage, actor, event = "scope_manifest_review", signed.recorded_by, signed.event_id
+            payload["schema_version"] = "data-center.financial-scope-manifest-review.v1"
+            payload["approval_receipt_sha256"] = payload.pop("receipt_sha256")
+        else:
+            stage, actor, event = "production", "capacity-recorder", "production-capacity-event"
+            payload["binding"] = signed.binding.to_dict()
+        record = FinancialCapacityGovernanceRecordModel.objects.create(
+            approval_id=signed.approval_id, stage=stage, created_by=actor, record=payload
+        )
+        FinancialCapacityOwnerApprovalEventModel.objects.create(
+            governance_record=record,
+            event_id=event,
+            approved_by=signed.approved_by,
+            approved_at=signed.approved_at,
+            approval_receipt_sha256=payload["approval_receipt_sha256"],
+            record_sha256=canonical_sha256(payload),
+        )
+
+    for module in (import_runtime, import_authority):
+        monkeypatch.setattr(module, "_require_production_database", lambda: None)
+        monkeypatch.setattr(module, "_load_active_asset_codes", lambda: _RELEASE_CODES)
+    monkeypatch.setattr(import_runtime, "_load_runtime_binding", lambda manifest: _binding())
+    monkeypatch.setattr(
+        import_authority.DjangoFinancialCapacityBindingSource,
+        "snapshot",
+        lambda self, **kw: _binding(),
+    )
+    imported = import_runtime.import_financial_scope_capacity_bundle(
+        bundle_dir=tmp_path, imported_by="capacity-importer", now=_NOW
+    )
+    operator = get_user_model().objects.create_superuser(
+        username="scope-operator", password="scope-password"
+    )
+    monkeypatch.setattr(
+        "apps.data_center.management.commands.record_financial_scope_manifest_pointer.getpass",
+        lambda prompt: "scope-password",
+    )
+    options = {
+        "production_import_id": imported.import_id,
+        "expected_revision": 0,
+        "actor": operator.get_username(),
+    }
+    command = "record_financial_scope_manifest_pointer"
+    monkeypatch.setattr(import_authority.timezone, "now", lambda: ceiling.expires_at)
+    with pytest.raises(CommandError, match="ceiling_revoked_or_expired"):
+        call_command(command, **options)
+    assert not FinancialScopeManifestCurrentPointerModel.objects.exists()
+    monkeypatch.setattr(import_authority.timezone, "now", lambda: _NOW)
+    assert call_command(command, **options) == call_command(command, **options)
+    pointer = FinancialScopeManifestCurrentPointerModel.objects.get(environment="production")
+    assert (pointer.revision, pointer.report_payload, pointer.report_sha256) == (
+        1,
+        source,
+        imported.scope_report_review_sha256,
+    )
+    with pytest.raises(CommandError, match="pointer_stale"):
+        call_command(command, **{**options, "expected_revision": 4})
+    FinancialCapacityGovernanceRevocationModel.objects.create(
+        governance_record=FinancialCapacityGovernanceRecordModel.objects.get(
+            approval_id=reviews[1].approval_id
+        ),
+        revoked_by=operator.get_username(),
+    )
+    with pytest.raises(CommandError, match="authority_revoked"):
+        call_command(command, **options)
+    pointer.refresh_from_db()
+    assert (
+        pointer.revision == 1 and not FinancialScopeCapacityImportConsumptionModel.objects.exists()
+    )
 
 
 @pytest.mark.django_db

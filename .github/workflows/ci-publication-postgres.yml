@@ -171,6 +171,7 @@ jobs:
           tests/component/data_center/test_financial_native_capacity_postgres.py
           tests/unit/data_center/test_financial_capacity_governance.py::test_owner_command_requires_distinct_authenticated_owner_and_binds_payload
           tests/unit/data_center/test_financial_scope_discovery_governance.py::test_scope_discovery_json_flows_through_record_and_owner_commands
+          tests/unit/data_center/test_financial_scope_capacity_import.py::test_production_pointer_command_selects_only_a_live_reviewed_import
           --ds=core.settings.critical_postgres_test
           --create-db
           --migrations
