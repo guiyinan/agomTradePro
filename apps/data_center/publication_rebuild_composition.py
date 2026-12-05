@@ -6,6 +6,7 @@ from django.db import transaction
 
 from apps.data_center.application.current_publication_rebuild import (
     CoreCurrentPublicationRebuildUseCase,
+    CurrentPublicationCandidateRepositoryProtocol,
     CurrentPublicationDataset,
     CurrentPublicationRebuildUseCase,
 )
@@ -42,6 +43,7 @@ def build_current_publication_rebuild(
     *,
     created_by: str = "ops.current_publication_rebuild",
     dataset_keys: tuple[str, ...] | None = None,
+    financial_candidate_repository: CurrentPublicationCandidateRepositoryProtocol | None = None,
 ) -> CoreCurrentPublicationRebuildUseCase:
     """Compose the atomic active-universe publication rebuild workflow."""
 
@@ -98,8 +100,12 @@ def build_current_publication_rebuild(
                 fact_table="data_center_financial_fact",
                 created_by=created_by,
             ),
-            FinancialFactRepository(
-                source_time_evidence_verifier=verify_retained_financial_source_time_evidence
+            (
+                financial_candidate_repository
+                if financial_candidate_repository is not None
+                else FinancialFactRepository(
+                    source_time_evidence_verifier=verify_retained_financial_source_time_evidence
+                )
             ),
         ),
     )

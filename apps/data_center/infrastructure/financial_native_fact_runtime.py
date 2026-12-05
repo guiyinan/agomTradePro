@@ -8,6 +8,7 @@ from apps.data_center.application.financial_v3_e1_verification import (
     FinancialV3OfficialSourceProfileExpectation,
 )
 from apps.data_center.domain.financial_e1_discovery_plan import FinancialE1DiscoveryPlanV2
+from apps.data_center.domain.financial_e1_execution_plan import FinancialE1PinnedExecutionPlan
 from apps.data_center.infrastructure.financial_availability_governance_writer import (
     DjangoFinancialAvailabilityGovernanceRepository,
     DjangoFinancialAvailabilityOwnerEventRepository,
@@ -16,6 +17,8 @@ from apps.data_center.infrastructure.financial_availability_source_reader import
     DjangoFinancialAvailabilitySourceReader,
 )
 from apps.data_center.infrastructure.financial_e1_discovery_runtime import (
+    DjangoFinancialE1DatabaseClock,
+    DjangoFinancialE1SelectionLoader,
     FinancialE1PreparedSelection,
 )
 from apps.data_center.infrastructure.financial_fact_repository import FinancialFactRepository
@@ -188,3 +191,35 @@ class FinancialNativeFactRuntime:
             v3_evidence_verifier=v3_verifier,
             database_alias=DEFAULT_DB_ALIAS,
         )
+
+
+def native_official_expectation(
+    pinned: FinancialE1PinnedExecutionPlan,
+) -> FinancialV3OfficialSourceProfileExpectation:
+    """Read the official publisher identity from the externally pinned plan."""
+    pin = pinned.official_source_profile_pin
+    return FinancialV3OfficialSourceProfileExpectation(
+        profile_id=pin.profile_id,
+        profile_version=pin.profile_version,
+        publisher_code=pin.publisher_code,
+        publisher_class=pin.publisher_class,
+        profile_content_sha256=pin.profile_content_sha256,
+    )
+
+
+def pinned_source_repository(
+    runtime: FinancialNativeFactRuntime,
+    loader: DjangoFinancialE1SelectionLoader,
+    pinned: FinancialE1PinnedExecutionPlan,
+) -> tuple[FinancialE1PreparedSelection, FinancialFactRepository]:
+    """Build a current verified reader for retained source evidence without preparing an outbound route."""
+    plan = pinned.discovery_plan
+    selection = loader.load_source_selection(
+        plan, known_at=DjangoFinancialE1DatabaseClock().now_utc()
+    )
+    return selection, runtime.fact_repository(
+        plan,
+        selection,
+        native_official_expectation(pinned),
+        qualification_identities=frozenset(plan.qualification_identities),
+    )

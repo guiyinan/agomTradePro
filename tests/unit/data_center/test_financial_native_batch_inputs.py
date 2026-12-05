@@ -1,0 +1,344 @@
+"""Contracts for disclosed amounts, finite scope and pre-egress input pins."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import replace
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
+from uuid import uuid4
+
+import pytest
+
+from apps.data_center.application.financial_capacity_models import (
+    NativeFinancialCapacityEvidence,
+    NativeFinancialEndpointEvidence,
+)
+from apps.data_center.application.financial_capacity_ports import (
+    InMemoryFinancialCapacityCheckpointRepository,
+)
+from apps.data_center.infrastructure.financial_native_batch_inputs import (
+    IssuerFieldValue,
+    NativeBatchInputs,
+)
+from apps.data_center.infrastructure.financial_native_capacity_runtime import (
+    DjangoNativeFinancialCapacity,
+)
+from apps.data_center.infrastructure.financial_publication_capacity_runtime import (
+    ControlledAkshareFinancialCapacitySliceRunner,
+)
+from core.exceptions import DataValidationError
+from tests.unit.data_center.test_financial_e1_discovery_replay import _plan
+from tests.unit.data_center.test_financial_publication_capacity_workflow import (
+    _binding,
+    _Publisher,
+    _slice,
+    _SliceRunner,
+    _start_formal_replay_workflow,
+)
+
+
+def _pin(tmp_path: Path) -> tuple[dict[str, object], Path]:
+    original = _plan()
+    plan = {
+        "schema": "financial-e1-execution-plan.v3",
+        "simulated_account_id": 17,
+        "provider_id": original.provider_id,
+        "provider_name": original.provider_name,
+        "asset_code": original.asset_code,
+        "period_end": original.period_end.isoformat(),
+        "dataset_key": original.main_request.dataset_key,
+        "exchange": original.exchange,
+        "calendar_dataset_key": original.calendar_dataset_key,
+        "main_endpoint": original.main_request.endpoint,
+        "balance_endpoint": original.balance_request.endpoint,
+        "qualification_identities": ["issuer-income"],
+        "official_source_profile_pin": {
+            "profile_id": "regulator",
+            "profile_version": "1",
+            "publisher_code": "regulator",
+            "publisher_class": "regulator",
+            "profile_content_sha256": "f" * 64,
+        },
+    }
+    raw = json.dumps(plan).encode()
+    (tmp_path / "native.json").write_bytes(raw)
+    (tmp_path / "filing.pdf").write_bytes(b"isolated issuer original")
+    data = {
+        "schema": "financial.native-batch.v1",
+        "workflow_id": "test-workflow",
+        "candidate_sha": "a" * 40,
+        "scope_import_id": str(uuid4()),
+        "manifest_sha256": "c" * 64,
+        "operator": "test-operator",
+        "required_metrics": ["income", "other"],
+        "slices": [
+            {
+                "asset_code": original.asset_code,
+                "announcement_date": "2026-10-28",
+                "plan_file": "native.json",
+                "plan_sha256": hashlib.sha256(raw).hexdigest(),
+                "issuer_file": "filing.pdf",
+                "issuer_sha256": hashlib.sha256(b"isolated issuer original").hexdigest(),
+                "fields": {
+                    "income": {
+                        "qualification": "issuer-income",
+                        "unit": "synthetic",
+                        "value": "1.250",
+                        "comparison": "exact",
+                    }
+                },
+            }
+        ],
+    }
+    return data, tmp_path / "inputs.json"
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "none",
+        "file_digest",
+        "filing_digest",
+        "plan_digest",
+        "unknown_field",
+        "outside",
+        "ambiguous",
+        "date_alias",
+        "nonfinite",
+    ],
+)
+def test_offline_input_requires_exact_issuer_plan_field_and_digest(
+    tmp_path: Path, change: str
+) -> None:
+    data, path = _pin(tmp_path)
+    item = data["slices"][0]
+    field = item["fields"]["income"]
+    if change == "filing_digest":
+        item["issuer_sha256"] = "1" * 64
+    if change == "plan_digest":
+        item["plan_sha256"] = "2" * 64
+    if change == "unknown_field":
+        field["qualification"] = "different-identity"
+    if change == "outside":
+        item["issuer_file"] = "../filing.pdf"
+    if change == "ambiguous":
+        data["slices"].append(item)
+    if change == "date_alias":
+        item["announcement_date"] = "20261028"
+    if change == "nonfinite":
+        field["value"] = "NaN"
+    raw = json.dumps(data).encode()
+    path.write_bytes(raw)
+    digest = "0" * 64 if change == "file_digest" else hashlib.sha256(raw).hexdigest()
+    if change != "none":
+        with pytest.raises(ValueError):
+            NativeBatchInputs.load(path, digest)
+        return
+    inputs = NativeBatchInputs.load(path, digest)
+    (member,) = inputs.members
+    assert member.item.announcement_date == date(
+        2026, 10, 28
+    ) and inputs.required_metrics - member.fields.keys() == {"other"}
+    field = member.fields["income"]
+    assert field.agrees(SimpleNamespace(value=Decimal("1.25"), unit="synthetic"))
+    assert not field.agrees(SimpleNamespace(value=Decimal("1.251"), unit="synthetic"))
+    assert not field.agrees(SimpleNamespace(value=Decimal("1.25"), unit="different"))
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"), [("1.245", True), ("1.244", False), ("1.255", False)]
+)
+def test_issuer_printed_precision_preserves_original_decimal(value: str, expected: bool) -> None:
+    field = IssuerFieldValue("issuer-margin", "%", Decimal("1.25"), "printed")
+    sample = SimpleNamespace(unit="%", value=Decimal(value))
+    assert field.agrees(sample) is expected
+    assert str(sample.value) == value
+
+
+def test_formal_native_input_is_required_before_any_legacy_provider_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from apps.data_center.infrastructure import financial_native_capacity_runtime as native_module
+    from apps.data_center.infrastructure import financial_publication_capacity_runtime as wiring
+    from core.exceptions import DataValidationError
+
+    legacy = Mock(side_effect=AssertionError("A formal actor reached the rehearsal provider"))
+    monkeypatch.setattr(wiring, "make_sync_akshare_financial_slices_use_case", legacy)
+    monkeypatch.setattr(
+        native_module,
+        "current_native_batch_pin",
+        Mock(
+            side_effect=DataValidationError(
+                "Unavailable", code="financial_native_batch_input_unavailable"
+            )
+        ),
+    )
+    native = DjangoNativeFinancialCapacity(checkpoints=Mock(), authority=Mock())
+    actual = ControlledAkshareFinancialCapacitySliceRunner(native_capacity=native).execute(
+        binding=_binding().for_environment("production"), item=_slice(1), run_id=uuid4()
+    )
+    assert actual.observed_provider_requests == 0 and actual.result.stored == 0
+    assert (
+        actual.error_code == "financial_native_batch_input_unavailable" and actual.evidence is None
+    )
+    legacy.assert_not_called()
+
+
+def test_native_manifest_denial_leaves_import_and_formal_workflow_unconsumed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repository = InMemoryFinancialCapacityCheckpointRepository()
+    create = Mock(wraps=repository.create)
+    monkeypatch.setattr(repository, "create", create)
+    selector = Mock()
+    selector.preflight_manifest.side_effect = DataValidationError(
+        "Issuer evidence changed.", code="changed"
+    )
+    runner = _SliceRunner()
+    with pytest.raises(DataValidationError, match="Issuer evidence changed"):
+        _start_formal_replay_workflow(
+            workflow_id="denied",
+            checkpoint_repository=repository,
+            publisher=_Publisher(),
+            selector=selector,
+            formal_runner=runner,
+        )
+    selector.preflight_manifest.assert_called_once()
+    assert runner.calls == [] and repository.get("denied") is None
+    assert [call.args[0].stage for call in create.call_args_list] == ["capacity_rehearsal"]
+
+
+@pytest.mark.parametrize("bounded", [True, False])
+def test_native_workflow_retains_missing_metrics_and_stops_at_reviewed_scope(bounded: bool) -> None:
+    slices = (_slice(1), _slice(2), _slice(3))
+    selected = (slices[2], slices[0]) if bounded else slices
+    selector = Mock()
+    selector.select.side_effect = lambda checkpoint, ordinal: (
+        selected[ordinal] if ordinal < len(selected) else None
+    )
+
+    class NativeRunner(_SliceRunner):
+        def execute(self, *, binding, item, run_id):
+            attempt = super().execute(binding=binding, item=item, run_id=run_id)
+            missing = ("unverified-metric",) if len(self.calls) == 1 else ()
+            evidence = NativeFinancialCapacityEvidence(
+                item.asset_code,
+                item.announcement_date,
+                NativeFinancialEndpointEvidence(str(uuid4()), str(uuid4()), "1" * 64, 4),
+                NativeFinancialEndpointEvidence(str(uuid4()), str(uuid4()), "2" * 64, 5),
+                "3" * 64,
+                "4" * 64,
+                missing,
+                2,
+                10,
+                slices.index(item),
+            )
+            if missing:
+                return replace(
+                    attempt,
+                    evidence=evidence,
+                    result=replace(attempt.result, outcome="partial", succeeded=0, failed=1),
+                    error_code="financial_native_batch_metric_gaps",
+                )
+            return replace(attempt, evidence=evidence)
+
+    runner, publisher = NativeRunner(), _Publisher()
+    repository = InMemoryFinancialCapacityCheckpointRepository()
+    workflow, *_ = _start_formal_replay_workflow(
+        workflow_id="bounded",
+        checkpoint_repository=repository,
+        publisher=publisher,
+        slices=slices,
+        selector=selector,
+        formal_runner=runner,
+    )
+    selector.preflight_manifest.assert_called_once()
+    result = workflow.run_formal_publication(workflow_id="bounded")
+    checkpoint = result.checkpoint
+    assert result.outcome == "partial"
+    assert result.blocked_reason == (
+        "financial_native_batch_scope_complete" if bounded else "financial_native_batch_metric_gaps"
+    )
+    assert checkpoint.manifest_count == 3 and checkpoint.evidence_count == len(selected)
+    assert (checkpoint.requested, checkpoint.succeeded, checkpoint.failed, checkpoint.stored) == (
+        len(selected),
+        len(selected) - 1,
+        1,
+        2 * len(selected),
+    )
+    assert (
+        checkpoint.reserved_provider_requests
+        == checkpoint.observed_provider_requests
+        == 2 * len(selected)
+    )
+    assert [item.asset_code for item in repository.stream_evidence("bounded")] == [
+        item.asset_code for item in selected
+    ]
+    assert checkpoint.publication_plan is None and checkpoint.publication_hash is None
+    assert workflow.run_formal_publication(workflow_id="bounded").checkpoint == checkpoint
+    assert runner.calls == list(selected)
+
+
+def test_prepare_checks_build_before_config_activation_and_defaults_to_offline(
+    tmp_path, monkeypatch, settings
+) -> None:
+    from django.core.management import call_command
+    from django.core.management.base import CommandError
+
+    from apps.data_center.management.commands import (
+        prepare_native_financial_batch_inputs as command,
+    )
+
+    data, path = _pin(tmp_path)
+    raw = json.dumps(data).encode()
+    path.write_bytes(raw)
+    sha = hashlib.sha256(raw).hexdigest()
+    build = tmp_path / "build.json"
+    settings.AGOM_BUILD_IDENTITY_PATH = str(build)
+    actor = Mock()
+    monkeypatch.setattr(command, "preflight_django_financial_e1_actor_simulated_account", actor)
+    register = Mock()
+    monkeypatch.setattr(command, "register_runtime_definitions", register)
+    activate = Mock()
+    monkeypatch.setattr(command, "activate_runtime_profile_patch", activate)
+    call_command("prepare_native_financial_batch_inputs", inputs=path, sha256=sha)
+    actor.assert_not_called()
+    for candidate in ("b" * 40, data["candidate_sha"]):
+        build.write_text(
+            json.dumps({"schema_version": 1, "app_version": "test", "source_commit": candidate}),
+            encoding="utf8",
+        )
+        if candidate != data["candidate_sha"]:
+            with pytest.raises(CommandError, match="differs from the running image"):
+                call_command(
+                    "prepare_native_financial_batch_inputs",
+                    inputs=path,
+                    sha256=sha,
+                    activate=True,
+                    reason="test",
+                )
+            actor.assert_not_called()
+            register.assert_not_called()
+            activate.assert_not_called()
+        else:
+            monkeypatch.setattr(command, "current_native_batch_pin", lambda: (path, sha))
+            actor.return_value = Mock(spec=["assert_current"])
+            call_command(
+                "prepare_native_financial_batch_inputs",
+                inputs=path,
+                sha256=sha,
+                activate=True,
+                reason="test",
+            )
+            actor.assert_called_once_with(expected_actor=data["operator"], simulated_account_id=17)
+            register.assert_called_once()
+            activate.assert_called_once()
+            assert activate.call_args.kwargs["patch"] == {
+                "data_center.financial_native_batch.path": str(path),
+                "data_center.financial_native_batch.sha256": sha,
+            }

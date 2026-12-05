@@ -168,6 +168,9 @@ jobs:
           tests/component/data_center/test_financial_numeric_origin_snapshot_pg.py
           tests/component/data_center/test_financial_v3_current_uow_postgres.py
           tests/component/data_center/test_financial_v3_e1_repository_postgres.py
+          tests/component/data_center/test_financial_native_capacity_postgres.py
+          tests/unit/data_center/test_financial_capacity_governance.py::test_owner_command_requires_distinct_authenticated_owner_and_binds_payload
+          tests/unit/data_center/test_financial_scope_discovery_governance.py::test_scope_discovery_json_flows_through_record_and_owner_commands
           --ds=core.settings.critical_postgres_test
           --create-db
           --migrations

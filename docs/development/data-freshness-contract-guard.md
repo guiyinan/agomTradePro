@@ -36,6 +36,8 @@ INSERT/TRUNCATE 属可信运维边界。这些端口尚未接入八处生产事�
 
 财务批次提交后，`reconcile_native_financial_batch` 在独立 PostgreSQL 事务内按运行、证券和报告期回读。每只证券引用外部固定的来源计划及写前预测摘要。`CURRENT_READ` 逐字段重验已批准的数值资格、原始响应、审计、原单位、精确值和可用时点。输出列明要求但缺少的指标，写入部分成功或仍有缺项时返回 `partial` 和非零退出码。
 
+正式财务任务逐只核对原始清单中的证券和公告日，按发行人披露的单位与精度比较选定字段。同一证券的两份原件、写前预测与实际写入绑定同一运行。当前财务发布要求覆盖原始清单和全部要求字段；暂缺字段或仅完成部分证券时，已核实事实与缺项一并保留。发布前使用 `CURRENT_PUBLICATION` 重验原件、事实主键及内容摘要。
+
 已发布财务响应带 `numeric_evidence` 或 `exact_value_text` 时，即使字段值为 null，
 也不能以缺失 schema 或显式 `legacy-decimal-v1` 进入旧版浮点解析。原生 v2 继续要求
 公开 canonical value 字符串与精确 typed evidence 一致，并拒绝存储专用字段

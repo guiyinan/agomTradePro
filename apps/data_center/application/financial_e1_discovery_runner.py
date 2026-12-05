@@ -11,19 +11,20 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from types import MappingProxyType
 from typing import Protocol
 from uuid import UUID, uuid4
 
 from apps.data_center.application.egress_service import FinancialResponseAttemptBudget
+from apps.data_center.application.financial_capacity_models import FinancialPublicationSlice
 from apps.data_center.application.financial_e1_capture_use_case import (
     FinancialE1CaptureGatewayPort,
     FinancialE1NativeRowIdentity,
     FinancialE1RetainedResponse,
 )
-from apps.data_center.domain.control_plane import SyncRun
+from apps.data_center.domain.control_plane import SyncRun, SyncRunStatus
 from apps.data_center.domain.entities import FinancialFact, RawAudit
 from apps.data_center.domain.financial_e1_capture_contract import (
     FinancialE1EndpointRequest,
@@ -201,6 +202,18 @@ class FinancialE1FactWriteCandidate:
             or self.observation.native_row_id != self.row.native_row_id
         ):
             raise ValueError("write candidate differs from its qualification or source row")
+
+
+NATIVE_FINANCIAL_BATCH_TRIGGER = "financial_native_batch"
+
+
+@dataclass(frozen=True, slots=True)
+class FinancialNativeCapturePair:
+    """Both retained endpoint responses and all verified native fields for one security."""
+
+    main: FinancialE1RetainedResponse
+    balance: FinancialE1RetainedResponse
+    candidates: tuple[FinancialE1FactWriteCandidate, ...]
 
 
 class FinancialE1FactWriteReadbackPort(Protocol):
@@ -466,6 +479,94 @@ class CaptureFinancialE1DiscoveryUseCase:
             raise ValueError("persisted run does not match the exact E1 execution plan")
         budget = FinancialResponseAttemptBudget(plan.maximum_physical_attempts)
         retained: list[FinancialE1RetainedResponse] = []
+        pair = self._capture_pair(
+            plan, run_uuid=run_uuid, budget=budget, retained=retained, expected_notice=None
+        )
+        if isinstance(pair, FinancialE1DiscoveryRunResult):
+            return pair
+        try:
+            written = self._fact_writer.write_and_read_back(
+                pair.candidates,
+                exchange=plan.exchange,
+                calendar_dataset_key=plan.calendar_dataset_key,
+                run=run,
+                main_raw_audit=pair.main.retention.audit,
+                balance_raw_audit=pair.balance.retention.audit,
+            )
+            _validate_readback(pair.candidates, written)
+        except (
+            DataFetchError,
+            DataValidationError,
+            OSError,
+            RuntimeError,
+            TypeError,
+            ValueError,
+        ) as error:
+            return _result(
+                plan=plan,
+                outcome="failed",
+                retained=retained,
+                budget=budget,
+                failure_code=_error_code(error, "FINANCIAL_E1_WRITE_READBACK_FAILED"),
+            )
+
+        return FinancialE1DiscoveryRunResult(
+            outcome="stored",
+            requested=requested,
+            succeeded=len(written),
+            failed=requested - len(written),
+            stored=len(written),
+            selection_sha256=plan.selection_sha256,
+            qualification_identities=plan.qualification_identities,
+            retained_capture_ids=(
+                str(pair.main.retention.reference.capture_id),
+                str(pair.balance.retention.reference.capture_id),
+            ),
+            failure_code=None,
+            physical_attempts=budget.reserved_attempts,
+        )
+
+    def capture_capacity_pair(
+        self,
+        plan: FinancialE1DiscoveryPlanV2,
+        *,
+        run: SyncRun,
+        item: FinancialPublicationSlice,
+    ) -> FinancialNativeCapturePair | FinancialE1DiscoveryRunResult:
+        """Collect the native pair for a frozen slice without writing facts or ending its batch."""
+        if self._retained_captures is not None:
+            raise ValueError("This retained write review cannot perform a capture.")
+        if (
+            type(plan) is not FinancialE1DiscoveryPlanV2
+            or type(item) is not FinancialPublicationSlice
+            or plan.asset_code != item.asset_code
+            or type(run) is not SyncRun
+            or run.trigger != NATIVE_FINANCIAL_BATCH_TRIGGER
+            or run.dataset_key != plan.main_request.dataset_key
+            or run.provider_name != plan.provider_name
+            or run.status not in (SyncRunStatus.REQUESTED, SyncRunStatus.FETCHING)
+            or run.finished_at is not None
+            or run.succeeded + run.failed >= run.requested
+            or str(UUID(run.run_id)) != run.run_id
+        ):
+            raise ValueError("The native financial batch does not match the open frozen slice.")
+        return self._capture_pair(
+            plan,
+            run_uuid=UUID(run.run_id),
+            budget=FinancialResponseAttemptBudget(plan.maximum_physical_attempts),
+            retained=[],
+            expected_notice=item.announcement_date,
+        )
+
+    def _capture_pair(
+        self,
+        plan: FinancialE1DiscoveryPlanV2,
+        *,
+        run_uuid: UUID,
+        budget: FinancialResponseAttemptBudget,
+        retained: list[FinancialE1RetainedResponse],
+        expected_notice: date | None,
+    ) -> FinancialNativeCapturePair | FinancialE1DiscoveryRunResult:
         try:
             preflight_at = self._clock.now_utc()
             _require_aware(preflight_at, "preflight known_at")
@@ -547,6 +648,15 @@ class CaptureFinancialE1DiscoveryUseCase:
                 failure_code=_error_code(error, "FINANCIAL_E1_MAIN_REPLAY_BLOCKED"),
             )
 
+        if expected_notice is not None and main_replay.row.notice_date != expected_notice:
+            return _result(
+                plan=plan,
+                outcome="blocked",
+                retained=retained,
+                budget=budget,
+                failure_code="FINANCIAL_BATCH_MAIN_NOTICE_MISMATCH",
+            )
+
         try:
             self._authority_guard.assert_current()
         except (DataFetchError, DataValidationError, RuntimeError, TypeError, ValueError) as error:
@@ -619,18 +729,12 @@ class CaptureFinancialE1DiscoveryUseCase:
                 resolver=self._qualification_resolver,
                 known_at=known_at,
             )
-            if budget.reserved_attempts != 2 or len(candidates) != requested:
+            if budget.reserved_attempts != 2 or len(candidates) != len(
+                plan.qualification_identities
+            ):
                 raise ValueError("finite E1 requests and native candidates do not reconcile")
             self._authority_guard.assert_current()
-            written = self._fact_writer.write_and_read_back(
-                candidates,
-                exchange=plan.exchange,
-                calendar_dataset_key=plan.calendar_dataset_key,
-                run=run,
-                main_raw_audit=main_response.retention.audit,
-                balance_raw_audit=balance_response.retention.audit,
-            )
-            _validate_readback(candidates, written)
+            return FinancialNativeCapturePair(main_response, balance_response, candidates)
         except (
             DataFetchError,
             DataValidationError,
@@ -646,30 +750,6 @@ class CaptureFinancialE1DiscoveryUseCase:
                 budget=budget,
                 failure_code=_error_code(error, "FINANCIAL_E1_WRITE_READBACK_FAILED"),
             )
-
-        if budget.reserved_attempts != 2 or len(candidates) != requested:
-            return _result(
-                plan=plan,
-                outcome="blocked",
-                retained=retained,
-                budget=budget,
-                failure_code="FINANCIAL_E1_RECONCILIATION_MISMATCH",
-            )
-        return FinancialE1DiscoveryRunResult(
-            outcome="stored",
-            requested=requested,
-            succeeded=len(written),
-            failed=requested - len(written),
-            stored=len(written),
-            selection_sha256=plan.selection_sha256,
-            qualification_identities=plan.qualification_identities,
-            retained_capture_ids=(
-                str(main_response.retention.reference.capture_id),
-                str(balance_response.retention.reference.capture_id),
-            ),
-            failure_code=None,
-            physical_attempts=budget.reserved_attempts,
-        )
 
     def _capture_one(
         self,

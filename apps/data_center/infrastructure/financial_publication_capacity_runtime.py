@@ -72,6 +72,9 @@ from apps.data_center.infrastructure.financial_capacity_publisher_runtime import
 from apps.data_center.infrastructure.financial_decision_evidence_codec import (
     decode_financial_decision_evidence,
 )
+from apps.data_center.infrastructure.financial_native_capacity_runtime import (
+    DjangoNativeFinancialCapacity,
+)
 from apps.data_center.infrastructure.financial_response_artifact_config import (
     resolve_financial_response_artifact_config,
 )
@@ -557,6 +560,10 @@ def _verified_isolated_seed(
 class ControlledAkshareFinancialCapacitySliceRunner(FinancialCapacitySliceRunner):
     """Use only the exact dual-capture AKShare slice use case and inspect persisted evidence."""
 
+    def __init__(self, *, native_capacity: DjangoNativeFinancialCapacity | None = None) -> None:
+        """Use the native writer for production and the controlled rehearsal adapter in QA."""
+        self.native_capacity = native_capacity
+
     def execute(
         self,
         *,
@@ -570,6 +577,10 @@ class ControlledAkshareFinancialCapacitySliceRunner(FinancialCapacitySliceRunner
             raise FinancialCapacityWorkflowError(
                 "financial capacity slice requires the bound AKShare provider"
             )
+        if binding.environment == "production":
+            if self.native_capacity is None:
+                raise FinancialCapacityWorkflowError("financial_native_batch_input_unavailable")
+            return self.native_capacity.execute(binding=binding, item=item, run_id=run_id)
         budget = load_akshare_financial_slice_sync_budget()
         if budget is None:
             raise DataFetchError(
@@ -752,17 +763,21 @@ def make_django_financial_capacity_ports(
 
     governance_source = DjangoFinancialCapacityGovernanceSource()
     import_authority_source = DjangoFinancialScopeCapacityImportAuthoritySource()
+    checkpoints = DjangoFinancialCapacityCheckpointRepository(
+        scope_capacity_import_authority_source=import_authority_source,
+    )
+    native_capacity = DjangoNativeFinancialCapacity(
+        checkpoints=checkpoints, authority=import_authority_source
+    )
     return (
-        DjangoFinancialCapacityCheckpointRepository(
-            scope_capacity_import_authority_source=import_authority_source,
-        ),
+        checkpoints,
         DjangoFinancialCapacityBindingSource(
             isolation_attestation_sha256=isolation_attestation_sha256,
             build_identity_source=build_identity_source,
         ),
         DjangoFinancialCapacityManifestSource(),
-        ControlledAkshareFinancialCapacitySliceRunner(),
-        AtomicFinancialPolicyV3Publisher(),
+        ControlledAkshareFinancialCapacitySliceRunner(native_capacity=native_capacity),
+        AtomicFinancialPolicyV3Publisher(native_capacity=native_capacity),
         governance_source,
         governance_source,
         governance_source,
@@ -801,6 +816,7 @@ def make_django_financial_capacity_workflow(
         production_ceiling_source=production_ceiling_source,
         scope_capacity_import_authority_source=scope_capacity_import_authority_source,
         authority_validator=authority_validator,
+        formal_slice_selector=slice_runner.native_capacity,
         clock=timezone.now,
     )
 

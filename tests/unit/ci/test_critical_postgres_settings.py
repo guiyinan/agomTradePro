@@ -241,7 +241,7 @@ def test_nightly_component_step_keeps_full_suite_and_fixed_two_worker_contract()
 
 
 def test_financial_postgres_contracts_run_on_the_native_nightly_job() -> None:
-    """SQLite's explicit nodeid selection delegates three native suites to PostgreSQL."""
+    """SQLite's explicit nodeid selection delegates the native financial suites to PostgreSQL."""
     workflow = yaml.load(WORKFLOW_PATH.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
     sqlite = {step.get("name"): step for step in workflow["jobs"]["sqlite-contracts"]["steps"]}
     native = {step.get("name"): step for step in workflow["jobs"]["critical-postgres"]["steps"]}
@@ -256,6 +256,7 @@ def test_financial_postgres_contracts_run_on_the_native_nightly_job() -> None:
         "tests/component/data_center/test_financial_numeric_origin_snapshot_pg.py",
         "tests/component/data_center/test_financial_v3_current_uow_postgres.py",
         "tests/component/data_center/test_financial_v3_e1_repository_postgres.py",
+        "tests/component/data_center/test_financial_native_capacity_postgres.py",
     }
     assert delegated.issubset(native_suite)
     native_manifest = native["Run current-data contract manifest on PostgreSQL"]["run"]

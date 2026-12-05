@@ -254,6 +254,11 @@ class FinancialCapacitySliceEvidence:
         if self.atomic_fact_write_count != 1 or self.stored <= 0 or self.duration_ms < 0:
             raise FinancialCapacityWorkflowError("financial slice write evidence is incomplete")
 
+    @property
+    def raw_audit_count(self) -> int:
+        """Return the number of distinct reverified response audits."""
+        return self.financial_raw_audit_count + self.source_time_raw_audit_count
+
     def to_dict(self) -> dict[str, object]:
         """Return the exact evidence fields used by a capacity receipt."""
 
@@ -279,14 +284,130 @@ class FinancialCapacitySliceEvidence:
 
 
 @dataclass(frozen=True, slots=True)
+class NativeFinancialEndpointEvidence:
+    """Verified retained body and its unique native endpoint audit."""
+
+    capture_id: str
+    raw_audit_id: str
+    body_sha256: str
+    body_size_bytes: int
+
+    def __post_init__(self) -> None:
+        """Require the original capture, audit, body digest and positive byte count."""
+        if str(UUID(self.capture_id)) != self.capture_id:
+            raise FinancialCapacityWorkflowError("Invalid native financial capture identity")
+        _require_token(self.raw_audit_id, "raw_audit_id")
+        _require_sha256(self.body_sha256, "body_sha256")
+        if type(self.body_size_bytes) is not int or self.body_size_bytes < 1:
+            raise FinancialCapacityWorkflowError("Invalid native financial response byte count")
+
+    def to_dict(self) -> dict[str, object]:
+        """Return the canonical endpoint evidence."""
+        return {
+            "capture_id": self.capture_id,
+            "raw_audit_id": self.raw_audit_id,
+            "body_sha256": self.body_sha256,
+            "body_size_bytes": self.body_size_bytes,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class NativeFinancialCapacityEvidence:
+    """One committed native Main/Balance slice with the independently checked forecast."""
+
+    asset_code: str
+    announcement_date: date
+    main: NativeFinancialEndpointEvidence
+    balance: NativeFinancialEndpointEvidence
+    plan_sha256: str
+    forecast_sha256: str
+    missing_metrics: tuple[str, ...]
+    stored: int
+    duration_ms: int
+    manifest_ordinal: int
+
+    def __post_init__(self) -> None:
+        """Require distinct originals, a verified write and an explicit missing-field list."""
+        FinancialPublicationSlice(self.asset_code, self.announcement_date)
+        _require_sha256(self.plan_sha256, "plan_sha256")
+        _require_sha256(self.forecast_sha256, "forecast_sha256")
+        if (
+            type(self.main) is not NativeFinancialEndpointEvidence
+            or type(self.balance) is not NativeFinancialEndpointEvidence
+            or self.main.capture_id == self.balance.capture_id
+            or self.main.raw_audit_id == self.balance.raw_audit_id
+            or type(self.manifest_ordinal) is not int
+            or self.manifest_ordinal < 0
+            or type(self.stored) is not int
+            or self.stored < 1
+            or type(self.duration_ms) is not int
+            or self.duration_ms < 0
+            or type(self.missing_metrics) is not tuple
+            or self.missing_metrics != tuple(sorted(set(self.missing_metrics)))
+        ):
+            raise FinancialCapacityWorkflowError("Invalid native financial slice evidence")
+        for metric in self.missing_metrics:
+            _require_token(metric, "missing metric")
+
+    @property
+    def raw_audit_count(self) -> int:
+        """Count the independent Main and Balance originals."""
+        return 2
+
+    @property
+    def typed_financial_evidence_count(self) -> int:
+        """Each committed native value has its own verified date-only witness."""
+        return self.stored
+
+    @property
+    def atomic_fact_write_count(self) -> int:
+        """One transaction committed the complete qualified subset."""
+        return 1
+
+    def to_dict(self) -> dict[str, object]:
+        """Preserve both native endpoint roles without relabeling their provenance."""
+        return {
+            "schema": "financial.native-slice.v1",
+            "asset_code": self.asset_code,
+            "announcement_date": self.announcement_date.isoformat(),
+            "main": self.main.to_dict(),
+            "balance": self.balance.to_dict(),
+            "plan_sha256": self.plan_sha256,
+            "forecast_sha256": self.forecast_sha256,
+            "missing_metrics": list(self.missing_metrics),
+            "stored": self.stored,
+            "duration_ms": self.duration_ms,
+            "manifest_ordinal": self.manifest_ordinal,
+        }
+
+
+FinancialCapacityEvidence = FinancialCapacitySliceEvidence | NativeFinancialCapacityEvidence
+
+
+@dataclass(frozen=True, slots=True)
 class FinancialCapacitySliceAttempt:
     """One exact one-slice UseCase result plus independently inspected evidence."""
 
     result: FinancialSliceSyncResult
-    evidence: FinancialCapacitySliceEvidence | None
+    evidence: FinancialCapacityEvidence | None
     observed_provider_requests: int | None
     duration_ms: int
     error_code: str = ""
+
+    @property
+    def has_verified_metric_gaps(self) -> bool:
+        """Recognize a committed numeric subset only after both original bodies were reconciled."""
+        return (
+            isinstance(self.evidence, NativeFinancialCapacityEvidence)
+            and bool(self.evidence.missing_metrics)
+            and self.result.outcome == "partial"
+            and self.result.failed == 1
+            and self.result.succeeded == 0
+            and self.result.stored == self.evidence.stored
+            and self.result.atomic_fact_write_count == 1
+            and self.observed_provider_requests == _SLICE_REQUESTS
+            and self.error_code == "financial_native_batch_metric_gaps"
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -745,7 +866,7 @@ class FinancialCapacityCheckpoint:
     succeeded: int
     failed: int
     stored: int
-    evidence: tuple[FinancialCapacitySliceEvidence, ...]
+    evidence: tuple[FinancialCapacityEvidence, ...]
     evidence_count: int
     evidence_sha256: str
     raw_body_count: int
@@ -759,7 +880,7 @@ class FinancialCapacityCheckpoint:
     in_flight_slice_index: int | None = None
     in_flight_claim_token: str | None = None
     in_flight_claim_expires_at: datetime | None = None
-    evidence_append: FinancialCapacitySliceEvidence | None = None
+    evidence_append: FinancialCapacityEvidence | None = None
     evidence_previous_sha256: str | None = None
     capacity_receipt: FinancialCapacityReceipt | None = None
     qualification_ceiling: GovernedFinancialQualificationCeiling | None = None
@@ -821,6 +942,47 @@ class FinancialCapacityCheckpoint:
                 "financial capacity publication plan differs from its frozen checkpoint"
             )
 
+    def record_reconciled_slice(
+        self, attempt: FinancialCapacitySliceAttempt
+    ) -> FinancialCapacityCheckpoint:
+        """Advance the claimed ordinal once and seal actual counts with its reconciled evidence."""
+        evidence = attempt.evidence
+        observed = attempt.observed_provider_requests
+        result = attempt.result
+        if (
+            evidence is None
+            or type(observed) is not int
+            or observed != _SLICE_REQUESTS
+            or self.in_flight_slice_index != self.next_slice_index
+            or evidence.stored != result.stored
+        ):
+            raise FinancialCapacityWorkflowError(
+                "A completed financial slice requires its original claim and counted evidence"
+            )
+        return replace(
+            self,
+            next_slice_index=self.next_slice_index + 1,
+            in_flight_slice_index=None,
+            in_flight_claim_token=None,
+            in_flight_claim_expires_at=None,
+            requested=self.requested + result.requested,
+            succeeded=self.succeeded + result.succeeded,
+            failed=self.failed + result.failed,
+            stored=self.stored + result.stored,
+            evidence_count=self.evidence_count + 1,
+            evidence_previous_sha256=self.evidence_sha256,
+            evidence_sha256=_append_evidence_sha256(
+                self.evidence_sha256, index=self.next_slice_index, evidence=evidence
+            ),
+            raw_body_count=self.raw_body_count + evidence.raw_audit_count,
+            raw_audit_count=self.raw_audit_count + evidence.raw_audit_count,
+            typed_evidence_count=self.typed_evidence_count
+            + evidence.typed_financial_evidence_count,
+            atomic_fact_write_count=self.atomic_fact_write_count + evidence.atomic_fact_write_count,
+            observed_provider_requests=self.observed_provider_requests + observed,
+            evidence_append=evidence,
+        )
+
 
 @dataclass(frozen=True, slots=True)
 class FinancialCapacityWorkflowResult:
@@ -856,7 +1018,7 @@ def _append_evidence_sha256(
     previous_sha256: str,
     *,
     index: int,
-    evidence: FinancialCapacitySliceEvidence,
+    evidence: FinancialCapacityEvidence,
 ) -> str:
     """Extend the ordered evidence seal without retaining prior evidence in memory."""
 
@@ -874,7 +1036,7 @@ def _append_evidence_sha256(
 
 
 def _evidence_manifest_sha256(
-    evidence: tuple[FinancialCapacitySliceEvidence, ...],
+    evidence: tuple[FinancialCapacityEvidence, ...],
 ) -> str:
     """Calculate the ordered evidence seal for a bounded in-memory test or seed set."""
 

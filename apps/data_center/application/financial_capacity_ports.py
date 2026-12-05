@@ -13,19 +13,32 @@ from apps.data_center.application.financial_capacity_models import (
     FinancialCapacityActivationIntent,
     FinancialCapacityBinding,
     FinancialCapacityCheckpoint,
+    FinancialCapacityEvidence,
     FinancialCapacityManifestSnapshot,
     FinancialCapacityPublicationPlan,
     FinancialCapacityReceipt,
     FinancialCapacitySliceAttempt,
-    FinancialCapacitySliceEvidence,
     FinancialCapacityWorkflowError,
     FinancialPublicationSlice,
     FinancialWorkflowStage,
     GovernedFinancialCapacityRehearsalCeiling,
     GovernedFinancialProductionCeiling,
     GovernedFinancialQualificationCeiling,
+    NativeFinancialCapacityEvidence,
     _append_evidence_sha256,
 )
+
+
+class FinancialFormalSliceSelector(Protocol):
+    """Validate a bounded native selection against the original immutable formal scope."""
+
+    def preflight_manifest(self, checkpoint: FinancialCapacityCheckpoint) -> None:
+        """Validate before the one-time formal import is consumed."""
+
+    def select(
+        self, checkpoint: FinancialCapacityCheckpoint, ordinal: int
+    ) -> FinancialPublicationSlice | None:
+        """Return the requested exact member or the end of the reviewed tranche."""
 
 
 class FinancialCapacityBindingSource(Protocol):
@@ -76,7 +89,7 @@ class FinancialCapacityPublisher(Protocol):
         *,
         binding: FinancialCapacityBinding,
         run_id: UUID,
-        evidence: tuple[FinancialCapacitySliceEvidence, ...],
+        evidence: tuple[FinancialCapacityEvidence, ...],
     ) -> FinancialCapacityActivationIntent:
         """Freeze the current-pointer CAS and one exact workflow RawAudit identity."""
 
@@ -196,7 +209,7 @@ class FinancialCapacityCheckpointRepository(Protocol):
     def stream_manifest(self, workflow_id: str) -> tuple[FinancialPublicationSlice, ...]:
         """Read the complete manifest once at a terminal validation boundary."""
 
-    def stream_evidence(self, workflow_id: str) -> tuple[FinancialCapacitySliceEvidence, ...]:
+    def stream_evidence(self, workflow_id: str) -> tuple[FinancialCapacityEvidence, ...]:
         """Read append-only slice evidence once at a receipt or activation boundary."""
 
 
@@ -206,7 +219,7 @@ class InMemoryFinancialCapacityCheckpointRepository:
     def __init__(self) -> None:
         self._checkpoints: dict[str, FinancialCapacityCheckpoint] = {}
         self._manifest_rows: dict[str, tuple[FinancialPublicationSlice, ...]] = {}
-        self._evidence_rows: dict[str, list[FinancialCapacitySliceEvidence]] = {}
+        self._evidence_rows: dict[str, list[FinancialCapacityEvidence]] = {}
         self._consumed_approval_ids: set[str] = set()
         self._consumed_receipt_sha256s: set[str] = set()
         self._lock = Lock()
@@ -252,7 +265,7 @@ class InMemoryFinancialCapacityCheckpointRepository:
 
         return self._manifest_rows[workflow_id]
 
-    def stream_evidence(self, workflow_id: str) -> tuple[FinancialCapacitySliceEvidence, ...]:
+    def stream_evidence(self, workflow_id: str) -> tuple[FinancialCapacityEvidence, ...]:
         """Return the evidence ledger at a receipt or activation boundary."""
 
         return tuple(self._evidence_rows[workflow_id])
@@ -288,7 +301,17 @@ class InMemoryFinancialCapacityCheckpointRepository:
                     raise FinancialCapacityWorkflowError(
                         "financial capacity evidence append seal changed"
                     )
-                manifest_item = self.manifest_item(saved.workflow_id, expected_count)
+                manifest_ordinal = expected_count
+                if isinstance(saved.evidence_append, NativeFinancialCapacityEvidence):
+                    manifest_ordinal = saved.evidence_append.manifest_ordinal
+                    if saved.stage != "formal_publication" or any(
+                        old.asset_code == saved.evidence_append.asset_code
+                        for old in self._evidence_rows[saved.workflow_id]
+                    ):
+                        raise FinancialCapacityWorkflowError(
+                            "Native financial evidence requires a unique formal slice"
+                        )
+                manifest_item = self.manifest_item(saved.workflow_id, manifest_ordinal)
                 if (
                     saved.evidence_append.asset_code != manifest_item.asset_code
                     or saved.evidence_append.announcement_date != manifest_item.announcement_date
@@ -476,7 +499,7 @@ def _stable_error_code(exc: BaseException) -> str:
 
     code = getattr(exc, "code", "")
 
-    if isinstance(code, str) and code.startswith("FINANCIAL_"):
+    if isinstance(code, str) and code.startswith(("FINANCIAL_", "financial_native_")):
 
         return code.lower()
 

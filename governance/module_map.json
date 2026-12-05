@@ -4714,7 +4714,9 @@
           "FinancialPublicationSlice",
           "GovernedFinancialCapacityRehearsalCeiling",
           "GovernedFinancialProductionCeiling",
-          "GovernedFinancialQualificationCeiling"
+          "GovernedFinancialQualificationCeiling",
+          "NativeFinancialCapacityEvidence",
+          "NativeFinancialEndpointEvidence"
         ],
         "application/financial_capacity_ports.py": [
           "FinancialCapacityAuthorityValidator",
@@ -4725,6 +4727,7 @@
           "FinancialCapacityPublisher",
           "FinancialCapacityRehearsalCeilingSource",
           "FinancialCapacitySliceRunner",
+          "FinancialFormalSliceSelector",
           "FinancialProductionCeilingSource",
           "FinancialQualificationCeilingSource",
           "FinancialScopeCapacityImportAuthoritySource",
@@ -4772,7 +4775,8 @@
           "FinancialE1ExecutionAuthorityPort",
           "FinancialE1FactWriteCandidate",
           "FinancialE1FactWriteReadbackPort",
-          "FinancialE1PreflightSnapshot"
+          "FinancialE1PreflightSnapshot",
+          "FinancialNativeCapturePair"
         ],
         "application/financial_numeric_catalog.py": [
           "CaptureFinancialNumericSourceDocumentUseCase",
@@ -5911,9 +5915,9 @@
       "layers": {
         "application": 205,
         "domain": 72,
-        "infrastructure": 302,
+        "infrastructure": 306,
         "interface": 36,
-        "management": 50,
+        "management": 51,
         "root": 55
       },
       "orm_models": {

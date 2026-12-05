@@ -1908,7 +1908,8 @@
         },
         "partial_failure": {
           "test_file": "tests/unit/data_center/test_financial_publication_capacity_workflow.py",
-          "test_function": "test_capacity_workflow_partial_failure_never_builds_or_publishes_candidate"
+          "test_function": "test_capacity_workflow_partial_failure_never_builds_or_publishes_candidate",
+          "coverage_note": "test_native_workflow_retains_missing_metrics_and_stops_at_reviewed_scope verifies actual requests, securities and stored fields, the audit of each original manifest member, and a partial terminal result with no publication for an incomplete batch."
         },
         "complete_failure": {
           "test_file": "tests/unit/data_center/test_financial_publication_capacity_workflow.py",
@@ -1921,7 +1922,7 @@
         "blocked": {
           "test_file": "tests/unit/data_center/test_financial_publication_capacity_workflow.py",
           "test_function": "test_capacity_task_authority_denial_precedes_formal_workflow_composition",
-          "coverage_note": "Formal start also requires a canonical persisted S6 scope_capacity_import_id before authority reads or workflow composition; test_capacity_task_formal_start_requires_persisted_scope_import_before_composition and test_capacity_task_formal_start_rejects_noncanonical_scope_import_id cover missing and malformed IDs."
+          "coverage_note": "Formal start also requires a canonical persisted S6 scope_capacity_import_id before authority reads or workflow composition; test_capacity_task_formal_start_requires_persisted_scope_import_before_composition and test_capacity_task_formal_start_rejects_noncanonical_scope_import_id cover missing and malformed IDs. test_native_manifest_denial_leaves_import_and_formal_workflow_unconsumed verifies that invalid issuer inputs stop the formal workflow before consuming the import or requesting either body."
         }
       }
     },

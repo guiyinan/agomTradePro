@@ -131,6 +131,8 @@ class FinancialCapacityFormalPublicationWorkflow(FinancialCapacityWorkflowBase):
             ),
         )
 
+        if reason is None and self._formal_slice_selector is not None:
+            self._formal_slice_selector.preflight_manifest(checkpoint)
         return self._result(self._checkpoints.create(checkpoint))
 
     def run_formal_publication(

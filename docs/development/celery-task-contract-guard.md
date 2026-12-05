@@ -227,6 +227,8 @@ UTC 时刻重新计算完整任务授权窗口。配置缺失、identity/actor/r
 
 证券主数据自然刷新对 AKShare 的瞬时 `OSError/RuntimeError/ValueError` 最多尝试 3 次；最终失败返回 `MARKET_UNIVERSE_REFRESH_FAILED`，任务结果和 Alpha 页面只显示稳定错误码，不回显第三方响应。空名单同样阻断，不能用旧名单伪装本次同步成功。
 
+正式财务阶段沿用标准容量任务。外部固定的批次索引可从全范围清单选取一组证券；选取顺序和原始清单序号分别留存。每只证券在持久工作流认领下最多请求一次 Main 和一次 Balance，按合格字段写入并独立读回。`requested/succeeded/failed` 按已处理证券计算，`stored` 按已提交事实计算。范围或字段未齐时，工作流以 `partial` 收束，保留逐证券缺项及实际请求数。全范围、全字段对账通过后才能推进当前发布指针。
+
 2026-10-08 财报容量与发布隔离：兼容入口 `data_center.refresh_financial_publications_batch` 在请求 provider 前固定返回 `financial_capacity_receipt_required`，不再调用通用 Tushare backfill 或发布 current。一次性资格任务 `data_center.refresh_financial_publication_capacity` 只在独立、reviewed、精确绑定的 qualification ceiling 存在时允许隔离 egress；调用参数不能抬高该 ceiling。其动态 asset/date manifest、累计双 capture 请求预留、RawAudit/typed evidence 与原子写证据进入持久 receipt。每次 task 调用默认最多处理一个 slice，不自续 broker continuation；checkpoint 保存未完成状态，worker 中断后的 in-flight slice 保留为 outcome-indeterminate orphan 证据并阻断重放。正式 stage 启动前、每个 provider slice 前和最终 activation 前都复验同一 DATA-02 authority；精确 production ceiling 由数据库唯一 approval id 单次消费，缺少/漂移/过期 approval 在 provider egress 前阻断。任何部分失败或零输出均不生成 policy-v3 candidate；完整成功才允许原子 activation。现有周期调度仍指向 fail-closed 兼容入口，待业务批准后再将调度切换到显式治理动作。
 
 2026-09-29 全市场 point-in-time universe：`refresh_full_market_publications_task` 保留本次同步的当前 active 候选 count/hash，并将目标交易日 eligible universe 作为独立 requested scope；只有带 `list_date_evidence_status=verified` 与非空来源、且 `list_date > target_trade_date` 的资产才可排除，目标日当天上市资产应纳入。未知、冲突或无来源日期继续计入 requested，普通 provider 缺行仍按未解决缺口阻断。目标日 scope 的候选、requested、排除证据和未知日期证据分别进入结果审计字段；`full_universe_capacity_runner` 与 `market_rehearsal_runner` 使用相同 Application resolver 和同一证据口径，release validator 校验两份容量 receipt 一致。

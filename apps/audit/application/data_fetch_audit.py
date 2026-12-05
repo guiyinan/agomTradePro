@@ -89,6 +89,7 @@ class DataFetchAuditObservation:
     error_class: str | None = None
     scope: AuditScopeRef | None = None
     secondary_raw_audit: AuditEvidenceRef | None = None
+    slice_ordinal: int | None = None
 
     def __post_init__(self) -> None:
         for name in (
@@ -102,6 +103,10 @@ class DataFetchAuditObservation:
         ):
             _require_identifier(getattr(self, name), name)
         _require_digest(self.raw_audit_content_hash, "raw_audit_content_hash")
+        if self.slice_ordinal is not None and (
+            type(self.slice_ordinal) is not int or self.slice_ordinal < 0
+        ):
+            raise ValueError("The frozen fetch slice ordinal must be a nonnegative integer")
         if self.secondary_raw_audit is not None:
             extra = self.secondary_raw_audit
             if (
@@ -145,6 +150,8 @@ def _stable_event_id(observation: DataFetchAuditObservation) -> str:
             observation.capability,
         )
     )
+    if observation.slice_ordinal is not None:
+        material += f"|slice:{observation.slice_ordinal}"
     digest = hashlib.sha256(material.encode("utf-8")).hexdigest()[:48]
     return f"data-fetch-{digest}"
 
@@ -265,6 +272,11 @@ def build_data_fetch_audit_event(
             f"data-fetch:{observation.run_id}:{observation.ingested_run_id}:"
             f"{observation.dataset_key}:{observation.provider_key}:"
             f"{observation.capability}"
+            + (
+                f":slice:{observation.slice_ordinal}"
+                if observation.slice_ordinal is not None
+                else ""
+            )
         ),
         scope=observation.scope,
     )

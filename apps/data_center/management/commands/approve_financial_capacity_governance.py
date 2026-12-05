@@ -39,6 +39,7 @@ from apps.data_center.infrastructure.financial_capacity_build_identity import (
 )
 from apps.data_center.infrastructure.models import (
     FinancialCapacityGovernanceRecordModel,
+    FinancialCapacityGovernanceRevocationModel,
     FinancialCapacityOwnerApprovalEventModel,
 )
 
@@ -95,10 +96,15 @@ class Command(BaseCommand):
             with transaction.atomic():
                 row = (
                     FinancialCapacityGovernanceRecordModel._default_manager.select_for_update()
-                    .filter(approval_id=approval_id, revocation__isnull=True)
+                    .filter(approval_id=approval_id)
                     .first()
                 )
-                if row is None:
+                if (
+                    row is None
+                    or FinancialCapacityGovernanceRevocationModel._default_manager.filter(
+                        governance_record=row
+                    ).exists()
+                ):
                     raise CommandError("financial capacity approval is missing or revoked")
                 if not isinstance(row.record, Mapping):
                     raise CommandError("financial capacity approval payload is invalid")

@@ -34,7 +34,6 @@ from apps.data_center.application.financial_capacity_contracts import (
     GovernedFinancialProductionCeiling,
     GovernedFinancialQualificationCeiling,
     ProtocolClock,
-    _append_evidence_sha256,
     _capacity_rehearsal_ceiling_matches,
     _ceiling_matches,
     _empty_evidence_sha256,
@@ -46,6 +45,7 @@ from apps.data_center.application.financial_capacity_contracts import (
     _stable_error_code,
     _valid_attempt,
 )
+from apps.data_center.application.financial_capacity_ports import FinancialFormalSliceSelector
 from core.exceptions import DataFetchError, DataValidationError, InvalidInputError
 
 _SLICE_CLAIM_LEASE = timedelta(seconds=3660)
@@ -66,6 +66,7 @@ class FinancialCapacityWorkflowBase:
         production_ceiling_source: FinancialProductionCeilingSource,
         authority_validator: FinancialCapacityAuthorityValidator | None,
         clock: ProtocolClock,
+        formal_slice_selector: FinancialFormalSliceSelector | None = None,
         capacity_rehearsal_ceiling_source: FinancialCapacityRehearsalCeilingSource | None = None,
         scope_capacity_import_authority_source: (
             FinancialScopeCapacityImportAuthoritySource | None
@@ -84,6 +85,7 @@ class FinancialCapacityWorkflowBase:
         self._scope_capacity_import_authority_source = scope_capacity_import_authority_source
         self._authority_validator = authority_validator
         self._clock = clock
+        self._formal_slice_selector = formal_slice_selector
 
     def get_checkpoint(self, workflow_id: str) -> FinancialCapacityCheckpoint | None:
         """Return one existing checkpoint for receipt handoff between workflow stages."""
@@ -152,13 +154,30 @@ class FinancialCapacityWorkflowBase:
                     reason="financial_capacity_authority_not_current",
                 )
             item_index = checkpoint.next_slice_index
+            item: FinancialPublicationSlice | None
+            selector = self._formal_slice_selector if formal else None
             try:
-                item = self._checkpoints.manifest_item(checkpoint.workflow_id, item_index)
-            except (IndexError, KeyError, OSError, RuntimeError, TypeError, ValueError):
+                if selector is None:
+                    item = self._checkpoints.manifest_item(checkpoint.workflow_id, item_index)
+                else:
+                    item = selector.select(checkpoint, item_index)
+            except (
+                DataValidationError,
+                LookupError,
+                OSError,
+                RuntimeError,
+                TypeError,
+                ValueError,
+            ) as exc:
+                reason = (
+                    _stable_error_code(exc)
+                    if selector
+                    else "financial_capacity_manifest_snapshot_invalid"
+                )
+                return self._finish(checkpoint, status="blocked", reason=reason)
+            if item is None:
                 return self._finish(
-                    checkpoint,
-                    status="blocked",
-                    reason="financial_capacity_manifest_snapshot_invalid",
+                    checkpoint, status="partial", reason="financial_native_batch_scope_complete"
                 )
             claimed = replace(
                 checkpoint,
@@ -202,7 +221,11 @@ class FinancialCapacityWorkflowBase:
             if attempt.observed_provider_requests is None:
                 return self._record_failure(
                     checkpoint,
-                    error_code="financial_capacity_actual_request_count_unknown",
+                    error_code=(
+                        attempt.error_code
+                        if formal and attempt.error_code.endswith("_outcome_indeterminate")
+                        else "financial_capacity_actual_request_count_unknown"
+                    ),
                     formal=formal,
                     attempt=attempt,
                 )
@@ -213,7 +236,10 @@ class FinancialCapacityWorkflowBase:
                     formal=formal,
                     attempt=attempt,
                 )
-            if result.outcome != "success" or attempt.evidence is None:
+            evidence = attempt.evidence
+            if evidence is None or (
+                result.outcome != "success" and not (formal and attempt.has_verified_metric_gaps)
+            ):
                 return self._record_failure(
                     checkpoint,
                     error_code=(
@@ -224,64 +250,17 @@ class FinancialCapacityWorkflowBase:
                     formal=formal,
                     attempt=attempt,
                 )
-            evidence = attempt.evidence
-            if evidence is None:
-                return self._record_failure(
-                    checkpoint,
-                    error_code=(attempt.error_code or "financial_capacity_slice_evidence_invalid"),
-                    formal=formal,
-                    attempt=attempt,
-                )
             checkpoint = self._save(
-                replace(
-                    checkpoint,
-                    next_slice_index=item_index + 1,
-                    in_flight_slice_index=None,
-                    in_flight_claim_token=None,
-                    in_flight_claim_expires_at=None,
-                    requested=checkpoint.requested + result.requested,
-                    succeeded=checkpoint.succeeded + result.succeeded,
-                    failed=checkpoint.failed + result.failed,
-                    stored=checkpoint.stored + result.stored,
-                    evidence_count=checkpoint.evidence_count + 1,
-                    evidence_previous_sha256=checkpoint.evidence_sha256,
-                    evidence_sha256=_append_evidence_sha256(
-                        checkpoint.evidence_sha256,
-                        index=item_index,
-                        evidence=evidence,
-                    ),
-                    raw_body_count=(
-                        checkpoint.raw_body_count
-                        + evidence.financial_raw_audit_count
-                        + evidence.source_time_raw_audit_count
-                    ),
-                    raw_audit_count=(
-                        checkpoint.raw_audit_count
-                        + evidence.financial_raw_audit_count
-                        + evidence.source_time_raw_audit_count
-                    ),
-                    typed_evidence_count=(
-                        checkpoint.typed_evidence_count + evidence.typed_financial_evidence_count
-                    ),
-                    atomic_fact_write_count=(
-                        checkpoint.atomic_fact_write_count + evidence.atomic_fact_write_count
-                    ),
-                    observed_provider_requests=(
-                        checkpoint.observed_provider_requests
-                        + (
-                            attempt.observed_provider_requests
-                            if type(attempt.observed_provider_requests) is int
-                            else 0
-                        )
-                    ),
-                    evidence_append=evidence,
-                ),
-                expected_revision=checkpoint.revision,
+                checkpoint.record_reconciled_slice(attempt), expected_revision=checkpoint.revision
             )
             processed += 1
 
         if checkpoint.next_slice_index != checkpoint.manifest_count:
             return self._result(checkpoint)
+        if formal and checkpoint.failed:
+            return self._finish(
+                checkpoint, status="partial", reason="financial_native_batch_metric_gaps"
+            )
         drift = self._validate_source_snapshot(checkpoint, formal=formal)
         if drift is not None:
             return self._finish(checkpoint, status="blocked", reason=drift)
@@ -483,17 +462,26 @@ class FinancialCapacityWorkflowBase:
     ) -> FinancialCapacityWorkflowResult:
         result = attempt.result if attempt is not None else None
         invalid_success_claim = error_code == "financial_capacity_slice_evidence_invalid"
+        indeterminate = formal and error_code.endswith("_outcome_indeterminate")
         checkpoint = replace(
             checkpoint,
             status=(
-                "partial"
-                if checkpoint.succeeded
-                or (result is not None and result.succeeded and not invalid_success_claim)
-                else "failed"
+                "blocked"
+                if indeterminate
+                else (
+                    "partial"
+                    if checkpoint.succeeded
+                    or checkpoint.stored
+                    or (result is not None and result.stored)
+                    or (result is not None and result.succeeded and not invalid_success_claim)
+                    else "failed"
+                )
             ),
-            in_flight_slice_index=None,
-            in_flight_claim_token=None,
-            in_flight_claim_expires_at=None,
+            in_flight_slice_index=checkpoint.in_flight_slice_index if indeterminate else None,
+            in_flight_claim_token=checkpoint.in_flight_claim_token if indeterminate else None,
+            in_flight_claim_expires_at=(
+                checkpoint.in_flight_claim_expires_at if indeterminate else None
+            ),
             requested=checkpoint.requested + (result.requested if result is not None else 1),
             succeeded=checkpoint.succeeded
             + (0 if invalid_success_claim else (result.succeeded if result is not None else 0)),

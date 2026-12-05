@@ -12,13 +12,17 @@ from django.utils import timezone
 from apps.data_center.application.current_publication_candidate import (
     CurrentPublicationCandidateSnapshot,
 )
+from apps.data_center.application.financial_capacity_models import NativeFinancialCapacityEvidence
+from apps.data_center.application.financial_e1_discovery_runner import (
+    NATIVE_FINANCIAL_BATCH_TRIGGER,
+)
 from apps.data_center.application.financial_publication_capacity import (
     FinancialCapacityActivationIntent,
     FinancialCapacityBinding,
+    FinancialCapacityEvidence,
     FinancialCapacityPublicationIndeterminateError,
     FinancialCapacityPublicationPlan,
     FinancialCapacityPublisher,
-    FinancialCapacitySliceEvidence,
     FinancialCapacityWorkflowError,
 )
 from apps.data_center.application.publication_activation import (
@@ -35,6 +39,13 @@ from apps.data_center.domain.control_plane import (
 from apps.data_center.domain.entities import RawAudit, raw_audit_content_hash
 from apps.data_center.infrastructure.catalog_runtime_repositories import (
     PublicationPolicyRepository,
+)
+from apps.data_center.infrastructure.control_plane_repositories import SyncRunRepository
+from apps.data_center.infrastructure.financial_native_capacity_publication import (
+    NativeFinancialPublicationSelection,
+)
+from apps.data_center.infrastructure.financial_native_capacity_runtime import (
+    DjangoNativeFinancialCapacity,
 )
 from apps.data_center.infrastructure.provider_state_repositories import RawAuditRepository
 from apps.data_center.infrastructure.publication_activation_repository import (
@@ -82,12 +93,26 @@ class AtomicFinancialPolicyV3Publisher(FinancialCapacityPublisher):
     _PUBLICATION_KEY = "current"
     _DATABASE_ALIAS = "default"
 
+    def __init__(self, *, native_capacity: DjangoNativeFinancialCapacity | None = None) -> None:
+        """Bind the original formal runtime for each native issuer's current verification."""
+        self._native_capacity = native_capacity
+
+    def _native_selection(
+        self, binding: FinancialCapacityBinding, run_id: UUID
+    ) -> NativeFinancialPublicationSelection | None:
+        if self._native_capacity is None:
+            return None
+        run = SyncRunRepository().get(str(run_id))
+        if run is None or run.trigger != NATIVE_FINANCIAL_BATCH_TRIGGER:
+            return None
+        return NativeFinancialPublicationSelection.verify(self._native_capacity, binding, run_id)
+
     def begin_activation(
         self,
         *,
         binding: FinancialCapacityBinding,
         run_id: UUID,
-        evidence: tuple[FinancialCapacitySliceEvidence, ...],
+        evidence: tuple[FinancialCapacityEvidence, ...],
     ) -> FinancialCapacityActivationIntent:
         """Freeze pointer CAS and the final exact RawAudit lineage before staging."""
 
@@ -102,9 +127,19 @@ class AtomicFinancialPolicyV3Publisher(FinancialCapacityPublisher):
                 "financial policy-v3 publication binding is invalid"
             )
         self._validate_binding(binding)
-        audits = RawAuditRepository()
         last_financial_audit: object | None = None
+        audits = RawAuditRepository()
         for item in evidence:
+            if isinstance(item, NativeFinancialCapacityEvidence):
+                if self._native_capacity is None:
+                    raise DataFetchError(
+                        "Native publication needs its approved issuer plan.",
+                        code="financial_native_publication_incomplete",
+                    )
+                last_financial_audit = NativeFinancialPublicationSelection.verify(
+                    self._native_capacity, binding, run_id, evidence
+                ).main_audit
+                break
             financial_audit = audits.get_by_id(item.financial_raw_audit_id)
             source_time_audit = audits.get_by_id(item.source_time_raw_audit_id)
             if financial_audit is None or source_time_audit is None:
@@ -281,10 +316,18 @@ class AtomicFinancialPolicyV3Publisher(FinancialCapacityPublisher):
                 member_manifest_sha256=member_hash,
             )
 
-        rebuild = build_current_publication_rebuild(
-            created_by="celery.financial_publication_capacity",
-            dataset_keys=(self._DATASET_KEY,),
-        )
+        native = self._native_selection(binding, intent.run_id)
+        if native is None:
+            rebuild = build_current_publication_rebuild(
+                created_by="celery.financial_publication_capacity",
+                dataset_keys=(self._DATASET_KEY,),
+            )
+        else:
+            rebuild = build_current_publication_rebuild(
+                created_by="celery.financial_publication_capacity",
+                dataset_keys=(self._DATASET_KEY,),
+                financial_candidate_repository=native,
+            )
         rebuilders = tuple(
             item for item in rebuild.rebuilders if item.dataset.dataset_key == self._DATASET_KEY
         )
@@ -412,6 +455,17 @@ class AtomicFinancialPolicyV3Publisher(FinancialCapacityPublisher):
             )
         self._validate_member_ingestion_lineage(members, intent.run_id)
 
+        native = self._native_selection(binding, intent.run_id)
+        if native is not None:
+            codes = tuple(sorted(native.evidence))
+            current_refs = native.list_current_publication_candidates(codes)
+            if {(ref.fact_pk, ref.fact_content_hash) for ref in current_refs} != {
+                (member.fact_pk, member.fact_content_hash) for member in members
+            }:
+                raise DataFetchError(
+                    "The staged native financial members changed.",
+                    code="financial_native_publication_incomplete",
+                )
         activation_at = timezone.now()
         context = preflight_data_reliability_audit_runtime(
             environment="production",

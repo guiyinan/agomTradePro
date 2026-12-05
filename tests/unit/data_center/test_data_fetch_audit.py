@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 
@@ -8,7 +8,7 @@ from apps.audit.application.data_fetch_audit import (
 )
 from apps.audit.domain.system_audit_event import AuditOutcome, AuditScopeRef
 
-NOW = datetime(2026, 8, 15, 12, 0, 0, 123456, tzinfo=timezone.utc)
+NOW = datetime(2026, 8, 15, 12, 0, 0, 123456, tzinfo=UTC)
 RAW_HASH = "a" * 64
 
 
@@ -71,6 +71,18 @@ def test_event_identity_is_stable_but_stream_state_is_explicit() -> None:
     replay = build_data_fetch_audit_event(_observation(), sequence_no=1, predecessor_hash=None)
     assert first.event_id == replay.event_id
     assert first.idempotency_key == replay.idempotency_key
+    first_slice = build_data_fetch_audit_event(
+        _observation(slice_ordinal=0), sequence_no=1, predecessor_hash=None
+    )
+    second_slice = build_data_fetch_audit_event(
+        _observation(slice_ordinal=1), sequence_no=2, predecessor_hash=first_slice.content_hash
+    )
+    replay_slice = build_data_fetch_audit_event(
+        _observation(slice_ordinal=0), sequence_no=1, predecessor_hash=None
+    )
+    assert first_slice == replay_slice
+    assert len({event.event_id for event in (first, first_slice, second_slice)}) == 3
+    assert len({event.idempotency_key for event in (first, first_slice, second_slice)}) == 3
     with pytest.raises(ValueError, match="sequence_no"):
         build_data_fetch_audit_event(_observation(), sequence_no=0, predecessor_hash=None)
 

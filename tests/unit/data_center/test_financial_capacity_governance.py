@@ -592,6 +592,26 @@ def test_owner_command_requires_distinct_authenticated_owner_and_binds_payload(
                 owner=owner.get_username(),
             )
 
+        revoked_id = "review:financial-capacity:revoked-before-signature"
+        revoked = FinancialCapacityGovernanceRecordModel._default_manager.create(
+            approval_id=revoked_id,
+            stage=row.stage,
+            record={**payload, "approval_id": revoked_id},
+            created_by=recorder.get_username(),
+        )
+        FinancialCapacityGovernanceRevocationModel._default_manager.create(
+            governance_record=revoked, revoked_by=recorder.get_username()
+        )
+        with pytest.raises(CommandError, match="missing or revoked"):
+            call_command(
+                "approve_financial_capacity_governance",
+                approval_id=revoked_id,
+                owner=owner.get_username(),
+            )
+        assert not FinancialCapacityOwnerApprovalEventModel._default_manager.filter(
+            governance_record=revoked
+        ).exists()
+
 
 @pytest.mark.django_db
 def test_capacity_admin_appends_irreversible_revocation_event() -> None:

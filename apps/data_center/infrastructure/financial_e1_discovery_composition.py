@@ -9,6 +9,7 @@ catalog entry, qualification, authority, or network policy.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import cast
 from uuid import UUID
 
@@ -57,6 +58,7 @@ from apps.data_center.infrastructure.financial_e1_discovery_runtime import (
     DjangoFinancialE1PinnedPreflight,
     DjangoFinancialE1RequestProjector,
     DjangoFinancialE1SelectionLoader,
+    FinancialE1PreparedSelection,
     build_financial_e1_preflight_loader,
     build_financial_e1_resolver,
 )
@@ -67,6 +69,7 @@ from apps.data_center.infrastructure.financial_e1_recovery_binding import (
     RetainedWriteReview,
     RetainedWriteReviewGuard,
 )
+from apps.data_center.infrastructure.financial_fact_repository import FinancialFactRepository
 from apps.data_center.infrastructure.financial_native_fact_runtime import FinancialNativeFactRuntime
 from apps.data_center.infrastructure.financial_response_artifact_repository import (
     FinancialResponseArtifactRepository,
@@ -186,6 +189,16 @@ class DjangoFinancialE1WitnessBuilder:
         )
 
 
+@dataclass(frozen=True, slots=True)
+class DjangoFinancialNativeOperation:
+    """Concrete capture, forecast, readback and qualified writer for one pinned issuer plan."""
+
+    collector: CaptureFinancialE1DiscoveryUseCase
+    writer: FinancialE1V3FactWriterReadback
+    repository: FinancialFactRepository
+    selection: FinancialE1PreparedSelection
+
+
 def build_django_financial_e1_discovery_use_case(
     plan: FinancialE1DiscoveryPlanV2,
     *,
@@ -200,6 +213,26 @@ def build_django_financial_e1_discovery_use_case(
     composition input. It must come from the reviewed deployment configuration
     and cannot be copied from the mutable catalog being verified.
     """
+
+    return build_django_financial_native_operation(
+        plan,
+        official_source_profile_expectation=official_source_profile_expectation,
+        authority_guard=authority_guard,
+        environment=environment,
+        retained_review=retained_review,
+    ).collector
+
+
+def build_django_financial_native_operation(
+    plan: FinancialE1DiscoveryPlanV2,
+    *,
+    official_source_profile_expectation: FinancialV3OfficialSourceProfileExpectation,
+    authority_guard: FinancialE1ExecutionAuthorityPort,
+    environment: str | None = None,
+    retained_review: RetainedWriteReview | None = None,
+    qualification_identities: frozenset[str] | None = None,
+) -> DjangoFinancialNativeOperation:
+    """Build a native collector and its verified repository and writer on the same database."""
 
     if type(plan) is not FinancialE1DiscoveryPlanV2:
         raise TypeError("E1 composition requires one exact finite discovery plan")
@@ -249,7 +282,12 @@ def build_django_financial_e1_discovery_use_case(
         ),
         audit_repository=runtime.audits,
     )
-    repository = runtime.fact_repository(plan, prepared, official_source_profile_expectation)
+    repository = runtime.fact_repository(
+        plan,
+        prepared,
+        official_source_profile_expectation,
+        qualification_identities=qualification_identities,
+    )
     witness_builder = DjangoFinancialE1WitnessBuilder(
         records=runtime.records,
         owner_events=runtime.owner_events,
@@ -287,7 +325,7 @@ def build_django_financial_e1_discovery_use_case(
         main_notice_contract=plan.main_notice_contract,
         balance_parser_contract=prepared.balance_parser_contract,
     )
-    return CaptureFinancialE1DiscoveryUseCase(
+    collector = CaptureFinancialE1DiscoveryUseCase(
         preflight=preflight,
         retained_captures=retained_review.captures if retained_review else None,
         capture_gateway=capture_gateway,
@@ -297,6 +335,7 @@ def build_django_financial_e1_discovery_use_case(
         clock=clock,
         authority_guard=authority_guard,
     )
+    return DjangoFinancialNativeOperation(collector, fact_writer, repository, prepared)
 
 
 def _deployment_region() -> str:

@@ -11,7 +11,7 @@
       "compatibility_facade": 95,
       "current_data_surface": 124,
       "dynamic_import_edge": 15,
-      "management_command": 58,
+      "management_command": 59,
       "management_command_edge": 67,
       "mcp_tool": 40,
       "migration_evidence": 14,
@@ -26,17 +26,17 @@
       "script": 22,
       "sdk": 57,
       "terminal_tui": 32,
-      "test_evidence": 169,
+      "test_evidence": 170,
       "workflow_step": 15
     },
     "by_status": {
-      "active_public": 959,
+      "active_public": 960,
       "adjacent_operational": 351,
-      "candidate-review": 87,
+      "candidate-review": 88,
       "compatibility": 139,
       "retired_blocked": 0
     },
-    "total": 1536
+    "total": 1538
   },
   "entries": [
     {
@@ -5461,7 +5461,7 @@
     },
     {
       "category": "current_data_surface",
-      "evidence": "governed current-data contract; source_files=24",
+      "evidence": "governed current-data contract; source_files=25",
       "id": "current_data_surface:governance/current_data_contracts.json:data_center.financial_as_of_reads:Financial decisions preserve legacy China-market-day-start boundaries and explicit aware decision instants without widening Publication eligibility",
       "locator": "Financial decisions preserve legacy China-market-day-start boundaries and explicit aware decision instants without widening Publication eligibility",
       "path": "governance/current_data_contracts.json",
@@ -6847,6 +6847,16 @@
       "path": "apps/data_center/management/commands/preflight_s6_stage_environment.py",
       "status": "active_public",
       "symbol": "preflight_s6_stage_environment",
+      "target": ""
+    },
+    {
+      "category": "management_command",
+      "evidence": "Data Center-owned Django command",
+      "id": "management_command:apps/data_center/management/commands/prepare_native_financial_batch_inputs.py:prepare_native_financial_batch_inputs:",
+      "locator": "",
+      "path": "apps/data_center/management/commands/prepare_native_financial_batch_inputs.py",
+      "status": "active_public",
+      "symbol": "prepare_native_financial_batch_inputs",
       "target": ""
     },
     {
@@ -13957,6 +13967,16 @@
       "path": "tests/component/data_center/test_financial_fact_repository_postgres_provenance.py",
       "status": "active_public",
       "symbol": "test_financial_fact_repository_postgres_provenance",
+      "target": ""
+    },
+    {
+      "category": "test_evidence",
+      "evidence": "executable operational test/migration evidence; governance review required",
+      "id": "test_evidence:tests/component/data_center/test_financial_native_capacity_postgres.py:test_financial_native_capacity_postgres:",
+      "locator": "",
+      "path": "tests/component/data_center/test_financial_native_capacity_postgres.py",
+      "status": "candidate-review",
+      "symbol": "test_financial_native_capacity_postgres",
       "target": ""
     },
     {

@@ -7,6 +7,11 @@ from datetime import date, datetime
 from typing import Literal, cast
 from uuid import UUID
 
+from apps.data_center.application.financial_capacity_models import (
+    FinancialCapacityEvidence,
+    NativeFinancialCapacityEvidence,
+    NativeFinancialEndpointEvidence,
+)
 from apps.data_center.application.financial_publication_capacity import (
     FinancialCapacityActivationIntent,
     FinancialCapacityBinding,
@@ -440,10 +445,56 @@ def _slice_from_payload(payload: object) -> FinancialPublicationSlice:
     )
 
 
-def _evidence_from_payload(payload: object) -> FinancialCapacitySliceEvidence:
+def _endpoint_evidence(payload: object) -> NativeFinancialEndpointEvidence:
+    raw = _mapping(payload, "endpoint evidence")
+    _exact_keys(
+        raw, {"capture_id", "raw_audit_id", "body_sha256", "body_size_bytes"}, "endpoint evidence"
+    )
+    return NativeFinancialEndpointEvidence(
+        _token(raw, "capture_id"),
+        _token(raw, "raw_audit_id"),
+        _token(raw, "body_sha256"),
+        _int(raw, "body_size_bytes"),
+    )
+
+
+def _evidence_from_payload(payload: object) -> FinancialCapacityEvidence:
     """Decode one successful dual-capture and atomic-write evidence record."""
 
     raw = _mapping(payload, "slice evidence")
+    if raw.get("schema") == "financial.native-slice.v1":
+        _exact_keys(
+            raw,
+            {
+                "schema",
+                "asset_code",
+                "announcement_date",
+                "main",
+                "balance",
+                "plan_sha256",
+                "forecast_sha256",
+                "missing_metrics",
+                "stored",
+                "duration_ms",
+                "manifest_ordinal",
+            },
+            "native financial evidence",
+        )
+        missing = raw["missing_metrics"]
+        if not isinstance(missing, list) or not all(isinstance(metric, str) for metric in missing):
+            raise FinancialCapacityWorkflowError("Invalid missing native financial metrics")
+        return NativeFinancialCapacityEvidence(
+            _token(raw, "asset_code"),
+            _parse_date(_token(raw, "announcement_date"), "announcement_date"),
+            _endpoint_evidence(raw["main"]),
+            _endpoint_evidence(raw["balance"]),
+            _token(raw, "plan_sha256"),
+            _token(raw, "forecast_sha256"),
+            tuple(missing),
+            _int(raw, "stored"),
+            _int(raw, "duration_ms"),
+            _int(raw, "manifest_ordinal"),
+        )
     fields = {
         "asset_code",
         "announcement_date",

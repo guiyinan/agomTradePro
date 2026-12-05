@@ -195,9 +195,13 @@ exec 3<&-
   只读重验候选、provider/universe、完整 hash/artifact graph 和生产双人 review/owner ceiling，并追加一条 production import ledger；
   需要交互式 superuser 密码、非 DEBUG PostgreSQL，不运行 refresh，也不写 fact/publication。bundle hash graph 依赖既有可信传输/保管边界，
   当前没有加密签名或外部 source-identity proof。
+- 在候选镜像挂载审核过的批次索引、发行人原文及每只证券的来源计划。运行
+  `python manage.py prepare_native_financial_batch_inputs --inputs <absolute-path> --sha256 <index-sha256>` 校验这些原件。
+  索引绑定候选完整 SHA、workflow、生产导入编号、全范围摘要、操作人、要求的指标和逐证券字段。每个字段指定数值资格、单位、发行人披露值及其比较精度。经授权启用时加 `--activate --reason <reason>`，将路径和摘要写入同一生产配置版本。
+  标准财务容量任务在消费单次导入前核验范围、来源资格和待写键。每只选定证券的 Main 和 Balance 各预留一次，按实际物理请求记账。行情容量和单证券 E1 的计数分别留存。
 - 生产原生财务批次提交后，在同一候选镜像中运行
   `python manage.py reconcile_native_financial_batch --candidate-sha <sha> --run-id <writer-uuid> --operator <actor> --required-metric <code> --slice <plan-file> <plan-sha256> <forecast-sha256>`。
-  将批准范围内的每个指标各传一次 `--required-metric`，每只证券各传一次 `--slice`。预测摘要取自写入前留存的材料。
+  将批准范围内的每个指标各传一次 `--required-metric`，每只证券各传一次 `--slice`。预测摘要取自对应批次写入前落库的 `SyncCheckpoint`，游标名为 `native-financial-prewrite`。
   命令逐字段输出原值、单位、精确值和原始审计标识。原始字段缺口在 `missing_metrics` 中列出，部分写入或缺项以非零状态退出。
   原生写入器逐字段核对本次对应端点的留存响应，并在同一事务的采集事件中记录 Main、Balance 两份 RawAudit 的标识、版本和内容摘要。
   验收投递时还须核对该事件对应的已投递 outbox 和接收回执。

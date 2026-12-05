@@ -456,7 +456,13 @@ class _WriterSetup:
     balance_audit_id: str
 
 
-def _build_setup(review_sha256: str | None = None, *, v1_receipt: bool = False) -> _WriterSetup:
+def _build_setup(
+    review_sha256: str | None = None,
+    *,
+    v1_receipt: bool = False,
+    batch_size: int = 0,
+    issuer_sha256: str | None = None,
+) -> _WriterSetup:
     """Persist run/capture metadata before constructing the transaction writer."""
 
     base_fact = _synthetic_v3_fact()
@@ -484,7 +490,8 @@ def _build_setup(review_sha256: str | None = None, *, v1_receipt: bool = False) 
     qualification = FinancialNumericSourceQualification(
         contract=contract,
         endpoint=endpoint,
-        source_applicability="synthetic-e1-writer-mechanics-only",
+        source_applicability="synthetic-e1-writer-mechanics-only"
+        + (f" {issuer_sha256}" if issuer_sha256 else ""),
         document_capture=document_capture,
         context_requirements=(
             FinancialNumericSourceContextRequirement(
@@ -518,12 +525,12 @@ def _build_setup(review_sha256: str | None = None, *, v1_receipt: bool = False) 
     run = SyncRun(
         run_id=run_id,
         dataset_key=FINANCIAL_FACT_DATASET_KEY,
-        trigger="financial_e1_discovery",
+        trigger="financial_native_batch" if batch_size else "financial_e1_discovery",
         status=SyncRunStatus.REQUESTED,
         outcome="blocked",
-        requested=1,
+        requested=batch_size or 1,
         provider_name=contract.provider,
-        contract_version="financial-e1-discovery.v2",
+        contract_version="financial.native-batch.v1" if batch_size else "financial-e1-discovery.v2",
         config_snapshot_hash="c" * 64,
         started_at=now - timedelta(minutes=1),
     )
@@ -583,7 +590,11 @@ def _build_setup(review_sha256: str | None = None, *, v1_receipt: bool = False) 
                         row.artifact_reference,
                         capture_id=balance_capture,
                         location=_location_for(balance_capture),
-                        evidence=replace(row.artifact_reference.evidence, body_sha256="d" * 64),
+                        evidence=replace(
+                            row.artifact_reference.evidence,
+                            body_size_bytes=80,
+                            body_sha256="d" * 64,
+                        ),
                     ).to_dict(),
                     "provider_id": 77,
                 }
@@ -639,6 +650,63 @@ def _write(setup: _WriterSetup) -> tuple[FinancialFact, ...]:
         main_raw_audit=setup.main_audit,
         balance_raw_audit=setup.balance_audit,
     )
+
+
+@pytest.mark.parametrize("batch_size", [1, 2])
+def test_native_batch_writer_binds_the_forecast_and_preserves_metric_gaps(batch_size: int) -> None:
+    from apps.data_center.infrastructure.financial_e1_recovery_binding import forecast_digest
+    from apps.data_center.infrastructure.financial_native_batch_progress import NativeSliceForecast
+    from core.exceptions import DataValidationError
+
+    setup = _build_setup(batch_size=batch_size)
+    selected = setup.candidate
+    run_id = UUID(setup.run.run_id)
+    context = {"exchange": "SZSE", "calendar_dataset_key": "equity.trading_calendar"}
+    proposed = setup.writer.preview_capacity_slice((selected,), **context)
+    forecast = NativeSliceForecast(
+        run_id=run_id,
+        inputs_sha256=setup.run.config_snapshot_hash,
+        ordinal=0,
+        asset_code=selected.row.asset_code,
+        period_end=selected.row.period_end,
+        main_notice=selected.row.notice_date,
+        required_metrics=frozenset((selected.qualification.contract.metric_code, "missing")),
+        facts_sha256=forecast_digest(proposed),
+    )
+    commit = {
+        "run": setup.run,
+        "main_raw_audit": setup.main_audit,
+        "balance_raw_audit": setup.balance_audit,
+    }
+    from apps.data_center.infrastructure.financial_native_batch_progress import reserve_native_batch
+
+    with transaction.atomic():
+        reserve_native_batch(setup.run, 0, period_end=selected.row.period_end, selected_count=1)
+    forecast.record(selected_count=1)
+    for changed in (replace(forecast, facts_sha256="0" * 64), replace(forecast, ordinal=1)):
+        with pytest.raises(DataValidationError):
+            setup.writer.write_capacity_slice((selected,), forecast=changed, **context, **commit)
+        assert not FinancialFactModel.objects.filter(ingested_run_id=run_id).exists()
+        assert SyncRunRepository().get(str(run_id)) == setup.run
+    assert (
+        forecast_digest(
+            setup.writer.write_capacity_slice((selected,), forecast=forecast, **context, **commit)
+        )
+        == forecast.facts_sha256
+    )
+    observed = SyncRunRepository().get(str(run_id))
+    assert (
+        observed.requested,
+        observed.succeeded,
+        observed.failed,
+        observed.stored,
+        observed.fetched,
+    ) == (batch_size, 0, 1, 1, 2)
+    assert observed.outcome == "partial" and (observed.finished_at is not None) == (batch_size == 1)
+    with pytest.raises(DataValidationError):
+        setup.writer.write_capacity_slice((selected,), forecast=forecast, **context, **commit)
+    assert SyncRunRepository().get(str(run_id)) == observed
+    assert FinancialFactModel.objects.filter(ingested_run_id=run_id).count() == 1
 
 
 @pytest.mark.parametrize("v1_receipt", [False, True])

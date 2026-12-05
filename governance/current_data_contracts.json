@@ -4914,6 +4914,7 @@
         "apps/data_center/infrastructure/financial_fact_reads.py",
         "apps/alpha/infrastructure/adapters/simple_adapter.py",
         "apps/data_center/infrastructure/financial_native_batch_readback.py",
+        "apps/data_center/infrastructure/financial_native_capacity_publication.py",
         "apps/data_center/management/commands/reconcile_native_financial_batch.py",
         "apps/factor/infrastructure/adapters/__init__.py",
         "apps/data_center/domain/entities.py",
@@ -5014,6 +5015,11 @@
           "ACCESS EXCLUSIVE MODE",
           "ENABLE ALWAYS TRIGGER"
         ],
+        "apps/data_center/infrastructure/financial_native_capacity_publication.py": [
+          "FinancialNumericVerificationPurpose.CURRENT_PUBLICATION",
+          "forecast_sha256=item.forecast_sha256",
+          "matches_financial_response_body_digest(audit, ref)"
+        ],
         "apps/data_center/infrastructure/financial_native_batch_readback.py": [
           "FinancialNumericVerificationPurpose.CURRENT_READ",
           "forecast_digest(facts)",
@@ -5033,6 +5039,11 @@
         ]
       },
       "required_tests": [
+        {
+          "case": "native_formal_publication_requires_every_original_member_and_qualified_field",
+          "test_file": "tests/component/data_center/test_financial_native_capacity_postgres.py",
+          "test_function": "test_formal_runtime_uses_native_pair_commits_forecast_and_blocks_incomplete_publication"
+        },
         {
           "case": "native_batch_reads_qualified_originals_under_the_committed_run_and_forecast",
           "test_file": "tests/component/data_center/test_financial_v3_e1_repository_postgres.py",

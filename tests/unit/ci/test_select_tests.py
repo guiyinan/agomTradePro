@@ -673,6 +673,7 @@ class TestNativePostgresCalendarSelection(unittest.TestCase):
         "tests/component/data_center/test_financial_numeric_origin_snapshot_pg.py",
         "tests/component/data_center/test_financial_v3_current_uow_postgres.py",
         "tests/component/data_center/test_financial_v3_e1_repository_postgres.py",
+        "tests/component/data_center/test_financial_native_capacity_postgres.py",
     )
     sqlite_excluded_targets = (*native_targets, financial_catalog_target, *c2_native_targets)
 

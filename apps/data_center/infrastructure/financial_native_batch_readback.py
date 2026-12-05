@@ -15,7 +15,6 @@ from apps.data_center.application.financial_response_artifact import (
 )
 from apps.data_center.application.financial_v3_e1_verification import (
     FinancialV3FactVerificationRequest,
-    FinancialV3OfficialSourceProfileExpectation,
 )
 from apps.data_center.domain.control_plane import SyncRunStatus
 from apps.data_center.domain.entities import FinancialFact, raw_audit_content_hash
@@ -25,7 +24,6 @@ from apps.data_center.domain.financial_numeric_source_qualification import (
 )
 from apps.data_center.domain.financial_source_evidence import FINANCIAL_FACT_DATASET_KEY
 from apps.data_center.infrastructure.financial_e1_discovery_runtime import (
-    DjangoFinancialE1DatabaseClock,
     build_financial_e1_preflight_loader,
 )
 from apps.data_center.infrastructure.financial_e1_governed_execution import (
@@ -33,7 +31,10 @@ from apps.data_center.infrastructure.financial_e1_governed_execution import (
 )
 from apps.data_center.infrastructure.financial_e1_recovery_binding import forecast_digest
 from apps.data_center.infrastructure.financial_fact_repository import FinancialFactRepository
-from apps.data_center.infrastructure.financial_native_fact_runtime import FinancialNativeFactRuntime
+from apps.data_center.infrastructure.financial_native_fact_runtime import (
+    FinancialNativeFactRuntime,
+    pinned_source_repository,
+)
 from apps.data_center.infrastructure.financial_response_artifact_repository import (
     reference_from_audit,
 )
@@ -83,29 +84,14 @@ def reconcile_native_batch(
         for pinned, forecast in slices:
             guard.assert_current()
             plan = pinned.discovery_plan
-            prepared = loader.load_source_selection(
-                plan, known_at=DjangoFinancialE1DatabaseClock().now_utc()
-            )
-            profile = pinned.official_source_profile_pin
-            expectation = FinancialV3OfficialSourceProfileExpectation(
-                profile_id=profile.profile_id,
-                profile_version=profile.profile_version,
-                publisher_code=profile.publisher_code,
-                publisher_class=profile.publisher_class,
-                profile_content_sha256=profile.profile_content_sha256,
-            )
+            prepared, repository = pinned_source_repository(runtime, loader, pinned)
             rows = read_native_slice(
                 asset_code=plan.asset_code,
                 period_end=plan.period_end,
                 run_id=run_id,
                 qualifications=prepared.qualifications,
                 forecast_sha256=forecast,
-                repository=runtime.fact_repository(
-                    plan,
-                    prepared,
-                    expectation,
-                    qualification_identities=frozenset(plan.qualification_identities),
-                ),
+                repository=repository,
             )
             selected_metrics = {q.contract.metric_code for q in prepared.qualifications}
             if not selected_metrics <= required_metrics:

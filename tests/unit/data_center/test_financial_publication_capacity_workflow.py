@@ -21,6 +21,7 @@ from apps.data_center.application.financial_capacity_contracts import (
     ProtocolClock,
     _manifest_sha256,
 )
+from apps.data_center.application.financial_capacity_ports import FinancialFormalSliceSelector
 from apps.data_center.application.financial_publication_capacity import (
     FinancialCapacityBinding,
     FinancialCapacityReceipt,
@@ -472,6 +473,9 @@ def _start_formal_replay_workflow(
     workflow_id: str,
     checkpoint_repository: FinancialCapacityCheckpointRepository,
     publisher: _Publisher,
+    slices: tuple[FinancialPublicationSlice, ...] | None = None,
+    selector: FinancialFormalSliceSelector | None = None,
+    formal_runner: _SliceRunner | None = None,
 ) -> tuple[
     FinancialCapacityWorkflow,
     _RuntimeBinding,
@@ -482,7 +486,7 @@ def _start_formal_replay_workflow(
     """Prepare one approved formal run without executing its production slice."""
 
     isolated_binding = _binding()
-    slices = (_slice(71),)
+    slices = slices if slices is not None else (_slice(71),)
     isolated_manifest = _Manifest(slices)
     checkpoint_repository = checkpoint_repository or InMemoryFinancialCapacityCheckpointRepository()
     qualification = _workflow(
@@ -494,7 +498,7 @@ def _start_formal_replay_workflow(
     qualification.start_capacity_rehearsal(
         workflow_id=f"qualification-for-{workflow_id}",
         candidate_sha=isolated_binding.candidate_sha,
-        total_provider_request_budget=2,
+        total_provider_request_budget=2 * len(slices),
     )
     receipt = qualification.run_capacity_rehearsal(
         workflow_id=f"qualification-for-{workflow_id}"
@@ -505,7 +509,7 @@ def _start_formal_replay_workflow(
 
     production_binding = _RuntimeBinding(isolated_binding.for_environment("production"))
     manifest = _Manifest(slices)
-    runner = _SliceRunner()
+    runner = formal_runner or _SliceRunner()
     ceiling = GovernedFinancialProductionCeiling(
         approval_id=f"governance:financial-capacity:{workflow_id}",
         approved_by="owner:financial-data",
@@ -514,8 +518,8 @@ def _start_formal_replay_workflow(
         receipt_sha256=receipt.sha256,
         binding=production_binding.binding,
         manifest_sha256=receipt.manifest_sha256,
-        maximum_slices=1,
-        maximum_provider_requests=2,
+        maximum_slices=len(slices),
+        maximum_provider_requests=2 * len(slices),
         expires_at=datetime(2026, 10, 9, tzinfo=UTC),
         approved=True,
     )
@@ -524,6 +528,7 @@ def _start_formal_replay_workflow(
         manifest=manifest,
         runner=runner,
         publisher=publisher,
+        formal_slice_selector=selector,
         ceiling_source=_CeilingSource(ceiling),
         checkpoint_repository=checkpoint_repository,
     )
@@ -703,6 +708,7 @@ def _workflow(
     authority_validator: _AuthorityValidator | None = None,
     checkpoint_repository: FinancialCapacityCheckpointRepository | None = None,
     clock: ProtocolClock | None = None,
+    formal_slice_selector: FinancialFormalSliceSelector | None = None,
 ) -> FinancialCapacityWorkflow:
     """Compose a deterministic in-memory workflow for unit tests."""
 
@@ -756,6 +762,7 @@ def _workflow(
         authority_validator=authority_validator or _AuthorityValidator(),
         scope_capacity_import_authority_source=_ScopeCapacityImportAuthoritySource(),
         clock=clock or (lambda: datetime(2026, 10, 8, tzinfo=UTC)),
+        formal_slice_selector=formal_slice_selector,
     )
 
 

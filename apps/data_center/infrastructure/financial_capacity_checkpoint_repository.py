@@ -9,10 +9,11 @@ from dataclasses import replace
 from django.db import DatabaseError, IntegrityError, transaction
 from django.utils import timezone
 
+from apps.data_center.application.financial_capacity_models import NativeFinancialCapacityEvidence
 from apps.data_center.application.financial_publication_capacity import (
     FinancialCapacityCheckpoint,
     FinancialCapacityCheckpointRepository,
-    FinancialCapacitySliceEvidence,
+    FinancialCapacityEvidence,
     FinancialCapacityWorkflowError,
     FinancialPublicationSlice,
     FinancialScopeCapacityImportAuthoritySource,
@@ -197,13 +198,13 @@ class DjangoFinancialCapacityCheckpointRepository(FinancialCapacityCheckpointRep
             raise FinancialCapacityWorkflowError("financial capacity manifest seal is invalid")
         return items
 
-    def stream_evidence(self, workflow_id: str) -> tuple[FinancialCapacitySliceEvidence, ...]:
+    def stream_evidence(self, workflow_id: str) -> tuple[FinancialCapacityEvidence, ...]:
         """Read and verify ordered evidence once for a receipt or activation boundary."""
 
         rows = FinancialPublicationCapacityEvidenceModel._default_manager.filter(
             workflow_id=workflow_id,
         ).order_by("ordinal")
-        evidence_items: list[FinancialCapacitySliceEvidence] = []
+        evidence_items: list[FinancialCapacityEvidence] = []
         previous_sha256 = _empty_evidence_sha256()
         for expected_ordinal, row in enumerate(rows.iterator(chunk_size=500)):
             item = _evidence_from_payload(row.evidence)
@@ -255,7 +256,19 @@ class DjangoFinancialCapacityCheckpointRepository(FinancialCapacityCheckpointRep
                         raise FinancialCapacityWorkflowError(
                             "financial capacity evidence append seal is invalid"
                         )
-                    manifest_item = self.manifest_item(saved.workflow_id, ordinal)
+                    manifest_ordinal = ordinal
+                    if isinstance(saved.evidence_append, NativeFinancialCapacityEvidence):
+                        manifest_ordinal = saved.evidence_append.manifest_ordinal
+                        if saved.stage != "formal_publication" or (
+                            FinancialPublicationCapacityEvidenceModel.objects.filter(
+                                workflow_id=saved.workflow_id,
+                                evidence__asset_code=saved.evidence_append.asset_code,
+                            ).exists()
+                        ):
+                            raise FinancialCapacityWorkflowError(
+                                "Native financial evidence requires a unique formal slice"
+                            )
+                    manifest_item = self.manifest_item(saved.workflow_id, manifest_ordinal)
                     if (
                         saved.evidence_append.asset_code != manifest_item.asset_code
                         or saved.evidence_append.announcement_date

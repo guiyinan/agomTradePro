@@ -429,6 +429,7 @@ jobs:
               --ignore=tests/component/data_center/test_financial_numeric_origin_snapshot_pg.py \
               --ignore=tests/component/data_center/test_financial_v3_current_uow_postgres.py \
               --ignore=tests/component/data_center/test_financial_v3_e1_repository_postgres.py \
+              --ignore=tests/component/data_center/test_financial_native_capacity_postgres.py \
               -n 2 \
               --dist=load \
               --max-worker-restart=0 \
@@ -759,6 +760,7 @@ jobs:
             --pytest-arg=--deselect=tests/component/data_center/test_financial_numeric_origin_snapshot_pg.py \
             --pytest-arg=--deselect=tests/component/data_center/test_financial_v3_current_uow_postgres.py \
             --pytest-arg=--deselect=tests/component/data_center/test_financial_v3_e1_repository_postgres.py \
+            --pytest-arg=--deselect=tests/component/data_center/test_financial_native_capacity_postgres.py \
             --pytest-arg=--reuse-db \
             --pytest-arg=--timeout=300
 
@@ -889,6 +891,9 @@ jobs:
           tests/component/data_center/test_financial_numeric_origin_snapshot_pg.py
           tests/component/data_center/test_financial_v3_current_uow_postgres.py
           tests/component/data_center/test_financial_v3_e1_repository_postgres.py
+          tests/component/data_center/test_financial_native_capacity_postgres.py
+          tests/unit/data_center/test_financial_capacity_governance.py::test_owner_command_requires_distinct_authenticated_owner_and_binds_payload
+          tests/unit/data_center/test_financial_scope_discovery_governance.py::test_scope_discovery_json_flows_through_record_and_owner_commands
           --ds=core.settings.critical_postgres_test
           --create-db
           --migrations

@@ -24,6 +24,7 @@ from apps.data_center.application.financial_availability_governance_ports import
     FinancialAvailabilitySourceReaderPort,
 )
 from apps.data_center.application.financial_e1_discovery_runner import (
+    NATIVE_FINANCIAL_BATCH_TRIGGER,
     FinancialE1ExecutionAuthorityPort,
     FinancialE1FactWriteCandidate,
 )
@@ -53,6 +54,7 @@ from apps.data_center.infrastructure.financial_e1_recovery_binding import (
     validate_recovery_commit,
 )
 from apps.data_center.infrastructure.financial_fact_models import FinancialFactModel
+from apps.data_center.infrastructure.financial_native_batch_progress import NativeSliceForecast
 from apps.data_center.infrastructure.financial_numeric_qualification.balance_verifier import (
     AKSHARE_BALANCE_FINANCIAL_DATA_ENDPOINT,
 )
@@ -185,9 +187,38 @@ class FinancialE1V3FactWriterReadback:
         calendar_dataset_key: str,
     ) -> tuple[FinancialFact, ...]:
         """Build and verify each forecast row with current authorities before accepting a write."""
+        return self._preview(
+            candidates, exchange=exchange, calendar_dataset_key=calendar_dataset_key, recovery=True
+        )
+
+    def preview_capacity_slice(
+        self,
+        candidates: tuple[FinancialE1FactWriteCandidate, ...],
+        *,
+        exchange: str,
+        calendar_dataset_key: str,
+    ) -> tuple[FinancialFact, ...]:
+        """Verify the proposed new keys, original fields and current C2 evidence before batch DML."""
+        return self._preview(
+            candidates, exchange=exchange, calendar_dataset_key=calendar_dataset_key, recovery=False
+        )
+
+    def _preview(
+        self,
+        candidates: tuple[FinancialE1FactWriteCandidate, ...],
+        *,
+        exchange: str,
+        calendar_dataset_key: str,
+        recovery: bool,
+    ) -> tuple[FinancialFact, ...]:
+        """Build and verify each forecast row with current authorities before accepting a write."""
         self._authority_guard.assert_current()
         with financial_v3_current_operation_uow(using=self._using):
-            _require_empty_recovery_target(candidates)
+            if not candidates:
+                raise DataValidationError(
+                    "A native financial forecast requires at least one field."
+                )
+            _require_empty_targets(candidates, require_inactive_publication=recovery)
             facts = tuple(
                 self._build_fact(c, exchange=exchange, calendar_dataset_key=calendar_dataset_key)
                 for c in candidates
@@ -214,6 +245,54 @@ class FinancialE1V3FactWriterReadback:
     ) -> tuple[FinancialFact, ...]:
         """Commit exact facts, one aggregate fetch event, and run status in one UOW."""
 
+        return self._write_slice(
+            candidates,
+            exchange=exchange,
+            calendar_dataset_key=calendar_dataset_key,
+            run=run,
+            main_raw_audit=main_raw_audit,
+            balance_raw_audit=balance_raw_audit,
+            forecast=None,
+        )
+
+    def write_capacity_slice(
+        self,
+        candidates: tuple[FinancialE1FactWriteCandidate, ...],
+        *,
+        exchange: str,
+        calendar_dataset_key: str,
+        run: SyncRun,
+        forecast: NativeSliceForecast,
+        main_raw_audit: RawAudit,
+        balance_raw_audit: RawAudit,
+    ) -> tuple[FinancialFact, ...]:
+        """Write a forecasted batch slice and its two-source audit in the same transaction."""
+
+        if type(forecast) is not NativeSliceForecast:
+            raise TypeError("A native capacity write requires its pre-write forecast.")
+        return self._write_slice(
+            candidates,
+            exchange=exchange,
+            calendar_dataset_key=calendar_dataset_key,
+            run=run,
+            main_raw_audit=main_raw_audit,
+            balance_raw_audit=balance_raw_audit,
+            forecast=forecast,
+        )
+
+    def _write_slice(
+        self,
+        candidates: tuple[FinancialE1FactWriteCandidate, ...],
+        *,
+        exchange: str,
+        calendar_dataset_key: str,
+        run: SyncRun,
+        forecast: NativeSliceForecast | None,
+        main_raw_audit: RawAudit,
+        balance_raw_audit: RawAudit,
+    ) -> tuple[FinancialFact, ...]:
+        """Commit exact facts, one aggregate fetch event, and run status in one UOW."""
+
         if type(candidates) is not tuple or not candidates:
             raise ValueError("E1 writer requires the exact non-empty finite candidate tuple")
         if (
@@ -235,6 +314,7 @@ class FinancialE1V3FactWriterReadback:
             candidates=candidates,
             main_raw_audit=main_raw_audit,
             balance_raw_audit=balance_raw_audit,
+            batch=forecast is not None,
         )
         write_request = FinancialV3FactVerificationRequest(
             FinancialNumericVerificationPurpose.CURRENT_WRITE
@@ -254,8 +334,12 @@ class FinancialE1V3FactWriterReadback:
                     raise DataValidationError(
                         "Financial fact is not bound to its source endpoint capture."
                     )
-                if run.trigger == RECOVERY_TRIGGER:
-                    _require_empty_recovery_target(candidates)
+                if forecast is not None:
+                    forecast.lock_run(run)
+                if forecast is not None or run.trigger == RECOVERY_TRIGGER:
+                    _require_empty_targets(
+                        candidates, require_inactive_publication=forecast is None
+                    )
                 facts = [
                     self._build_fact(
                         candidate,
@@ -269,6 +353,14 @@ class FinancialE1V3FactWriterReadback:
                     validate_recovery_commit(
                         run, main_raw_audit, balance_raw_audit, tuple(facts), self._review_sha256
                     )
+                missing = (
+                    forecast.missing_metrics(
+                        tuple(facts),
+                        main_capture_id=originals[AKSHARE_MAIN_FINANCIAL_DATA_ENDPOINT].capture_id,
+                    )
+                    if forecast is not None
+                    else frozenset()
+                )
                 self._repository.bulk_upsert(
                     facts,
                     ingested_run_id=run_uuid,
@@ -327,6 +419,7 @@ class FinancialE1V3FactWriterReadback:
                     raw_audit_version=primary_reference.version,
                     raw_audit_content_hash=primary_reference.content_hash,
                     outcome=AuditOutcome.SUCCESS,
+                    slice_ordinal=forecast.ordinal if forecast is not None else None,
                     row_count=len(readbacks),
                     occurred_at=occurred_at,
                     recorded_at=recorded_at,
@@ -334,18 +427,22 @@ class FinancialE1V3FactWriterReadback:
                 self._authority_guard.assert_current()
                 self._data_fetch_audit_writer.write(observation)
 
-                terminal_run = replace(
-                    run,
-                    status=SyncRunStatus.STORED,
-                    outcome="success",
-                    fetched=0 if run.trigger == RECOVERY_TRIGGER else 2,
-                    validated=len(candidates),
-                    succeeded=len(readbacks),
-                    failed=0,
-                    stored=len(readbacks),
-                    finished_at=recorded_at,
-                    error_code="",
-                    error_message="",
+                terminal_run = (
+                    forecast.advance(run, stored=len(readbacks), missing=missing, at=recorded_at)
+                    if forecast is not None
+                    else replace(
+                        run,
+                        status=SyncRunStatus.STORED,
+                        outcome="success",
+                        fetched=0 if run.trigger == RECOVERY_TRIGGER else 2,
+                        validated=len(candidates),
+                        succeeded=len(readbacks),
+                        failed=0,
+                        stored=len(readbacks),
+                        finished_at=recorded_at,
+                        error_code="",
+                        error_message="",
+                    )
                 )
                 self._authority_guard.assert_current()
                 persisted_run = self._run_repository.save(terminal_run)
@@ -473,6 +570,7 @@ def _validated_run_and_audits(
     candidates: tuple[FinancialE1FactWriteCandidate, ...],
     main_raw_audit: RawAudit,
     balance_raw_audit: RawAudit,
+    batch: bool = False,
 ) -> UUID:
     """Bind both retained captures and every metric to one persisted SyncRun."""
 
@@ -488,8 +586,9 @@ def _validated_run_and_audits(
         str(run_uuid) != run.run_id.lower()
         or run.finished_at is not None
         or run.status not in {SyncRunStatus.REQUESTED, SyncRunStatus.FETCHING}
-        or run.outcome != "blocked"
-        or run.requested != len(candidates)
+        or (run.trigger == NATIVE_FINANCIAL_BATCH_TRIGGER) != batch
+        or (batch and run.outcome not in ("blocked", "partial"))
+        or (not batch and (run.outcome != "blocked" or run.requested != len(candidates)))
     ):
         raise ValueError("E1 SyncRun state does not match the exact unfinished selection")
 
@@ -525,7 +624,9 @@ def _validated_run_and_audits(
     return run_uuid
 
 
-def _require_empty_recovery_target(candidates: tuple[FinancialE1FactWriteCandidate, ...]) -> None:
+def _require_empty_targets(
+    candidates: tuple[FinancialE1FactWriteCandidate, ...], *, require_inactive_publication: bool
+) -> None:
     """Serialize the forecast natural keys and reject an already populated target."""
 
     first = candidates[0].row
@@ -543,7 +644,12 @@ def _require_empty_recovery_target(candidates: tuple[FinancialE1FactWriteCandida
         for item in candidates
     ]
     with publication_fact_write_lock(FinancialFactModel, natural_key_tokens=tokens):
-        if CanonicalPublicationPointerModel.objects.filter(dataset_key=first.dataset_key).exists():
+        if (
+            require_inactive_publication
+            and CanonicalPublicationPointerModel.objects.filter(
+                dataset_key=first.dataset_key
+            ).exists()
+        ):
             raise DataValidationError("Recovery forecast requires inactive financial Publication.")
         if FinancialFactModel.objects.filter(
             asset_code=first.asset_code,

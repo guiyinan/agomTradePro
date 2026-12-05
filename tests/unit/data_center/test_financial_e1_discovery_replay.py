@@ -599,8 +599,10 @@ def _selected_catalog() -> (
     return plan, snapshot
 
 
+@pytest.mark.parametrize("batch_notice", [None, date(2026, 10, 25), date(2026, 10, 24)])
 def test_discovery_use_case_stops_after_two_sends_when_balance_fails(
     monkeypatch: pytest.MonkeyPatch,
+    batch_notice: date | None,
 ) -> None:
     """A successful Main response plus Balance failure never reaches fact DML."""
 
@@ -676,7 +678,23 @@ def test_discovery_use_case_stops_after_two_sends_when_balance_fails(
     )
 
     run = _run(plan)
-    result = use_case.execute(plan, run=run)
+    if batch_notice is None:
+        result = use_case.execute(plan, run=run)
+    else:
+        from apps.data_center.application.financial_capacity_models import FinancialPublicationSlice
+
+        item = FinancialPublicationSlice(plan.asset_code, batch_notice)
+        result = use_case.capture_capacity_pair(
+            plan,
+            run=replace(run, trigger="financial_native_batch", requested=9),
+            item=item,
+        )
+        if batch_notice != date(2026, 10, 25):
+            assert result.outcome == "blocked"
+            assert result.failure_code == "FINANCIAL_BATCH_MAIN_NOTICE_MISMATCH"
+            assert result.physical_attempts == 1 and len(result.retained_capture_ids) == 1
+            assert gateway.calls == [plan.main_request.endpoint] and writer.calls == 0
+            return
 
     assert result.outcome == "partial"
     assert result.requested == 4
