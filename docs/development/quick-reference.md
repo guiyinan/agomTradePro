@@ -212,6 +212,8 @@ exec 3<&-
   为 `scripts/deploy-vps.ps1` 提供 `-CompatibleRollbackReceipt` 和该文件的 `-CompatibleRollbackReceiptSha256`。
   两份回执分别绑定不同提交、镜像和 CI，迁移清单须一致。先在隔离 PostgreSQL 验证候选与备用镜像能交叉读写已提交的数据。
   生产迁移使用单事务，提交前回到原应用，提交后启用已验收的备用镜像。两条路径均使用原生产库。
+  生产迁移脚本从当前发布的受限 `deploy/.env` 读取字段加密密钥，按环境变量名传给一次性 migrator。
+  核验迁移应覆盖使用同一密钥加密的已有配置行。绑定可写回退的升级沿用在服版本的 SDK 登录设置，包括原有空值。
 
 - 仅当前 `4149/8fb`、`releases/20261101013730` 与空目录 manifest 的一次 legacy bootstrap，允许在
   标准候选 v1/S6/image 校验之后显式提供四项 `--observed-rollback-{baseline,compatibility}-{json,sha256}`。

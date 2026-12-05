@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 import re
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -23,6 +26,54 @@ def _load_checker():
 
 
 checker = _load_checker()
+
+
+@pytest.mark.parametrize(
+    "configured,atomic", [(True, True), (True, False), (False, True), (False, False)]
+)
+def test_migrator_receives_release_field_key_by_name_only(
+    tmp_path: Path, configured: bool, atomic: bool
+) -> None:
+    shell = shutil.which("sh")
+    if shell is None:
+        pytest.skip("POSIX shell is required to exercise the VPS migration script")
+    source = (ROOT / "scripts/migrate-vps-sqlite-to-postgres.sh").read_text(encoding="utf-8")
+    function = source[
+        source.index("release_field_key=") : source.index("\nstatement_logging_psql()")
+    ]
+    env_file = tmp_path / "release.env"
+    field_key = "synthetic-release-key="
+    env_file.write_text(f"AGOMTRADEPRO_ENCRYPTION_KEY={field_key if configured else ''}\n")
+    probe = """
+compose() {
+  if [ "$CONFIGURED" = yes ]; then
+    [ "$AGOMTRADEPRO_ENCRYPTION_KEY" = "$EXPECTED" ] || exit 41
+    [ "$*" = 'run --rm --no-deps -e AGOMTRADEPRO_ENCRYPTION_KEY migrator probe' ] || exit 42
+  else
+    [ "$*" = 'run --rm --no-deps migrator probe' ] || exit 43
+  fi
+  echo invoked
+}
+run_migrator migrator probe
+"""
+    result = subprocess.run(
+        [shell, "-c", "ENV_FILE=release.env\n" + function + probe],
+        cwd=tmp_path,
+        env={
+            **os.environ,
+            "EXPECTED": field_key,
+            "CONFIGURED": "yes" if configured else "no",
+            "AGOMTRADEPRO_ENCRYPTION_KEY": "wrong-key",
+            "AGOM_ATOMIC_UPGRADE_PLAN": '["test.0001"]' if atomic else "",
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    accepted = configured or not atomic
+    assert (result.returncode == 0) == accepted
+    assert ("invoked" in result.stdout) == accepted
+    assert field_key not in result.stdout + result.stderr
 
 
 def _load_role_env_helper():
@@ -324,7 +375,7 @@ def test_remote_deploy_uses_migration_helper_as_the_only_bootstrap_gate() -> Non
     )
 
     bootstrap = 'bash "$RELEASE_DIR/scripts/bootstrap_vps_postgres_roles.sh" "$TARGET_DIR" --apply "$RELEASE_DIR"'
-    compose = "compose run --rm --no-deps"
+    compose = "run_migrator"
     migrate = "migrator python -m scripts.manage_vps_migrations migrate --noinput"
     ordinary = f"{compose} {migrate}"
     atomic = f"{compose} -e AGOM_ATOMIC_UPGRADE_PLAN -e AGOM_ATOMIC_UPGRADE_DATABASE {migrate}"
@@ -364,7 +415,7 @@ def test_vps_deploy_bootstraps_roles_after_readiness_before_migrator() -> None:
     runtime_stop = "for runtime_service in web celery_worker celery_qlib_worker celery_beat terminal_agent_worker; do"
     runtime_stop_command = 'compose_vps stop "$runtime_service"'
     migrate_helper_call = 'COMPOSE_PROJECT_NAME="$PROJECT_NAME" sh scripts/migrate-vps-sqlite-to-postgres.sh "$TARGET_DIR" "$release_dir"'
-    migrate = "compose run --rm --no-deps migrator python -m scripts.manage_vps_migrations migrate --noinput"
+    migrate = "run_migrator migrator python -m scripts.manage_vps_migrations migrate --noinput"
 
     assert (
         deploy.index("ensure_database_role_env\n\ncore_services")

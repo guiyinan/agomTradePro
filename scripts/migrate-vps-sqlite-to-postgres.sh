@@ -24,6 +24,22 @@ compose() {
   $COMPOSE -p "$COMPOSE_PROJECT_NAME" -f "$COMPOSE_FILE" --env-file "$ENV_FILE" "$@"
 }
 
+# Read the deployment-generated release env before starting any database work.
+release_field_key="$(sed -n 's/^AGOMTRADEPRO_ENCRYPTION_KEY=//p' "$ENV_FILE" | tail -n 1)"
+if [ -n "${AGOM_ATOMIC_UPGRADE_PLAN:-}" ] && [ -z "$release_field_key" ]; then
+  echo "[ERROR] The release field encryption key is required for PostgreSQL migration" >&2
+  exit 1
+fi
+
+run_migrator() (
+  # The disposable migrator has no shared Web data volume.
+  if [ -n "$release_field_key" ]; then
+    export AGOMTRADEPRO_ENCRYPTION_KEY="$release_field_key"
+    set -- -e AGOMTRADEPRO_ENCRYPTION_KEY "$@"
+  fi
+  compose run --rm --no-deps "$@"
+)
+
 statement_logging_psql() {
   mode="$1"
   if [ "$mode" = "query" ]; then
@@ -81,9 +97,9 @@ if [ -f "$MARKER_FILE" ]; then
   echo "[INFO] PostgreSQL migration marker exists; applying schema migrations only"
   bash "$RELEASE_DIR/scripts/bootstrap_vps_postgres_roles.sh" "$TARGET_DIR" --apply "$RELEASE_DIR"
   if [ -n "${AGOM_ATOMIC_UPGRADE_PLAN:-}" ]; then
-    compose run --rm --no-deps -e AGOM_ATOMIC_UPGRADE_PLAN -e AGOM_ATOMIC_UPGRADE_DATABASE migrator python -m scripts.manage_vps_migrations migrate --noinput
+    run_migrator -e AGOM_ATOMIC_UPGRADE_PLAN -e AGOM_ATOMIC_UPGRADE_DATABASE migrator python -m scripts.manage_vps_migrations migrate --noinput
   else
-    compose run --rm --no-deps migrator python -m scripts.manage_vps_migrations migrate --noinput
+    run_migrator migrator python -m scripts.manage_vps_migrations migrate --noinput
   fi
   bash "$RELEASE_DIR/scripts/bootstrap_vps_postgres_roles.sh" "$TARGET_DIR" --apply "$RELEASE_DIR"
   restore_statement_logging
@@ -95,7 +111,7 @@ if ! docker run --rm -v "${COMPOSE_PROJECT_NAME}_sqlite_data:/source:ro" alpine:
   test -s /source/db.sqlite3; then
   echo "[INFO] No legacy SQLite database found; initializing PostgreSQL"
   bash "$RELEASE_DIR/scripts/bootstrap_vps_postgres_roles.sh" "$TARGET_DIR" --apply "$RELEASE_DIR"
-  compose run --rm --no-deps migrator python -m scripts.manage_vps_migrations migrate --noinput
+  run_migrator migrator python -m scripts.manage_vps_migrations migrate --noinput
   bash "$RELEASE_DIR/scripts/bootstrap_vps_postgres_roles.sh" "$TARGET_DIR" --apply "$RELEASE_DIR"
   restore_statement_logging
   trap - EXIT HUP INT TERM
@@ -111,7 +127,7 @@ createdb -U "$POSTGRES_USER" "$POSTGRES_DB"
 SH
 
 bash "$RELEASE_DIR/scripts/bootstrap_vps_postgres_roles.sh" "$TARGET_DIR" --apply "$RELEASE_DIR"
-compose run --rm --no-deps migrator python -m scripts.manage_vps_migrations migrate --noinput
+run_migrator migrator python -m scripts.manage_vps_migrations migrate --noinput
 bash "$RELEASE_DIR/scripts/bootstrap_vps_postgres_roles.sh" "$TARGET_DIR" --apply "$RELEASE_DIR"
 
 SOURCE_COUNTS="$FIXTURE_DIR/sqlite-source-counts.json"
@@ -146,10 +162,10 @@ compose run --rm --no-deps \
     --output "$CONTAINER_FIXTURE"
 
 echo "[INFO] Clearing migration seed data before importing the SQLite snapshot"
-compose run --rm --no-deps migrator python -m scripts.manage_vps_migrations flush --noinput
+run_migrator migrator python -m scripts.manage_vps_migrations flush --noinput
 
 echo "[INFO] Importing data into PostgreSQL"
-compose run --rm --no-deps \
+run_migrator \
   -e PYTHONUTF8=1 \
   -e AGOMTRADEPRO_DISABLE_USER_PROVISIONING_SIGNALS=1 \
   migrator python -m scripts.manage_vps_migrations loaddata "$CONTAINER_FIXTURE"

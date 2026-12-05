@@ -33,6 +33,66 @@ def _load_module() -> ModuleType:
 remote_build_deploy_vps = _load_module()
 
 
+def test_qualified_deploy_keeps_operator_login_out_of_ssh_exports(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sdk = {
+        "AGOMTRADEPRO_BASE_URL": "https://operator.invalid",
+        "AGOMTRADEPRO_API_TOKEN": "synthetic-token",
+        "AGOMTRADEPRO_USERNAME": "synthetic-owner",
+        "AGOMTRADEPRO_PASSWORD": "synthetic-password",
+    }
+    for key, value in sdk.items():
+        monkeypatch.setenv(key, value)
+    select = remote_build_deploy_vps._deployment_sdk_environment
+    assert select(preserve_serving=True) == {}
+    assert select(preserve_serving=False) == sdk
+
+
+@pytest.mark.parametrize("serving_key", ["", "synthetic-serving-key="])
+def test_compatible_upgrade_uses_serving_key_and_keeps_sdk_file(
+    tmp_path: Path, serving_key: str
+) -> None:
+    shell = shutil.which("sh")
+    if shell is None:
+        pytest.skip("POSIX shell is required for the VPS launcher")
+    script = remote_build_deploy_vps._build_remote_deploy_script()
+    read_key = script[script.index("get_env_kv() {") : script.index("remove_env_kv() {")]
+    start = script.index('  AGOM_KEY="$(get_env_kv AGOMTRADEPRO_ENCRYPTION_KEY')
+    key_section = script[
+        script.rindex("if [", 0, start) : script.index("if grep -q '^AGOMTRADEPRO_ENCRYPTION_KEY=")
+    ]
+    start = script.index("  # deploy/.env already contains the serving SDK settings")
+    sdk_section = script[script.rindex("if [", 0, start) : script.index("EFFECTIVE_TUSHARE_TOKEN=")]
+    previous = f"AGOMTRADEPRO_ENCRYPTION_KEY={serving_key}\nAGOMTRADEPRO_PASSWORD=\n"
+    (tmp_path / "previous.env").write_text(previous, encoding="ascii")
+    assert 'install -m 600 "$PREVIOUS_ENV_FILE" deploy/.env' in script
+    command = """
+set -eu
+COMPATIBLE_ROLLBACK_BINDING=synthetic-binding
+PREVIOUS_ENV_FILE=previous.env
+unset PRESET_ENCRYPTION_KEY
+AGOMTRADEPRO_PASSWORD=operator-only
+"""
+    result = subprocess.run(
+        [
+            shell,
+            "-c",
+            command
+            + read_key
+            + key_section
+            + sdk_section
+            + '\ntest "$AGOM_KEY" = "synthetic-serving-key=" && test -z "${AGOMTRADEPRO_PASSWORD+x}"',
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == (0 if serving_key else 42), result.stderr
+    assert (tmp_path / "previous.env").read_text(encoding="ascii") == previous
+
+
 def _monitoring_auth_namespace() -> dict[str, Any]:
     """Load the exact host-side Python used before a production release switch."""
 
