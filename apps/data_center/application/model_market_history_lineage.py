@@ -166,6 +166,7 @@ class ModelMarketHistoryLineage(ModelMarketDataServiceState):
             rows=fetch.rows,
             request_details=self._safe_request_details(fetch.request_details),
             reference_snapshot=reference_snapshot,
+            **({"captured_session": fetch.captured_session} if fetch.captured_session else {}),
         )
         return result.raw_audit_binding
 

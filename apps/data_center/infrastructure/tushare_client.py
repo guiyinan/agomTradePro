@@ -632,6 +632,8 @@ class _UnifiedRelayClient:
             source_identity = (
                 f"{source_identity}:daily_basic_body:{self._provider_id}:{self._dataset_key}"
             )
+        elif api_name == "daily" and self._capture_provider_responses:
+            source_identity = f"{source_identity}:daily_body:{self._provider_id}"
         if self._provider_id is None:
             return f"direct:{target_url}:{source_identity}"
         from apps.data_center.application.egress_service import preview_route

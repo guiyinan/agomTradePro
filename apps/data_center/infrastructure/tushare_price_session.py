@@ -9,6 +9,8 @@ from typing import Protocol
 import numpy as np
 import pandas as pd  # type: ignore[import-untyped]
 
+from apps.data_center.application.price_session_capture import CapturedPriceSession
+from apps.data_center.infrastructure.tushare_response_capture_support import TushareResponseEvidence
 from core.exceptions import DataFetchError
 
 logger = logging.getLogger(__name__)
@@ -26,6 +28,54 @@ _PUBLIC_ERRORS = frozenset(
 
 class _SessionQuery(Protocol):
     def __call__(self, *, trade_date: str) -> pd.DataFrame | None: ...
+
+
+def validate_price_session_frames(
+    daily: pd.DataFrame | None, factors: pd.DataFrame | None, day: date
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Require complete daily and factor tables confined to the requested session."""
+    if (
+        daily is None
+        or factors is None
+        or len(daily) >= 6000
+        or len(factors) >= 6000
+        or (not daily.empty and not {"ts_code", "trade_date"}.issubset(daily.columns))
+        or (
+            not factors.empty
+            and not {"ts_code", "trade_date", "adj_factor"}.issubset(factors.columns)
+        )
+    ):
+        raise DataFetchError(
+            "Provider session response is incomplete", code="MODEL_MARKET_SESSION_INVALID"
+        )
+    compact = day.strftime("%Y%m%d")
+    for frame in (daily, factors):
+        if not frame.empty and any(str(value) != compact for value in frame["trade_date"]):
+            raise DataFetchError(
+                "Provider ignored the requested session", code="MODEL_MARKET_SESSION_SCOPE_INVALID"
+            )
+    return daily, factors
+
+
+def captured_daily_session(
+    daily: pd.DataFrame, *, provider_id: int | None, provider_name: str, day: date
+) -> CapturedPriceSession:
+    """Carry the actual daily response through factor matching without changing its identity."""
+    evidence = getattr(daily, "response_evidence", None)
+    if (
+        type(provider_id) is not int
+        or provider_id <= 0
+        or not provider_name
+        or not isinstance(evidence, TushareResponseEvidence)
+        or evidence.response_capture is None
+    ):
+        raise DataFetchError(
+            "Original Tushare daily response is missing.",
+            code="TUSHARE_PROVIDER_RESPONSE_CAPTURE_UNAVAILABLE",
+        )
+    return CapturedPriceSession(
+        provider_id, provider_name, day, evidence.response_capture, evidence.sensitive_values
+    )
 
 
 def join_daily_factor_rows(

@@ -517,6 +517,7 @@ jobs:
           tests/component/data_center/test_core_data_backfill_control_plane.py::test_postgresql_backfill_provider_domain_failure_persists_partial_outcome
           tests/component/data_center/test_current_publication_staging.py::test_valuation_sync_reference_stages_actual_source_and_rejects_route_binding_postgresql
           tests/component/data_center/test_valuation_sync_lineage.py::test_current_valuation_capture_commits_the_original_with_every_consuming_audit
+          tests/component/data_center/test_audited_price_sync_transaction.py::test_target_session_retains_prices_and_raw_audit_atomically
           tests/component/data_center/test_m1_reference_price_publication_activation.py
           tests/component/data_center/test_m1_reference_price_batch_publication_activation.py
           --ds=core.settings.critical_postgres_test

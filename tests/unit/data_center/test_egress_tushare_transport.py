@@ -617,8 +617,14 @@ def _count_envelope_client(
     )
 
 
-def test_exact_daily_basic_cache_separates_uncaptured_frames_and_provider_accounts(
+@pytest.mark.parametrize(
+    ("api_name", "dataset"),
+    [("daily_basic", "equity.valuation.fact"), ("daily", "equity.price.bar")],
+)
+def test_exact_session_cache_separates_uncaptured_frames_and_provider_accounts(
     monkeypatch: pytest.MonkeyPatch,
+    api_name: str,
+    dataset: str,
 ) -> None:
     """Count each physical fetch and reuse only matching captured responses."""
     body = (
@@ -645,14 +651,14 @@ def test_exact_daily_basic_cache_separates_uncaptured_frames_and_provider_accoun
         for account, retain in ((3, False), (3, True), (3, True), (4, True)):
             client = tushare_client.create_tushare_pro_client(
                 provider_id=account,
-                dataset_key="equity.valuation.fact",
+                dataset_key=dataset,
                 capture_provider_responses=retain,
             )
-            frame = client.daily_basic(trade_date="20261013")
+            frame = client.query(api_name, trade_date="20261013")
             if retain:
                 assert frame.response_evidence.response_capture is capture
     assert ordinary.call_count == 1 and exact.call_count == 2
-    assert stats.provider_queries == {"daily_basic": 3} and stats.cache_hits == {"daily_basic": 1}
+    assert stats.provider_queries == {api_name: 3} and stats.cache_hits == {api_name: 1}
 
 
 @pytest.mark.parametrize("mode", ["sdk_path", "rest_path", "unified_relay"])

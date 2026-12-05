@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Protocol, cast, runtime_checkable
@@ -249,6 +249,15 @@ class CapturedPriceBarResponse:
             raise ValueError("captured response bytes do not match parsed payload")
         if any(not isinstance(value, str) or not value for value in self.sensitive_values):
             raise ValueError("sensitive_values must contain non-empty text")
+
+
+def bind_tushare_daily_price_source(bar: PriceBar, body_sha256: str) -> PriceBar:
+    """Attach the verified daily response and the row key within its original table."""
+    return replace(
+        bar,
+        source_record_id=f"tushare:daily:{bar.bar_date:%Y%m%d}:{bar.asset_code}:{body_sha256[:16]}",
+        raw_payload_hash=body_sha256,
+    )
 
 
 def _exact_price_values_from_row(row: Mapping[str, object]) -> ExactPriceBarValues:

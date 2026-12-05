@@ -275,6 +275,16 @@ class TushareUnifiedProviderAdapter(_TushareCaptureProviderAdapter):
         """Expose typed model inputs using only this configured provider's credentials."""
         return TushareModelMarketSource(
             client_factory=lambda: self._create_pro_client(dataset_key="equity.price.bar"),
+            target_daily_client_factory=(
+                (
+                    lambda: self._create_pro_client(
+                        dataset_key="equity.price.bar", capture_provider_responses=True
+                    )
+                )
+                if history_fetch_audit is not None
+                else None
+            ),
+            provider_name=self.provider_name(),
             source=self.provider_source(),
             provider_id=self.provider_id(),
             history_fetch_audit=history_fetch_audit,
@@ -285,7 +295,9 @@ class TushareUnifiedProviderAdapter(_TushareCaptureProviderAdapter):
 
         return _deployment_region()
 
-    def _create_pro_client(self, *, dataset_key: str = "") -> _TushareProClient:
+    def _create_pro_client(
+        self, *, dataset_key: str = "", capture_provider_responses: bool = False
+    ) -> _TushareProClient:
         """Build a client without leaking another provider row's transport config."""
 
         normalized_dataset_key = dataset_key.strip()
@@ -304,6 +316,7 @@ class TushareUnifiedProviderAdapter(_TushareCaptureProviderAdapter):
                 deployment_region=_deployment_region(),
                 dataset_key=normalized_dataset_key,
                 financial_response_handler=financial_handler,
+                capture_provider_responses=capture_provider_responses,
             ),
         )
 

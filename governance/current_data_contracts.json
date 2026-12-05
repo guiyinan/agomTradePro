@@ -649,7 +649,8 @@
         "apps/data_center/infrastructure/tencent_history_units.py",
         "apps/data_center/infrastructure/model_market_wiring.py",
         "apps/alpha/infrastructure/qlib_runtime_lock.py",
-        "apps/alpha/infrastructure/qlib_scope_evidence.py"
+        "apps/alpha/infrastructure/qlib_scope_evidence.py",
+        "apps/data_center/application/price_session_capture.py"
       ],
       "required_markers": {
         "apps/data_center/application/model_market_data_reads.py": [
@@ -658,6 +659,12 @@
           "MODEL_MARKET_SOURCE_CONFLICT",
           "row.trade_date",
           "MODEL_MARKET_SUSPENDED"
+        ],
+        "apps/data_center/application/price_session_capture.py": [
+          "class CapturedPriceSession:",
+          "self.capture.response_completed_at",
+          "capture.payload_from_body()",
+          "reference.verifies(stored)"
         ]
       },
       "required_tests": [
@@ -825,6 +832,11 @@
           "case": "missing_batch_retains_successful_target_member_audit",
           "test_file": "tests/unit/data_center/test_missing_quote_bulk_preparation.py",
           "test_function": "test_target_success_audit_bindings_survive_exact_missing_quote_batch"
+        },
+        {
+          "case": "target_session_raw_daily_matches_audited_model_prices",
+          "test_file": "tests/unit/data_center/test_target_price_session_capture.py",
+          "test_function": "test_normal_target_prepare_carries_the_physical_daily_body_to_the_audited_writer"
         }
       ]
     },
@@ -6702,6 +6714,11 @@
           "case": "exact_daily_returns_persisted_raw_audit_reference_without_publication",
           "test_file": "tests/component/data_center/test_audited_price_sync_transaction.py",
           "test_function": "test_exact_daily_without_publication_returns_its_exact_raw_audit_reference"
+        },
+        {
+          "case": "target_price_session_original_and_members_atomic",
+          "test_file": "tests/component/data_center/test_audited_price_sync_transaction.py",
+          "test_function": "test_target_session_retains_prices_and_raw_audit_atomically"
         }
       ]
     },

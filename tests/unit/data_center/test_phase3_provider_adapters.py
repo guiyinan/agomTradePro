@@ -81,6 +81,7 @@ def test_tushare_unified_provider_uses_its_own_transport_configuration(monkeypat
         "deployment_region": "unknown",
         "dataset_key": "",
         "financial_response_handler": None,
+        "capture_provider_responses": False,
     }
 
 

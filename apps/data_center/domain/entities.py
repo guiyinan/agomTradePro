@@ -435,6 +435,8 @@ class PriceBar:
     source: str = ""
     fetched_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     ingested_run_id: str = ""
+    source_record_id: str = ""
+    raw_payload_hash: str = ""
 
     def __post_init__(self) -> None:
         if not self.asset_code:
@@ -464,6 +466,14 @@ class PriceBar:
             "source": self.source,
             "fetched_at": self.fetched_at.isoformat(),
             "ingested_run_id": self.ingested_run_id,
+            **(
+                {
+                    "source_record_id": self.source_record_id,
+                    "raw_payload_hash": self.raw_payload_hash,
+                }
+                if self.source_record_id or self.raw_payload_hash
+                else {}
+            ),
         }
 
 

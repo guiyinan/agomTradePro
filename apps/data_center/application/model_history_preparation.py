@@ -10,6 +10,7 @@ from hashlib import sha256
 from types import MappingProxyType
 from typing import Protocol, runtime_checkable
 
+from apps.data_center.application.price_session_capture import CapturedPriceSession
 from apps.data_center.domain.entities import PriceBar, RawAuditReference
 from apps.data_center.domain.model_market_data import ModelDailyBar
 from apps.data_center.domain.raw_audit_manifest import validate_raw_audit_source_type
@@ -117,6 +118,14 @@ class ModelHistoryReferenceSnapshot:
                         "amount": row.amount.hex() if row.amount is not None else None,
                         "source": row.source,
                         "ingested_run_id": row.ingested_run_id,
+                        **(
+                            {
+                                "source_record_id": row.source_record_id,
+                                "raw_payload_hash": row.raw_payload_hash,
+                            }
+                            if row.source_record_id or row.raw_payload_hash
+                            else {}
+                        ),
                     }
                     for row in sorted(
                         bars_by_asset.get(code, ()),
@@ -145,6 +154,7 @@ class ModelHistoryPreparedFetch:
     end_date: date
     rows: tuple[ModelDailyBar, ...]
     request_details: Mapping[str, object]
+    captured_session: CapturedPriceSession | None = None
 
     def __post_init__(self) -> None:
         """Freeze bounded request metadata and reject rows outside the provider response scope."""
@@ -225,6 +235,7 @@ class ModelHistoryFetchAuditPort(Protocol):
         rows: tuple[ModelDailyBar, ...],
         request_details: Mapping[str, object],
         reference_snapshot: ModelHistoryReferenceSnapshot,
+        captured_session: CapturedPriceSession | None = None,
     ) -> ModelHistoryFetchAuditResult:
         """Persist rows and exact RawAudit evidence in one sync unit of work."""
         ...

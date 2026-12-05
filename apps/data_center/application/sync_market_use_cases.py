@@ -13,15 +13,18 @@ from apps.data_center.application.price_response_capture import (
     CapturedPriceBarResponse,
     ExactPriceBarRequestScope,
     ExactPriceBarResponseProviderProtocol,
+    bind_tushare_daily_price_source,
     validate_exact_price_bar_capture,
     validate_exact_price_bar_payload_reference,
 )
+from apps.data_center.application.price_session_capture import CapturedPriceSession
 from apps.data_center.application.provider_response_payload import (
     ProviderResponsePayloadReference,
 )
 from apps.data_center.application.quote_response_capture import (
     ProviderResponsePayloadRetainerProtocol,
 )
+from apps.data_center.application.raw_landing import RawLandingRepositoryPort
 from apps.data_center.domain.entities import (
     PriceBar,
     ProviderConfig,
@@ -193,6 +196,7 @@ class SyncPriceUseCase(_BaseSyncUseCase):
         data_provider_health_audit_writer: DataProviderHealthAuditWriter | None = None,
         publication_key: str = "current",
         provider_response_payload_retainer: ProviderResponsePayloadRetainerProtocol | None = None,
+        session_payload_repository: RawLandingRepositoryPort | None = None,
     ) -> None:
         super().__init__(
             provider_repo,
@@ -213,6 +217,7 @@ class SyncPriceUseCase(_BaseSyncUseCase):
         self._data_publication_audit_writer = data_publication_audit_writer
         self._clock = clock
         self._provider_response_payload_retainer = provider_response_payload_retainer
+        self._session_payload_repository = session_payload_repository
         if not isinstance(publication_key, str) or not publication_key.strip():
             raise ValueError("publication_key cannot be empty")
         self.publication_key = publication_key.strip()
@@ -450,6 +455,7 @@ class SyncPriceUseCase(_BaseSyncUseCase):
         rows: tuple[ModelDailyBar, ...],
         request_details: Mapping[str, object],
         reference_snapshot: ModelHistoryReferenceSnapshot,
+        captured_session: CapturedPriceSession | None = None,
     ) -> ModelHistoryFetchAuditResult:
         """Commit one already-normalized provider fetch with its exact audit reference."""
 
@@ -470,20 +476,45 @@ class SyncPriceUseCase(_BaseSyncUseCase):
                 end_date=end_date,
                 rows=rows,
             )
-            bars = [
-                PriceBar(
-                    asset_code=row.asset_code,
-                    bar_date=row.trade_date,
-                    open=row.open,
-                    high=row.high,
-                    low=row.low,
-                    close=row.close,
-                    volume=row.volume,
-                    amount=row.amount,
-                    source=config.source_type,
+            if captured_session is not None and start_date != end_date:
+                raise DataFetchError(
+                    "A target-session price capture requires one day.",
+                    code="PRICE_SESSION_CAPTURE_MISMATCH",
                 )
-                for row in rows
-            ]
+            bars = (
+                captured_session.bind_bars(
+                    provider_id=provider_id,
+                    provider_name=provider_name,
+                    source_type=config.source_type,
+                    trade_date=start_date,
+                    asset_codes=asset_codes,
+                    rows=rows,
+                )
+                if captured_session is not None
+                else [
+                    PriceBar(
+                        asset_code=row.asset_code,
+                        bar_date=row.trade_date,
+                        open=row.open,
+                        high=row.high,
+                        low=row.low,
+                        close=row.close,
+                        volume=row.volume,
+                        amount=row.amount,
+                        source=config.source_type,
+                    )
+                    for row in rows
+                ]
+            )
+            if (
+                reference_snapshot.asset_codes != tuple(sorted(set(asset_codes)))
+                or reference_snapshot.start_date != start_date
+                or reference_snapshot.end_date != end_date
+            ):
+                raise DataFetchError(
+                    "Model history reference snapshot does not match the fetch scope",
+                    code="MODEL_MARKET_REFERENCE_SNAPSHOT_SCOPE_INVALID",
+                )
         except (ValueError, TypeError, DataFetchError) as error:
             self._commit_price_fetch_failure(
                 config=config,
@@ -494,24 +525,6 @@ class SyncPriceUseCase(_BaseSyncUseCase):
                 extra={"source_type": config.source_type},
             )
             raise
-        if (
-            reference_snapshot.asset_codes != tuple(sorted(set(asset_codes)))
-            or reference_snapshot.start_date != start_date
-            or reference_snapshot.end_date != end_date
-        ):
-            scope_error = DataFetchError(
-                "Model history reference snapshot does not match the fetch scope",
-                code="MODEL_MARKET_REFERENCE_SNAPSHOT_SCOPE_INVALID",
-            )
-            self._commit_price_fetch_failure(
-                config=config,
-                provider_name=provider_name,
-                request_params=request_params,
-                started_at=started_at,
-                error=scope_error,
-                extra={"source_type": config.source_type},
-            )
-            raise scope_error
         try:
             sync_result, binding = self._commit_price_fetch_success(
                 config=config,
@@ -521,6 +534,7 @@ class SyncPriceUseCase(_BaseSyncUseCase):
                 started_at=started_at,
                 expected_count=len(bars),
                 reference_snapshot=reference_snapshot,
+                captured_session=captured_session,
                 extra={"source_type": config.source_type},
             )
         except DataFetchError as error:
@@ -686,6 +700,7 @@ class SyncPriceUseCase(_BaseSyncUseCase):
         extra: Mapping[str, object] | None = None,
         captured_response: CapturedPriceBarResponse | None = None,
         exact_scope: ExactPriceBarRequestScope | None = None,
+        captured_session: CapturedPriceSession | None = None,
     ) -> tuple[SyncResult, ModelHistoryRawAuditBinding]:
         """Commit price facts, exact evidence, and canonical events in one UOW."""
 
@@ -759,6 +774,20 @@ class SyncPriceUseCase(_BaseSyncUseCase):
                     run_id=identity.run_id,
                 )
                 audit_extra["provider_response_request_scope"] = scope.to_payload()
+                if payload_reference.original_body_retained:
+                    bars = [
+                        bind_tushare_daily_price_source(
+                            captured_response.bar, payload_reference.body_sha256
+                        )
+                    ]
+            elif captured_session is not None:
+                if self._session_payload_repository is None:
+                    raise DataFetchError(
+                        "The original price repository is unavailable.",
+                        code="PRICE_SESSION_ORIGINAL_UNVERIFIED",
+                    )
+                payload_reference = captured_session.retain(self._session_payload_repository)
+            if payload_reference is not None:
                 audit_extra["provider_response_payload_reference"] = payload_reference.to_payload()
             correlated_bars = [
                 dataclasses.replace(bar, ingested_run_id=identity.ingested_run_id) for bar in bars

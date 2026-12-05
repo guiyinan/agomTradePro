@@ -56,6 +56,8 @@ class PriceBarRepository:
             source=m.source,
             fetched_at=m.fetched_at,
             ingested_run_id=str(m.ingested_run_id) if m.ingested_run_id else "",
+            source_record_id=m.source_record_id,
+            raw_payload_hash=m.raw_payload_hash,
         )
 
     def get_bars(

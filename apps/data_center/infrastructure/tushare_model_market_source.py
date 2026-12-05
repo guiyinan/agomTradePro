@@ -20,11 +20,14 @@ from apps.data_center.application.model_market_data import (
     ModelHistoryFetchAuditPort,
     ModelHistoryPreparedFetch,
 )
+from apps.data_center.application.price_session_capture import CapturedPriceSession
 from apps.data_center.domain.model_market_data import ModelDailyBar, TradingCalendarEvidence
 from apps.data_center.infrastructure.tushare_price_session import (
+    captured_daily_session,
     fetch_tushare_price_session,
     full_day_suspensions,
     join_daily_factor_rows,
+    validate_price_session_frames,
 )
 from core.exceptions import DataFetchError, TushareError
 from shared.numeric import safe_float
@@ -59,9 +62,13 @@ class TushareModelMarketSource:
         client_factory: Callable[[], object] | None = None,
         provider_id: int | None = None,
         history_fetch_audit: ModelHistoryFetchAuditPort | None = None,
+        target_daily_client_factory: Callable[[], object] | None = None,
+        provider_name: str = "",
     ) -> None:
         self._client = client
         self._client_factory = client_factory
+        self._target_daily_client_factory = target_daily_client_factory
+        self._provider_name = provider_name
         self._fetch_workers = 1
         self._source = source
         self._prepared: dict[tuple[str, date, date], tuple[ModelDailyBar, ...]] = {}
@@ -324,17 +331,20 @@ class TushareModelMarketSource:
         if not days:
             return False
         client = self._pro
+        target_factory = self._target_daily_client_factory if exact_session else None
+        daily_client = cast(_TushareProClient, target_factory()) if target_factory else client
 
         fetch = partial(
             fetch_tushare_price_session,
-            daily=partial(self._call_with_retry, client.daily),
+            daily=partial(self._call_with_retry, daily_client.daily),
             adj_factor=partial(self._call_with_retry, client.adj_factor),
         )
 
         session_rows: dict[tuple[str, date, date], list[ModelDailyBar]] = {}
         successful_sessions = 0
         with ThreadPoolExecutor(max_workers=4) as executor:
-            for day, daily, factors, failure in executor.map(fetch, days):
+            sessions = map(fetch, days) if exact_session else executor.map(fetch, days)
+            for day, daily, factors, failure in sessions:
                 request_details: dict[str, object] = {
                     "provider_fetch_kind": "tushare_daily_adj_factor_session_batch",
                     "provider_trade_date": day.isoformat(),
@@ -350,26 +360,25 @@ class TushareModelMarketSource:
                         error=error,
                     )
                     continue
-                if (
-                    daily is None
-                    or factors is None
-                    or len(daily) >= 6000
-                    or len(factors) >= 6000
-                    or (not daily.empty and not {"ts_code", "trade_date"}.issubset(daily.columns))
-                    or (
-                        not factors.empty
-                        and not {"ts_code", "trade_date", "adj_factor"}.issubset(factors.columns)
+                try:
+                    daily, factors = validate_price_session_frames(daily, factors, day)
+                    capture = (
+                        captured_daily_session(
+                            daily,
+                            provider_id=self._provider_id,
+                            provider_name=self._provider_name,
+                            day=day,
+                        )
+                        if target_factory
+                        else None
                     )
-                ):
+                except DataFetchError as error:
                     self._record_preparation_failure(
                         asset_codes,
                         day,
                         day,
                         request_details=request_details,
-                        error=DataFetchError(
-                            "Provider session response is incomplete",
-                            code="MODEL_MARKET_SESSION_INVALID",
-                        ),
+                        error=error,
                     )
                     continue
                 if daily.empty and factors.empty:
@@ -379,27 +388,9 @@ class TushareModelMarketSource:
                         day,
                         (),
                         request_details=request_details,
+                        captured_session=capture,
                     )
                     successful_sessions += 1
-                    continue
-                # Reject an endpoint that ignored the single-session parameter.
-                if (
-                    not daily.empty
-                    and any(str(value) != day.strftime("%Y%m%d") for value in daily["trade_date"])
-                ) or (
-                    not factors.empty
-                    and any(str(value) != day.strftime("%Y%m%d") for value in factors["trade_date"])
-                ):
-                    self._record_preparation_failure(
-                        asset_codes,
-                        day,
-                        day,
-                        request_details=request_details,
-                        error=DataFetchError(
-                            "Provider ignored the requested session",
-                            code="MODEL_MARKET_SESSION_SCOPE_INVALID",
-                        ),
-                    )
                     continue
                 daily_frame = (
                     daily.copy()
@@ -467,6 +458,7 @@ class TushareModelMarketSource:
                     day,
                     tuple(current_rows),
                     request_details=request_details,
+                    captured_session=capture,
                 )
                 successful_sessions += 1
                 for row in current_rows:
@@ -506,6 +498,7 @@ class TushareModelMarketSource:
         rows: tuple[ModelDailyBar, ...],
         *,
         request_details: dict[str, object],
+        captured_session: CapturedPriceSession | None = None,
     ) -> None:
         """Stage one normalized provider response for service validation and atomic storage."""
 
@@ -516,6 +509,7 @@ class TushareModelMarketSource:
                 end_date=end_date,
                 rows=rows,
                 request_details=request_details,
+                captured_session=captured_session,
             )
         )
 

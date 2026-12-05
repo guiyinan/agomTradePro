@@ -114,4 +114,5 @@ def _compose_system_audited_sync_price_use_case(
         data_provider_health_audit_writer=provider_health_audit_writer,
         publication_key=publication_key,
         provider_response_payload_retainer=response_payload_retainer,
+        session_payload_repository=raw_payload_repo,
     )

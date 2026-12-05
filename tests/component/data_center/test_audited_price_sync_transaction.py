@@ -6,7 +6,7 @@ import dataclasses
 import hashlib
 import json
 from collections.abc import Iterator
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from uuid import uuid4
 
 import pytest
@@ -30,10 +30,15 @@ from apps.audit.infrastructure.system_audit_event_outbox_coordinator import (
 from apps.audit.infrastructure.system_audit_models import SystemAuditEventModel
 from apps.audit.infrastructure.system_audit_outbox_models import SystemAuditOutboxModel
 from apps.data_center.application.dtos import SyncPriceRequest
+from apps.data_center.application.model_history_preparation import (
+    ModelHistoryFetchAuditResult,
+    ModelHistoryReferenceSnapshot,
+)
 from apps.data_center.application.price_response_capture import (
     CapturedPriceBarResponse,
     ExactPriceBarRequestScope,
 )
+from apps.data_center.application.price_session_capture import CapturedPriceSession
 from apps.data_center.application.provider_response_payload import (
     ProviderResponsePayloadReference,
     RetainProviderResponsePayloadUseCase,
@@ -52,6 +57,7 @@ from apps.data_center.application.sync_use_cases import SyncPriceUseCase
 from apps.data_center.domain.control_plane import PublicationState
 from apps.data_center.domain.entities import PriceBar
 from apps.data_center.domain.enums import DataCapability, PriceAdjustment
+from apps.data_center.domain.model_market_data import ModelDailyBar
 from apps.data_center.domain.provider_response import (
     ProviderResponseCapture,
     ProviderResponseTransport,
@@ -549,6 +555,7 @@ def _build_exact_use_case(
         clock=_Clock(),
         publication_key="current",
         provider_response_payload_retainer=retainer,
+        session_payload_repository=raw_payload_repo,
     )
     return use_case, provider_id, raw_payload_repo
 
@@ -956,6 +963,76 @@ def test_exact_daily_capture_commits_raw_payload_fact_publication_and_audit_bind
     assert raw_body["data"]["items"][0][-2:] == [200, 2100]
     assert CanonicalPublicationModel._default_manager.count() == 1
     assert CanonicalPublicationPointerModel._default_manager.count() == 0
+
+
+@pytest.mark.parametrize("break_readback", [False, True])
+def test_target_session_retains_prices_and_raw_audit_atomically(
+    monkeypatch: pytest.MonkeyPatch, break_readback: bool
+) -> None:
+    use_case, provider_id, repository = _build_exact_use_case(
+        _canonical_writer(), provider=_ExactPriceProvider(), retainer=None
+    )
+    capture = _exact_capture(provider_id).capture
+    session = CapturedPriceSession(provider_id, "provider-main", BAR_DATE, capture)
+    codes = ("000001.SZ", "000002.SZ")
+    row = ModelDailyBar(
+        codes[0], BAR_DATE, 10.0, 11.0, 9.5, 10.5, 20000.0, 0.0, 1.0, "tushare", 2100000.0
+    )
+    snapshot = ModelHistoryReferenceSnapshot.from_bars(codes, BAR_DATE, BAR_DATE, {})
+
+    def write(snapshot: ModelHistoryReferenceSnapshot) -> ModelHistoryFetchAuditResult:
+        return use_case.record_model_history_fetch_success(
+            provider_id=provider_id,
+            asset_codes=codes,
+            start_date=BAR_DATE,
+            end_date=BAR_DATE,
+            rows=(row,),
+            reference_snapshot=snapshot,
+            captured_session=session,
+            request_details={
+                "provider_trade_date": BAR_DATE.isoformat(),
+                "provider_fetch_kind": "tushare_daily_adj_factor_session_batch",
+            },
+        )
+
+    if break_readback:
+        monkeypatch.setattr(repository, "get_by_hash", lambda _hash: None)
+        with pytest.raises(DataFetchError, match="original daily price response"):
+            write(snapshot)
+        assert not RawPayloadModel.objects.exists()
+        assert not PriceBarModel.objects.exists()
+        assert not CanonicalPublicationModel.objects.exists()
+        assert not RawAuditModel.objects.filter(status="ok").exists()
+        return
+    outcome = write(snapshot)
+    assert outcome.stored_asset_codes == (codes[0],)
+    fact = PriceBarModel.objects.get()
+    first_audit = RawAuditModel.objects.get(status="ok")
+    payload = RawPayloadModel.objects.get()
+    member = PublicationMemberModel.objects.get()
+    assert fact.raw_payload_hash == member.raw_payload_hash == capture.body_sha256
+    assert (
+        fact.source_record_id
+        == member.source_record_id
+        == f"tushare:daily:{BAR_DATE:%Y%m%d}:{codes[0]}:{capture.body_sha256[:16]}"
+    )
+    assert fact.ingested_run_id == first_audit.ingested_run_id
+    ref = ProviderResponsePayloadReference.from_payload(
+        first_audit.extra["provider_response_payload_reference"]
+    )
+    assert ref.verifies(payload.to_domain()) and ref.original_body_retained
+    assert first_audit.response_payload_hash == payload.payload_hash
+    assert payload.payload["retained_response_json"].encode("utf8") == capture.body
+    read = PriceBarRepository().get_bars_for_assets(codes, start=BAR_DATE, end=BAR_DATE)
+    monkeypatch.setitem(globals(), "NOW", NOW + timedelta(seconds=1))
+    write(ModelHistoryReferenceSnapshot.from_bars(codes, BAR_DATE, BAR_DATE, read))
+    assert RawPayloadModel.objects.count() == 1
+    assert (
+        RawAuditModel.objects.filter(
+            status="ok", response_payload_hash=payload.payload_hash
+        ).count()
+        == 2
+    )
 
 
 def test_exact_daily_without_publication_returns_its_exact_raw_audit_reference() -> None:

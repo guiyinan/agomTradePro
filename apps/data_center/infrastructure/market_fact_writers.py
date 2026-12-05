@@ -24,6 +24,8 @@ def upsert_price_bars(bars: list[PriceBar], natural_key: tuple[str, ...]) -> int
             amount=bar.amount,
             source=bar.source,
             ingested_run_id=bar.ingested_run_id or None,
+            source_record_id=bar.source_record_id,
+            raw_payload_hash=bar.raw_payload_hash,
         )
         for bar in bars
     ]
@@ -39,6 +41,8 @@ def upsert_price_bars(bars: list[PriceBar], natural_key: tuple[str, ...]) -> int
             "volume",
             "amount",
             "ingested_run_id",
+            "source_record_id",
+            "raw_payload_hash",
         ),
     )
 

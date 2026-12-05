@@ -5287,6 +5287,7 @@
           "ExactPriceBarRequestScope",
           "ExactPriceBarResponseProviderProtocol",
           "ExactPriceBarValues",
+          "bind_tushare_daily_price_source",
           "extract_exact_tushare_price_values",
           "normalize_exact_tushare_price_bar",
           "validate_exact_price_bar_capture",
@@ -5296,6 +5297,9 @@
           "FundPriceResult",
           "PriceLookupResult",
           "UnifiedPriceService"
+        ],
+        "application/price_session_capture.py": [
+          "CapturedPriceSession"
         ],
         "application/provider_catalog_use_cases.py": [
           "ManageIndicatorCatalogUseCase",
@@ -5918,7 +5922,7 @@
         ]
       },
       "layers": {
-        "application": 206,
+        "application": 207,
         "domain": 72,
         "infrastructure": 307,
         "interface": 36,
