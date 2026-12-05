@@ -86,11 +86,8 @@ class ModelMarketDataReads(ModelMarketDataServiceState):
                 continue
             try:
                 evidence = route.port.trading_calendar_evidence(start_date, end_date)
-                if (
-                    evidence.coverage_start != start_date
-                    or evidence.coverage_end != end_date
-                    or not evidence.open_sessions
-                ):
+                # Complete coverage can consist entirely of exchange closures.
+                if evidence.coverage_start != start_date or evidence.coverage_end != end_date:
                     raise DataFetchError(
                         "Trading calendar coverage is incomplete",
                         code="MODEL_MARKET_CALENDAR_COVERAGE_INCOMPLETE",

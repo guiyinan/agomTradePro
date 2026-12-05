@@ -10,8 +10,10 @@ import pandas as pd
 import pytest
 import requests
 
+from apps.data_center.application import market_calendar
 from apps.data_center.domain.entities import ProviderConfig
 from apps.data_center.domain.enums import PriceAdjustment
+from apps.data_center.domain.model_market_data import TradingCalendarEvidence
 from apps.data_center.infrastructure.macro_sources.base import DataSourceUnavailableError
 from apps.data_center.infrastructure.macro_sources.fetchers.base_fetchers import (
     BaseIndicatorFetcher,
@@ -756,6 +758,16 @@ def test_akshare_price_history_preserves_fallback_source(monkeypatch):
 
 
 def test_akshare_unified_provider_adapter_fetches_valuation_series(monkeypatch):
+    start, end = date(2026, 9, 24), date(2026, 9, 28)
+    open_dates = (start, end)
+    monkeypatch.setattr(
+        market_calendar,
+        "load_cn_market_calendar_evidence",
+        lambda first, last: TradingCalendarEvidence(
+            first, last, open_dates, "calendar", datetime(2026, 9, 28, 8, tzinfo=UTC)
+        ),
+    )
+
     class _FakeAkshare:
         def stock_zh_valuation_baidu(self, symbol, indicator, period):
             assert symbol == "001979"
@@ -768,8 +780,8 @@ def test_akshare_unified_provider_adapter_fetches_valuation_series(monkeypatch):
             }
             return pd.DataFrame(
                 [
-                    {"date": "2026-04-24", "value": values[indicator]},
-                    {"date": "2026-04-25", "value": values[indicator]},
+                    {"date": f"2026-09-{day}", "value": values[indicator]}
+                    for day in (24, 25, 26, 27, 28)
                 ]
             )
 
@@ -779,23 +791,41 @@ def test_akshare_unified_provider_adapter_fetches_valuation_series(monkeypatch):
     )
 
     adapter = AkshareUnifiedProviderAdapter(_config("akshare", "AKShare Public"))
-    facts = adapter.fetch_valuations(
-        "001979.SZ",
-        date(2026, 4, 24),
-        date(2026, 4, 25),
-    )
+    facts = adapter.fetch_valuations("001979.SZ", start, end)
 
-    assert len(facts) == 2
+    assert [fact.val_date for fact in facts] == list(open_dates)
     assert facts[0].asset_code == "001979.SZ"
-    assert facts[0].val_date == date(2026, 4, 24)
     assert facts[0].pe_ttm == 73.62
     assert facts[0].pe_static == 73.62
     assert facts[0].pb == 0.77
     assert facts[0].market_cap == 753.74 * 100_000_000
-    assert facts[0].observed_at == datetime(2026, 4, 24, 7, tzinfo=UTC)
+    assert facts[0].observed_at == datetime(2026, 9, 24, 7, tzinfo=UTC)
+    assert facts[1].observed_at == datetime(2026, 9, 28, 7, tzinfo=UTC)
     assert facts[0].source == "akshare"
     assert facts[0].extra["provider_name"] == "AKShare Public"
     assert facts[0].extra["source_type"] == "akshare"
+
+
+def test_akshare_valuation_checks_calendar_before_requesting_indicators(monkeypatch):
+    from core.exceptions import DataFetchError
+
+    def incomplete_calendar(first: date, last: date) -> TradingCalendarEvidence:
+        assert (first, last) == (date(2026, 12, 4), date(2026, 12, 5))
+        raise DataFetchError(
+            "Calendar incomplete", code="MODEL_MARKET_CALENDAR_COVERAGE_INCOMPLETE"
+        )
+
+    monkeypatch.setattr(market_calendar, "load_cn_market_calendar_evidence", incomplete_calendar)
+    monkeypatch.setattr(
+        "apps.data_center.infrastructure.legacy_sdk_bridge.get_akshare_module",
+        lambda: pytest.fail("Valuation request attempted without calendar evidence"),
+    )
+    adapter = AkshareUnifiedProviderAdapter(_config("akshare", "AKShare Public"))
+
+    with pytest.raises(DataFetchError) as failure:
+        adapter.fetch_valuations("000001.SZ", date(2026, 12, 4), date(2026, 12, 5))
+
+    assert failure.value.code == "MODEL_MARKET_CALENDAR_COVERAGE_INCOMPLETE"
 
 
 def test_akshare_current_valuation_batch_preserves_tencent_provenance(monkeypatch):

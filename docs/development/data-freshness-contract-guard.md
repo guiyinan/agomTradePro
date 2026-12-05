@@ -42,6 +42,10 @@ INSERT/TRUNCATE 属可信运维边界。这些端口尚未接入八处生产事�
 
 滚动十二个月市盈率和市销率分别取 `pe_ttm` 和 `ps_ttm`。供应商缺少对应列或返回空值时，该指标保留为空。[Tushare 每日指标字段定义](https://tushare.pro/document/2?doc_id=32)
 
+## AKShare 历史 A 股估值
+
+AKShare 提供百度估值曲线上的日期和数值。适配器先核实请求区间的 A 股行情日历，只对日历列为开市且有来源数值的日期生成收盘估值。连续两个交易日的数值可以相同。整个区间经核实都休市时返回空集。日历证据缺失时，采集在请求估值指标前停止并记录失败。已有事实及采集凭据按写入时的记录保留。
+
 ## 2026-11-16 已发布财务数值 schema 边界
 
 财务事实的时点筛选由 `financial_fact_reads.py` 执行，读取数值前的资格检查由 `financial_fact_verification.py` 执行，发布引用由 `financial_fact_publication_evidence.py` 校验。三处通过原有的 `FinancialFactRepository` 入口调用，清单按实际实现位置检查时点条件和数值资格。

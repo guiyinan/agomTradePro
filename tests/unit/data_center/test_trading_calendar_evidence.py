@@ -5,6 +5,7 @@ from datetime import date
 import pandas as pd
 import pytest
 
+from apps.data_center.application.model_market_data import ModelMarketDataService, ModelMarketRoute
 from apps.data_center.infrastructure.akshare_model_market_source import AkshareModelMarketSource
 from apps.data_center.infrastructure.tushare_model_market_source import TushareModelMarketSource
 from core.exceptions import DataFetchError
@@ -26,6 +27,27 @@ class AkshareCalendarClient:
 
     def tool_trade_date_hist_sina(self) -> pd.DataFrame:
         return pd.DataFrame({"trade_date": self.values})
+
+
+def test_routed_calendar_preserves_a_fully_reported_closed_window() -> None:
+    client = CalendarClient(
+        [{"cal_date": "20261205", "is_open": "0"}, {"cal_date": "20261206", "is_open": "0"}]
+    )
+    source = TushareModelMarketSource(client)
+    service = ModelMarketDataService(
+        routes=(ModelMarketRoute("calendar", source, source_type="tushare"),),
+        enable_failover=False,
+        tolerance=0.01,
+        reference_history=lambda *_: (),
+    )
+    evidence = service.trading_calendar_evidence(date(2026, 12, 5), date(2026, 12, 6))
+
+    assert (evidence.coverage_start, evidence.coverage_end) == (
+        date(2026, 12, 5),
+        date(2026, 12, 6),
+    )
+    assert evidence.open_sessions == ()
+    assert len(client.calls) == 1
 
 
 def test_complete_calendar_binds_closed_days_source_and_coverage() -> None:

@@ -24,6 +24,7 @@ from apps.data_center.akshare_financial_capture_composition import (
     build_akshare_financial_capture_gateway,
 )
 from apps.data_center.application.egress_service import get_egress_transport
+from apps.data_center.application.market_calendar import load_open_cn_market_sessions
 from apps.data_center.application.model_market_data import ModelHistoryFetchAuditPort
 from apps.data_center.domain.entities import (
     CapitalFlowFact,
@@ -1025,8 +1026,12 @@ class AkshareUnifiedProviderAdapter(BaseUnifiedProviderAdapter):
         start_date: date,
         end_date: date,
     ) -> list[ValuationFact]:
+        """Map dated Baidu chart values to confirmed mainland exchange sessions."""
         from apps.data_center.infrastructure.legacy_sdk_bridge import get_akshare_module
 
+        open_sessions = frozenset(load_open_cn_market_sessions(start_date, end_date))
+        if not open_sessions:
+            return []
         ak = get_akshare_module()
         symbol = asset_code.strip().upper().split(".", 1)[0]
         canonical_asset_code = normalize_asset_code(asset_code, "akshare")
@@ -1050,7 +1055,7 @@ class AkshareUnifiedProviderAdapter(BaseUnifiedProviderAdapter):
 
             for row in df.to_dict("records"):
                 val_date = _safe_date(_first_present(row, "date", "日期"))
-                if val_date is None or val_date < start_date or val_date > end_date:
+                if val_date is None or val_date not in open_sessions:
                     continue
                 value = safe_float(_first_present(row, "value", "数值"))
                 if value is None:
@@ -1059,25 +1064,20 @@ class AkshareUnifiedProviderAdapter(BaseUnifiedProviderAdapter):
                     value *= 100_000_000
                 rows_by_date.setdefault(val_date, {})[field] = value
 
-        facts: list[ValuationFact] = []
-        for val_date, values in sorted(rows_by_date.items()):
-            facts.append(
-                ValuationFact(
-                    asset_code=canonical_asset_code,
-                    val_date=val_date,
-                    pe_ttm=values.get("pe_ttm"),
-                    pe_static=values.get("pe_static"),
-                    pb=values.get("pb"),
-                    ps_ttm=None,
-                    market_cap=values.get("market_cap"),
-                    float_market_cap=None,
-                    dv_ratio=None,
-                    source=self.provider_source(),
-                    observed_at=cn_market_session_close_utc(val_date),
-                    extra=self._provider_extra(),
-                )
+        return [
+            ValuationFact(
+                asset_code=canonical_asset_code,
+                val_date=val_date,
+                pe_ttm=values.get("pe_ttm"),
+                pe_static=values.get("pe_static"),
+                pb=values.get("pb"),
+                market_cap=values.get("market_cap"),
+                source=self.provider_source(),
+                observed_at=cn_market_session_close_utc(val_date),
+                extra=self._provider_extra(),
             )
-        return facts
+            for val_date, values in sorted(rows_by_date.items())
+        ]
 
     def fetch_current_valuations(
         self,

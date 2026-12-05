@@ -27,6 +27,7 @@ from apps.data_center.application.sync_use_cases import (
     SyncValuationUseCase,
 )
 from apps.data_center.domain.entities import ProviderConfig, RawAudit
+from core.exceptions import DataFetchError
 from tests.unit.data_center.audited_sync_test_support import (
     CollectingDataFetchAuditWriter,
     CollectingDataPublicationAuditWriter,
@@ -127,6 +128,26 @@ class _AuditRepository:
         persisted = bind_raw_audit(audit)
         self.items.append(persisted)
         return persisted
+
+
+def test_valuation_calendar_failure_preserves_code_in_zero_row_audit(monkeypatch) -> None:
+    failure = DataFetchError(
+        "Incomplete calendar", code="MODEL_MARKET_CALENDAR_COVERAGE_INCOMPLETE"
+    )
+
+    def reject(*args: object) -> list[object]:
+        raise failure
+
+    monkeypatch.setattr(_Provider, "fetch_valuations", reject)
+    audit = _AuditRepository()
+    use_case = SyncValuationUseCase(_ProviderRepository(), _Registry(), _FactRepository(), audit)
+    with pytest.raises(DataFetchError) as caught:
+        use_case.execute(SyncValuationRequest(1, "000001.SZ", START, END))
+
+    assert caught.value is failure
+    assert [(row.status, row.row_count, row.error_message) for row in audit.items] == [
+        ("error", 0, failure.code)
+    ]
 
 
 @pytest.mark.parametrize(

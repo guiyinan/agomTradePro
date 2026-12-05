@@ -16,6 +16,7 @@ from apps.data_center.domain.protocols import (
     SectorMembershipRepositoryProtocol,
     ValuationFactRepositoryProtocol,
 )
+from core.exceptions import DataFetchError
 
 from .batch_identity import require_single_asset_identity
 from .publication_sync import (
@@ -43,6 +44,7 @@ class SyncValuationUseCase(_BaseSyncUseCase):
         self._publication_publisher = publication_publisher
 
     def execute(self, request: SyncValuationRequest) -> SyncResult:
+        """Sync one security's historical valuations and audit the provider outcome."""
         config, provider = self._get_provider(request.provider_id)
         started = datetime.now(UTC)
         params = {
@@ -80,7 +82,7 @@ class SyncValuationUseCase(_BaseSyncUseCase):
                 latency_ms=latency_ms,
             )
             return SyncResult("valuation", provider.provider_name(), stored_count, result_status)
-        except RECOVERABLE_DATA_CENTER_EXCEPTIONS as exc:
+        except (DataFetchError, *RECOVERABLE_DATA_CENTER_EXCEPTIONS) as exc:
             latency_ms = (datetime.now(UTC) - started).total_seconds() * 1000
             self._record_outcome(
                 config,
@@ -90,7 +92,7 @@ class SyncValuationUseCase(_BaseSyncUseCase):
                 status="error",
                 row_count=0,
                 latency_ms=latency_ms,
-                error_message=str(exc),
+                error_message=exc.code if isinstance(exc, DataFetchError) else str(exc),
             )
             raise
 

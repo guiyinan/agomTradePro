@@ -7702,6 +7702,8 @@
           "\"response_completed_at\": response_evidence.response_completed_at.isoformat()"
         ],
         "apps/data_center/infrastructure/_provider_adapter_akshare.py": [
+          "load_open_cn_market_sessions(start_date, end_date)",
+          "val_date not in open_sessions",
           "observed_at=cn_market_session_close_utc(val_date)",
           "if snapshot.observed_at.date() == as_of_date",
           "\"actual_source\": snapshot.source",
@@ -8936,6 +8938,26 @@
           "case": "daily_valuation_trade_date_maps_to_session_close",
           "test_file": "tests/unit/data_center/test_phase3_provider_adapters.py",
           "test_function": "test_tushare_current_valuations_use_one_session_batch"
+        },
+        {
+          "case": "akshare_historical_valuation_uses_only_confirmed_sessions",
+          "test_file": "tests/unit/data_center/test_phase3_provider_adapters.py",
+          "test_function": "test_akshare_unified_provider_adapter_fetches_valuation_series"
+        },
+        {
+          "case": "akshare_historical_valuation_requires_calendar_before_fetch",
+          "test_file": "tests/unit/data_center/test_phase3_provider_adapters.py",
+          "test_function": "test_akshare_valuation_checks_calendar_before_requesting_indicators"
+        },
+        {
+          "case": "complete_calendar_window_with_every_date_closed",
+          "test_file": "tests/unit/data_center/test_trading_calendar_evidence.py",
+          "test_function": "test_routed_calendar_preserves_a_fully_reported_closed_window"
+        },
+        {
+          "case": "valuation_calendar_failure_has_a_zero_row_audit",
+          "test_file": "tests/unit/data_center/test_t3a_sync_failure_matrix.py",
+          "test_function": "test_valuation_calendar_failure_preserves_code_in_zero_row_audit"
         },
         {
           "case": "akshare_valuation_requires_exact_observation_date_and_preserves_evidence",
