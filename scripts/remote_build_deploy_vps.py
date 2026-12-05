@@ -940,6 +940,21 @@ def _normalize_source_commit(value: str) -> str:
     return candidate
 
 
+def _deployment_sdk_environment(*, preserve_serving: bool) -> dict[str, str]:
+    """Select SDK settings for SSH export when provisioning an unbound deployment."""
+    if preserve_serving:
+        return {}
+    return {
+        key: os.environ.get(key, "").strip()
+        for key in (
+            "AGOMTRADEPRO_BASE_URL",
+            "AGOMTRADEPRO_API_TOKEN",
+            "AGOMTRADEPRO_USERNAME",
+            "AGOMTRADEPRO_PASSWORD",
+        )
+    }
+
+
 def _validate_prebuilt_deployment_inputs(
     *,
     deploy_after_build: bool,
@@ -2944,7 +2959,13 @@ else
   printf '\nSECRET_KEY=%s\n' "$SECRET_KEY" >> deploy/.env
 fi
 
-if [ -n "$PRESET_ENCRYPTION_KEY" ]; then
+if [ -n "${COMPATIBLE_ROLLBACK_BINDING:-}" ]; then
+  AGOM_KEY="$(get_env_kv AGOMTRADEPRO_ENCRYPTION_KEY "$PREVIOUS_ENV_FILE")"
+  if [ -z "$AGOM_KEY" ]; then
+    echo "[ERROR] The serving release field encryption key is required for a compatible upgrade" >&2
+    exit 42
+  fi
+elif [ -n "${PRESET_ENCRYPTION_KEY:-}" ]; then
   AGOM_KEY="$PRESET_ENCRYPTION_KEY"
 else
   AGOM_KEY="$(grep '^AGOMTRADEPRO_ENCRYPTION_KEY=' deploy/.env | cut -d '=' -f2- || true)"
@@ -3089,36 +3110,41 @@ else
 fi
 set_env_kv "SECURE_SSL_REDIRECT_EXEMPT_HOSTS" "$EFFECTIVE_SECURE_SSL_REDIRECT_EXEMPT_HOSTS"
 
-EFFECTIVE_AGOMTRADEPRO_BASE_URL="${AGOMTRADEPRO_BASE_URL:-}"
-if [ -z "$EFFECTIVE_AGOMTRADEPRO_BASE_URL" ] && [ -n "$OLD_AGOMTRADEPRO_BASE_URL" ]; then
-  EFFECTIVE_AGOMTRADEPRO_BASE_URL="$OLD_AGOMTRADEPRO_BASE_URL"
-fi
-if [ -z "$EFFECTIVE_AGOMTRADEPRO_BASE_URL" ]; then
-  EFFECTIVE_AGOMTRADEPRO_BASE_URL="http://web:8000"
-fi
-set_env_kv "AGOMTRADEPRO_BASE_URL" "$EFFECTIVE_AGOMTRADEPRO_BASE_URL"
-_persist_secrets_env "AGOMTRADEPRO_BASE_URL" "$EFFECTIVE_AGOMTRADEPRO_BASE_URL"
+if [ -n "${COMPATIBLE_ROLLBACK_BINDING:-}" ]; then
+  # deploy/.env already contains the serving SDK settings, including empty values.
+  unset AGOMTRADEPRO_BASE_URL AGOMTRADEPRO_API_TOKEN AGOMTRADEPRO_USERNAME AGOMTRADEPRO_PASSWORD
+else
+  EFFECTIVE_AGOMTRADEPRO_BASE_URL="${AGOMTRADEPRO_BASE_URL:-}"
+  if [ -z "$EFFECTIVE_AGOMTRADEPRO_BASE_URL" ] && [ -n "$OLD_AGOMTRADEPRO_BASE_URL" ]; then
+    EFFECTIVE_AGOMTRADEPRO_BASE_URL="$OLD_AGOMTRADEPRO_BASE_URL"
+  fi
+  if [ -z "$EFFECTIVE_AGOMTRADEPRO_BASE_URL" ]; then
+    EFFECTIVE_AGOMTRADEPRO_BASE_URL="http://web:8000"
+  fi
+  set_env_kv "AGOMTRADEPRO_BASE_URL" "$EFFECTIVE_AGOMTRADEPRO_BASE_URL"
+  _persist_secrets_env "AGOMTRADEPRO_BASE_URL" "$EFFECTIVE_AGOMTRADEPRO_BASE_URL"
 
-EFFECTIVE_AGOMTRADEPRO_API_TOKEN="${AGOMTRADEPRO_API_TOKEN:-}"
-if [ -z "${AGOMTRADEPRO_API_TOKEN+x}" ] && [ -n "$OLD_AGOMTRADEPRO_API_TOKEN" ]; then
-  EFFECTIVE_AGOMTRADEPRO_API_TOKEN="$OLD_AGOMTRADEPRO_API_TOKEN"
-fi
-set_env_kv "AGOMTRADEPRO_API_TOKEN" "$EFFECTIVE_AGOMTRADEPRO_API_TOKEN"
-_persist_secrets_env "AGOMTRADEPRO_API_TOKEN" "$EFFECTIVE_AGOMTRADEPRO_API_TOKEN"
+  EFFECTIVE_AGOMTRADEPRO_API_TOKEN="${AGOMTRADEPRO_API_TOKEN:-}"
+  if [ -z "${AGOMTRADEPRO_API_TOKEN+x}" ] && [ -n "$OLD_AGOMTRADEPRO_API_TOKEN" ]; then
+    EFFECTIVE_AGOMTRADEPRO_API_TOKEN="$OLD_AGOMTRADEPRO_API_TOKEN"
+  fi
+  set_env_kv "AGOMTRADEPRO_API_TOKEN" "$EFFECTIVE_AGOMTRADEPRO_API_TOKEN"
+  _persist_secrets_env "AGOMTRADEPRO_API_TOKEN" "$EFFECTIVE_AGOMTRADEPRO_API_TOKEN"
 
-EFFECTIVE_AGOMTRADEPRO_USERNAME="${AGOMTRADEPRO_USERNAME:-}"
-if [ -z "${AGOMTRADEPRO_USERNAME+x}" ] && [ -n "$OLD_AGOMTRADEPRO_USERNAME" ]; then
-  EFFECTIVE_AGOMTRADEPRO_USERNAME="$OLD_AGOMTRADEPRO_USERNAME"
-fi
-set_env_kv "AGOMTRADEPRO_USERNAME" "$EFFECTIVE_AGOMTRADEPRO_USERNAME"
-_persist_secrets_env "AGOMTRADEPRO_USERNAME" "$EFFECTIVE_AGOMTRADEPRO_USERNAME"
+  EFFECTIVE_AGOMTRADEPRO_USERNAME="${AGOMTRADEPRO_USERNAME:-}"
+  if [ -z "${AGOMTRADEPRO_USERNAME+x}" ] && [ -n "$OLD_AGOMTRADEPRO_USERNAME" ]; then
+    EFFECTIVE_AGOMTRADEPRO_USERNAME="$OLD_AGOMTRADEPRO_USERNAME"
+  fi
+  set_env_kv "AGOMTRADEPRO_USERNAME" "$EFFECTIVE_AGOMTRADEPRO_USERNAME"
+  _persist_secrets_env "AGOMTRADEPRO_USERNAME" "$EFFECTIVE_AGOMTRADEPRO_USERNAME"
 
-EFFECTIVE_AGOMTRADEPRO_PASSWORD="${AGOMTRADEPRO_PASSWORD:-}"
-if [ -z "${AGOMTRADEPRO_PASSWORD+x}" ] && [ -n "$OLD_AGOMTRADEPRO_PASSWORD" ]; then
-  EFFECTIVE_AGOMTRADEPRO_PASSWORD="$OLD_AGOMTRADEPRO_PASSWORD"
+  EFFECTIVE_AGOMTRADEPRO_PASSWORD="${AGOMTRADEPRO_PASSWORD:-}"
+  if [ -z "${AGOMTRADEPRO_PASSWORD+x}" ] && [ -n "$OLD_AGOMTRADEPRO_PASSWORD" ]; then
+    EFFECTIVE_AGOMTRADEPRO_PASSWORD="$OLD_AGOMTRADEPRO_PASSWORD"
+  fi
+  set_env_kv "AGOMTRADEPRO_PASSWORD" "$EFFECTIVE_AGOMTRADEPRO_PASSWORD"
+  _persist_secrets_env "AGOMTRADEPRO_PASSWORD" "$EFFECTIVE_AGOMTRADEPRO_PASSWORD"
 fi
-set_env_kv "AGOMTRADEPRO_PASSWORD" "$EFFECTIVE_AGOMTRADEPRO_PASSWORD"
-_persist_secrets_env "AGOMTRADEPRO_PASSWORD" "$EFFECTIVE_AGOMTRADEPRO_PASSWORD"
 
 EFFECTIVE_TUSHARE_TOKEN="${TUSHARE_TOKEN:-}"
 if [ -z "$EFFECTIVE_TUSHARE_TOKEN" ] && [ -n "$OLD_TUSHARE_TOKEN" ]; then
@@ -3871,10 +3897,6 @@ def main() -> int:
 
     deploy_after_build = args.deploy_after_build
     cleanup_build_only_after_download = False
-    sdk_base_url = os.environ.get("AGOMTRADEPRO_BASE_URL", "").strip()
-    sdk_api_token = os.environ.get("AGOMTRADEPRO_API_TOKEN", "").strip()
-    sdk_username = os.environ.get("AGOMTRADEPRO_USERNAME", "").strip()
-    sdk_password = os.environ.get("AGOMTRADEPRO_PASSWORD", "").strip()
     if args.host is None:
         include_sqlite = _prompt_bool("Include local SQLite database?", False)
         deploy_after_build = _prompt_bool("Deploy to VPS after remote build?", False)
@@ -4219,10 +4241,9 @@ def main() -> int:
                     args.decision_repair_skip_alpha
                 ),
                 "PRESET_ENCRYPTION_KEY": encryption_key,
-                "AGOMTRADEPRO_BASE_URL": sdk_base_url,
-                "AGOMTRADEPRO_API_TOKEN": sdk_api_token,
-                "AGOMTRADEPRO_USERNAME": sdk_username,
-                "AGOMTRADEPRO_PASSWORD": sdk_password,
+                **_deployment_sdk_environment(
+                    preserve_serving=bool(observed_rollback or rollback_binding)
+                ),
                 "RELEASE_REHEARSAL_SHA256": args.release_rehearsal_sha256,
                 "REHEARSAL_IMAGE_ID": args.prebuilt_image_id,
                 "OBSERVED_ROLLBACK_BASELINE_JSON": (
@@ -4236,17 +4257,8 @@ def main() -> int:
                 ),
                 **docker_engine_environment,
             }
-            if observed_rollback:
-                # This path preserves the existing private runtime env verbatim.
-                # It has no credential bootstrap transaction and must not carry
-                # SDK owner passwords or API/encryption secrets in SSH exports.
-                for unused_secret in (
-                    "AGOMTRADEPRO_API_TOKEN",
-                    "AGOMTRADEPRO_USERNAME",
-                    "AGOMTRADEPRO_PASSWORD",
-                    "PRESET_ENCRYPTION_KEY",
-                ):
-                    deploy_env.pop(unused_secret, None)
+            if observed_rollback or rollback_binding:
+                deploy_env.pop("PRESET_ENCRYPTION_KEY", None)
             deploy_exports = " ".join(
                 f"{key}={shlex.quote(value)}" for key, value in deploy_env.items()
             )
