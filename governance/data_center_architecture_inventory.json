@@ -39,7 +39,7 @@
   "counts": {
     "approved_non_data_http_imports": 5,
     "cross_app_orm_imports": 47,
-    "current_surface_references": 7828,
+    "current_surface_references": 7831,
     "data_write_task_decorators": 66,
     "direct_data_center_imports_outside_data_center": 0,
     "external_http_imports_for_review": 0,
@@ -11679,6 +11679,14 @@
       "text": "self._publications.list_members(current.publication_id),"
     },
     {
+      "path": "apps/data_center/application/valuation_session_capture.py",
+      "text": "\"Current valuation rows do not match the requested captured session.\","
+    },
+    {
+      "path": "apps/data_center/application/valuation_session_capture.py",
+      "text": "\"\"\"Bind current valuation facts and their audit to a retained provider session.\"\"\""
+    },
+    {
       "path": "apps/data_center/asset_active_maintenance_composition.py",
       "text": "\"\"\"Bind current credential and model-permission reads inside Data Center infrastructure.\"\"\""
     },
@@ -14805,6 +14813,10 @@
     {
       "path": "apps/data_center/infrastructure/tushare_replay_parser.py",
       "text": "volume=_tushare_daily_volume_shares(latest.get(\"vol\")),"
+    },
+    {
+      "path": "apps/data_center/infrastructure/tushare_session_valuation_capture.py",
+      "text": "\"\"\"The full-market daily_basic endpoint used by current valuation sync.\"\"\""
     },
     {
       "path": "apps/data_center/infrastructure/valuation_fact_repository.py",

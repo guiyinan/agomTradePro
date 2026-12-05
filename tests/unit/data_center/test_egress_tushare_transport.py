@@ -2,6 +2,7 @@
 
 import os
 from datetime import UTC, date, datetime
+from hashlib import sha256
 from types import SimpleNamespace
 from typing import Any
 from unittest import TestCase
@@ -25,6 +26,11 @@ from apps.data_center.domain.financial_response_evidence import (
     FinancialResponseEvidence,
     FinancialResponseScope,
     FinancialResponseScopeBasis,
+)
+from apps.data_center.domain.provider_response import (
+    ProviderResponseCapture,
+    ProviderResponseTransport,
+    parse_provider_response_json,
 )
 from apps.data_center.infrastructure import tushare_client
 from core.exceptions import TushareError
@@ -609,6 +615,44 @@ def _count_envelope_client(
     return tushare_client.create_tushare_pro_client(
         provider_id=3, deployment_region="overseas", dataset_key="tushare.stock_basic"
     )
+
+
+def test_exact_daily_basic_cache_separates_uncaptured_frames_and_provider_accounts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Count each physical fetch and reuse only matching captured responses."""
+    body = (
+        b'{"code":0,"data":{"fields":["ts_code","trade_date"],"items":[["000001.SZ","20261013"]]}}'
+    )
+    data = {"fields": ["ts_code", "trade_date"], "items": [["000001.SZ", "20261013"]]}
+    _count_envelope_client(monkeypatch, "unified_relay", data)
+    ordinary = Mock(return_value={"code": 0, "data": data})
+    capture = ProviderResponseCapture(
+        body,
+        parse_provider_response_json(body),
+        sha256(body).hexdigest(),
+        len(body),
+        datetime(2026, 10, 13, 8, tzinfo=UTC),
+        200,
+        "application/json",
+        ProviderResponseTransport.EGRESS,
+    )
+    exact = Mock(return_value=capture)
+    monkeypatch.setattr(egress_service, "execute_provider_request", ordinary)
+    monkeypatch.setattr(egress_service, "execute_provider_response_request", exact)
+    stats = tushare_client.TushareFullMarketCacheStats()
+    with tushare_client.cache_tushare_full_market_trade_date_queries(stats):
+        for account, retain in ((3, False), (3, True), (3, True), (4, True)):
+            client = tushare_client.create_tushare_pro_client(
+                provider_id=account,
+                dataset_key="equity.valuation.fact",
+                capture_provider_responses=retain,
+            )
+            frame = client.daily_basic(trade_date="20261013")
+            if retain:
+                assert frame.response_evidence.response_capture is capture
+    assert ordinary.call_count == 1 and exact.call_count == 2
+    assert stats.provider_queries == {"daily_basic": 3} and stats.cache_hits == {"daily_basic": 1}
 
 
 @pytest.mark.parametrize("mode", ["sdk_path", "rest_path", "unified_relay"])

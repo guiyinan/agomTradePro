@@ -265,9 +265,9 @@ def map_tushare_daily_basic_row(
     return ValuationFact(
         asset_code=canonical_asset_code,
         val_date=val_date,
-        pe_ttm=safe_float(_first_present(row, "pe_ttm", "pe")),
+        pe_ttm=safe_float(row.get("pe_ttm")),
         pb=safe_float(_first_present(row, "pb")),
-        ps_ttm=safe_float(_first_present(row, "ps_ttm", "ps")),
+        ps_ttm=safe_float(row.get("ps_ttm")),
         market_cap=tushare_market_cap_cny(_first_present(row, "total_mv")),
         float_market_cap=tushare_market_cap_cny(_first_present(row, "circ_mv")),
         dv_ratio=safe_float(_first_present(row, "dv_ttm", "dv_ratio")),

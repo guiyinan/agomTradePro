@@ -2,10 +2,20 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 from datetime import UTC, date, datetime
 from types import SimpleNamespace
 
+import pytest
+
 from apps.data_center.domain.entities import ProviderConfig
+from apps.data_center.domain.provider_response import (
+    ProviderResponseCapture,
+    ProviderResponseTransport,
+    parse_provider_response_json,
+)
+from apps.data_center.infrastructure import tushare_session_valuation_capture as valuation_source
 from apps.data_center.infrastructure._provider_adapter_tushare import TushareUnifiedProviderAdapter
 from apps.data_center.infrastructure.gateways.tushare_gateway import TushareGateway
 from apps.data_center.infrastructure.tushare_client import (
@@ -17,6 +27,7 @@ from apps.data_center.infrastructure.tushare_replay_parser import (
     matches_tushare_market_cap_unit,
     parse_tushare_daily_quote_rows,
 )
+from core.exceptions import TushareError
 
 
 def _config() -> ProviderConfig:
@@ -223,3 +234,100 @@ def test_replay_target_missing_source_date_and_followup_body_are_distinguishable
     assert first.pb == 0.5 and later.pb == 0.6
     assert first.market_cap == 22_569_100.0 and later.market_cap == 23_000_000.0
     assert first.source_record_id != later.source_record_id
+
+
+def _captured_valuation_provider(
+    monkeypatch: pytest.MonkeyPatch, body: bytes
+) -> tuple[TushareUnifiedProviderAdapter, list[dict[str, str]]]:
+    completed = datetime(2026, 9, 23, 8, 10, tzinfo=UTC)
+    capture = ProviderResponseCapture(
+        body,
+        parse_provider_response_json(body),
+        hashlib.sha256(body).hexdigest(),
+        len(body),
+        completed,
+        200,
+        "application/json",
+        ProviderResponseTransport.DIRECT,
+    )
+    evidence = TushareResponseEvidence(capture.body_sha256, completed, response_capture=capture)
+    requests: list[dict[str, str]] = []
+
+    def daily_basic(**params: str) -> SimpleNamespace:
+        requests.append(params)
+        return SimpleNamespace(response_evidence=evidence)
+
+    def client(**kwargs: object) -> SimpleNamespace:
+        assert kwargs["dataset_key"] == "equity.valuation.fact"
+        assert kwargs["capture_provider_responses"] is True
+        return SimpleNamespace(daily_basic=daily_basic)
+
+    monkeypatch.setattr(valuation_source, "create_tushare_pro_client", client)
+    return TushareUnifiedProviderAdapter(_config()), requests
+
+
+def test_full_session_valuation_reads_original_numbers_and_preserves_gaps(monkeypatch) -> None:
+    target = date(2026, 9, 23)
+    body = b'{"code":0,"data":{"fields":["ts_code","trade_date","pe_ttm","pb","total_mv","circ_mv"],"items":[["000001.XSHE","20260923",null,1.25,2256.91,2000],["600000.SH","20260923",11,1,100,80]]}}'
+    adapter, calls = _captured_valuation_provider(monkeypatch, body)
+    data = adapter.fetch_current_valuations_with_capture(["000001.SZ", "000002.SZ"], target)
+    data.validate_request(_config(), target, ["000001.SZ", "000002.SZ"])
+    assert calls == [{"trade_date": "20260923"}]
+    assert data.capture.body == body
+    (fact,) = data.facts
+    assert fact.asset_code == "000001.SZ" and fact.pe_ttm is None
+    assert (fact.pb, fact.market_cap, fact.float_market_cap) == (1.25, 22569100, 20000000)
+    assert fact.available_at == fact.fetched_at == data.capture.response_completed_at
+    assert fact.raw_payload_hash == hashlib.sha256(body).hexdigest()
+
+
+@pytest.mark.parametrize(
+    ("data", "error_code"),
+    [
+        (
+            {"fields": ["ts_code", "trade_date"], "items": [["000001.SZ", "20260922"]]},
+            "VALUATION_SESSION_CAPTURE_MISMATCH",
+        ),
+        (
+            {
+                "fields": ["ts_code", "trade_date"],
+                "items": [["000001.SZ", "20260923"], ["000001.XSHE", "20260923"]],
+            },
+            "VALUATION_SESSION_CAPTURE_MISMATCH",
+        ),
+        ({"fields": [], "items": [[]]}, "TUSHARE_INVALID_PAYLOAD"),
+        (
+            {"fields": ["ts_code", "trade_date"], "items": [], "has_more": True},
+            "MODEL_MARKET_INCOMPLETE_RESULT",
+        ),
+    ],
+)
+def test_full_session_valuation_rejects_invalid_rows_without_a_second_request(
+    monkeypatch: pytest.MonkeyPatch, data: dict[str, object], error_code: str
+) -> None:
+    body = json.dumps({"code": 0, "data": data}).encode()
+    adapter, calls = _captured_valuation_provider(monkeypatch, body)
+    with pytest.raises(TushareError) as error:
+        adapter.fetch_current_valuations_with_capture(["000001.SZ"], date(2026, 9, 23))
+    assert error.value.code == error_code
+    assert calls == [{"trade_date": "20260923"}]
+
+
+def test_full_session_valuation_reports_only_the_upstream_business_code(monkeypatch) -> None:
+    body = b'{"code":-2199,"msg":"private service detail","data":null}'
+    adapter, calls = _captured_valuation_provider(monkeypatch, body)
+    with pytest.raises(TushareError) as error:
+        adapter.fetch_current_valuations_with_capture(["000001.SZ"], date(2026, 9, 23))
+    assert error.value.code == "TUSHARE_PROVIDER_REJECTED"
+    assert error.value.details == {"api_name": "daily_basic", "provider_code": -2199}
+    assert "private service detail" not in str(error.value)
+    assert len(calls) == 1
+
+
+def test_full_session_valuation_preserves_missing_trailing_ratios(monkeypatch) -> None:
+    body = b'{"code":0,"data":{"fields":["ts_code","trade_date","pe","ps","pb"],"items":[["000001.SZ","20260923",12.5,3.8,1.2]]}}'
+    provider, calls = _captured_valuation_provider(monkeypatch, body)
+    session = provider.fetch_current_valuations_with_capture(["000001.SZ"], date(2026, 9, 23))
+    (fact,) = session.facts
+    assert fact.pb == 1.2 and fact.pe_ttm is None and fact.ps_ttm is None
+    assert len(calls) == 1

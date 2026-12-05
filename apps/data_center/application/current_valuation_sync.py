@@ -37,6 +37,11 @@ from .sync_transaction import (
     DataProviderHealthAuditWriter,
 )
 from .sync_use_cases import RECOVERABLE_DATA_CENTER_EXCEPTIONS, _BaseSyncUseCase, _build_sync_audit
+from .valuation_session_capture import (
+    CapturedValuationProvider,
+    CapturedValuationSession,
+    ValuationPayloadRepository,
+)
 
 
 class SyncCurrentValuationBatchUseCase(_BaseSyncUseCase):
@@ -57,6 +62,7 @@ class SyncCurrentValuationBatchUseCase(_BaseSyncUseCase):
         sync_unit_of_work: DataCenterSyncUnitOfWork,
         data_fetch_audit_writer: DataFetchAuditWriter,
         clock: DataCenterSyncClock,
+        payload_repository: ValuationPayloadRepository | None = None,
         data_provider_health_audit_writer: DataProviderHealthAuditWriter | None = None,
     ) -> None:
         super().__init__(
@@ -66,6 +72,7 @@ class SyncCurrentValuationBatchUseCase(_BaseSyncUseCase):
             data_provider_health_audit_writer=data_provider_health_audit_writer,
         )
         self._facts = fact_repo
+        self._payloads = payload_repository
         self._publication_publisher = publication_publisher
         self._identity_use_case = IssueSyncExecutionIdentityUseCase(sync_identity_issuer)
         self._sync_unit_of_work = sync_unit_of_work
@@ -89,8 +96,17 @@ class SyncCurrentValuationBatchUseCase(_BaseSyncUseCase):
             "asset_count": len(asset_codes),
             "as_of_date": as_of_date.isoformat(),
         }
+        captured: CapturedValuationSession | None = None
         try:
-            if isinstance(provider, CurrentValuationBatchProviderProtocol):
+            if (
+                asset_codes
+                and self._payloads is not None
+                and isinstance(provider, CapturedValuationProvider)
+            ):
+                captured = provider.fetch_current_valuations_with_capture(asset_codes, as_of_date)
+                captured.validate_request(config, as_of_date, asset_codes)
+                facts = list(captured.facts)
+            elif isinstance(provider, CurrentValuationBatchProviderProtocol):
                 facts = provider.fetch_current_valuations(asset_codes, as_of_date)
             else:
                 facts = []
@@ -117,6 +133,7 @@ class SyncCurrentValuationBatchUseCase(_BaseSyncUseCase):
             provider_name=provider_name,
             request_params=request_params,
             facts=facts,
+            captured=captured,
             fact_source_type=fact_source_type,
             requested_asset_codes=asset_codes,
             started_at=started_at,
@@ -139,6 +156,7 @@ class SyncCurrentValuationBatchUseCase(_BaseSyncUseCase):
         provider_name: str,
         request_params: Mapping[str, object],
         facts: list[ValuationFact],
+        captured: CapturedValuationSession | None,
         fact_source_type: str | None,
         requested_asset_codes: list[str],
         started_at: datetime,
@@ -147,8 +165,21 @@ class SyncCurrentValuationBatchUseCase(_BaseSyncUseCase):
 
         with self._sync_unit_of_work.atomic():
             identity = self._issue_identity(provider_name=provider_name)
+            payload = (
+                captured.retain(self._payloads)
+                if captured is not None and self._payloads is not None
+                else None
+            )
             correlated_facts = [
-                dataclasses.replace(fact, ingested_run_id=identity.ingested_run_id)
+                dataclasses.replace(
+                    fact,
+                    ingested_run_id=identity.ingested_run_id,
+                    extra=(
+                        {**fact.extra, "valuation_session_payload_id": payload.payload_id}
+                        if payload
+                        else fact.extra
+                    ),
+                )
                 for fact in facts
             ]
             stored_count = self._facts.bulk_upsert(correlated_facts) if correlated_facts else 0
@@ -194,24 +225,30 @@ class SyncCurrentValuationBatchUseCase(_BaseSyncUseCase):
                 run_id=identity.run_id,
                 ingested_run_id=identity.ingested_run_id,
             )
-            persisted_audit = self._raw_audit_repo.log(
-                _build_sync_audit(
-                    provider_name,
-                    self.capability,
-                    request_params,
-                    audit_status,
-                    stored_count,
-                    latency_ms,
-                    provider_error_message,
-                    fetched_at=recorded_at,
-                    run_id=identity.run_id,
-                    ingested_run_id=identity.ingested_run_id,
-                    extra={
-                        "source_type": fact_source_type or config.source_type,
-                        "provider_source_type": config.source_type,
-                    },
-                )
+            audit = _build_sync_audit(
+                provider_name,
+                self.capability,
+                request_params,
+                audit_status,
+                stored_count,
+                latency_ms,
+                provider_error_message,
+                fetched_at=recorded_at,
+                run_id=identity.run_id,
+                ingested_run_id=identity.ingested_run_id,
+                extra={
+                    "source_type": fact_source_type or config.source_type,
+                    "provider_source_type": config.source_type,
+                    **({"valuation_session_payload": payload.to_payload()} if payload else {}),
+                },
             )
+            if payload is not None:
+                audit = dataclasses.replace(
+                    audit,
+                    response_payload_hash=payload.body_sha256,
+                    payload_size_bytes=payload.body_size_bytes,
+                )
+            persisted_audit = self._raw_audit_repo.log(audit)
             reference = persisted_audit.exact_reference()
             _require_reference_identity(reference.run_id, identity.run_id, "run_id")
             _require_reference_identity(

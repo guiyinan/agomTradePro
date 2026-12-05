@@ -5823,6 +5823,11 @@
         "application/valuation_publication.py": [
           "PublishValuationBatchUseCase",
           "ValuationPublicationCandidateRepositoryProtocol"
+        ],
+        "application/valuation_session_capture.py": [
+          "CapturedValuationProvider",
+          "CapturedValuationSession",
+          "ValuationPayloadRepository"
         ]
       },
       "http_routes": {
@@ -5913,9 +5918,9 @@
         ]
       },
       "layers": {
-        "application": 205,
+        "application": 206,
         "domain": 72,
-        "infrastructure": 306,
+        "infrastructure": 307,
         "interface": 36,
         "management": 51,
         "root": 55

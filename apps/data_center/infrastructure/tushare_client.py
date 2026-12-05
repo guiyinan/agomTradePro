@@ -346,7 +346,7 @@ def _validated_provider_table(
         raise TushareError("Tushare table row shape is invalid", code="TUSHARE_INVALID_PAYLOAD")
     if (
         _is_full_market_trade_date_query(api_name, params)
-        and columns
+        and (columns or items)
         and not {"ts_code", "trade_date"}.issubset(columns)
     ):
         raise TushareError(
@@ -627,9 +627,13 @@ class _UnifiedRelayClient:
         """Return a stable identity for the live route used by one endpoint."""
 
         target_url = self._operation_cache_target_url(api_name)
-        token_digest = sha256(self._token.encode("utf-8")).hexdigest()
+        source_identity = sha256(self._token.encode("utf-8")).hexdigest()
+        if api_name == "daily_basic" and self._capture_provider_responses:
+            source_identity = (
+                f"{source_identity}:daily_basic_body:{self._provider_id}:{self._dataset_key}"
+            )
         if self._provider_id is None:
-            return f"direct:{target_url}:{token_digest}"
+            return f"direct:{target_url}:{source_identity}"
         from apps.data_center.application.egress_service import preview_route
 
         context = EgressRequestContext(
@@ -640,7 +644,7 @@ class _UnifiedRelayClient:
         )
         route = preview_route(context)
         route_key = f"rule:{route.rule_id}" if route.rule_id is not None else "direct"
-        return f"{route_key}:{target_url}:{token_digest}"
+        return f"{route_key}:{target_url}:{source_identity}"
 
     def _operation_cache_target_url(self, api_name: str) -> str:
         """Return the physical endpoint addressed by one logical API call."""
@@ -973,9 +977,9 @@ def _check_query_response_code(payload: dict[str, object], api_name: str, messag
     if code == 0:
         return
     details = None
-    if api_name == "suspend_d":
+    if api_name in {"suspend_d", "daily_basic"}:
         details = {"api_name": api_name, "provider_code": code}
-        logging.getLogger(__name__).warning("Tushare rejected suspend_d provider_code=%d", code)
+        logging.getLogger(__name__).warning("Tushare rejected %s provider_code=%d", api_name, code)
     raise TushareError(message, code="TUSHARE_PROVIDER_REJECTED", details=details)
 
 

@@ -1135,23 +1135,17 @@ def make_system_audited_sync_current_valuation_batch_use_case(
     registry = provider_registry or build_provider_registry_for_repo(provider_repo)
     fact_repo = ValuationFactRepository()
     raw_audit_repo = RawAuditRepository()
+    payload_repo = RawLandingRepository()
     identity_repo = SyncExecutionIdentityRepository()
-    (
-        fetch_audit_writer,
-        _publication_audit_writer,
-        _validation_audit_writer,
-        _failover_audit_writer,
-        _decision_read_audit_writer,
-        provider_health_audit_writer,
-        _freshness_audit_writer,
-        _quality_audit_writer,
-    ) = get_data_reliability_audit_writers(environment=environment, using="default")
+    audit_writers = get_data_reliability_audit_writers(environment=environment, using="default")
+    fetch_audit_writer, provider_health_audit_writer = audit_writers[0], audit_writers[5]
     identity_issuer = DjangoSyncExecutionIdentityIssuer(identity_repo, using="default")
     sync_uow = DjangoDataCenterSyncUnitOfWork(
         (
             cast(DataCenterSyncUnitOfWorkParticipant, provider_repo),
             fact_repo,
             raw_audit_repo,
+            payload_repo,
             identity_repo,
         ),
         fetch_audit_writer,
@@ -1164,6 +1158,7 @@ def make_system_audited_sync_current_valuation_batch_use_case(
         fact_repo=fact_repo,
         raw_audit_repo=raw_audit_repo,
         publication_publisher=None,
+        payload_repository=payload_repo,
         sync_identity_issuer=identity_issuer,
         sync_unit_of_work=sync_uow,
         data_fetch_audit_writer=fetch_audit_writer,

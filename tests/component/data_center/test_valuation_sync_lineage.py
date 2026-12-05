@@ -32,6 +32,7 @@ from apps.data_center.infrastructure.models import (
     ValuationFactModel,
 )
 from apps.data_center.infrastructure.provider_state_repositories import RawAuditRepository
+from apps.data_center.infrastructure.raw_landing_repositories import RawLandingRepository
 from apps.data_center.infrastructure.valuation_fact_repository import ValuationFactRepository
 from core.exceptions import DataFetchError
 
@@ -178,12 +179,14 @@ def _use_case(
     provider: _Provider | None = None,
 ) -> SyncCurrentValuationBatchUseCase:
     identity_issuer = DjangoSyncExecutionIdentityIssuer(identity_repository, using="default")
+    payloads = RawLandingRepository()
     unit_of_work = DjangoDataCenterSyncUnitOfWork(
         (
             provider_repository,
             fact_repository,  # type: ignore[arg-type]
             raw_audit_repository,  # type: ignore[arg-type]
             identity_repository,
+            payloads,
         ),
         fetch_audit_writer,
         using="default",
@@ -197,6 +200,7 @@ def _use_case(
         sync_unit_of_work=unit_of_work,
         data_fetch_audit_writer=fetch_audit_writer,
         clock=_Clock(),
+        payload_repository=payloads,
     )
 
 
@@ -378,3 +382,124 @@ def test_valuation_provider_failure_audit_hash_binds_configured_source_type() ->
     assert audit.extra["source_type"] == "tushare"
     assert audit.content_hash == raw_audit_content_hash(audit_entity)
     assert audit.content_hash != raw_audit_content_hash(dataclasses.replace(audit_entity, extra={}))
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("failure", [None, "audit", "redaction"])
+def test_current_valuation_capture_commits_the_original_with_every_consuming_audit(
+    monkeypatch: pytest.MonkeyPatch, failure: str | None
+) -> None:
+    """Reopen the exact body, including partial rows, and roll it back on failure."""
+    import hashlib
+    import json
+    from types import SimpleNamespace
+
+    from apps.data_center.application.provider_response_payload import (
+        ProviderResponsePayloadReference,
+    )
+    from apps.data_center.domain.provider_response import (
+        ProviderResponseCapture,
+        ProviderResponseTransport,
+        parse_provider_response_json,
+    )
+    from apps.data_center.infrastructure import tushare_session_valuation_capture as source
+    from apps.data_center.infrastructure._provider_adapter_tushare import (
+        TushareUnifiedProviderAdapter,
+    )
+    from apps.data_center.infrastructure.models import RawPayloadModel
+    from apps.data_center.infrastructure.tushare_response_capture_support import (
+        TushareResponseEvidence,
+    )
+
+    fields = ["ts_code", "trade_date", "pb", "total_mv", "circ_mv", "pe_ttm"]
+    document = {
+        "code": 0,
+        "data": {"fields": fields, "items": [[_ASSET, "20260929", 1.25, 2.3, 1.1, None]]},
+    }
+    if failure == "redaction":
+        document["token"] = "test-supplier-private-key"
+    original = json.dumps(document, indent=1).encode()
+    body_hash = hashlib.sha256(original).hexdigest()
+    capture = ProviderResponseCapture(
+        original,
+        parse_provider_response_json(original),
+        body_hash,
+        len(original),
+        _NOW,
+        200,
+        "application/json",
+        ProviderResponseTransport.DIRECT,
+    )
+    frame = SimpleNamespace(
+        response_evidence=TushareResponseEvidence(body_hash, _NOW, response_capture=capture)
+    )
+    monkeypatch.setattr(
+        source,
+        "create_tushare_pro_client",
+        lambda **kw: SimpleNamespace(daily_basic=lambda **query: frame),
+    )
+    config = _ProviderConfigRepository()
+    provider = TushareUnifiedProviderAdapter(_provider_config())
+    raw_audits = RawAuditRepository()
+    use_case = _use_case(
+        provider_repository=config,
+        provider=provider,
+        fact_repository=ValuationFactRepository(),
+        raw_audit_repository=(
+            _FailAfterRawAuditWrite(raw_audits) if failure == "audit" else raw_audits
+        ),
+        identity_repository=SyncExecutionIdentityRepository(),
+        fetch_audit_writer=_FetchAuditWriter(),
+    )
+
+    def counts() -> tuple[int, int, int, int]:
+        return (
+            RawPayloadModel.objects.count(),
+            RawAuditModel.objects.count(),
+            ValuationFactModel.objects.count(),
+            SyncExecutionIdentityModel.objects.count(),
+        )
+
+    before = counts()
+
+    def execute():
+        return use_case.execute(provider_id=1, asset_codes=[_ASSET, "000002.SZ"], as_of_date=_AS_OF)
+
+    if failure:
+        if failure == "audit":
+            with pytest.raises(RuntimeError, match="raw audit write failed"):
+                execute()
+        else:
+            with pytest.raises(DataFetchError) as error:
+                execute()
+            assert error.value.code == "VALUATION_SESSION_ORIGINAL_UNVERIFIED"
+        assert counts() == before
+        return
+    first = execute()
+    second = execute()
+    assert first.status == second.status == "partial"
+    assert first.succeeded_asset_codes == second.succeeded_asset_codes == [_ASSET]
+    assert first.run_id != second.run_id
+    assert RawPayloadModel.objects.count() == before[0] + 1
+    source_row = RawPayloadModel.objects.get(dataset_key="equity.valuation.fact")
+    assert source_row.payload["retained_response_json"].encode() == original
+    assert source_row.request_params == {"trade_date": "20260929"}
+    for result in (first, second):
+        audit = RawAuditModel.objects.get(pk=result.raw_audit_reference.raw_audit_id)
+        reference = ProviderResponsePayloadReference.from_payload(
+            audit.extra["valuation_session_payload"]
+        )
+        persisted = RawLandingRepository().get_by_id(reference.payload_id)
+        assert persisted is not None and reference.verifies(persisted)
+        assert (
+            reference.original_body_retained and str(source_row.payload_id) == reference.payload_id
+        )
+        assert reference.body_sha256 == audit.response_payload_hash == body_hash
+        assert audit.payload_size_bytes == len(original) and str(audit.run_id) == result.run_id
+    fact = ValuationFactRepository().get_latest(_ASSET)
+    assert fact is not None and fact.extra["valuation_session_payload_id"] == str(
+        source_row.payload_id
+    )
+    assert fact.raw_payload_hash == body_hash and fact.available_at == _NOW
+    assert fact.market_cap == 23000 and fact.float_market_cap == 11000 and fact.pe_ttm is None
+    assert not ValuationFactModel.objects.filter(asset_code="000002.SZ").exists()

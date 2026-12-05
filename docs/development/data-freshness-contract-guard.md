@@ -28,6 +28,14 @@ INSERT/TRUNCATE 属可信运维边界。这些端口尚未接入八处生产事�
 只在推导 target 时排除日历；其 non-target 必须保持精确不变。
 这些保护不签发日历 Publication、来源时间或执行资格。
 
+## Tushare 当日估值原始响应
+
+正式估值批次用同一次 `daily_basic` 响应的原始字节解析目标日、证券和数值。市值按该来源的万元口径换算为元。源字段为空或证券缺失时保留缺口。本地完整接收时刻记录于 `available_at`，交易日收盘时刻记录于 `observed_at`。
+
+同一事务保存原始响应、估值事实和采集审计。事实记录 `valuation_session_payload_id`，每次使用这份响应的审计记录载荷引用、原文字节摘要和大小，支持多个切片独立读回同一次物理采集。既有历史事实按当时保存的凭据复核。
+
+滚动十二个月市盈率和市销率分别取 `pe_ttm` 和 `ps_ttm`。供应商缺少对应列或返回空值时，该指标保留为空。[Tushare 每日指标字段定义](https://tushare.pro/document/2?doc_id=32)
+
 ## 2026-11-16 已发布财务数值 schema 边界
 
 财务事实的时点筛选由 `financial_fact_reads.py` 执行，读取数值前的资格检查由 `financial_fact_verification.py` 执行，发布引用由 `financial_fact_publication_evidence.py` 校验。三处通过原有的 `FinancialFactRepository` 入口调用，清单按实际实现位置检查时点条件和数值资格。

@@ -8,6 +8,7 @@ from apps.data_center.application.price_limit_response_capture import CapturedPr
 from apps.data_center.application.price_response_capture import CapturedPriceBarResponse
 from apps.data_center.application.quote_response_capture import CapturedQuoteSnapshotResponse
 from apps.data_center.application.quote_session_capture import CapturedQuoteSessionResponse
+from apps.data_center.application.valuation_session_capture import CapturedValuationSession
 from apps.data_center.infrastructure._provider_adapter_base import BaseUnifiedProviderAdapter
 
 from .provider_runtime_context import _deployment_region
@@ -80,6 +81,22 @@ class _TushareCaptureProviderAdapter(BaseUnifiedProviderAdapter):
             self._config,
             asset_codes=asset_codes,
             target_trade_date=target_trade_date,
+            deployment_region=self._capture_deployment_region(),
+            request_mode=self._configured_request_mode(),
+        )
+
+    def fetch_current_valuations_with_capture(
+        self, asset_codes: list[str], as_of_date: date
+    ) -> CapturedValuationSession:
+        """Read the exact daily_basic session for the configured provider."""
+        from apps.data_center.infrastructure.tushare_session_valuation_capture import (
+            fetch_tushare_valuation_session_with_capture,
+        )
+
+        return fetch_tushare_valuation_session_with_capture(
+            self._config,
+            asset_codes=asset_codes,
+            target_trade_date=as_of_date,
             deployment_region=self._capture_deployment_region(),
             request_mode=self._configured_request_mode(),
         )

@@ -7119,7 +7119,9 @@
         "apps/data_center/application/current_valuation_sync.py": [
           "returned_asset_codes=tuple(fact.asset_code for fact in correlated_facts)",
           "if require_exact_asset_codes:",
-          "returned_asset_codes=[fact.asset_code for fact in facts]"
+          "returned_asset_codes=[fact.asset_code for fact in facts]",
+          "captured.validate_request(config, as_of_date, asset_codes)",
+          "\"valuation_session_payload_id\": payload.payload_id"
         ],
         "apps/data_center/composition.py": [
           "def preflight_current_authority(as_of: datetime) -> None:",
@@ -8147,6 +8149,16 @@
           "case": "tushare_production_and_replay_valuation_mapping_match",
           "test_file": "tests/unit/data_center/test_tushare_replay_parser.py",
           "test_function": "test_production_daily_basic_path_uses_the_same_row_mapper"
+        },
+        {
+          "case": "tushare_full_session_valuation_uses_exact_body",
+          "test_file": "tests/unit/data_center/test_tushare_replay_parser.py",
+          "test_function": "test_full_session_valuation_reads_original_numbers_and_preserves_gaps"
+        },
+        {
+          "case": "current_valuation_raw_fact_and_audit_atomic",
+          "test_file": "tests/component/data_center/test_valuation_sync_lineage.py",
+          "test_function": "test_current_valuation_capture_commits_the_original_with_every_consuming_audit"
         },
         {
           "case": "financial_capacity_full_scope_rehearsal_reaches_formal",
