@@ -82,9 +82,10 @@ AGOMTRADEPRO_PASSWORD=operator-only
             + read_key
             + key_section
             + sdk_section
-            + '\ntest "$AGOM_KEY" = "synthetic-serving-key=" && test -z "${AGOMTRADEPRO_PASSWORD+x}"',
+            + '\ntest "$AGOM_KEY" = "$EXPECTED_VALUE" && test -z "${AGOMTRADEPRO_PASSWORD+x}"',
         ],
         cwd=tmp_path,
+        env={**os.environ, "EXPECTED_VALUE": serving_key},
         capture_output=True,
         text=True,
         check=False,
