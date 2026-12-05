@@ -289,3 +289,5 @@ fe886fedf0275d56a7a919e006a2b560575744f7:apps/data_center/application/data02_pub
 524978250b01e98196909652de7538d3923edef5:tests/component/simulated_trading/test_historical_sellable_position_repair.py:generic-api-key:942
 # DATA-02 migration round-trip checksum of ordered FinancialFact row IDs and values.
 a165a8d66ca7befb7105464e5aef4d21b7b19cf5:docs/testing/data02-current-acceptance-2026-11-15.json:generic-api-key:11660
+# Historical shell assertion compared the release key with its synthetic test fixture.
+7d2a51c07c9897e51b517958e723284485b2b1ee:tests/unit/test_remote_build_deploy_vps.py:generic-api-key:85
