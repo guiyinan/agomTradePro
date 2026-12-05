@@ -20,6 +20,7 @@ from apps.data_center.domain.egress_routing import EgressRoutingError
 from apps.data_center.infrastructure import financial_e1_governed_execution as _guard_module
 from apps.data_center.management.commands import reconcile_native_financial_batch as batch_command
 from apps.data_center.management.commands import run_financial_e1_discovery as _command_module
+from apps.simulated_trading.application import query_services as account_queries
 from core.integration import financial_e1_simulated_account_owner as _binding_module
 
 
@@ -191,7 +192,7 @@ def test_bridge_uses_owner_scoped_simulated_account_query_not_legacy_portfolio(
             "is_active": True,
         }
 
-    monkeypatch.setattr(_binding_module, "get_account_binding_identity", get_binding)
+    monkeypatch.setattr(account_queries, "get_account_binding_identity", get_binding)
 
     observation = _binding_module.resolve_financial_e1_simulated_account_binding(
         user_id=7,
@@ -206,12 +207,29 @@ def test_bridge_uses_owner_scoped_simulated_account_query_not_legacy_portfolio(
     assert observation.is_active is True
 
 
+def test_uninstalled_simulated_trading_supplies_no_actor_binding(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The reduced Publication runtime cannot authorize an account-scoped write."""
+    monkeypatch.setattr(_binding_module.apps, "is_installed", lambda name: False)
+    query = Mock(side_effect=AssertionError("Account repository should not be queried"))
+    monkeypatch.setattr(account_queries, "get_account_binding_identity", query)
+
+    with pytest.raises(_guard_module.DataValidationError) as error:
+        _guard_module.DjangoFinancialE1ActorSimulatedAccountGuard(
+            _authority(), simulated_account_id=631
+        )
+
+    assert error.value.code == "FINANCIAL_E1_SIMULATED_ACCOUNT_OWNER_BLOCKED"
+    query.assert_not_called()
+
+
 def test_missing_simulated_binding_blocks_even_if_legacy_portfolio_uses_same_id(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A legacy-only id collision cannot pass the actual simulated-account query."""
 
-    monkeypatch.setattr(_binding_module, "get_account_binding_identity", lambda **kwargs: None)
+    monkeypatch.setattr(account_queries, "get_account_binding_identity", lambda **kwargs: None)
 
     with pytest.raises(_guard_module.DataValidationError):
         _guard_module.DjangoFinancialE1ActorSimulatedAccountGuard(
@@ -226,7 +244,7 @@ def test_bridge_does_not_promote_a_real_account_to_simulated(
     """The actual account_type field controls namespace eligibility."""
 
     monkeypatch.setattr(
-        _binding_module,
+        account_queries,
         "get_account_binding_identity",
         lambda **kwargs: {
             "owner_user_id": kwargs["owner_user_id"],

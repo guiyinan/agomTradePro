@@ -9,10 +9,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from apps.simulated_trading.application.query_services import (
-    AccountBindingIdentity,
-    get_account_binding_identity,
-)
+from django.apps import apps
+
 from apps.simulated_trading.domain.entities import AccountType
 
 
@@ -48,7 +46,11 @@ def resolve_financial_e1_simulated_account_binding(
         raise ValueError("E1 owner user id must be a positive persisted identifier")
     if type(account_id) is not int or account_id <= 0:
         raise ValueError("E1 simulated account id must be a positive persisted identifier")
-    binding: AccountBindingIdentity | None = get_account_binding_identity(
+    if not apps.is_installed("apps.simulated_trading"):
+        return None
+    from apps.simulated_trading.application.query_services import get_account_binding_identity
+
+    binding = get_account_binding_identity(
         owner_user_id=user_id,
         account_id=account_id,
     )
