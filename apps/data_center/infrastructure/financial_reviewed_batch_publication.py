@@ -23,6 +23,9 @@ from apps.data_center.infrastructure.financial_capacity_checkpoint_repository im
 from apps.data_center.infrastructure.financial_capacity_publisher_runtime import (
     AtomicFinancialPolicyV3Publisher,
 )
+from apps.data_center.infrastructure.financial_first_batch_authority import first_batch_binding
+from apps.data_center.infrastructure.financial_first_batch_evidence import FIRST_BATCH_WORKFLOW
+from apps.data_center.infrastructure.financial_first_batch_runtime import FirstFinancialBatch
 from apps.data_center.infrastructure.financial_native_batch_readback import reconcile_native_batch
 from apps.data_center.infrastructure.financial_native_capacity_publication import (
     NativeFinancialPublicationSelection,
@@ -32,6 +35,9 @@ from apps.data_center.infrastructure.financial_native_capacity_runtime import (
 )
 from apps.data_center.infrastructure.financial_scope_capacity_import_authority import (
     DjangoFinancialScopeCapacityImportAuthoritySource,
+)
+from apps.data_center.infrastructure.financial_scope_capacity_import_runtime import (
+    _require_production_database,
 )
 from apps.data_center.infrastructure.publication_models import (
     CanonicalPublicationModel,
@@ -56,7 +62,12 @@ def reviewed_financial_batch_publication(
     checkpoints = DjangoFinancialCapacityCheckpointRepository(
         scope_capacity_import_authority_source=authority
     )
-    native = DjangoNativeFinancialCapacity(checkpoints=checkpoints, authority=authority)
+    native: DjangoNativeFinancialCapacity
+    if workflow_id == FIRST_BATCH_WORKFLOW:
+        _require_production_database()
+        native = FirstFinancialBatch(first_batch_binding("production", candidate_sha))
+    else:
+        native = DjangoNativeFinancialCapacity(checkpoints=checkpoints, authority=authority)
     checkpoint = checkpoints.get(workflow_id)
     inputs = native.inputs()
     if (
@@ -74,6 +85,13 @@ def reviewed_financial_batch_publication(
     codes = tuple(selection.evidence)
     identity = {"dataset_key": "equity.financial.fact", "publication_key": key}
 
+    def lock_approval() -> None:
+        """Lock the actual Owner event or the original full-scope import at activation."""
+        if isinstance(native, FirstFinancialBatch):
+            native.check_batch_publication(checkpoint, scope_sha256)
+        else:
+            authority.lock_batch_publication_authority(checkpoint, scope_sha256)
+
     def check_authority(publication: CanonicalPublication) -> None:
         """Fence the financial approvals and the exact sealed gap list at activation time."""
         if (
@@ -88,12 +106,12 @@ def reviewed_financial_batch_publication(
             != sum(len(item.missing_metrics) for item in selection.evidence.values())
         ):
             raise DataValidationError("The financial publication differs from its signed batch.")
-        authority.lock_batch_publication_authority(checkpoint, scope_sha256)
+        lock_approval()
 
     pointer = CanonicalPublicationPointerModel.objects.filter(**identity).first()
     if publish and (pointer is None or pointer.publication_id is None):
         with transaction.atomic():
-            authority.lock_batch_publication_authority(checkpoint, scope_sha256)
+            lock_approval()
         publisher = AtomicFinancialPolicyV3Publisher(
             native_capacity=native, batch_scope_sha256=scope_sha256, batch_authority=check_authority
         )

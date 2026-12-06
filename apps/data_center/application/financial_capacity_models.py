@@ -25,6 +25,7 @@ FinancialWorkflowStage = Literal[
     "qualification",
     "capacity_rehearsal",
     "formal_publication",
+    "reviewed_batch",
 ]
 
 

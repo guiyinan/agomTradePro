@@ -11,7 +11,7 @@
       "compatibility_facade": 95,
       "current_data_surface": 124,
       "dynamic_import_edge": 15,
-      "management_command": 60,
+      "management_command": 61,
       "management_command_edge": 67,
       "mcp_tool": 40,
       "migration_evidence": 14,
@@ -26,17 +26,17 @@
       "script": 22,
       "sdk": 57,
       "terminal_tui": 32,
-      "test_evidence": 170,
+      "test_evidence": 171,
       "workflow_step": 15
     },
     "by_status": {
-      "active_public": 961,
+      "active_public": 962,
       "adjacent_operational": 351,
-      "candidate-review": 88,
+      "candidate-review": 89,
       "compatibility": 139,
       "retired_blocked": 0
     },
-    "total": 1539
+    "total": 1541
   },
   "entries": [
     {
@@ -7052,6 +7052,16 @@
     {
       "category": "management_command",
       "evidence": "Data Center-owned Django command",
+      "id": "management_command:apps/data_center/management/commands/run_first_financial_batch.py:run_first_financial_batch:",
+      "locator": "",
+      "path": "apps/data_center/management/commands/run_first_financial_batch.py",
+      "status": "active_public",
+      "symbol": "run_first_financial_batch",
+      "target": ""
+    },
+    {
+      "category": "management_command",
+      "evidence": "Data Center-owned Django command",
       "id": "management_command:apps/data_center/management/commands/setup_decision_quote_refresh.py:setup_decision_quote_refresh:",
       "locator": "",
       "path": "apps/data_center/management/commands/setup_decision_quote_refresh.py",
@@ -14037,6 +14047,16 @@
       "path": "tests/component/data_center/test_financial_v3_e1_repository_postgres.py",
       "status": "candidate-review",
       "symbol": "test_financial_v3_e1_repository_postgres",
+      "target": ""
+    },
+    {
+      "category": "test_evidence",
+      "evidence": "executable operational test/migration evidence; governance review required",
+      "id": "test_evidence:tests/component/data_center/test_first_financial_batch_postgres.py:test_first_financial_batch_postgres:",
+      "locator": "",
+      "path": "tests/component/data_center/test_first_financial_batch_postgres.py",
+      "status": "candidate-review",
+      "symbol": "test_first_financial_batch_postgres",
       "target": ""
     },
     {

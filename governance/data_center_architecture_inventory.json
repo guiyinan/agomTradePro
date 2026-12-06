@@ -39,7 +39,7 @@
   "counts": {
     "approved_non_data_http_imports": 5,
     "cross_app_orm_imports": 47,
-    "current_surface_references": 7834,
+    "current_surface_references": 7842,
     "data_write_task_decorators": 66,
     "direct_data_center_imports_outside_data_center": 0,
     "external_http_imports_for_review": 0,
@@ -13519,6 +13519,26 @@
       "text": "a v3 fact whose exact body and current temporal gate already passed in this"
     },
     {
+      "path": "apps/data_center/infrastructure/financial_first_batch_authority.py",
+      "text": "\"The first batch requires its current authenticated account Owner.\""
+    },
+    {
+      "path": "apps/data_center/infrastructure/financial_first_batch_authority.py",
+      "text": "current, checked = first_batch_authority(binding.environment, lock=True)"
+    },
+    {
+      "path": "apps/data_center/infrastructure/financial_first_batch_authority.py",
+      "text": "if checked != digest or current != record:"
+    },
+    {
+      "path": "apps/data_center/infrastructure/financial_first_batch_authority.py",
+      "text": "raise DataValidationError(\"The production release and current source universe differ.\")"
+    },
+    {
+      "path": "apps/data_center/infrastructure/financial_first_batch_runtime.py",
+      "text": "\"\"\"Require an unexpired Owner grant, the real account and the current durable claim.\"\"\""
+    },
+    {
       "path": "apps/data_center/infrastructure/financial_native_batch_inputs.py",
       "text": "\"The current qualified fields differ from the pinned selection.\","
     },
@@ -15301,6 +15321,18 @@
     {
       "path": "apps/data_center/management/commands/run_financial_e1_discovery.py",
       "text": "\"\"\"Require an external plan pin, current actor, and explicit execute flag.\"\"\""
+    },
+    {
+      "path": "apps/data_center/management/commands/run_first_financial_batch.py",
+      "text": "raise CommandError(json.dumps(summary))"
+    },
+    {
+      "path": "apps/data_center/management/commands/run_first_financial_batch.py",
+      "text": "return json.dumps(summary)"
+    },
+    {
+      "path": "apps/data_center/management/commands/run_first_financial_batch.py",
+      "text": "summary = {"
     },
     {
       "path": "apps/data_center/management/commands/setup_full_market_publications.py",

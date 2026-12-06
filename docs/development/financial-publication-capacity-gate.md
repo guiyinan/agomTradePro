@@ -1,5 +1,15 @@
 # Financial publication capacity gate
 
+## First ten securities
+
+The first production batch has one workflow, `data02-first-financial-batch`. One authenticated Owner approves the same ten securities, reporting period, issuer documents, eight disclosed values per issuer and recorded gaps in each database. The native collector permits one Main request and one Balance request per security. Each source has its own announcement date, original response, audit and pre-write forecast.
+
+In the disposable PostgreSQL clone, run `run_first_financial_batch approve`, then `run` and `verify` with `--environment isolated`. Supply the exact image commit and isolated database identity. The clone uses its copy of the production settings profile with private source storage. The verify command opens a new database connection. Retain the resulting JSON file and its SHA-256.
+
+Production approval binds the independently verified isolated file and its SHA-256, the deployed candidate, and the validated S6 bundle and manifest SHA-256. Each production forecast must agree with its measured isolated values, source units and announcement times. A failed or indeterminate reservation stays recorded. Run `publish_native_financial_batch --publish` with the workflow, run, candidate and scope digest to activate the separate `batch-<scope-sha256>` Publication. Run the same command without `--publish` on another connection to read the members, missing fields, audit event and outbox record. Expansion beyond these ten uses the full-market financial workflow.
+
+## Full-market financial workflow
+
 The workflow has three explicit stages. `qualification` is the ordinary N=1 contract check: it freezes one deterministic asset/date pair only when the isolated database already contains typed AKShare source-time evidence written by the controlled S6 dual-capture path. It independently revalidates both retained bodies and their RawAudit links. Legacy `available_at` or `announced_at` values never qualify.
 
 `capacity_rehearsal` is the separate, explicitly approved full-workload measurement. It runs only in the isolated environment, freezes the complete active asset universe, and requires an exact owner-authenticated database ceiling whose manifest digest, maximum slices, and maximum requests equal the full frozen manifest. Any missing or mismatched ceiling blocks before provider egress. Its successful receipt records the measured full workload. A qualification receipt always has stage `qualification` and can never authorize formal start, even when the isolated manifest has one slice.

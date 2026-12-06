@@ -1,0 +1,157 @@
+"""Approve, execute or independently reopen the one reviewed native financial batch."""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime
+from getpass import getpass
+from pathlib import Path
+
+from django.contrib.auth import authenticate
+from django.core.management.base import BaseCommand, CommandError, CommandParser
+from django.db import connection
+
+from apps.data_center.composition import preflight_financial_capacity_isolation
+from apps.data_center.infrastructure.financial_first_batch_authority import (
+    approve_first_batch,
+    first_batch_binding,
+)
+from apps.data_center.infrastructure.financial_first_batch_runtime import FirstFinancialBatch
+from apps.data_center.infrastructure.financial_native_batch_inputs import NativeBatchInputs
+from apps.data_center.infrastructure.financial_scope_capacity_import_runtime import (
+    _require_production_database,
+)
+from core.exceptions import DataFetchError, DataValidationError
+
+
+class Command(BaseCommand):
+    """One Owner approves the exact scope. Each separate database spends at most twenty attempts."""
+
+    help = "Approve, execute or verify the first ten securities in the connected PostgreSQL environment."
+
+    def add_arguments(self, parser: CommandParser) -> None:
+        """Take the real image, approved file and environment-specific prerequisites."""
+        parser.add_argument("action", choices=("approve", "run", "verify"))
+        parser.add_argument("--environment", choices=("isolated", "production"), required=True)
+        parser.add_argument("--candidate-sha", required=True)
+        parser.add_argument("--expected-database-name")
+        parser.add_argument("--expected-database-host")
+        parser.add_argument("--inputs", type=Path)
+        parser.add_argument("--sha256")
+        parser.add_argument("--owner")
+        parser.add_argument("--reason")
+        parser.add_argument("--expires-at", type=datetime.fromisoformat)
+        parser.add_argument("--isolated-receipt", type=Path)
+        parser.add_argument("--isolated-receipt-sha256")
+        parser.add_argument("--s6-bundle", type=Path)
+        parser.add_argument("--s6-manifest-sha256")
+
+    def handle(self, *args: object, **options: object) -> str:
+        """Return actual observed counters, with standalone verification for isolated writes."""
+        action = options["action"]
+        environment = str(options["environment"])
+        candidate = str(options["candidate_sha"])
+        try:
+            if action == "verify":
+                if environment != "isolated" or connection.in_atomic_block:
+                    raise CommandError(
+                        "Independent trial verification requires a separate isolated session."
+                    )
+                connection.close()
+            attestation = ""
+            if environment == "isolated":
+                attestation = preflight_financial_capacity_isolation(
+                    candidate_sha=candidate,
+                    expected_database_name=str(options.get("expected_database_name") or ""),
+                    expected_database_host=str(options.get("expected_database_host") or ""),
+                )
+            else:
+                _require_production_database()
+            binding = first_batch_binding(environment, candidate, attestation)
+            if action == "approve":
+                path = options["inputs"]
+                expires = options["expires_at"]
+                owner = options["owner"]
+                reason = options["reason"]
+                if (
+                    not isinstance(path, Path)
+                    or not path.is_absolute()
+                    or not isinstance(expires, datetime)
+                    or type(owner) is not str
+                    or not owner
+                    or not isinstance(reason, str)
+                    or not reason.strip()
+                ):
+                    raise CommandError(
+                        "Approval requires the original absolute index, digest, owner, reason and expiry."
+                    )
+                inputs = NativeBatchInputs.load(
+                    path, str(options["sha256"]), allow_pending_import=True
+                )
+                user = authenticate(
+                    request=None, username=owner, password=getpass("Owner password: ")
+                )
+                if (
+                    user is None
+                    or not user.is_active
+                    or not user.is_superuser
+                    or user.get_username() != owner
+                    or user.pk is None
+                ):
+                    raise CommandError("The named active financial Owner must authenticate.")
+                trial = options["isolated_receipt"]
+                trial_sha256 = options["isolated_receipt_sha256"]
+                bundle = options["s6_bundle"]
+                release_hash = options["s6_manifest_sha256"]
+                digest = approve_first_batch(
+                    path=path,
+                    inputs=inputs,
+                    binding=binding,
+                    authenticated_owner_id=user.pk,
+                    owner_name=owner,
+                    reason=reason,
+                    expires_at=expires,
+                    trial_path=trial if isinstance(trial, Path) else None,
+                    trial_sha256=trial_sha256 if isinstance(trial_sha256, str) else None,
+                    release_bundle=bundle if isinstance(bundle, Path) else None,
+                    release_manifest_sha256=release_hash if isinstance(release_hash, str) else None,
+                )
+                return json.dumps(
+                    {"owner_event_record_sha256": digest, "scope_sha256": inputs.scope_sha256()}
+                )
+            if action not in {"run", "verify"}:
+                raise CommandError("Unknown first financial batch action.")
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT session_user=current_user AND NOT r.rolsuper AND NOT r.rolbypassrls "
+                    "AND NOT pg_has_role(current_user,c.relowner,'MEMBER') "
+                    "FROM pg_roles r JOIN pg_class c ON c.oid='data_center_financial_fact'::regclass "
+                    "WHERE r.rolname=current_user"
+                )
+                if cursor.fetchone() != (True,):
+                    raise CommandError(
+                        "The financial batch requires its restricted PostgreSQL business login."
+                    )
+            runtime = FirstFinancialBatch(binding)
+            if action == "verify":
+                return json.dumps(runtime.trial_receipt(), ensure_ascii=False, allow_nan=False)
+            result = runtime.run_batch()
+            summary = {
+                "run_id": result.run_id,
+                "status": result.status,
+                "reason": result.blocked_reason,
+                "reconciled_securities": result.evidence_count,
+                "stored_fields": result.stored,
+                "reserved_attempts": result.reserved_provider_requests,
+                "confirmed_attempts": result.observed_provider_requests,
+                "observed_attempts": (
+                    None
+                    if "financial_capacity_actual_request_count_unknown" in result.error_codes
+                    else result.observed_provider_requests
+                ),
+            }
+            if result.blocked_reason != "financial_native_batch_scope_complete":
+                raise CommandError(json.dumps(summary))
+            return json.dumps(summary)
+        except (DataValidationError, DataFetchError, OSError, TypeError, ValueError) as error:
+            raise CommandError(str(error)) from error

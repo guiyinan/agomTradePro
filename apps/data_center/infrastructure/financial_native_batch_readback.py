@@ -52,6 +52,7 @@ def reconcile_native_batch(
     operator: str,
     slices: tuple[tuple[FinancialE1PinnedExecutionPlan, str], ...],
     required_metrics: frozenset[str],
+    environment: str | None = None,
 ) -> list[dict[str, object]]:
     """Reopen all committed rows of one bounded batch in a transaction after the writer."""
     assets = {p.discovery_plan.asset_code for p, _ in slices}
@@ -61,7 +62,11 @@ def reconcile_native_batch(
     guard = preflight_django_financial_e1_actor_simulated_account(
         expected_actor=operator, simulated_account_id=accounts.pop()
     )
-    runtime = FinancialNativeFactRuntime()
+    runtime = (
+        FinancialNativeFactRuntime(environment=environment)
+        if environment
+        else FinancialNativeFactRuntime()
+    )
     loader = build_financial_e1_preflight_loader(capture_repository=runtime.captures)
     results: list[dict[str, object]] = []
     with transaction.atomic(durable=True):

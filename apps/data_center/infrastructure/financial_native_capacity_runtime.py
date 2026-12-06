@@ -30,6 +30,10 @@ from apps.data_center.application.financial_e1_discovery_runner import (
 )
 from apps.data_center.application.financial_slice_sync import FinancialSliceSyncResult
 from apps.data_center.domain.control_plane import SyncRun, SyncRunStatus
+from apps.data_center.domain.entities import FinancialFact
+from apps.data_center.domain.financial_numeric_source_qualification import (
+    FinancialNumericSourceQualification,
+)
 from apps.data_center.infrastructure.control_plane_repositories import (
     SyncRunRepository,
 )
@@ -178,6 +182,16 @@ class DjangoNativeFinancialCapacity:
             )
         self._ordinals = ordinals
 
+    def check_batch_publication(self, checkpoint: FinancialCapacityCheckpoint, scope: str) -> None:
+        """Require this run's scoped ceiling before selecting its financial snapshot."""
+        ceiling = checkpoint.governed_ceiling
+        if (
+            checkpoint.stage != "formal_publication"
+            or ceiling is None
+            or ceiling.batch_scope_sha256 != scope
+        ):
+            raise DataValidationError("The batch does not have its approved financial ceiling.")
+
     def preflight_manifest(self, checkpoint: FinancialCapacityCheckpoint) -> None:
         """Check the reviewed selection, current issuer fields and zero-write targets before consuming the import."""
         inputs = self._check_scope(checkpoint)
@@ -191,6 +205,23 @@ class DjangoNativeFinancialCapacity:
             guard.assert_current()
             issuer_operation(member, guard)
             self._require_unoccupied(member)
+
+    def claim_guard(
+        self, checkpoint: FinancialCapacityCheckpoint, actor: FinancialE1ExecutionAuthorityPort
+    ) -> FinancialE1ExecutionAuthorityPort:
+        """Fence a traditional production claim on the consumed S6 import."""
+        if self._pin is None:
+            raise DataValidationError("The native financial pin is missing.")
+        return NativeCapacityClaim(checkpoint, actor, self.checkpoints, self.authority, self._pin)
+
+    def check_forecast(
+        self,
+        member: NativeBatchMember,
+        proposed: tuple[FinancialFact, ...],
+        qualifications: tuple[FinancialNumericSourceQualification, ...],
+    ) -> None:
+        """Check the original issuer disclosure immediately before recording the forecast."""
+        member.check_facts(proposed)
 
     @staticmethod
     def _check_provider(member: NativeBatchMember, binding: FinancialCapacityBinding) -> None:
@@ -251,7 +282,6 @@ class DjangoNativeFinancialCapacity:
                 or checkpoint.binding != binding
                 or checkpoint.run_id != str(run_id)
                 or self.select(checkpoint, checkpoint.next_slice_index) != item
-                or self._pin is None
             ):
                 raise DataValidationError(
                     "Missing exact production financial claim.",
@@ -265,9 +295,7 @@ class DjangoNativeFinancialCapacity:
                 expected_actor=inputs.operator,
                 simulated_account_id=member.plan.simulated_account_id,
             )
-            guard = NativeCapacityClaim(
-                checkpoint, actor, self.checkpoints, self.authority, self._pin
-            )
+            guard = self.claim_guard(checkpoint, actor)
             guard.assert_current()
             operation = issuer_operation(member, guard)
             self._require_unoccupied(member)
@@ -288,7 +316,7 @@ class DjangoNativeFinancialCapacity:
                 exchange=plan.exchange,
                 calendar_dataset_key=plan.calendar_dataset_key,
             )
-            member.check_facts(proposed)
+            self.check_forecast(member, proposed, operation.selection.qualifications)
             forecast = NativeSliceForecast(
                 run_id,
                 inputs.sha256,
@@ -420,7 +448,7 @@ class DjangoNativeFinancialCapacity:
         checkpoint: FinancialCapacityCheckpoint,
         inputs: NativeBatchInputs,
         member: NativeBatchMember,
-        guard: NativeCapacityClaim,
+        guard: FinancialE1ExecutionAuthorityPort,
     ) -> SyncRun:
         """Serialize first creation and preserve previous committed progress on resume."""
         plan = member.plan.discovery_plan
@@ -471,7 +499,8 @@ class DjangoNativeFinancialCapacity:
 
 
 def issuer_operation(
-    member: NativeBatchMember, guard: FinancialE1ExecutionAuthorityPort
+    member: NativeBatchMember,
+    guard: FinancialE1ExecutionAuthorityPort,
 ) -> DjangoFinancialNativeOperation:
     """Bind the issuer, selected field contracts, original filing and official publisher before capture."""
     plan = member.plan.discovery_plan

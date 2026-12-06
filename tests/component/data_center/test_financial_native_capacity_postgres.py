@@ -379,11 +379,7 @@ def batch_runtime_role(transactional_db, tmp_path):
         yield role
 
 
-@pytest.mark.django_db(transaction=True)
-def test_ten_partial_disclosures_publish_and_replay_only_the_reviewed_batch(
-    monkeypatch, tmp_path, batch_runtime_role, settings
-):
-    assert batch_runtime_role["runtime_acl_verified"]
+def _ten_native_operations(monkeypatch):
     shared_run = None
     members = []
     operations = {}
@@ -454,7 +450,36 @@ def test_ten_partial_disclosures_publish_and_replay_only_the_reviewed_batch(
             FinancialFactRepository(v3_evidence_verifier=_AcceptSyntheticV3()),
             SimpleNamespace(qualifications=(qualification,)),
         )
+    return shared_run, members, operations
 
+
+def _install_native_test_sources(monkeypatch, operations):
+    for module in (runtime, publication, readback):
+        monkeypatch.setattr(
+            module,
+            "preflight_django_financial_e1_actor_simulated_account",
+            Mock(return_value=Mock(spec=["assert_current"])),
+        )
+    monkeypatch.setattr(
+        runtime, "issuer_operation", lambda member, guard: operations[member.item.asset_code]
+    )
+
+    def pinned(runtime, loader, plan):
+        operation = operations[plan.discovery_plan.asset_code]
+        return operation.selection, operation.repository
+
+    for module in (publication, readback):
+        monkeypatch.setattr(module, "FinancialNativeFactRuntime", Mock())
+        monkeypatch.setattr(module, "build_financial_e1_preflight_loader", Mock())
+        monkeypatch.setattr(module, "pinned_source_repository", pinned)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_ten_partial_disclosures_publish_and_replay_only_the_reviewed_batch(
+    monkeypatch, tmp_path, batch_runtime_role, settings
+):
+    assert batch_runtime_role["runtime_acl_verified"]
+    shared_run, members, operations = _ten_native_operations(monkeypatch)
     workflow_id = f"reviewed-ten-{shared_run.run_id}"
     baseline, *_ = _start_formal_replay_workflow(
         workflow_id=workflow_id,
@@ -516,24 +541,7 @@ def test_ten_partial_disclosures_publish_and_replay_only_the_reviewed_batch(
         runtime, "current_native_batch_pin", lambda: (tmp_path / "inputs", inputs.sha256)
     )
     monkeypatch.setattr(NativeBatchInputs, "load", classmethod(lambda cls, *args: inputs))
-    for module in (runtime, publication, readback):
-        monkeypatch.setattr(
-            module,
-            "preflight_django_financial_e1_actor_simulated_account",
-            Mock(return_value=Mock(spec=["assert_current"])),
-        )
-    monkeypatch.setattr(
-        runtime, "issuer_operation", lambda member, guard: operations[member.item.asset_code]
-    )
-
-    def pinned(runtime, loader, plan):
-        operation = operations[plan.discovery_plan.asset_code]
-        return operation.selection, operation.repository
-
-    for module in (publication, readback):
-        monkeypatch.setattr(module, "FinancialNativeFactRuntime", Mock())
-        monkeypatch.setattr(module, "build_financial_e1_preflight_loader", Mock())
-        monkeypatch.setattr(module, "pinned_source_repository", pinned)
+    _install_native_test_sources(monkeypatch, operations)
     native = runtime.DjangoNativeFinancialCapacity(checkpoints=checkpoints, authority=authority)
     run_id = UUID(shared_run.run_id)
     for ordinal, item in enumerate(selected):

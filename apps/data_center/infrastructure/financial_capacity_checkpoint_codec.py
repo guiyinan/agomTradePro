@@ -267,7 +267,7 @@ def _checkpoint_from_payload(payload: object) -> FinancialCapacityCheckpoint:
         )
     _exact_keys(raw, checkpoint_keys | optional_checkpoint_keys, "checkpoint")
     stage = _token(raw, "stage")
-    allowed_stages = {"qualification", "capacity_rehearsal", "formal_publication"}
+    allowed_stages = {"qualification", "capacity_rehearsal", "formal_publication", "reviewed_batch"}
     if stage not in allowed_stages:
         raise FinancialCapacityWorkflowError("financial capacity checkpoint stage is invalid")
     status = _token(raw, "status")

@@ -99,7 +99,10 @@ class NativeFinancialPublicationSelection:
         if (
             checkpoint is None
             or checkpoint.run_id != str(run_id)
-            or checkpoint.stage != "formal_publication"
+            or (
+                checkpoint.stage != "formal_publication"
+                and not (scoped and checkpoint.stage == "reviewed_batch")
+            )
             or checkpoint.binding != binding
             or binding.environment != "production"
             or inputs.candidate_sha != binding.candidate_sha
@@ -118,11 +121,11 @@ class NativeFinancialPublicationSelection:
             gaps = sum(
                 bool(inputs.required_metrics - member.fields.keys()) for member in inputs.members
             )
-            ceiling = checkpoint.governed_ceiling
+            if batch_scope_sha256 is None:
+                raise _incomplete()
+            native.check_batch_publication(checkpoint, batch_scope_sha256)
             if (
                 len(evidence) != FINANCIAL_BATCH_SECURITIES
-                or ceiling is None
-                or ceiling.batch_scope_sha256 != batch_scope_sha256
                 or inputs.scope_sha256() != batch_scope_sha256
                 or checkpoint.status != "partial"
                 or checkpoint.blocked_reason != "financial_native_batch_scope_complete"

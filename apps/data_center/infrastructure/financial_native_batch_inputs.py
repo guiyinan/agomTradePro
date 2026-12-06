@@ -83,16 +83,18 @@ class IssuerFieldValue:
 
     def agrees(self, fact: FinancialFact) -> bool:
         """Compare exact amounts or round the native value only to the disclosed precision."""
-        if fact.unit != self.unit or type(fact.value) is not Decimal or not fact.value.is_finite():
+        return self.agrees_with_value(fact.value, fact.unit)
+
+    def agrees_with_value(self, value: object, unit: str) -> bool:
+        """Apply the same issuer precision to a forecast or a separately reopened value."""
+        if unit != self.unit or type(value) is not Decimal or not value.is_finite():
             return False
         if self.comparison == "exact":
-            return fact.value == self.value
+            return value == self.value
         with localcontext() as context:
-            context.prec = (
-                max(len(fact.value.as_tuple().digits), len(self.value.as_tuple().digits)) + 2
-            )
+            context.prec = max(len(value.as_tuple().digits), len(self.value.as_tuple().digits)) + 2
             try:
-                return fact.value.quantize(self.value, rounding=ROUND_HALF_UP) == self.value
+                return value.quantize(self.value, rounding=ROUND_HALF_UP) == self.value
             except InvalidOperation:
                 return False
 

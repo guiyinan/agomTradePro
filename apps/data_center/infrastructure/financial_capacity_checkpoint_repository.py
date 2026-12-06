@@ -259,7 +259,7 @@ class DjangoFinancialCapacityCheckpointRepository(FinancialCapacityCheckpointRep
                     manifest_ordinal = ordinal
                     if isinstance(saved.evidence_append, NativeFinancialCapacityEvidence):
                         manifest_ordinal = saved.evidence_append.manifest_ordinal
-                        if saved.stage != "formal_publication" or (
+                        if saved.stage not in {"formal_publication", "reviewed_batch"} or (
                             FinancialPublicationCapacityEvidenceModel.objects.filter(
                                 workflow_id=saved.workflow_id,
                                 evidence__asset_code=saved.evidence_append.asset_code,
