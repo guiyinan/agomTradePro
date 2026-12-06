@@ -424,6 +424,8 @@ FAST_FEEDBACK_NATIVE_POSTGRES_ONLY_TARGETS = frozenset(
         "tests/component/data_center/test_financial_v3_current_uow_postgres.py",
         "tests/component/data_center/test_financial_v3_e1_repository_postgres.py",
         "tests/component/data_center/test_financial_native_capacity_postgres.py",
+        "tests/component/data_center/test_first_financial_batch_postgres.py",
+        "tests/component/data_center/test_first_financial_batch_retained_postgres.py",
     }
 )
 

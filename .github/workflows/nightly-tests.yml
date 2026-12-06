@@ -430,6 +430,8 @@ jobs:
               --ignore=tests/component/data_center/test_financial_v3_current_uow_postgres.py \
               --ignore=tests/component/data_center/test_financial_v3_e1_repository_postgres.py \
               --ignore=tests/component/data_center/test_financial_native_capacity_postgres.py \
+              --ignore=tests/component/data_center/test_first_financial_batch_postgres.py \
+              --ignore=tests/component/data_center/test_first_financial_batch_retained_postgres.py \
               -n 2 \
               --dist=load \
               --max-worker-restart=0 \
@@ -892,6 +894,8 @@ jobs:
           tests/component/data_center/test_financial_v3_current_uow_postgres.py
           tests/component/data_center/test_financial_v3_e1_repository_postgres.py
           tests/component/data_center/test_financial_native_capacity_postgres.py
+          tests/component/data_center/test_first_financial_batch_postgres.py
+          tests/component/data_center/test_first_financial_batch_retained_postgres.py
           tests/unit/data_center/test_financial_capacity_governance.py::test_owner_command_requires_distinct_authenticated_owner_and_binds_payload
           tests/unit/data_center/test_financial_scope_discovery_governance.py::test_scope_discovery_json_flows_through_record_and_owner_commands
           tests/unit/data_center/test_financial_scope_capacity_import.py::test_production_pointer_command_selects_only_a_live_reviewed_import
