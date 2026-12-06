@@ -39,7 +39,7 @@
   "counts": {
     "approved_non_data_http_imports": 5,
     "cross_app_orm_imports": 47,
-    "current_surface_references": 7832,
+    "current_surface_references": 7834,
     "data_write_task_decorators": 66,
     "direct_data_center_imports_outside_data_center": 0,
     "external_http_imports_for_review": 0,
@@ -15381,6 +15381,14 @@
     {
       "path": "apps/data_center/publication_rebuild_composition.py",
       "text": "\"\"\"Require exact current authority before the publication transaction.\"\"\""
+    },
+    {
+      "path": "apps/data_center/publication_rebuild_composition.py",
+      "text": "if publication_key != \"current\" and ("
+    },
+    {
+      "path": "apps/data_center/publication_rebuild_composition.py",
+      "text": "publication_key: str = \"current\","
     },
     {
       "path": "apps/data_center/publication_rebuild_composition.py",
