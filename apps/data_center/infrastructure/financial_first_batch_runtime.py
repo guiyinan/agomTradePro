@@ -11,10 +11,12 @@ from django.db import connection, transaction
 from django.utils import timezone
 
 from apps.data_center.application.financial_capacity_models import (
+    RECOVERY_WORKFLOW,
     FinancialCapacityBinding,
     FinancialCapacityCheckpoint,
     NativeFinancialCapacityEvidence,
     _empty_evidence_sha256,
+    recovery_run_id,
 )
 from apps.data_center.application.financial_capacity_ports import _valid_attempt
 from apps.data_center.application.financial_capacity_workflow_base import _SLICE_CLAIM_LEASE
@@ -34,6 +36,10 @@ from apps.data_center.infrastructure.financial_first_batch_evidence import (
     first_batch_scope,
     trial_comparison,
     verify_trial,
+)
+from apps.data_center.infrastructure.financial_first_batch_recovery import (
+    RetainedFirstPair,
+    sealed_first_pair,
 )
 from apps.data_center.infrastructure.financial_native_batch_inputs import (
     NativeBatchInputs,
@@ -68,7 +74,7 @@ class FirstBatchClaim:
             or self.checkpoint.in_flight_slice_index != self.checkpoint.next_slice_index
             or self.checkpoint.in_flight_claim_expires_at is None
             or self.checkpoint.in_flight_claim_expires_at <= timezone.now()
-            or self.runtime.checkpoints.get(FIRST_BATCH_WORKFLOW) != self.checkpoint
+            or self.runtime.checkpoints.get(self.checkpoint.workflow_id) != self.checkpoint
         ):
             raise DataValidationError(
                 "The first financial batch slice no longer owns its reservation."
@@ -78,14 +84,19 @@ class FirstBatchClaim:
 class FirstFinancialBatch(DjangoNativeFinancialCapacity):
     """Keep the pilot's isolated and production ledgers distinct from full-market capacity."""
 
-    def __init__(self, binding: FinancialCapacityBinding) -> None:
+    def __init__(
+        self, binding: FinancialCapacityBinding, *, retained_source_run: UUID | None = None
+    ) -> None:
         """Require an existing identity-checked Owner approval on this connected database."""
         super().__init__(
             checkpoints=DjangoFinancialCapacityCheckpointRepository(),
             authority=DjangoFinancialScopeCapacityImportAuthoritySource(),
         )
         self.binding = binding
-        record, self.approval_digest = first_batch_authority(binding.environment)
+        self.retained_source_run = retained_source_run
+        record, self.approval_digest = first_batch_authority(
+            binding.environment, retained_source_run=retained_source_run
+        )
         self.record = record
         self._first_inputs = NativeBatchInputs.load(
             Path(str(record["inputs_path"])),
@@ -99,6 +110,18 @@ class FirstFinancialBatch(DjangoNativeFinancialCapacity):
         ):
             raise DataValidationError("The financial batch differs from its approved runtime.")
         self.expected_fields: dict[str, tuple[dict[str, str], ...]] = {}
+        self._retained: RetainedFirstPair | None = None
+        if retained_source_run is not None:
+            with transaction.atomic():
+                prior, digest = first_batch_authority("isolated", lock=True, historical=True)
+                pair = sealed_first_pair(
+                    retained_source_run, self._first_inputs, binding, prior, digest
+                )
+                if record.get("retained_source") != pair.source:
+                    raise DataValidationError(
+                        "The acquired originals differ from the recovery approval."
+                    )
+                self._retained = pair
         if binding.environment == "production":
             trial = record.get("trial")
             if not isinstance(trial, Mapping) or not record.get("release_manifest_sha256"):
@@ -113,18 +136,36 @@ class FirstFinancialBatch(DjangoNativeFinancialCapacity):
         """Return only the index identified by the actual immutable Owner event."""
         return self._first_inputs
 
+    def checkpoint_id(self) -> str:
+        """Preserve the failed parent and record the isolated child in its own durable slot."""
+        return RECOVERY_WORKFLOW if self.retained_source_run is not None else FIRST_BATCH_WORKFLOW
+
+    def retained_first_pair(
+        self, checkpoint: FinancialCapacityCheckpoint
+    ) -> RetainedFirstPair | None:
+        """Supply originals only at the first ordinal of the approved isolated child."""
+        return self._retained if checkpoint.next_slice_index == 0 else None
+
     def check_authority(self, checkpoint: FinancialCapacityCheckpoint) -> None:
         """Revalidate the approved snapshot on every claim and publication transaction."""
-        _, digest = first_batch_authority(self.binding.environment, lock=connection.in_atomic_block)
+        _, digest = first_batch_authority(
+            self.binding.environment,
+            lock=connection.in_atomic_block,
+            retained_source_run=self.retained_source_run,
+        )
         if (
             digest != self.approval_digest
             or checkpoint.source_revision_sha256 != digest
-            or checkpoint.workflow_id != FIRST_BATCH_WORKFLOW
+            or checkpoint.workflow_id != self.checkpoint_id()
             or checkpoint.stage != "reviewed_batch"
             or checkpoint.binding != self.binding
             or checkpoint.manifest_sha256 != self.inputs().manifest_sha256
             or checkpoint.manifest_count != len(self.inputs().members)
-            or checkpoint.total_provider_request_budget != 2 * checkpoint.manifest_count
+            or checkpoint.total_provider_request_budget != self.record["maximum_physical_attempts"]
+            or (
+                self.retained_source_run is not None
+                and checkpoint.run_id != str(recovery_run_id(self.retained_source_run))
+            )
         ):
             raise DataValidationError("The financial batch approval or exact scope has changed.")
 
@@ -197,18 +238,19 @@ class FirstFinancialBatch(DjangoNativeFinancialCapacity):
     def run_batch(self) -> FinancialCapacityCheckpoint:
         """Reserve one physical pair per ordinal and never re-send an indeterminate pair."""
         data = self.inputs()
-        cp = self.checkpoints.get(FIRST_BATCH_WORKFLOW)
+        cp = self.checkpoints.get(self.checkpoint_id())
         if cp is None:
             manifest = tuple(m.item for m in data.members)
             cp = FinancialCapacityCheckpoint(
-                workflow_id=FIRST_BATCH_WORKFLOW,
+                workflow_id=self.checkpoint_id(),
                 stage="reviewed_batch",
                 binding=self.binding,
                 manifest=manifest,
                 manifest_count=len(manifest),
                 manifest_sha256=data.manifest_sha256,
                 source_revision_sha256=self.approval_digest,
-                total_provider_request_budget=2 * len(manifest),
+                total_provider_request_budget=2
+                * (len(manifest) - int(self.retained_source_run is not None)),
                 status="running",
                 next_slice_index=0,
                 reserved_provider_requests=0,
@@ -226,7 +268,11 @@ class FirstFinancialBatch(DjangoNativeFinancialCapacity):
                 atomic_fact_write_count=0,
                 error_codes=(),
                 started_at=timezone.now(),
-                run_id=str(uuid4()),
+                run_id=str(
+                    recovery_run_id(self.retained_source_run)
+                    if self.retained_source_run is not None
+                    else uuid4()
+                ),
             )
             self.preflight_manifest(cp)
             with transaction.atomic():
@@ -235,7 +281,9 @@ class FirstFinancialBatch(DjangoNativeFinancialCapacity):
         self.check_authority(cp)
         while cp.status == "running" and cp.next_slice_index < len(data.members):
             ordinal = cp.next_slice_index
-            if cp.in_flight_slice_index is not None or cp.reserved_provider_requests != 2 * ordinal:
+            reserved = 2 * max(0, ordinal - int(self.retained_source_run is not None))
+            physical = cp.slice_request_count(ordinal)
+            if cp.in_flight_slice_index is not None or cp.reserved_provider_requests != reserved:
                 raise DataValidationError(
                     "This financial reservation already exists; reconcile the original execution."
                 )
@@ -247,7 +295,7 @@ class FirstFinancialBatch(DjangoNativeFinancialCapacity):
                     in_flight_slice_index=ordinal,
                     in_flight_claim_token=str(uuid4()),
                     in_flight_claim_expires_at=timezone.now() + _SLICE_CLAIM_LEASE,
-                    reserved_provider_requests=2 * (ordinal + 1),
+                    reserved_provider_requests=reserved + physical,
                 ),
                 expected_revision=cp.revision,
             )
@@ -257,8 +305,12 @@ class FirstFinancialBatch(DjangoNativeFinancialCapacity):
             if (
                 not _valid_attempt(cp, ordinal, attempt, member.item)
                 or not isinstance(attempt.evidence, NativeFinancialCapacityEvidence)
-                or attempt.observed_provider_requests != 2
-                or (attempt.result.outcome != "success" and not attempt.has_verified_metric_gaps)
+                or attempt.observed_provider_requests != physical
+                or attempt.result.observed_provider_requests != physical
+                or (
+                    attempt.result.outcome != "success"
+                    and not attempt.verified_metric_gaps_for(physical)
+                )
             ):
                 reason = attempt.error_code or "financial_first_batch_unreconciled"
                 errors = (*cp.error_codes, reason)
@@ -297,7 +349,7 @@ class FirstFinancialBatch(DjangoNativeFinancialCapacity):
 
     def trial_receipt(self) -> dict[str, object]:
         """Reopen the completed isolated batch, both original audits and all typed values."""
-        cp = self.checkpoints.get(FIRST_BATCH_WORKFLOW)
+        cp = self.checkpoints.get(self.checkpoint_id())
         inputs = self.inputs()
         if (
             self.binding.environment != "isolated"
@@ -306,17 +358,17 @@ class FirstFinancialBatch(DjangoNativeFinancialCapacity):
             or cp.blocked_reason != "financial_native_batch_scope_complete"
             or not cp.run_id
             or cp.evidence_count != len(inputs.members)
-            or cp.reserved_provider_requests != 2 * len(inputs.members)
+            or cp.reserved_provider_requests != cp.total_provider_request_budget
             or cp.observed_provider_requests != cp.reserved_provider_requests
             or cp.atomic_fact_write_count != len(inputs.members)
         ):
             raise DataValidationError("The isolated financial writes are incomplete.")
         self.check_authority(cp)
-        evidence = self.checkpoints.stream_evidence(FIRST_BATCH_WORKFLOW)
+        evidence = self.checkpoints.stream_evidence(cp.workflow_id)
         items = [e for e in evidence if isinstance(e, NativeFinancialCapacityEvidence)]
         if len(items) != len(inputs.members):
             raise DataValidationError("An isolated financial evidence row is missing.")
-        if self.checkpoints.stream_manifest(FIRST_BATCH_WORKFLOW) != tuple(
+        if self.checkpoints.stream_manifest(cp.workflow_id) != tuple(
             m.item for m in inputs.members
         ):
             raise DataValidationError(
@@ -332,6 +384,7 @@ class FirstFinancialBatch(DjangoNativeFinancialCapacity):
             slices=slices,
             required_metrics=inputs.required_metrics,
             environment="production",
+            retained_first_run=self.retained_source_run,
         )
         for i, (m, e, row) in enumerate(zip(inputs.members, items, rows, strict=True)):
             if (
@@ -342,11 +395,19 @@ class FirstFinancialBatch(DjangoNativeFinancialCapacity):
                 raise DataValidationError(
                     "The isolated financial ledger differs from its sealed ordinal."
                 )
-            _native_audits(e, m, self.binding, run_id)
+            acquisition = (
+                self.retained_source_run
+                if i == 0 and self.retained_source_run is not None
+                else run_id
+            )
+            _native_audits(e, m, self.binding, acquisition)
             row["originals"] = {
                 m.plan.discovery_plan.main_request.endpoint: e.main.to_dict(),
                 m.plan.discovery_plan.balance_request.endpoint: e.balance.to_dict(),
             }
+            if self.retained_source_run is not None:
+                row["acquisition_run_id"] = str(acquisition)
+                row["new_physical_requests"] = cp.slice_request_count(i)
         receipt: dict[str, object] = {
             "schema": "financial.first-ten-isolated-write.v1",
             "binding": self.binding.to_dict(),
@@ -358,6 +419,14 @@ class FirstFinancialBatch(DjangoNativeFinancialCapacity):
             "owner_event_sha256": self.approval_digest,
             "evidence_ledger_sha256": cp.evidence_sha256,
         }
+        if self._retained is not None:
+            receipt.update(
+                schema="financial.first-ten-isolated-write.v2",
+                retained_source=self._retained.source,
+                prior_physical_requests=2,
+                reused_responses=2,
+                cumulative_physical_requests=cp.observed_provider_requests + 2,
+            )
         verify_trial(
             receipt, inputs=inputs, binding=self.binding.for_environment("production").to_dict()
         )

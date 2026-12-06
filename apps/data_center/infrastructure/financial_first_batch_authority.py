@@ -8,7 +8,7 @@ from collections.abc import Mapping
 from dataclasses import replace
 from datetime import date, datetime
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
@@ -41,6 +41,10 @@ from apps.data_center.infrastructure.financial_first_batch_evidence import (
     first_batch_scope,
     verify_trial,
 )
+from apps.data_center.infrastructure.financial_first_batch_recovery import (
+    RECOVERY_WORKFLOW,
+    sealed_first_pair,
+)
 from apps.data_center.infrastructure.financial_native_batch_inputs import NativeBatchInputs
 from apps.data_center.infrastructure.financial_publication_capacity_runtime import (
     DjangoFinancialCapacityBindingSource,
@@ -60,9 +64,15 @@ from core.exceptions import DataValidationError
 from shared.release_rehearsal_file_io import read_regular_file
 
 
-def _approval_id(environment: str) -> str:
+def _approval_id(environment: str, retained_source_run: UUID | None = None) -> str:
     if environment not in {"production", "isolated"}:
         raise DataValidationError("Unknown financial batch environment.")
+    if retained_source_run is not None:
+        if environment != "isolated":
+            raise DataValidationError(
+                "Retained first-pair recovery requires the original isolated database."
+            )
+        return f"{RECOVERY_WORKFLOW}:isolated"
     return f"{FIRST_BATCH_WORKFLOW}:{environment}"
 
 
@@ -169,9 +179,11 @@ def approve_first_batch(
     trial_sha256: str | None,
     release_bundle: Path | None,
     release_manifest_sha256: str | None,
+    retained_source_run: UUID | None = None,
 ) -> str:
     """Append a single real Owner event bound to the batch, candidate, receipt and 20 attempts."""
     scope = first_batch_scope(inputs)
+    slot = _approval_id(binding.environment, retained_source_run)
     now = timezone.now()
     if (
         connection.vendor != "postgresql"
@@ -234,11 +246,20 @@ def approve_first_batch(
         "isolated_receipt_sha256": trial_sha256,
         "trial": trial,
     }
-    digest = _canonical_sha256(record)
     with transaction.atomic():
         guard.assert_current()
+        if retained_source_run is not None:
+            prior, prior_digest = first_batch_authority("isolated", lock=True, historical=True)
+            if prior["owner_id"] != authenticated_owner_id or prior["owner_name"] != owner_name:
+                raise DataValidationError(
+                    "Only the original batch Owner may claim the retained pair."
+                )
+            pair = sealed_first_pair(retained_source_run, inputs, binding, prior, prior_digest)
+            record["retained_source"] = pair.source
+            record["maximum_physical_attempts"] = 2 * (len(inputs.members) - 1)
+        digest = _canonical_sha256(record)
         row, added = FinancialCapacityGovernanceRecordModel.objects.get_or_create(
-            approval_id=_approval_id(binding.environment),
+            approval_id=slot,
             defaults={
                 "stage": FinancialCapacityGovernanceRecordModel.SCOPE_MANIFEST_REVIEW,
                 "created_by": owner_name,
@@ -254,7 +275,9 @@ def approve_first_batch(
                 approval_receipt_sha256=scope,
                 record_sha256=digest,
             )
-        current, checked = first_batch_authority(binding.environment, lock=True)
+        current, checked = first_batch_authority(
+            binding.environment, lock=True, retained_source_run=retained_source_run
+        )
         if checked != digest or current != record:
             raise DataValidationError(
                 "A different first-batch approval already owns this database slot."
@@ -263,11 +286,15 @@ def approve_first_batch(
 
 
 def first_batch_authority(
-    environment: str, *, lock: bool = False, historical: bool = False
+    environment: str,
+    *,
+    lock: bool = False,
+    historical: bool = False,
+    retained_source_run: UUID | None = None,
 ) -> tuple[Mapping[str, object], str]:
     """Reopen the original append-only event and check its actor, digest and revocation."""
     rows = FinancialCapacityGovernanceRecordModel.objects.filter(
-        approval_id=_approval_id(environment),
+        approval_id=_approval_id(environment, retained_source_run),
         stage=FinancialCapacityGovernanceRecordModel.SCOPE_MANIFEST_REVIEW,
         revocation__isnull=True,
     )
@@ -283,6 +310,11 @@ def first_batch_authority(
     digest = _canonical_sha256(data)
     now = timezone.now()
     owner_id = data.get("owner_id")
+    retained = data.get("retained_source")
+    if retained_source_run is not None and (
+        not isinstance(retained, dict) or retained.get("run_id") != str(retained_source_run)
+    ):
+        raise DataValidationError("Another sealed run owns the isolated recovery approval.")
     if (
         data.get("schema") != "financial.first-ten-owner.v1"
         or type(owner_id) is not int

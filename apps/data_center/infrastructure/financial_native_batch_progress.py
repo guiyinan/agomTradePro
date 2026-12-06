@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 from datetime import date, datetime
 from uuid import UUID, uuid5
 
+from apps.data_center.application.financial_capacity_models import recovery_run_id
 from apps.data_center.application.financial_e1_discovery_runner import (
     NATIVE_FINANCIAL_BATCH_TRIGGER,
 )
@@ -38,6 +39,7 @@ class NativeSliceForecast:
     main_notice: date
     required_metrics: frozenset[str]
     facts_sha256: str
+    acquisition_run_id: UUID | None = None
 
     def __post_init__(self) -> None:
         """Require a fixed scope, metric universe and independent pre-write forecasts."""
@@ -45,6 +47,10 @@ class NativeSliceForecast:
             type(self.run_id) is not UUID
             or type(self.ordinal) is not int
             or self.ordinal < 0
+            or (
+                self.acquisition_run_id is not None
+                and (self.ordinal != 0 or self.run_id != recovery_run_id(self.acquisition_run_id))
+            )
             or type(self.period_end) is not date
             or type(self.main_notice) is not date
             or not self.asset_code
@@ -139,12 +145,13 @@ class NativeSliceForecast:
         """Count securities and stored facts separately; carry any real gap through completion."""
         failed = run.failed + int(bool(missing))
         finished = self.ordinal + 1 == run.requested
-        settle_native_batch(run, self.ordinal, stored=stored, fetched=2, at=at, error="")
+        fetched = 2 if self.acquisition_run_id is None else 0
+        settle_native_batch(run, self.ordinal, stored=stored, fetched=fetched, at=at, error="")
         return replace(
             run,
             status=SyncRunStatus.STORED if finished else SyncRunStatus.FETCHING,
             outcome="success" if finished and not failed else "partial",
-            fetched=run.fetched + 2,
+            fetched=run.fetched + fetched,
             validated=run.validated + stored,
             succeeded=run.succeeded + int(not missing),
             failed=failed,

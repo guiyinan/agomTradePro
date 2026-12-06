@@ -345,15 +345,13 @@ def _valid_attempt(
 
     result = attempt.result
 
+    permitted = checkpoint.slice_request_count(item_index)
     return (
         (
             (
                 type(attempt.observed_provider_requests) is int
                 and attempt.observed_provider_requests >= 0
-                and (
-                    attempt.observed_provider_requests <= _SLICE_REQUESTS
-                    or result.outcome != "success"
-                )
+                and (attempt.observed_provider_requests <= permitted or result.outcome != "success")
             )
             or (attempt.observed_provider_requests is None and result.outcome != "success")
         )
@@ -362,7 +360,7 @@ def _valid_attempt(
         and result.source == "akshare"
         and result.provider_id == checkpoint.binding.provider_id
         and result.requested == 1
-        and result.planned_provider_requests == _SLICE_REQUESTS
+        and result.planned_provider_requests == permitted
         and result.requested == result.succeeded + result.failed
         and (
             attempt.evidence is None
@@ -380,7 +378,7 @@ def _valid_attempt(
                 and result.atomic_fact_write_count == 1
                 and attempt.evidence is not None
                 and attempt.evidence.stored == result.stored
-                and attempt.observed_provider_requests == _SLICE_REQUESTS
+                and attempt.observed_provider_requests == permitted
             )
         )
     )

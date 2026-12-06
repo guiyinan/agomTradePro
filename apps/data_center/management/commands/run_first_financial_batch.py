@@ -6,6 +6,7 @@ import json
 from datetime import datetime
 from getpass import getpass
 from pathlib import Path
+from uuid import UUID
 
 from django.contrib.auth import authenticate
 from django.core.management.base import BaseCommand, CommandError, CommandParser
@@ -45,12 +46,22 @@ class Command(BaseCommand):
         parser.add_argument("--isolated-receipt-sha256")
         parser.add_argument("--s6-bundle", type=Path)
         parser.add_argument("--s6-manifest-sha256")
+        parser.add_argument(
+            "--recover-from",
+            type=UUID,
+            help="Original failed first-batch run in the same isolated database.",
+        )
 
     def handle(self, *args: object, **options: object) -> str:
         """Return actual observed counters, with standalone verification for isolated writes."""
         action = options["action"]
         environment = str(options["environment"])
         candidate = str(options["candidate_sha"])
+        source = options.get("recover_from")
+        if source is not None and (not isinstance(source, UUID) or environment != "isolated"):
+            raise CommandError(
+                "Retained first-pair recovery is restricted to the original isolated database."
+            )
         try:
             if action == "verify":
                 if environment != "isolated" or connection.in_atomic_block:
@@ -115,6 +126,7 @@ class Command(BaseCommand):
                     trial_sha256=trial_sha256 if isinstance(trial_sha256, str) else None,
                     release_bundle=bundle if isinstance(bundle, Path) else None,
                     release_manifest_sha256=release_hash if isinstance(release_hash, str) else None,
+                    retained_source_run=source,
                 )
                 return json.dumps(
                     {"owner_event_record_sha256": digest, "scope_sha256": inputs.scope_sha256()}
@@ -132,7 +144,7 @@ class Command(BaseCommand):
                     raise CommandError(
                         "The financial batch requires its restricted PostgreSQL business login."
                     )
-            runtime = FirstFinancialBatch(binding)
+            runtime = FirstFinancialBatch(binding, retained_source_run=source)
             if action == "verify":
                 return json.dumps(runtime.trial_receipt(), ensure_ascii=False, allow_nan=False)
             result = runtime.run_batch()
@@ -150,6 +162,12 @@ class Command(BaseCommand):
                     else result.observed_provider_requests
                 ),
             }
+            if source is not None:
+                summary.update(
+                    acquisition_source_run_id=str(source),
+                    prior_physical_requests=2,
+                    cumulative_confirmed_attempts=2 + result.observed_provider_requests,
+                )
             if result.blocked_reason != "financial_native_batch_scope_complete":
                 raise CommandError(json.dumps(summary))
             return json.dumps(summary)

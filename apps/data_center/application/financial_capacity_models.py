@@ -8,7 +8,7 @@ import re
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from typing import Literal
-from uuid import UUID
+from uuid import UUID, uuid5
 
 from apps.data_center.application.financial_slice_sync import FinancialSliceSyncResult
 from apps.data_center.domain.publication_lanes import FINANCIAL_BATCH_SECURITIES
@@ -20,6 +20,14 @@ _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _COMMIT_SHA = re.compile(r"^[0-9a-f]{40}$")
 
 _SLICE_REQUESTS = 2
+FIRST_BATCH_WORKFLOW = "data02-first-financial-batch"
+RECOVERY_WORKFLOW = FIRST_BATCH_WORKFLOW + ":retained"
+
+
+def recovery_run_id(source: UUID) -> UUID:
+    """A sealed first-batch acquisition can belong to only one isolated recovery run."""
+    return uuid5(source, "financial.first-ten-isolated-recovery.v1")
+
 
 FinancialWorkflowStage = Literal[
     "qualification",
@@ -399,6 +407,10 @@ class FinancialCapacitySliceAttempt:
     @property
     def has_verified_metric_gaps(self) -> bool:
         """Recognize a committed numeric subset only after both original bodies were reconciled."""
+        return self.verified_metric_gaps_for(_SLICE_REQUESTS)
+
+    def verified_metric_gaps_for(self, physical_requests: int) -> bool:
+        """Match the reconciled subset to the actual sends allowed by its checkpoint."""
         return (
             isinstance(self.evidence, NativeFinancialCapacityEvidence)
             and bool(self.evidence.missing_metrics)
@@ -407,7 +419,7 @@ class FinancialCapacitySliceAttempt:
             and self.result.succeeded == 0
             and self.result.stored == self.evidence.stored
             and self.result.atomic_fact_write_count == 1
-            and self.observed_provider_requests == _SLICE_REQUESTS
+            and self.observed_provider_requests == physical_requests
             and self.error_code == "financial_native_batch_metric_gaps"
         )
 
@@ -957,6 +969,19 @@ class FinancialCapacityCheckpoint:
                 "financial capacity publication plan differs from its frozen checkpoint"
             )
 
+    def slice_request_count(self, ordinal: int) -> int:
+        """The first isolated recovery ordinal reopens both of its already counted originals."""
+        if (
+            ordinal == 0
+            and self.workflow_id == RECOVERY_WORKFLOW
+            and self.stage == "reviewed_batch"
+            and self.binding.environment == "isolated"
+            and self.manifest_count == FINANCIAL_BATCH_SECURITIES
+            and self.total_provider_request_budget == (self.manifest_count - 1) * _SLICE_REQUESTS
+        ):
+            return 0
+        return _SLICE_REQUESTS
+
     def record_reconciled_slice(
         self, attempt: FinancialCapacitySliceAttempt
     ) -> FinancialCapacityCheckpoint:
@@ -967,7 +992,7 @@ class FinancialCapacityCheckpoint:
         if (
             evidence is None
             or type(observed) is not int
-            or observed != _SLICE_REQUESTS
+            or observed != self.slice_request_count(self.next_slice_index)
             or self.in_flight_slice_index != self.next_slice_index
             or evidence.stored != result.stored
         ):

@@ -27,6 +27,7 @@ from apps.data_center.application.financial_e1_discovery_runner import (
     NATIVE_FINANCIAL_BATCH_TRIGGER,
     FinancialE1DiscoveryRunResult,
     FinancialE1ExecutionAuthorityPort,
+    FinancialNativeCapturePair,
 )
 from apps.data_center.application.financial_slice_sync import FinancialSliceSyncResult
 from apps.data_center.domain.control_plane import SyncRun, SyncRunStatus
@@ -48,6 +49,7 @@ from apps.data_center.infrastructure.financial_e1_governed_execution import (
     preflight_django_financial_e1_actor_simulated_account,
 )
 from apps.data_center.infrastructure.financial_e1_recovery_binding import forecast_digest
+from apps.data_center.infrastructure.financial_first_batch_recovery import RetainedFirstPair
 from apps.data_center.infrastructure.financial_native_batch_inputs import (
     NativeBatchInputs,
     NativeBatchMember,
@@ -169,6 +171,16 @@ class DjangoNativeFinancialCapacity:
             )
         return inputs
 
+    def checkpoint_id(self) -> str:
+        """Use the pinned workflow as the normal acquisition and write ledger."""
+        return self.inputs().workflow_id
+
+    def retained_first_pair(
+        self, checkpoint: FinancialCapacityCheckpoint
+    ) -> RetainedFirstPair | None:
+        """The ordinary capacity writer obtains its own originals."""
+        return None
+
     def _bind_members(
         self, inputs: NativeBatchInputs, manifest: tuple[FinancialPublicationSlice, ...]
     ) -> None:
@@ -271,12 +283,13 @@ class DjangoNativeFinancialCapacity:
         observed: int | None = 0
         stored = 0
         retained = 0
+        planned = 2
         run: SyncRun | None = None
         evidence: NativeFinancialCapacityEvidence | None = None
         error = ""
         try:
             inputs = self.inputs()
-            checkpoint = self.checkpoints.get(inputs.workflow_id)
+            checkpoint = self.checkpoints.get(self.checkpoint_id())
             if (
                 checkpoint is None
                 or checkpoint.binding != binding
@@ -288,6 +301,7 @@ class DjangoNativeFinancialCapacity:
                     code="financial_native_claim_invalid",
                 )
             ordinal = checkpoint.next_slice_index
+            planned = checkpoint.slice_request_count(ordinal)
             member = inputs.members[ordinal]
             plan = member.plan.discovery_plan
             self._check_provider(member, binding)
@@ -300,17 +314,35 @@ class DjangoNativeFinancialCapacity:
             operation = issuer_operation(member, guard)
             self._require_unoccupied(member)
             run = self._open_run(checkpoint, inputs, member, guard)
-            observed = None
-            pair = operation.collector.capture_capacity_pair(plan, run=run, item=item)
-            if isinstance(pair, FinancialE1DiscoveryRunResult):
-                observed = pair.physical_attempts
-                retained = len(pair.retained_capture_ids)
-                raise DataFetchError(
-                    "The native financial pair is incomplete.",
-                    code=pair.failure_code or "financial_native_pair_incomplete",
+            previous = self.retained_first_pair(checkpoint)
+            acquisition = None
+            if planned == 0:
+                if previous is None:
+                    raise DataValidationError(
+                        "The isolated recovery lacks its approved original pair."
+                    )
+                acquisition = UUID(str(previous.source["run_id"]))
+                candidates = operation.collector.prepare_retained_candidates(
+                    plan, previous.main, previous.balance
                 )
-            retained = 2
-            observed = pair.main.observed_attempts + pair.balance.observed_attempts
+                pair = FinancialNativeCapturePair(previous.main, previous.balance, candidates)
+            else:
+                if previous is not None:
+                    raise DataValidationError(
+                        "This ordinal requires its own two financial captures."
+                    )
+                observed = None
+                collected = operation.collector.capture_capacity_pair(plan, run=run, item=item)
+                if isinstance(collected, FinancialE1DiscoveryRunResult):
+                    observed = collected.physical_attempts
+                    retained = len(collected.retained_capture_ids)
+                    raise DataFetchError(
+                        "The native financial pair is incomplete.",
+                        code=collected.failure_code or "financial_native_pair_incomplete",
+                    )
+                pair = collected
+                retained = 2
+                observed = pair.main.observed_attempts + pair.balance.observed_attempts
             proposed = operation.writer.preview_capacity_slice(
                 pair.candidates,
                 exchange=plan.exchange,
@@ -326,6 +358,7 @@ class DjangoNativeFinancialCapacity:
                 item.announcement_date,
                 inputs.required_metrics,
                 forecast_digest(proposed),
+                acquisition,
             )
             forecast.record(selected_count=len(member.fields))
             written = operation.writer.write_capacity_slice(
@@ -347,6 +380,7 @@ class DjangoNativeFinancialCapacity:
                     qualifications=operation.selection.qualifications,
                     forecast_sha256=forecast.facts_sha256,
                     repository=operation.repository,
+                    acquisition_run_id=acquisition,
                 )
                 endpoint_ids = {
                     capture.request.endpoint: capture.retention.audit.raw_audit_id
@@ -433,11 +467,11 @@ class DjangoNativeFinancialCapacity:
             succeeded=int(not error),
             failed=int(bool(error)),
             stored=stored,
-            planned_provider_requests=2,
+            planned_provider_requests=planned,
             observed_provider_requests=observed,
             atomic_fact_write_count=int(stored > 0),
             failure_reason=error or None,
-            maximum_physical_provider_attempts=2,
+            maximum_physical_provider_attempts=planned,
         )
         return FinancialCapacitySliceAttempt(
             result, evidence, observed, (monotonic_ns() - started) // 1_000_000, error

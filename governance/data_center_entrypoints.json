@@ -26,17 +26,17 @@
       "script": 22,
       "sdk": 57,
       "terminal_tui": 32,
-      "test_evidence": 171,
+      "test_evidence": 172,
       "workflow_step": 15
     },
     "by_status": {
       "active_public": 962,
       "adjacent_operational": 351,
-      "candidate-review": 89,
+      "candidate-review": 90,
       "compatibility": 139,
       "retired_blocked": 0
     },
-    "total": 1541
+    "total": 1542
   },
   "entries": [
     {
@@ -14057,6 +14057,16 @@
       "path": "tests/component/data_center/test_first_financial_batch_postgres.py",
       "status": "candidate-review",
       "symbol": "test_first_financial_batch_postgres",
+      "target": ""
+    },
+    {
+      "category": "test_evidence",
+      "evidence": "executable operational test/migration evidence; governance review required",
+      "id": "test_evidence:tests/component/data_center/test_first_financial_batch_retained_postgres.py:test_first_financial_batch_retained_postgres:",
+      "locator": "",
+      "path": "tests/component/data_center/test_first_financial_batch_retained_postgres.py",
+      "status": "candidate-review",
+      "symbol": "test_first_financial_batch_retained_postgres",
       "target": ""
     },
     {

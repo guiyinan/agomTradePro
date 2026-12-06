@@ -4,19 +4,24 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
+from dataclasses import replace
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from uuid import UUID
 
-from apps.data_center.application.financial_capacity_models import _manifest_sha256
+from apps.data_center.application.financial_capacity_models import (
+    FIRST_BATCH_WORKFLOW as FIRST_BATCH_WORKFLOW,
+)
+from apps.data_center.application.financial_capacity_models import (
+    _manifest_sha256,
+    recovery_run_id,
+)
 from apps.data_center.domain.publication_lanes import FINANCIAL_BATCH_SECURITIES
 from apps.data_center.infrastructure.financial_native_batch_inputs import (
     NativeBatchInputs,
     NativeBatchMember,
 )
 from core.exceptions import DataValidationError
-
-FIRST_BATCH_WORKFLOW = "data02-first-financial-batch"
 
 
 def _valid_digest(value: object) -> bool:
@@ -138,6 +143,90 @@ def trial_comparison(field: Mapping[str, str]) -> dict[str, str]:
     }
 
 
+_RECOVERY_COUNTS = ("prior_physical_requests", "reused_responses", "cumulative_physical_requests")
+
+
+def _count_is(value: object, expected: int) -> bool:
+    return type(value) is int and value == expected
+
+
+def _verify_recovery_pair(source_originals: object, slice_originals: object) -> None:
+    """Match both retained references to the first slice using their native endpoint keys."""
+    if (
+        not isinstance(source_originals, dict)
+        or not isinstance(slice_originals, dict)
+        or len(source_originals) != 2
+        or source_originals.keys() != slice_originals.keys()
+    ):
+        raise DataValidationError("The retained financial pair has different endpoints.")
+    egress_ids: set[int] = set()
+    for endpoint, source in source_originals.items():
+        actual = slice_originals[endpoint]
+        if not isinstance(source, dict) or not isinstance(actual, dict):
+            raise DataValidationError("Invalid retained financial endpoint.")
+        egress = source.get("egress_audit_id")
+        if (
+            not _valid_digest(source.get("raw_audit_sha256"))
+            or type(egress) is not int
+            or egress <= 0
+            or egress in egress_ids
+            or type(source.get("body_size_bytes")) is not int
+            or any(
+                source.get(key) != actual.get(key)
+                for key in ("capture_id", "raw_audit_id", "body_sha256", "body_size_bytes")
+            )
+            or (
+                "raw_audit_sha256" in actual
+                and actual["raw_audit_sha256"] != source["raw_audit_sha256"]
+            )
+            or ("egress_audit_id" in actual and not _count_is(actual["egress_audit_id"], egress))
+        ):
+            raise DataValidationError("The first financial slice differs from its retained audits.")
+        egress_ids.add(egress)
+
+
+def _verify_recovery(
+    receipt: Mapping[str, object], inputs: NativeBatchInputs, slices: list[object]
+) -> None:
+    """Bind the child write to a single failed parent and account for each physical send once."""
+    source = receipt.get("retained_source")
+    if not isinstance(source, dict):
+        raise DataValidationError("Missing retained financial source.")
+    parent = _field_text(source, "run_id")
+    candidate = _field_text(source, "candidate_sha")
+    revision = source.get("checkpoint_revision")
+    total = 2 * len(inputs.members)
+    if (
+        not _valid_uuid(parent)
+        or receipt["run_id"] != str(recovery_run_id(UUID(parent)))
+        or re.fullmatch(r"[0-9a-f]{40}", candidate) is None
+        or source.get("scope_sha256") != replace(inputs, candidate_sha=candidate).scope_sha256()
+        or not _valid_digest(source.get("owner_event_sha256"))
+        or type(revision) is not int
+        or revision <= 0
+        or source.get("failure_reason") != "FIN_AVAILABILITY_GOVERNANCE_SOURCE_CHANGED"
+        or not _count_is(source.get("ordinal"), 0)
+        or source.get("asset_code") != inputs.members[0].item.asset_code
+        or not _count_is(receipt.get("prior_physical_requests"), 2)
+        or not _count_is(receipt.get("reused_responses"), 2)
+        or not _count_is(receipt.get("cumulative_physical_requests"), total)
+        or not _count_is(receipt.get("physical_requests"), total - 2)
+        or not _count_is(receipt.get("securities_written"), len(inputs.members))
+    ):
+        raise DataValidationError(
+            "The retained financial source or physical request counts differ."
+        )
+    for ordinal, record in enumerate(slices):
+        if (
+            not isinstance(record, dict)
+            or record.get("acquisition_run_id") != (parent if ordinal == 0 else receipt["run_id"])
+            or not _count_is(record.get("new_physical_requests"), 0 if ordinal == 0 else 2)
+        ):
+            raise DataValidationError("The financial slice has a different acquisition history.")
+        if ordinal == 0:
+            _verify_recovery_pair(source.get("originals"), record.get("originals"))
+
+
 def verify_trial(
     receipt: Mapping[str, object],
     *,
@@ -147,8 +236,9 @@ def verify_trial(
     """Reject synthetic totals, missing members, reused receipts or a different finance contract."""
     slices = receipt.get("slices")
     identity = receipt.get("binding")
+    recovery = receipt.get("schema") == "financial.first-ten-isolated-write.v2"
     if (
-        receipt.get("schema") != "financial.first-ten-isolated-write.v1"
+        (not recovery and receipt.get("schema") != "financial.first-ten-isolated-write.v1")
         or receipt.get("scope_sha256") != first_batch_scope(inputs)
         or not isinstance(identity, dict)
         or identity.get("environment") != "isolated"
@@ -159,12 +249,27 @@ def verify_trial(
         != dict(binding)
         or not isinstance(slices, list)
         or len(slices) != len(inputs.members)
-        or receipt.get("physical_requests") != 2 * len(inputs.members)
         or receipt.get("securities_written") != len(inputs.members)
         or not _valid_uuid(receipt.get("run_id"))
     ):
         raise DataValidationError(
             "The isolated financial trial does not bind this exact production batch."
+        )
+    if recovery:
+        if identity.get("candidate_sha") != inputs.candidate_sha:
+            raise DataValidationError("The recovery trial differs from the approved candidate.")
+        _verify_recovery(receipt, inputs, slices)
+    elif (
+        receipt.get("physical_requests") != 2 * len(inputs.members)
+        or any(key in receipt for key in ("retained_source", *_RECOVERY_COUNTS))
+        or any(
+            isinstance(row, dict)
+            and ("acquisition_run_id" in row or "new_physical_requests" in row)
+            for row in slices
+        )
+    ):
+        raise DataValidationError(
+            "Invalid physical request history for the original financial trial."
         )
     captures: set[str] = set()
     audits: set[str] = set()

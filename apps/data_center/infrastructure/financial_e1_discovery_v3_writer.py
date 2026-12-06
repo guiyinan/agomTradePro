@@ -54,6 +54,7 @@ from apps.data_center.infrastructure.financial_e1_recovery_binding import (
     validate_recovery_commit,
 )
 from apps.data_center.infrastructure.financial_fact_models import FinancialFactModel
+from apps.data_center.infrastructure.financial_first_batch_recovery import validate_retained_write
 from apps.data_center.infrastructure.financial_native_batch_progress import NativeSliceForecast
 from apps.data_center.infrastructure.financial_numeric_qualification.balance_verifier import (
     AKSHARE_BALANCE_FINANCIAL_DATA_ENDPOINT,
@@ -315,6 +316,7 @@ class FinancialE1V3FactWriterReadback:
             main_raw_audit=main_raw_audit,
             balance_raw_audit=balance_raw_audit,
             batch=forecast is not None,
+            acquisition_run_id=forecast.acquisition_run_id if forecast is not None else None,
         )
         write_request = FinancialV3FactVerificationRequest(
             FinancialNumericVerificationPurpose.CURRENT_WRITE
@@ -336,6 +338,14 @@ class FinancialE1V3FactWriterReadback:
                     )
                 if forecast is not None:
                     forecast.lock_run(run)
+                    if forecast.acquisition_run_id is not None:
+                        validate_retained_write(
+                            source=forecast.acquisition_run_id,
+                            run=run,
+                            main=main_raw_audit,
+                            balance=balance_raw_audit,
+                            ordinal=forecast.ordinal,
+                        )
                 if forecast is not None or run.trigger == RECOVERY_TRIGGER:
                     _require_empty_targets(
                         candidates, require_inactive_publication=forecast is None
@@ -571,6 +581,7 @@ def _validated_run_and_audits(
     main_raw_audit: RawAudit,
     balance_raw_audit: RawAudit,
     batch: bool = False,
+    acquisition_run_id: UUID | None = None,
 ) -> UUID:
     """Bind both retained captures and every metric to one persisted SyncRun."""
 
@@ -595,6 +606,10 @@ def _validated_run_and_audits(
     main_reference = main_raw_audit.exact_reference()
     balance_reference = balance_raw_audit.exact_reference()
     source_id = main_raw_audit.run_id if run.trigger == RECOVERY_TRIGGER else run.run_id
+    if acquisition_run_id is not None:
+        if not batch:
+            raise ValueError("A retained first pair requires a batch forecast.")
+        source_id = str(acquisition_run_id)
     if (
         main_raw_audit.status != "ok"
         or balance_raw_audit.status != "ok"

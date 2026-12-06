@@ -4717,7 +4717,8 @@
           "GovernedFinancialProductionCeiling",
           "GovernedFinancialQualificationCeiling",
           "NativeFinancialCapacityEvidence",
-          "NativeFinancialEndpointEvidence"
+          "NativeFinancialEndpointEvidence",
+          "recovery_run_id"
         ],
         "application/financial_capacity_ports.py": [
           "FinancialCapacityAuthorityValidator",
@@ -5925,7 +5926,7 @@
       "layers": {
         "application": 207,
         "domain": 72,
-        "infrastructure": 311,
+        "infrastructure": 313,
         "interface": 36,
         "management": 53,
         "root": 55

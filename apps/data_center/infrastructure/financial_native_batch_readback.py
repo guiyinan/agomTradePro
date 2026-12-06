@@ -7,6 +7,7 @@ from uuid import UUID
 
 from django.db import transaction
 
+from apps.data_center.application.financial_capacity_models import recovery_run_id
 from apps.data_center.application.financial_numeric_qualification import (
     FinancialNumericVerificationPurpose,
 )
@@ -53,6 +54,7 @@ def reconcile_native_batch(
     slices: tuple[tuple[FinancialE1PinnedExecutionPlan, str], ...],
     required_metrics: frozenset[str],
     environment: str | None = None,
+    retained_first_run: UUID | None = None,
 ) -> list[dict[str, object]]:
     """Reopen all committed rows of one bounded batch in a transaction after the writer."""
     assets = {p.discovery_plan.asset_code for p, _ in slices}
@@ -86,7 +88,7 @@ def reconcile_native_batch(
             or run.stored != stored_assets.count()
         ):
             raise DataValidationError("Committed financial run differs from the pinned asset set.")
-        for pinned, forecast in slices:
+        for ordinal, (pinned, forecast) in enumerate(slices):
             guard.assert_current()
             plan = pinned.discovery_plan
             prepared, repository = pinned_source_repository(runtime, loader, pinned)
@@ -97,6 +99,7 @@ def reconcile_native_batch(
                 qualifications=prepared.qualifications,
                 forecast_sha256=forecast,
                 repository=repository,
+                acquisition_run_id=retained_first_run if ordinal == 0 else None,
             )
             selected_metrics = {q.contract.metric_code for q in prepared.qualifications}
             if not selected_metrics <= required_metrics:
@@ -125,9 +128,12 @@ def read_native_slice(
     qualifications: tuple[FinancialNumericSourceQualification, ...],
     forecast_sha256: str,
     repository: FinancialFactRepository,
+    acquisition_run_id: UUID | None = None,
 ) -> list[dict[str, object]]:
     """Read a committed slice under its own run and recheck every predicted native value."""
     require_financial_v3_caller_owned_uow()
+    if acquisition_run_id is not None and recovery_run_id(acquisition_run_id) != run_id:
+        raise DataValidationError("The stored financial run is not the child of this acquisition.")
     contracts = {q.contract.metric_code: q for q in qualifications}
     if not contracts or len(contracts) != len(qualifications):
         raise DataValidationError("Financial readback requires one qualification per metric.")
@@ -157,7 +163,14 @@ def read_native_slice(
     ):
         raise DataValidationError("Stored financial rows differ from the approved forecast.")
     return [
-        _read_field(by_metric[metric], contracts[metric], pk, asset_code, period_end, run_id)
+        _read_field(
+            by_metric[metric],
+            contracts[metric],
+            pk,
+            asset_code,
+            period_end,
+            acquisition_run_id or run_id,
+        )
         for pk, metric in rows.items()
     ]
 

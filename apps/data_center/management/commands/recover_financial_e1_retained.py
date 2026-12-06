@@ -2,27 +2,19 @@
 
 from __future__ import annotations
 
-import json
 from dataclasses import replace
 from pathlib import Path
-from urllib.parse import urlsplit
 from uuid import UUID
 
 from django.core.management.base import BaseCommand, CommandError, CommandParser
 from django.db import DatabaseError, transaction
 from django.utils.timezone import now
 
-from apps.data_center.application.financial_e1_capture_use_case import FinancialE1RetainedResponse
-from apps.data_center.application.financial_response_artifact import (
-    FinancialResponseArtifactRetention,
-)
 from apps.data_center.application.financial_v3_e1_verification import (
     FinancialV3OfficialSourceProfileExpectation,
 )
 from apps.data_center.domain.control_plane import SyncRunStatus
-from apps.data_center.domain.financial_e1_capture_contract import FinancialE1EndpointRequest
 from apps.data_center.infrastructure.control_plane_repositories import SyncRunRepository
-from apps.data_center.infrastructure.egress_models import EgressRequestAuditModel
 from apps.data_center.infrastructure.financial_e1_discovery_composition import (
     build_django_financial_e1_discovery_use_case,
 )
@@ -41,57 +33,11 @@ from apps.data_center.infrastructure.financial_e1_recovery_binding import (
 from apps.data_center.infrastructure.financial_response_artifact_config import (
     resolve_financial_response_artifact_config,
 )
-from apps.data_center.infrastructure.financial_response_artifact_repository import (
-    reference_from_audit,
-)
 from apps.data_center.infrastructure.financial_response_body_store import FinancialResponseBodyStore
-from apps.data_center.infrastructure.provider_state_repositories import RawAuditRepository
+from apps.data_center.infrastructure.financial_retained_response import (
+    read_retained_financial_response,
+)
 from core.exceptions import DataFetchError, DataValidationError
-
-
-def _retained(
-    request: FinancialE1EndpointRequest,
-    capture: UUID,
-    audit_hash: str,
-    provider_id: int,
-    store: FinancialResponseBodyStore,
-) -> FinancialE1RetainedResponse:
-    audits = RawAuditRepository().list_by_artifact_capture_id(capture)
-    if len(audits) != 1 or audits[0].content_hash != audit_hash:
-        raise ValueError("The independently pinned raw audit is absent or ambiguous.")
-    audit = audits[0]
-    reference = reference_from_audit(audit)
-    if reference.capture_id != capture:
-        raise ValueError("The retained capture identity differs from the pin.")
-    attempts = list(
-        EgressRequestAuditModel.objects.filter(request_id=capture).values(
-            "provider_id", "dataset_key", "attempt", "outcome", "target_host", "rule_id"
-        )
-    )
-    host = urlsplit(
-        request.endpoint if "://" in request.endpoint else "https://" + request.endpoint
-    ).hostname
-    if len(attempts) != 1:
-        raise ValueError("Expected exactly one original egress attempt.")
-    attempt = attempts[0]
-    if (
-        attempt["provider_id"] != provider_id
-        or attempt["dataset_key"] != request.dataset_key
-        or attempt["attempt"] != 1
-        or attempt["outcome"] != "success"
-        or attempt["rule_id"] is None
-        or attempt["target_host"] != host
-    ):
-        raise ValueError("Original egress audit differs from the approved endpoint.")
-    raw = store.read(reference)
-    return FinancialE1RetainedResponse(
-        request,
-        FinancialResponseArtifactRetention(reference, audit),
-        raw,
-        provider_id,
-        json.loads(raw),
-        attempt["attempt"],
-    )
 
 
 class Command(BaseCommand):
@@ -146,14 +92,14 @@ class Command(BaseCommand):
                 encryption_key_version=config.encryption_key_version,
                 max_body_bytes=config.max_body_bytes,
             )
-            main = _retained(
+            main = read_retained_financial_response(
                 plan.main_request,
                 UUID(str(options["main_capture"])),
                 str(options["main_audit_hash"]),
                 plan.provider_id,
                 store,
             )
-            balance = _retained(
+            balance = read_retained_financial_response(
                 plan.balance_request,
                 UUID(str(options["balance_capture"])),
                 str(options["balance_audit_hash"]),
