@@ -19,6 +19,7 @@ from apps.data_center.application.financial_capacity_models import (
     FinancialCapacityBinding,
     _canonical_sha256,
 )
+from apps.data_center.application.financial_first_batch_identity import REVIEWED_REPLAY_WORKFLOW
 from apps.data_center.application.financial_scope_capacity_import import (
     _manifest_provider_identities,
     _manifest_release_asset_codes,
@@ -45,6 +46,7 @@ from apps.data_center.infrastructure.financial_first_batch_recovery import (
     RECOVERY_WORKFLOW,
     sealed_first_pair,
 )
+from apps.data_center.infrastructure.financial_first_batch_replay import sealed_reviewed_replay
 from apps.data_center.infrastructure.financial_native_batch_inputs import NativeBatchInputs
 from apps.data_center.infrastructure.financial_publication_capacity_runtime import (
     DjangoFinancialCapacityBindingSource,
@@ -64,9 +66,17 @@ from core.exceptions import DataValidationError
 from shared.release_rehearsal_file_io import read_regular_file
 
 
-def _approval_id(environment: str, retained_source_run: UUID | None = None) -> str:
+def _approval_id(
+    environment: str, retained_source_run: UUID | None = None, *, reviewed_replay: bool = False
+) -> str:
     if environment not in {"production", "isolated"}:
         raise DataValidationError("Unknown financial batch environment.")
+    if reviewed_replay:
+        if environment != "isolated" or retained_source_run is None:
+            raise DataValidationError(
+                "A reviewed financial replay requires its failed isolated run."
+            )
+        return f"{REVIEWED_REPLAY_WORKFLOW}:isolated"
     if retained_source_run is not None:
         if environment != "isolated":
             raise DataValidationError(
@@ -180,10 +190,14 @@ def approve_first_batch(
     release_bundle: Path | None,
     release_manifest_sha256: str | None,
     retained_source_run: UUID | None = None,
+    reviewed_replay: bool = False,
+    previous_inputs_path: Path | None = None,
 ) -> str:
     """Append a single real Owner event bound to the batch, candidate, receipt and 20 attempts."""
     scope = first_batch_scope(inputs)
-    slot = _approval_id(binding.environment, retained_source_run)
+    slot = _approval_id(binding.environment, retained_source_run, reviewed_replay=reviewed_replay)
+    if reviewed_replay != (previous_inputs_path is not None):
+        raise DataValidationError("Reviewed replay approval requires the original signed index.")
     now = timezone.now()
     if (
         connection.vendor != "postgresql"
@@ -248,7 +262,23 @@ def approve_first_batch(
     }
     with transaction.atomic():
         guard.assert_current()
-        if retained_source_run is not None:
+        if reviewed_replay and previous_inputs_path is not None and retained_source_run is not None:
+            replay = sealed_reviewed_replay(
+                retained_source_run,
+                inputs,
+                binding,
+                previous_inputs_path,
+                owner_name,
+                authenticated_owner_id,
+                _historical_approval,
+            )
+            record.update(
+                retained_source_set=replay.record,
+                reviewed_source_run_id=str(retained_source_run),
+                previous_inputs_path=str(previous_inputs_path.resolve(strict=True)),
+                maximum_physical_attempts=2 * (len(inputs.members) - len(replay.pairs)),
+            )
+        elif retained_source_run is not None:
             prior, prior_digest = first_batch_authority("isolated", lock=True, historical=True)
             if prior["owner_id"] != authenticated_owner_id or prior["owner_name"] != owner_name:
                 raise DataValidationError(
@@ -276,7 +306,10 @@ def approve_first_batch(
                 record_sha256=digest,
             )
         current, checked = first_batch_authority(
-            binding.environment, lock=True, retained_source_run=retained_source_run
+            binding.environment,
+            lock=True,
+            retained_source_run=retained_source_run,
+            reviewed_replay=reviewed_replay,
         )
         if checked != digest or current != record:
             raise DataValidationError(
@@ -291,10 +324,11 @@ def first_batch_authority(
     lock: bool = False,
     historical: bool = False,
     retained_source_run: UUID | None = None,
+    reviewed_replay: bool = False,
 ) -> tuple[Mapping[str, object], str]:
     """Reopen the original append-only event and check its actor, digest and revocation."""
     rows = FinancialCapacityGovernanceRecordModel.objects.filter(
-        approval_id=_approval_id(environment, retained_source_run),
+        approval_id=_approval_id(environment, retained_source_run, reviewed_replay=reviewed_replay),
         stage=FinancialCapacityGovernanceRecordModel.SCOPE_MANIFEST_REVIEW,
         revocation__isnull=True,
     )
@@ -311,8 +345,12 @@ def first_batch_authority(
     now = timezone.now()
     owner_id = data.get("owner_id")
     retained = data.get("retained_source")
-    if retained_source_run is not None and (
-        not isinstance(retained, dict) or retained.get("run_id") != str(retained_source_run)
+    if reviewed_replay and data.get("reviewed_source_run_id") != str(retained_source_run):
+        raise DataValidationError("Another failed run owns the reviewed financial replay.")
+    if (
+        not reviewed_replay
+        and retained_source_run is not None
+        and (not isinstance(retained, dict) or retained.get("run_id") != str(retained_source_run))
     ):
         raise DataValidationError("Another sealed run owns the isolated recovery approval.")
     if (
@@ -330,3 +368,7 @@ def first_batch_authority(
     ):
         raise DataValidationError("The approved first-batch identity, time or digest is invalid.")
     return data, digest
+
+
+def _historical_approval(source: UUID | None) -> tuple[Mapping[str, object], str]:
+    return first_batch_authority("isolated", lock=True, historical=True, retained_source_run=source)

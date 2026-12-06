@@ -17,24 +17,18 @@ from apps.data_center.application.financial_capacity_models import (
     recovery_run_id,
 )
 from apps.data_center.domain.publication_lanes import FINANCIAL_BATCH_SECURITIES
+from apps.data_center.infrastructure.financial_first_batch_reviewed_replay import (
+    _count_is,
+    _valid_digest,
+    _valid_uuid,
+    _verify_recovery_pair,
+    verify_reviewed_replay,
+)
 from apps.data_center.infrastructure.financial_native_batch_inputs import (
     NativeBatchInputs,
     NativeBatchMember,
 )
 from core.exceptions import DataValidationError
-
-
-def _valid_digest(value: object) -> bool:
-    return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) is not None
-
-
-def _valid_uuid(value: object) -> bool:
-    if not isinstance(value, str):
-        return False
-    try:
-        return str(UUID(value)) == value
-    except ValueError:
-        return False
 
 
 def first_batch_scope(inputs: NativeBatchInputs) -> str:
@@ -146,45 +140,6 @@ def trial_comparison(field: Mapping[str, str]) -> dict[str, str]:
 _RECOVERY_COUNTS = ("prior_physical_requests", "reused_responses", "cumulative_physical_requests")
 
 
-def _count_is(value: object, expected: int) -> bool:
-    return type(value) is int and value == expected
-
-
-def _verify_recovery_pair(source_originals: object, slice_originals: object) -> None:
-    """Match both retained references to the first slice using their native endpoint keys."""
-    if (
-        not isinstance(source_originals, dict)
-        or not isinstance(slice_originals, dict)
-        or len(source_originals) != 2
-        or source_originals.keys() != slice_originals.keys()
-    ):
-        raise DataValidationError("The retained financial pair has different endpoints.")
-    egress_ids: set[int] = set()
-    for endpoint, source in source_originals.items():
-        actual = slice_originals[endpoint]
-        if not isinstance(source, dict) or not isinstance(actual, dict):
-            raise DataValidationError("Invalid retained financial endpoint.")
-        egress = source.get("egress_audit_id")
-        if (
-            not _valid_digest(source.get("raw_audit_sha256"))
-            or type(egress) is not int
-            or egress <= 0
-            or egress in egress_ids
-            or type(source.get("body_size_bytes")) is not int
-            or any(
-                source.get(key) != actual.get(key)
-                for key in ("capture_id", "raw_audit_id", "body_sha256", "body_size_bytes")
-            )
-            or (
-                "raw_audit_sha256" in actual
-                and actual["raw_audit_sha256"] != source["raw_audit_sha256"]
-            )
-            or ("egress_audit_id" in actual and not _count_is(actual["egress_audit_id"], egress))
-        ):
-            raise DataValidationError("The first financial slice differs from its retained audits.")
-        egress_ids.add(egress)
-
-
 def _verify_recovery(
     receipt: Mapping[str, object], inputs: NativeBatchInputs, slices: list[object]
 ) -> None:
@@ -237,8 +192,13 @@ def verify_trial(
     slices = receipt.get("slices")
     identity = receipt.get("binding")
     recovery = receipt.get("schema") == "financial.first-ten-isolated-write.v2"
+    replay = receipt.get("schema") == "financial.first-ten-isolated-write.v3"
     if (
-        (not recovery and receipt.get("schema") != "financial.first-ten-isolated-write.v1")
+        (
+            not recovery
+            and not replay
+            and receipt.get("schema") != "financial.first-ten-isolated-write.v1"
+        )
         or receipt.get("scope_sha256") != first_batch_scope(inputs)
         or not isinstance(identity, dict)
         or identity.get("environment") != "isolated"
@@ -255,10 +215,18 @@ def verify_trial(
         raise DataValidationError(
             "The isolated financial trial does not bind this exact production batch."
         )
-    if recovery:
+    if not replay and (
+        "retained_source_set" in receipt
+        or any(isinstance(row, dict) and "writer_run_id" in row for row in slices)
+    ):
+        raise DataValidationError("Reviewed replay fields require a v3 financial receipt.")
+    if recovery or replay:
         if identity.get("candidate_sha") != inputs.candidate_sha:
             raise DataValidationError("The recovery trial differs from the approved candidate.")
-        _verify_recovery(receipt, inputs, slices)
+        if replay:
+            verify_reviewed_replay(receipt, inputs, slices)
+        else:
+            _verify_recovery(receipt, inputs, slices)
     elif (
         receipt.get("physical_requests") != 2 * len(inputs.members)
         or any(key in receipt for key in ("retained_source", *_RECOVERY_COUNTS))

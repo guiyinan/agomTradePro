@@ -73,6 +73,7 @@ class RetainedFirstPair:
     source: dict[str, object]
     main: FinancialE1RetainedResponse
     balance: FinancialE1RetainedResponse
+    reviewed_source: UUID | None = None
 
 
 def _pin_endpoint(

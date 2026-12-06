@@ -55,6 +55,7 @@ from apps.data_center.infrastructure.financial_e1_recovery_binding import (
 )
 from apps.data_center.infrastructure.financial_fact_models import FinancialFactModel
 from apps.data_center.infrastructure.financial_first_batch_recovery import validate_retained_write
+from apps.data_center.infrastructure.financial_first_batch_replay import validate_reviewed_write
 from apps.data_center.infrastructure.financial_native_batch_progress import NativeSliceForecast
 from apps.data_center.infrastructure.financial_numeric_qualification.balance_verifier import (
     AKSHARE_BALANCE_FINANCIAL_DATA_ENDPOINT,
@@ -338,7 +339,19 @@ class FinancialE1V3FactWriterReadback:
                     )
                 if forecast is not None:
                     forecast.lock_run(run)
-                    if forecast.acquisition_run_id is not None:
+                    if (
+                        forecast.reviewed_source is not None
+                        and forecast.acquisition_run_id is not None
+                    ):
+                        validate_reviewed_write(
+                            latest=forecast.reviewed_source,
+                            acquisition=forecast.acquisition_run_id,
+                            run=run,
+                            main=main_raw_audit,
+                            balance=balance_raw_audit,
+                            ordinal=forecast.ordinal,
+                        )
+                    elif forecast.acquisition_run_id is not None:
                         validate_retained_write(
                             source=forecast.acquisition_run_id,
                             run=run,

@@ -4717,8 +4717,7 @@
           "GovernedFinancialProductionCeiling",
           "GovernedFinancialQualificationCeiling",
           "NativeFinancialCapacityEvidence",
-          "NativeFinancialEndpointEvidence",
-          "recovery_run_id"
+          "NativeFinancialEndpointEvidence"
         ],
         "application/financial_capacity_ports.py": [
           "FinancialCapacityAuthorityValidator",
@@ -4779,6 +4778,12 @@
           "FinancialE1FactWriteReadbackPort",
           "FinancialE1PreflightSnapshot",
           "FinancialNativeCapturePair"
+        ],
+        "application/financial_first_batch_identity.py": [
+          "recovery_run_id",
+          "retained_prefix_length",
+          "retained_run_matches",
+          "reviewed_replay_run_id"
         ],
         "application/financial_numeric_catalog.py": [
           "CaptureFinancialNumericSourceDocumentUseCase",
@@ -5924,9 +5929,9 @@
         ]
       },
       "layers": {
-        "application": 207,
+        "application": 208,
         "domain": 72,
-        "infrastructure": 313,
+        "infrastructure": 315,
         "interface": 36,
         "management": 53,
         "root": 55

@@ -46,10 +46,21 @@ class Command(BaseCommand):
         parser.add_argument("--isolated-receipt-sha256")
         parser.add_argument("--s6-bundle", type=Path)
         parser.add_argument("--s6-manifest-sha256")
-        parser.add_argument(
+        sources = parser.add_mutually_exclusive_group()
+        sources.add_argument(
             "--recover-from",
             type=UUID,
             help="Original failed first-batch run in the same isolated database.",
+        )
+        sources.add_argument(
+            "--replay-reviewed-from",
+            type=UUID,
+            help="Failed issuer-review run restored as a source in a fresh isolated database.",
+        )
+        parser.add_argument(
+            "--previous-inputs",
+            type=Path,
+            help="Original signed index, at reviewed replay approval.",
         )
 
     def handle(self, *args: object, **options: object) -> str:
@@ -57,7 +68,11 @@ class Command(BaseCommand):
         action = options["action"]
         environment = str(options["environment"])
         candidate = str(options["candidate_sha"])
-        source = options.get("recover_from")
+        reviewed = options.get("replay_reviewed_from") is not None
+        source = options.get("replay_reviewed_from") if reviewed else options.get("recover_from")
+        previous = options.get("previous_inputs")
+        if previous is not None and (not reviewed or action != "approve"):
+            raise CommandError("The original signed index is accepted at reviewed replay approval.")
         if source is not None and (not isinstance(source, UUID) or environment != "isolated"):
             raise CommandError(
                 "Retained first-pair recovery is restricted to the original isolated database."
@@ -127,6 +142,8 @@ class Command(BaseCommand):
                     release_bundle=bundle if isinstance(bundle, Path) else None,
                     release_manifest_sha256=release_hash if isinstance(release_hash, str) else None,
                     retained_source_run=source,
+                    reviewed_replay=reviewed,
+                    previous_inputs_path=previous if isinstance(previous, Path) else None,
                 )
                 return json.dumps(
                     {"owner_event_record_sha256": digest, "scope_sha256": inputs.scope_sha256()}
@@ -144,7 +161,9 @@ class Command(BaseCommand):
                     raise CommandError(
                         "The financial batch requires its restricted PostgreSQL business login."
                     )
-            runtime = FirstFinancialBatch(binding, retained_source_run=source)
+            runtime = FirstFinancialBatch(
+                binding, retained_source_run=source, reviewed_replay=reviewed
+            )
             if action == "verify":
                 return json.dumps(runtime.trial_receipt(), ensure_ascii=False, allow_nan=False)
             result = runtime.run_batch()
@@ -163,10 +182,12 @@ class Command(BaseCommand):
                 ),
             }
             if source is not None:
+                previous_attempts = 2 * result.manifest_count - result.total_provider_request_budget
                 summary.update(
                     acquisition_source_run_id=str(source),
-                    prior_physical_requests=2,
-                    cumulative_confirmed_attempts=2 + result.observed_provider_requests,
+                    prior_physical_requests=previous_attempts,
+                    cumulative_confirmed_attempts=previous_attempts
+                    + result.observed_provider_requests,
                 )
             if result.blocked_reason != "financial_native_batch_scope_complete":
                 raise CommandError(json.dumps(summary))

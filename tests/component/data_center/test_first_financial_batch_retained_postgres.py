@@ -27,6 +27,7 @@ from apps.data_center.application.financial_e1_capture_use_case import Financial
 from apps.data_center.application.financial_e1_discovery_runner import FinancialNativeCapturePair
 from apps.data_center.infrastructure import financial_first_batch_authority as authority
 from apps.data_center.infrastructure import financial_first_batch_recovery as recovery
+from apps.data_center.infrastructure import financial_first_batch_replay as replay
 from apps.data_center.infrastructure.egress_models import EgressRequestAuditModel
 from apps.data_center.infrastructure.financial_capacity_checkpoint_repository import (
     DjangoFinancialCapacityCheckpointRepository,
@@ -142,9 +143,7 @@ def _pid():
         return cursor.fetchone()[0]
 
 
-@pytest.mark.django_db(transaction=True)
-def test_retained_parent_pair_and_eighteen_new_requests(monkeypatch, tmp_path, batch_runtime_role):
-    assert batch_runtime_role["runtime_acl_verified"]
+def _failed_first_pair(monkeypatch, tmp_path, *, corrected_issuer=False):
     # The filing and calendar dates are synthetic; resolve this calendar at the
     # time of the simulated response so the native witness also covers its clock.
     cutoff = max(witness.KNOWN_AT, timezone.now())
@@ -178,6 +177,14 @@ def test_retained_parent_pair_and_eighteen_new_requests(monkeypatch, tmp_path, b
     with transaction.atomic():
         seed, members, operations = _ten_native_operations(monkeypatch)
         transaction.set_rollback(True)
+    actual_members = tuple(members)
+    if corrected_issuer:
+        # The provider and its real retained response still contain 1.25 for this security.
+        member = members[4]
+        (metric,) = member.fields
+        members[4] = replace(
+            member, fields={metric: replace(member.fields[metric], value=Decimal("1.26"))}
+        )
     old = replace(_binding("isolated"), provider_id=77, provider_name="akshare")
     new = replace(old, candidate_sha="b" * 40, isolation_attestation_sha256="e" * 64)
     password = secrets.token_urlsafe(32)
@@ -195,8 +202,16 @@ def test_retained_parent_pair_and_eighteen_new_requests(monkeypatch, tmp_path, b
         tuple(members),
     )
     child_inputs = replace(inputs, candidate_sha=new.candidate_sha, sha256="9" * 64)
+    successor = replace(new, candidate_sha="c" * 40, isolation_attestation_sha256="d" * 64)
+    corrected_inputs = replace(
+        inputs, candidate_sha=successor.candidate_sha, sha256="8" * 64, members=actual_members
+    )
     paths = {}
-    by_candidate = {old.candidate_sha: inputs, new.candidate_sha: child_inputs}
+    by_candidate = {
+        old.candidate_sha: inputs,
+        new.candidate_sha: child_inputs,
+        successor.candidate_sha: corrected_inputs,
+    }
     for candidate, data in by_candidate.items():
         path = tmp_path / (candidate + ".json")
         path.write_text("{}", encoding="utf-8")
@@ -209,7 +224,7 @@ def test_retained_parent_pair_and_eighteen_new_requests(monkeypatch, tmp_path, b
     monkeypatch.setattr(
         command,
         "first_batch_binding",
-        lambda env, sha, att: old if sha == old.candidate_sha else new,
+        lambda env, sha, att: {x.candidate_sha: x for x in (old, new, successor)}[sha],
     )
     monkeypatch.setattr(
         authority,
@@ -230,6 +245,9 @@ def test_retained_parent_pair_and_eighteen_new_requests(monkeypatch, tmp_path, b
         recovery,
         "resolve_financial_response_artifact_config",
         lambda **kw: SimpleNamespace(**config),
+    )
+    monkeypatch.setattr(
+        replay, "resolve_financial_response_artifact_config", lambda **kw: SimpleNamespace(**config)
     )
     sends = []
     for code, op in operations.items():
@@ -315,6 +333,42 @@ def test_retained_parent_pair_and_eighteen_new_requests(monkeypatch, tmp_path, b
             .get(),
         )
 
+    return SimpleNamespace(
+        invoke=invoke,
+        parent=parent,
+        child=child,
+        new=new,
+        successor=successor,
+        child_inputs=child_inputs,
+        parent_state=parent_state,
+        sends=sends,
+        operations=operations,
+        members=members,
+        parent_rows=parent_rows,
+        pins=pins,
+        corrected_inputs=corrected_inputs,
+        paths=paths,
+    )
+
+
+@pytest.mark.django_db(transaction=True)
+def test_retained_parent_pair_and_eighteen_new_requests(monkeypatch, tmp_path, batch_runtime_role):
+    assert batch_runtime_role["runtime_acl_verified"]
+    case = _failed_first_pair(monkeypatch, tmp_path)
+    invoke, parent, child, new, child_inputs = (
+        case.invoke,
+        case.parent,
+        case.child,
+        case.new,
+        case.child_inputs,
+    )
+    parent_state, sends, operations, members = (
+        case.parent_state,
+        case.sends,
+        case.operations,
+        case.members,
+    )
+    parent_rows, pins = case.parent_rows, case.pins
     sealed = parent_state()
     invoke("approve", new, recover_from=parent)
     result = invoke("run", new, recover_from=parent)
@@ -379,3 +433,94 @@ def test_retained_parent_pair_and_eighteen_new_requests(monkeypatch, tmp_path, b
     assert parent_state() == sealed and list(parent_rows.values_list("pk", "content_hash")) == pins
     assert RawAuditModel.objects.filter(run_id=child).count() == 18
     assert len(sends) == 20
+
+
+@pytest.mark.django_db(transaction=True)
+def test_reviewed_replay_reopens_five_pairs_and_writes_all_ten(
+    monkeypatch, tmp_path, batch_runtime_role
+):
+    assert batch_runtime_role["runtime_acl_verified"]
+    case = _failed_first_pair(monkeypatch, tmp_path, corrected_issuer=True)
+    invoke = case.invoke
+    invoke("approve", case.new, recover_from=case.parent)
+    with pytest.raises(CommandError) as failure:
+        invoke("run", case.new, recover_from=case.parent)
+    failed = json.loads(str(failure.value))
+    assert (
+        failed["run_id"],
+        failed["reconciled_securities"],
+        failed["stored_fields"],
+        failed["reason"],
+    ) == (str(case.child), 4, 4, "financial_native_issuer_value_mismatch")
+    assert Counter(r for r, _, _ in case.sends) == {str(case.parent): 2, str(case.child): 8}
+    original_facts = list(
+        FinancialFactModel.objects.filter(ingested_run_id=case.child).values_list(
+            "id", "asset_code", "value"
+        )
+    )
+    before = [
+        case.parent_state(),
+        list(
+            RawAuditModel.objects.filter(run_id=case.child)
+            .order_by("pk")
+            .values_list("pk", "content_hash")
+        ),
+    ]
+    options = {"replay_reviewed_from": case.child}
+    previous = {"previous_inputs": tmp_path / (case.new.candidate_sha + ".json")}
+    with pytest.raises(CommandError, match="clean trial database"):
+        invoke("approve", case.successor, **options, **previous)
+    assert len(original_facts) == 4
+    # Model the fresh target's pre-trial financial table. The source checkpoints, runs,
+    # original audits, bodies and Owner events are real throughout this PostgreSQL test.
+    FinancialFactModel.objects.filter(pk__in=[r[0] for r in original_facts]).delete()
+    assert RawAuditModel.objects.filter(run_id__in=(case.parent, case.child)).count() == 10
+    assert not FinancialFactModel.objects.filter(ingested_run_id=case.child).exists()
+    invoke("approve", case.successor, **options, **previous)
+    result = invoke("run", case.successor, **options)
+    writer = uuid5(case.child, "financial-first-ten-reviewed-replay.v1")
+    assert (
+        result["run_id"] == str(writer)
+        and result["reconciled_securities"] == result["stored_fields"] == 10
+    )
+    assert result["observed_attempts"] == result["prior_physical_requests"] == 10
+    assert result["cumulative_confirmed_attempts"] == 20
+    assert invoke("run", case.successor, **options) == result
+    backend = _pid()
+    receipt = invoke("verify", case.successor, **options)
+    assert _pid() != backend and receipt["schema"] == "financial.first-ten-isolated-write.v3"
+    assert (
+        len(
+            verify_trial(
+                receipt,
+                inputs=case.corrected_inputs,
+                binding=case.successor.for_environment("production").to_dict(),
+            )
+        )
+        == 10
+    )
+    assert (
+        len({ref["capture_id"] for row in receipt["slices"] for ref in row["originals"].values()})
+        == 20
+    )
+    for i, row in enumerate(receipt["slices"]):
+        acquisition = case.parent if i == 0 else case.child if i < 5 else writer
+        assert row["writer_run_id"] == str(writer) and row["acquisition_run_id"] == str(acquisition)
+        assert row["new_physical_requests"] == (0 if i < 5 else 2)
+        for ref in row["originals"].values():
+            assert RawAuditModel.objects.get(pk=ref["raw_audit_id"]).run_id == acquisition
+        for field in row["fields"]:
+            assert FinancialFactModel.objects.filter(
+                pk=field["fact_pk"], asset_code=row["asset_code"], ingested_run_id=writer
+            ).exists()
+    assert before == [
+        case.parent_state(),
+        list(
+            RawAuditModel.objects.filter(run_id=case.child)
+            .order_by("pk")
+            .values_list("pk", "content_hash")
+        ),
+    ]
+    assert Counter(asset for _, asset, _ in case.sends) == {
+        m.item.asset_code: 2 for m in case.members
+    }

@@ -6,10 +6,10 @@ from dataclasses import dataclass, replace
 from datetime import date, datetime
 from uuid import UUID, uuid5
 
-from apps.data_center.application.financial_capacity_models import recovery_run_id
 from apps.data_center.application.financial_e1_discovery_runner import (
     NATIVE_FINANCIAL_BATCH_TRIGGER,
 )
+from apps.data_center.application.financial_first_batch_identity import retained_run_matches
 from apps.data_center.domain.control_plane import (
     SyncBatch,
     SyncCheckpoint,
@@ -40,6 +40,7 @@ class NativeSliceForecast:
     required_metrics: frozenset[str]
     facts_sha256: str
     acquisition_run_id: UUID | None = None
+    reviewed_source: UUID | None = None
 
     def __post_init__(self) -> None:
         """Require a fixed scope, metric universe and independent pre-write forecasts."""
@@ -49,8 +50,14 @@ class NativeSliceForecast:
             or self.ordinal < 0
             or (
                 self.acquisition_run_id is not None
-                and (self.ordinal != 0 or self.run_id != recovery_run_id(self.acquisition_run_id))
+                and (
+                    (self.ordinal != 0 and self.reviewed_source is None)
+                    or not retained_run_matches(
+                        self.run_id, self.acquisition_run_id, self.reviewed_source
+                    )
+                )
             )
+            or (self.reviewed_source is not None and self.acquisition_run_id is None)
             or type(self.period_end) is not date
             or type(self.main_notice) is not date
             or not self.asset_code

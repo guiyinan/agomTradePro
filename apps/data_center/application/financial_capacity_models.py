@@ -8,8 +8,20 @@ import re
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from typing import Literal
-from uuid import UUID, uuid5
+from uuid import UUID
 
+from apps.data_center.application.financial_first_batch_identity import (
+    FIRST_BATCH_WORKFLOW as FIRST_BATCH_WORKFLOW,
+)
+from apps.data_center.application.financial_first_batch_identity import (
+    RECOVERY_WORKFLOW as RECOVERY_WORKFLOW,
+)
+from apps.data_center.application.financial_first_batch_identity import (
+    recovery_run_id as recovery_run_id,
+)
+from apps.data_center.application.financial_first_batch_identity import (
+    retained_prefix_length,
+)
 from apps.data_center.application.financial_slice_sync import FinancialSliceSyncResult
 from apps.data_center.domain.publication_lanes import FINANCIAL_BATCH_SECURITIES
 
@@ -20,13 +32,6 @@ _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _COMMIT_SHA = re.compile(r"^[0-9a-f]{40}$")
 
 _SLICE_REQUESTS = 2
-FIRST_BATCH_WORKFLOW = "data02-first-financial-batch"
-RECOVERY_WORKFLOW = FIRST_BATCH_WORKFLOW + ":retained"
-
-
-def recovery_run_id(source: UUID) -> UUID:
-    """A sealed first-batch acquisition can belong to only one isolated recovery run."""
-    return uuid5(source, "financial.first-ten-isolated-recovery.v1")
 
 
 FinancialWorkflowStage = Literal[
@@ -970,17 +975,15 @@ class FinancialCapacityCheckpoint:
             )
 
     def slice_request_count(self, ordinal: int) -> int:
-        """The first isolated recovery ordinal reopens both of its already counted originals."""
-        if (
-            ordinal == 0
-            and self.workflow_id == RECOVERY_WORKFLOW
-            and self.stage == "reviewed_batch"
-            and self.binding.environment == "isolated"
-            and self.manifest_count == FINANCIAL_BATCH_SECURITIES
-            and self.total_provider_request_budget == (self.manifest_count - 1) * _SLICE_REQUESTS
-        ):
-            return 0
-        return _SLICE_REQUESTS
+        """Reserve new requests only after the isolated checkpoint's retained prefix."""
+        prefix = retained_prefix_length(
+            self.workflow_id,
+            self.stage,
+            self.binding.environment,
+            self.manifest_count,
+            self.total_provider_request_budget,
+        )
+        return 0 if 0 <= ordinal < prefix else _SLICE_REQUESTS
 
     def record_reconciled_slice(
         self, attempt: FinancialCapacitySliceAttempt

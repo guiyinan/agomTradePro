@@ -7,7 +7,7 @@ from uuid import UUID
 
 from django.db import transaction
 
-from apps.data_center.application.financial_capacity_models import recovery_run_id
+from apps.data_center.application.financial_first_batch_identity import retained_run_matches
 from apps.data_center.application.financial_numeric_qualification import (
     FinancialNumericVerificationPurpose,
 )
@@ -55,12 +55,19 @@ def reconcile_native_batch(
     required_metrics: frozenset[str],
     environment: str | None = None,
     retained_first_run: UUID | None = None,
+    reviewed_acquisitions: tuple[UUID, ...] = (),
+    reviewed_source: UUID | None = None,
 ) -> list[dict[str, object]]:
     """Reopen all committed rows of one bounded batch in a transaction after the writer."""
     assets = {p.discovery_plan.asset_code for p, _ in slices}
     accounts = {p.simulated_account_id for p, _ in slices}
     if len(accounts) != 1 or len(assets) != len(slices):
         raise DataValidationError("Financial readback requires one account and unique assets.")
+    if bool(reviewed_acquisitions) != (reviewed_source is not None) or (
+        reviewed_acquisitions
+        and (retained_first_run is not None or len(reviewed_acquisitions) > len(slices))
+    ):
+        raise DataValidationError("The financial readback has inconsistent acquisition identities.")
     guard = preflight_django_financial_e1_actor_simulated_account(
         expected_actor=operator, simulated_account_id=accounts.pop()
     )
@@ -99,7 +106,12 @@ def reconcile_native_batch(
                 qualifications=prepared.qualifications,
                 forecast_sha256=forecast,
                 repository=repository,
-                acquisition_run_id=retained_first_run if ordinal == 0 else None,
+                acquisition_run_id=(
+                    reviewed_acquisitions[ordinal]
+                    if ordinal < len(reviewed_acquisitions)
+                    else retained_first_run if ordinal == 0 else None
+                ),
+                reviewed_source=reviewed_source if ordinal < len(reviewed_acquisitions) else None,
             )
             selected_metrics = {q.contract.metric_code for q in prepared.qualifications}
             if not selected_metrics <= required_metrics:
@@ -129,10 +141,13 @@ def read_native_slice(
     forecast_sha256: str,
     repository: FinancialFactRepository,
     acquisition_run_id: UUID | None = None,
+    reviewed_source: UUID | None = None,
 ) -> list[dict[str, object]]:
     """Read a committed slice under its own run and recheck every predicted native value."""
     require_financial_v3_caller_owned_uow()
-    if acquisition_run_id is not None and recovery_run_id(acquisition_run_id) != run_id:
+    if acquisition_run_id is not None and not retained_run_matches(
+        run_id, acquisition_run_id, reviewed_source
+    ):
         raise DataValidationError("The stored financial run is not the child of this acquisition.")
     contracts = {q.contract.metric_code: q for q in qualifications}
     if not contracts or len(contracts) != len(qualifications):

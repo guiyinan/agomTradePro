@@ -359,6 +359,7 @@ class DjangoNativeFinancialCapacity:
                 inputs.required_metrics,
                 forecast_digest(proposed),
                 acquisition,
+                previous.reviewed_source if previous is not None else None,
             )
             forecast.record(selected_count=len(member.fields))
             written = operation.writer.write_capacity_slice(
@@ -381,6 +382,7 @@ class DjangoNativeFinancialCapacity:
                     forecast_sha256=forecast.facts_sha256,
                     repository=operation.repository,
                     acquisition_run_id=acquisition,
+                    reviewed_source=forecast.reviewed_source,
                 )
                 endpoint_ids = {
                     capture.request.endpoint: capture.retention.audit.raw_audit_id
