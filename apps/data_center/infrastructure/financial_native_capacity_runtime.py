@@ -151,6 +151,11 @@ class DjangoNativeFinancialCapacity:
             or inputs.candidate_sha != checkpoint.binding.candidate_sha
             or inputs.scope_import_id != checkpoint.scope_capacity_import_id
             or inputs.manifest_sha256 != checkpoint.manifest_sha256
+            or (
+                checkpoint.governed_ceiling is not None
+                and checkpoint.governed_ceiling.batch_scope_sha256 is not None
+                and checkpoint.governed_ceiling.batch_scope_sha256 != inputs.scope_sha256()
+            )
             or checkpoint.stage != "formal_publication"
             or checkpoint.binding.environment != "production"
         ):

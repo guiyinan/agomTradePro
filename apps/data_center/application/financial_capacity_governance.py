@@ -78,7 +78,8 @@ def parse_financial_capacity_governance_record(
     if not isinstance(record, Mapping):
         raise FinancialCapacityWorkflowError("governed capacity record must be an object")
     expected_keys = _ISOLATED_KEYS if stage != "production" else _PRODUCTION_KEYS
-    if set(record) != expected_keys:
+    scoped = stage == "production" and "batch_scope_sha256" in record
+    if set(record) != (expected_keys | {"batch_scope_sha256"} if scoped else expected_keys):
         raise FinancialCapacityWorkflowError("governed capacity record shape is invalid")
     binding = _parse_binding(record.get("binding"))
     expected_environment = "production" if stage == "production" else "isolated"
@@ -120,6 +121,11 @@ def parse_financial_capacity_governance_record(
             approved=True,
         )
     return GovernedFinancialProductionCeiling(
+        batch_scope_sha256=(
+            _string(record, "batch_scope_sha256")
+            if record.get("batch_scope_sha256") is not None
+            else None
+        ),
         receipt_sha256=_string(record, "receipt_sha256"),
         approval_id=approval_id,
         approved_by=approved_by,

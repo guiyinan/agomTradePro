@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, replace
 from datetime import datetime
 from uuid import NAMESPACE_URL, UUID, uuid5
 
@@ -93,9 +94,23 @@ class AtomicFinancialPolicyV3Publisher(FinancialCapacityPublisher):
     _PUBLICATION_KEY = "current"
     _DATABASE_ALIAS = "default"
 
-    def __init__(self, *, native_capacity: DjangoNativeFinancialCapacity | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        native_capacity: DjangoNativeFinancialCapacity | None = None,
+        batch_scope_sha256: str | None = None,
+        batch_authority: Callable[[CanonicalPublication], None] | None = None,
+    ) -> None:
         """Bind the original formal runtime for each native issuer's current verification."""
         self._native_capacity = native_capacity
+        self._batch_scope = batch_scope_sha256
+        self._batch_authority = batch_authority
+        if batch_scope_sha256 is not None:
+            if native_capacity is None or batch_authority is None:
+                raise FinancialCapacityWorkflowError(
+                    "A financial batch needs its governed writer and approvals"
+                )
+            self._PUBLICATION_KEY = "batch-" + _require_digest(batch_scope_sha256, "batch scope")
 
     def _native_selection(
         self, binding: FinancialCapacityBinding, run_id: UUID
@@ -104,8 +119,12 @@ class AtomicFinancialPolicyV3Publisher(FinancialCapacityPublisher):
             return None
         run = SyncRunRepository().get(str(run_id))
         if run is None or run.trigger != NATIVE_FINANCIAL_BATCH_TRIGGER:
+            if self._batch_scope is not None:
+                raise FinancialCapacityWorkflowError("The financial batch writer run is missing")
             return None
-        return NativeFinancialPublicationSelection.verify(self._native_capacity, binding, run_id)
+        return NativeFinancialPublicationSelection.verify(
+            self._native_capacity, binding, run_id, batch_scope_sha256=self._batch_scope
+        )
 
     def begin_activation(
         self,
@@ -137,7 +156,11 @@ class AtomicFinancialPolicyV3Publisher(FinancialCapacityPublisher):
                         code="financial_native_publication_incomplete",
                     )
                 last_financial_audit = NativeFinancialPublicationSelection.verify(
-                    self._native_capacity, binding, run_id, evidence
+                    self._native_capacity,
+                    binding,
+                    run_id,
+                    evidence,
+                    batch_scope_sha256=self._batch_scope,
                 ).main_audit
                 break
             financial_audit = audits.get_by_id(item.financial_raw_audit_id)
@@ -327,6 +350,7 @@ class AtomicFinancialPolicyV3Publisher(FinancialCapacityPublisher):
                 created_by="celery.financial_publication_capacity",
                 dataset_keys=(self._DATASET_KEY,),
                 financial_candidate_repository=native,
+                publication_key=self._PUBLICATION_KEY,
             )
         rebuilders = tuple(
             item for item in rebuild.rebuilders if item.dataset.dataset_key == self._DATASET_KEY
@@ -351,6 +375,15 @@ class AtomicFinancialPolicyV3Publisher(FinancialCapacityPublisher):
             published_at=timezone.now(),
             run_id=str(intent.run_id),
         )
+        if self._batch_scope is not None and native is not None:
+            missing = sum(len(item.missing_metrics) for item in native.evidence.values())
+            coverage = candidate.publication.coverage
+            coverage = replace(
+                coverage, requested_count=coverage.selected_count + missing, missing_count=missing
+            )
+            candidate = replace(
+                candidate, publication=replace(candidate.publication, coverage=coverage)
+            )
         self._validate_candidate(
             publication=candidate.publication,
             members=candidate.members,
@@ -519,7 +552,9 @@ class AtomicFinancialPolicyV3Publisher(FinancialCapacityPublisher):
         )
         try:
             activated = ActivateCanonicalPublicationUseCase(
-                DjangoPublicationActivationRepository(using=self._DATABASE_ALIAS)
+                DjangoPublicationActivationRepository(
+                    using=self._DATABASE_ALIAS, batch_authority=self._batch_authority
+                )
             ).execute(
                 request,
                 audit_writer=audit_writer,
@@ -714,10 +749,11 @@ class AtomicFinancialPolicyV3Publisher(FinancialCapacityPublisher):
             or publication.run_id != str(intent.run_id)
             or publication.selected_source != intent.provider_key
             or publication.member_count <= 0
-            or publication.coverage.requested_count != len(members)
+            or publication.coverage.requested_count
+            != len(members) + publication.coverage.missing_count
             or publication.coverage.eligible_count != len(members)
             or publication.coverage.selected_count != len(members)
-            or publication.coverage.missing_count != 0
+            or (self._batch_scope is None and publication.coverage.missing_count != 0)
             or len({member.source for member in members}) != 1
             or {member.source for member in members} != {intent.provider_key}
             or tuple(sorted({member.natural_key.split(":", 1)[0] for member in members}))

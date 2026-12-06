@@ -122,7 +122,7 @@ def ash05_runtime_role_fixture(
 def isolated_ash07_runtime_role(
     evidence_directory: Path,
     *,
-    target_profile: _Ash05Profile | Literal["ash07_local"] = "ash07_local",
+    target_profile: _Ash05Profile | Literal["ash07_local", "financial_batch"] = "ash07_local",
 ) -> Iterator[dict[str, object]]:
     """Use a real restricted default login, restoring every touched owner and ACL.
 
@@ -132,13 +132,27 @@ def isolated_ash07_runtime_role(
     temporary runtime credential; the original ASH07 trust profile is unchanged.
     """
 
-    if target_profile == "ash07_local":
+    database = connections["default"]
+    if target_profile == "financial_batch":
+        expected_database = database.settings_dict.get("NAME")
+        if expected_database not in {
+            "test_data02_first_ten",
+            "c2_financial_availability_publication_test",
+            "test_c2_financial_availability_nightly",
+        }:
+            raise RuntimeError("runtime-role setup refuses an unassigned financial test database")
+        physical_port = 5432
+        configured_port = (
+            int(database.settings_dict["PORT"])
+            if expected_database == "test_data02_first_ten"
+            else physical_port
+        )
+    elif target_profile == "ash07_local":
         expected_database, configured_port, physical_port = _TEST_DATABASE, _PORT, _PORT
     elif target_profile in _ASH05_TARGETS:
         expected_database, configured_port, physical_port = _ASH05_TARGETS[target_profile]
     else:
         raise RuntimeError("runtime-role setup refuses an unknown target profile")
-    database = connections["default"]
     if str(database.settings_dict.get("PORT")) != str(configured_port):
         raise RuntimeError("runtime-role setup refuses an unapproved configured port")
     assert_native_postgres_test_database(expected_name=expected_database)

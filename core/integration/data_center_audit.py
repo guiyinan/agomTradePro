@@ -26,6 +26,7 @@ from apps.audit.application.data_publication_audit import (
     DataPublicationAuditObservation,
     DataPublicationManifestAuditObservation,
     DataPublicationRawAuditManifestReference,
+    publication_audit_event_id,
 )
 from apps.audit.application.data_publication_rollback_audit import (
     DataPublicationRollbackAuditObservation,
@@ -264,6 +265,7 @@ __all__ = [
     "get_data_repair_audit_writer",
     "get_system_audit_event_repository",
     "preflight_data_reliability_audit_runtime",
+    "publication_audit_event_id",
     "read_data_center_retained_system_audit_pair",
     "read_data_center_retained_system_audit_stream",
     "RetainedSystemAuditPair",

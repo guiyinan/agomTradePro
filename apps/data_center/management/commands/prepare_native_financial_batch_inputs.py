@@ -35,6 +35,11 @@ class Command(BaseCommand):
         parser.add_argument("--inputs", type=Path, required=True)
         parser.add_argument("--sha256", required=True)
         parser.add_argument("--activate", action="store_true")
+        parser.add_argument(
+            "--show-batch-scope",
+            action="store_true",
+            help="Compute the exact ten-security scope for both reviewers.",
+        )
         parser.add_argument("--reason")
 
     def handle(self, *args: object, **options: object) -> None:
@@ -43,7 +48,11 @@ class Command(BaseCommand):
         if not isinstance(path, Path) or not path.is_absolute() or type(sha) is not str:
             raise CommandError("An absolute mounted index and independent SHA-256 are required.")
         try:
-            inputs = NativeBatchInputs.load(path, sha)
+            show_scope = options.get("show_batch_scope") is True
+            inputs = NativeBatchInputs.load(
+                path, sha, allow_pending_import=show_scope and not options.get("activate")
+            )
+            reviewed_scope = inputs.scope_sha256() if show_scope else None
             if options.get("activate"):
                 reason = options.get("reason")
                 if type(reason) is not str or not reason.strip():
@@ -80,3 +89,5 @@ class Command(BaseCommand):
         self.stdout.write(
             f"{inputs.workflow_id} {inputs.candidate_sha} {len(inputs.members)} securities {inputs.sha256}"
         )
+        if reviewed_scope:
+            self.stdout.write(f"batch_scope_sha256={reviewed_scope}")

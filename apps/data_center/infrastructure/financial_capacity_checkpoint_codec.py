@@ -624,6 +624,9 @@ def _ceiling_to_payload(
     """Encode one exact approval linked to the source receipt."""
 
     return {
+        **(
+            {"batch_scope_sha256": ceiling.batch_scope_sha256} if ceiling.batch_scope_sha256 else {}
+        ),
         "approval_id": ceiling.approval_id,
         "approved_by": ceiling.approved_by,
         "approved_at": ceiling.approved_at.isoformat(),
@@ -759,6 +762,7 @@ def _ceiling_from_payload(payload: object) -> GovernedFinancialProductionCeiling
     """Decode a governed approval attached to a formal checkpoint."""
 
     raw = _mapping(payload, "governed ceiling")
+    scoped = "batch_scope_sha256" in raw
     _exact_keys(
         raw,
         {
@@ -773,13 +777,17 @@ def _ceiling_from_payload(payload: object) -> GovernedFinancialProductionCeiling
             "maximum_provider_requests",
             "expires_at",
             "approved",
-        },
+        }
+        | ({"batch_scope_sha256"} if scoped else set()),
         "governed ceiling",
     )
     approved = raw.get("approved")
     if type(approved) is not bool:
         raise FinancialCapacityWorkflowError("governed ceiling approval flag is invalid")
     return GovernedFinancialProductionCeiling(
+        batch_scope_sha256=(
+            _token(raw, "batch_scope_sha256") if raw.get("batch_scope_sha256") is not None else None
+        ),
         approval_id=_token(raw, "approval_id"),
         approved_by=_token(raw, "approved_by"),
         approved_at=_datetime(raw, "approved_at"),

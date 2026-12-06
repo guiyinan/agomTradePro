@@ -2540,7 +2540,8 @@
           "DataPublicationRawAuditManifestReference",
           "VerifyDataPublicationManifestGroupUseCase",
           "build_data_publication_audit_event",
-          "build_data_publication_manifest_audit_event"
+          "build_data_publication_manifest_audit_event",
+          "publication_audit_event_id"
         ],
         "application/data_publication_rollback_audit.py": [
           "AppendDataPublicationRollbackAuditObservationUseCase",
@@ -5924,9 +5925,9 @@
       "layers": {
         "application": 207,
         "domain": 72,
-        "infrastructure": 307,
+        "infrastructure": 308,
         "interface": 36,
-        "management": 51,
+        "management": 52,
         "root": 55
       },
       "orm_models": {

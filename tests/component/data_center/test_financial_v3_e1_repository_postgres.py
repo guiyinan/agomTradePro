@@ -124,7 +124,7 @@ class _AcceptSyntheticV3:
         return True
 
 
-def _synthetic_v3_fact() -> FinancialFact:
+def _synthetic_v3_fact(*, metric_code: str | None = None) -> FinancialFact:
     """Build one locally valid synthetic date-only v3 fact without external fixtures."""
 
     from apps.data_center.infrastructure.financial_response_body_store import _location_for
@@ -135,7 +135,7 @@ def _synthetic_v3_fact() -> FinancialFact:
         original.artifact_reference, location=_location_for(original.artifact_reference.capture_id)
     )
     row = replace(original, artifact_reference=artifact)
-    unique_metric = f"e1.synthetic.{uuid4().hex}"
+    unique_metric = metric_code or f"e1.synthetic.{uuid4().hex}"
     unique_row_id = f"synthetic-row-{uuid4().hex}"
     row = replace(row, metric_code=unique_metric, native_row_id=unique_row_id)
     witness = replace(witness, financial_row=row)
@@ -462,10 +462,12 @@ def _build_setup(
     v1_receipt: bool = False,
     batch_size: int = 0,
     issuer_sha256: str | None = None,
+    batch_run: SyncRun | None = None,
+    metric_code: str | None = None,
 ) -> _WriterSetup:
     """Persist run/capture metadata before constructing the transaction writer."""
 
-    base_fact = _synthetic_v3_fact()
+    base_fact = _synthetic_v3_fact(metric_code=metric_code)
     observation = base_fact.numeric_evidence
     decision = base_fact.decision_evidence
     assert observation is not None
@@ -521,8 +523,8 @@ def _build_setup(
         observation=observation,
     )
 
-    run_id = str(uuid4())
-    run = SyncRun(
+    run_id = batch_run.run_id if batch_run is not None else str(uuid4())
+    run = batch_run or SyncRun(
         run_id=run_id,
         dataset_key=FINANCIAL_FACT_DATASET_KEY,
         trigger="financial_native_batch" if batch_size else "financial_e1_discovery",
@@ -535,7 +537,8 @@ def _build_setup(
         started_at=now - timedelta(minutes=1),
     )
     run_repository = SyncRunRepository()
-    assert run_repository.save(run) == run
+    if batch_run is None:
+        assert run_repository.save(run) == run
 
     raw_audit_repository = RawAuditRepository()
     main_params = {"endpoint": endpoint, "synthetic_capture": "main"}

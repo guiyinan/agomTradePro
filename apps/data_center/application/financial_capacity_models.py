@@ -11,6 +11,7 @@ from typing import Literal
 from uuid import UUID
 
 from apps.data_center.application.financial_slice_sync import FinancialSliceSyncResult
+from apps.data_center.domain.publication_lanes import FINANCIAL_BATCH_SECURITIES
 
 _ASSET_CODE = re.compile(r"^[0-9]{6}\.(?:SH|SZ|BJ)$")
 
@@ -603,6 +604,7 @@ class GovernedFinancialProductionCeiling:
     maximum_provider_requests: int
     expires_at: datetime
     approved: bool
+    batch_scope_sha256: str | None = None
 
     def __post_init__(self) -> None:
         """Reject incomplete or unbounded governance approvals."""
@@ -618,6 +620,12 @@ class GovernedFinancialProductionCeiling:
             )
         _require_sha256(self.receipt_sha256, "receipt_sha256")
         _require_sha256(self.manifest_sha256, "manifest_sha256")
+        if self.batch_scope_sha256 is not None:
+            _require_sha256(self.batch_scope_sha256, "batch_scope_sha256")
+            if self.maximum_slices != FINANCIAL_BATCH_SECURITIES:
+                raise FinancialCapacityWorkflowError(
+                    "a reviewed financial batch requires ten securities"
+                )
         if self.binding.environment != "production":
             raise FinancialCapacityWorkflowError("production ceiling binding is not production")
         if (
@@ -630,6 +638,12 @@ class GovernedFinancialProductionCeiling:
             raise FinancialCapacityWorkflowError("governed financial ceiling is inconsistent")
         if type(self.approved) is not bool:
             raise FinancialCapacityWorkflowError("governed financial ceiling approval is invalid")
+
+    def covers(self, full_count: int) -> bool:
+        """Match a full workload or the separately signed ten-security ceiling."""
+        if self.batch_scope_sha256 is None:
+            return self.maximum_slices == full_count
+        return self.maximum_slices <= full_count
 
 
 @dataclass(frozen=True, slots=True)

@@ -22,6 +22,7 @@ from apps.data_center.domain.financial_e1_execution_plan import FinancialE1Pinne
 from apps.data_center.domain.financial_numeric_source_qualification import (
     FinancialNumericSourceQualification,
 )
+from apps.data_center.domain.publication_lanes import FINANCIAL_BATCH_SECURITIES
 from apps.data_center.infrastructure.financial_e1_execution_plan_file import (
     load_pinned_financial_e1_plan,
 )
@@ -155,14 +156,55 @@ class NativeBatchInputs:
     sha256: str
     workflow_id: str
     candidate_sha: str
-    scope_import_id: str
+    scope_import_id: str | None
     manifest_sha256: str
     operator: str
     required_metrics: frozenset[str]
     members: tuple[NativeBatchMember, ...]
 
+    def scope_sha256(self) -> str:
+        """Identify the ten-security publication contract before the import UUID is allocated."""
+        if (
+            len(self.members) != FINANCIAL_BATCH_SECURITIES
+            or len({m.item.asset_code for m in self.members}) != FINANCIAL_BATCH_SECURITIES
+            or len({m.plan.discovery_plan.period_end for m in self.members}) != 1
+        ):
+            raise ValueError(
+                "A reviewed financial publication requires ten securities in one report period."
+            )
+        content = {
+            "schema": "financial.ten-security-publication.v1",
+            "workflow_id": self.workflow_id,
+            "candidate_sha": self.candidate_sha,
+            "manifest_sha256": self.manifest_sha256,
+            "operator": self.operator,
+            "required_metrics": sorted(self.required_metrics),
+            "members": [
+                {
+                    "asset_code": m.item.asset_code,
+                    "announcement_date": m.item.announcement_date.isoformat(),
+                    "issuer_sha256": m.issuer_sha256,
+                    "plan_sha256": m.plan.plan_file_sha256,
+                    "fields": {
+                        metric: [
+                            field.qualification,
+                            field.unit,
+                            str(field.value),
+                            field.comparison,
+                        ]
+                        for metric, field in m.fields.items()
+                    },
+                }
+                for m in self.members
+            ],
+        }
+        encoded = json.dumps(content, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+        return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
     @classmethod
-    def load(cls, path: Path, expected_sha256: str) -> NativeBatchInputs:
+    def load(
+        cls, path: Path, expected_sha256: str, *, allow_pending_import: bool = False
+    ) -> NativeBatchInputs:
         """Verify the independently supplied index, issuer bytes and each native plan."""
         body = path.read_bytes()
         if hashlib.sha256(body).hexdigest() != _digest(expected_sha256):
@@ -186,9 +228,11 @@ class NativeBatchInputs:
         candidate = _text(data["candidate_sha"])
         if re.fullmatch(r"[0-9a-f]{40}", candidate) is None:
             raise ValueError("A native financial batch requires its full candidate SHA.")
-        import_id = _text(data["scope_import_id"])
-        if str(UUID(import_id)) != import_id:
-            raise ValueError("A native financial batch requires its canonical S6 import ID.")
+        import_id: str | None = None
+        if data["scope_import_id"] is not None or not allow_pending_import:
+            import_id = _text(data["scope_import_id"])
+            if str(UUID(import_id)) != import_id:
+                raise ValueError("A native financial batch requires its canonical S6 import ID.")
         required = data["required_metrics"]
         if not isinstance(required, list) or not required:
             raise ValueError("A native financial batch requires explicit metrics.")

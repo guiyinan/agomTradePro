@@ -13,6 +13,7 @@ from apps.data_center.application.current_publication_rebuild import (
 from apps.data_center.application.market_publication_refresh import (
     MarketPublicationRefreshBlocked,
 )
+from apps.data_center.domain.publication_lanes import is_financial_batch_key
 from apps.data_center.financial_source_time_composition import (
     verify_retained_financial_source_time_evidence,
 )
@@ -44,8 +45,16 @@ def build_current_publication_rebuild(
     created_by: str = "ops.current_publication_rebuild",
     dataset_keys: tuple[str, ...] | None = None,
     financial_candidate_repository: CurrentPublicationCandidateRepositoryProtocol | None = None,
+    publication_key: str = "current",
 ) -> CoreCurrentPublicationRebuildUseCase:
     """Compose the atomic active-universe publication rebuild workflow."""
+
+    if publication_key != "current" and (
+        dataset_keys != (_FINANCIAL_DATASET_KEY,)
+        or financial_candidate_repository is None
+        or not is_financial_batch_key(_FINANCIAL_DATASET_KEY, publication_key)
+    ):
+        raise ValueError("A scoped financial rebuild requires the exact financial selection.")
 
     def preflight_current_authority(as_of: datetime) -> None:
         """Require exact current authority before the publication transaction."""
@@ -126,6 +135,7 @@ def build_current_publication_rebuild(
             candidate_repository=repository,
             publication_repository=publication_repository,
             policy_repository=policy_repository,
+            publication_key=publication_key,
         )
         for dataset, repository in specifications
         if dataset.dataset_key in selected_dataset_keys

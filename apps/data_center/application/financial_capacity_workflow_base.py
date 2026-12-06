@@ -128,19 +128,25 @@ class FinancialCapacityWorkflowBase:
                 status="blocked",
                 reason="financial_capacity_workflow_run_identity_missing",
             )
-        if checkpoint.next_slice_index >= checkpoint.manifest_count:
+        ceiling = checkpoint.governed_ceiling if formal else None
+        scoped = ceiling is not None and ceiling.batch_scope_sha256 is not None
+        limit = (
+            ceiling.maximum_slices if scoped and ceiling is not None else checkpoint.manifest_count
+        )
+        if checkpoint.next_slice_index >= limit:
             drift = self._validate_source_snapshot(checkpoint, formal=formal)
             if drift is not None:
                 return self._finish(checkpoint, status="blocked", reason=drift)
         processed = 0
-        while checkpoint.next_slice_index < checkpoint.manifest_count:
+        while checkpoint.next_slice_index < limit:
             if max_slices is not None and processed >= max_slices:
                 return self._result(checkpoint)
             drift = self._resume_block_reason(checkpoint, formal=formal)
             if drift is not None:
                 return self._finish(checkpoint, status="blocked", reason=drift)
-            if checkpoint.reserved_provider_requests + _SLICE_REQUESTS > (
-                checkpoint.total_provider_request_budget
+            if (
+                checkpoint.reserved_provider_requests + _SLICE_REQUESTS
+                > checkpoint.total_provider_request_budget
             ):
                 return self._finish(
                     checkpoint,
@@ -255,8 +261,12 @@ class FinancialCapacityWorkflowBase:
             )
             processed += 1
 
-        if checkpoint.next_slice_index != checkpoint.manifest_count:
+        if checkpoint.next_slice_index != limit:
             return self._result(checkpoint)
+        if scoped:
+            return self._finish(
+                checkpoint, status="partial", reason="financial_native_batch_scope_complete"
+            )
         if formal and checkpoint.failed:
             return self._finish(
                 checkpoint, status="partial", reason="financial_native_batch_metric_gaps"
@@ -738,8 +748,8 @@ class FinancialCapacityWorkflowBase:
         if manifest_sha256 != ceiling.manifest_sha256:
             return "financial_capacity_scope_drift"
         if (
-            ceiling.maximum_slices != len(manifest)
-            or ceiling.maximum_provider_requests != len(manifest) * _SLICE_REQUESTS
+            not ceiling.covers(len(manifest))
+            or (ceiling.batch_scope_sha256 is not None and self._formal_slice_selector is None)
             or receipt.provider_requests != len(manifest) * _SLICE_REQUESTS
             or receipt.manifest_count != len(manifest)
         ):

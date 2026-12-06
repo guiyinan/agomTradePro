@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from uuid import UUID
+from uuid import UUID, uuid5
 
 from django.db import transaction
 
@@ -27,7 +27,12 @@ from apps.data_center.application.financial_v3_e1_verification import (
 )
 from apps.data_center.domain.control_plane import PublicationFactReference
 from apps.data_center.domain.entities import RawAudit, raw_audit_content_hash
-from apps.data_center.infrastructure.control_plane_repositories import SyncRunRepository
+from apps.data_center.domain.publication_lanes import FINANCIAL_BATCH_SECURITIES
+from apps.data_center.infrastructure.control_plane_repositories import (
+    SyncBatchRepository,
+    SyncCheckpointRepository,
+    SyncRunRepository,
+)
 from apps.data_center.infrastructure.financial_e1_discovery_runtime import (
     build_financial_e1_preflight_loader,
 )
@@ -68,6 +73,7 @@ class NativeFinancialPublicationSelection:
     run_id: UUID
     evidence: dict[str, NativeFinancialCapacityEvidence]
     main_audit: RawAudit
+    batch_scope_sha256: str | None = None
 
     @classmethod
     def verify(
@@ -76,6 +82,8 @@ class NativeFinancialPublicationSelection:
         binding: FinancialCapacityBinding,
         run_id: UUID,
         evidence: tuple[FinancialCapacityEvidence, ...] | None = None,
+        *,
+        batch_scope_sha256: str | None = None,
     ) -> NativeFinancialPublicationSelection:
         """Reject partial, mixed, substituted or duplicate scope before staging or activation."""
         inputs = native.inputs()
@@ -87,6 +95,7 @@ class NativeFinancialPublicationSelection:
             raise _incomplete()
         evidence = sealed
         run = SyncRunRepository().get(str(run_id))
+        scoped = batch_scope_sha256 is not None
         if (
             checkpoint is None
             or checkpoint.run_id != str(run_id)
@@ -99,15 +108,48 @@ class NativeFinancialPublicationSelection:
             or run is None
             or run.trigger != NATIVE_FINANCIAL_BATCH_TRIGGER
             or run.finished_at is None
-            or run.outcome != "success"
-            or run.failed
             or run.config_snapshot_hash != inputs.sha256
-            or run.requested != run.succeeded
-            or run.succeeded != checkpoint.manifest_count
-            or len(evidence) != checkpoint.manifest_count
             or len(inputs.members) != len(evidence)
             or checkpoint.evidence_count != len(evidence)
             or checkpoint.next_slice_index != len(evidence)
+        ):
+            raise _incomplete()
+        if scoped:
+            gaps = sum(
+                bool(inputs.required_metrics - member.fields.keys()) for member in inputs.members
+            )
+            ceiling = checkpoint.governed_ceiling
+            if (
+                len(evidence) != FINANCIAL_BATCH_SECURITIES
+                or ceiling is None
+                or ceiling.batch_scope_sha256 != batch_scope_sha256
+                or inputs.scope_sha256() != batch_scope_sha256
+                or checkpoint.status != "partial"
+                or checkpoint.blocked_reason != "financial_native_batch_scope_complete"
+                or run.requested != len(evidence)
+                or run.failed != gaps
+                or run.succeeded != len(evidence) - gaps
+                or run.outcome != ("partial" if gaps else "success")
+                or run.status.value != "stored"
+                or checkpoint.failed != gaps
+                or checkpoint.succeeded != run.succeeded
+                or checkpoint.stored != run.stored
+                or checkpoint.raw_audit_count != 2 * len(evidence)
+                or run.fetched != checkpoint.raw_audit_count
+                or checkpoint.observed_provider_requests != checkpoint.raw_audit_count
+                or checkpoint.reserved_provider_requests != checkpoint.observed_provider_requests
+            ):
+                raise _incomplete()
+        elif (
+            run.outcome != "success"
+            or run.failed
+            or run.succeeded != run.requested
+            or run.succeeded != checkpoint.manifest_count
+            or len(evidence) != checkpoint.manifest_count
+            or (
+                checkpoint.governed_ceiling is not None
+                and checkpoint.governed_ceiling.batch_scope_sha256 is not None
+            )
         ):
             raise _incomplete()
         manifest = native.checkpoints.stream_manifest(checkpoint.workflow_id)
@@ -117,20 +159,44 @@ class NativeFinancialPublicationSelection:
             if (
                 not isinstance(item, NativeFinancialCapacityEvidence)
                 or item.missing_metrics
+                != tuple(sorted(inputs.required_metrics - member.fields.keys()))
+                or (not scoped and item.missing_metrics)
                 or item.asset_code in output
                 or not 0 <= item.manifest_ordinal < len(manifest)
                 or item.plan_sha256 != member.plan.plan_file_sha256
-                or member.fields.keys() != inputs.required_metrics
+                or not member.fields
+                or not member.fields.keys() <= inputs.required_metrics
                 or item.stored != len(member.fields)
                 or manifest[item.manifest_ordinal] != member.item
                 or member.item != FinancialPublicationSlice(item.asset_code, item.announcement_date)
             ):
                 raise _incomplete()
+            if scoped:
+                batch_id = uuid5(run_id, f"financial-native:{len(output)}")
+                cursor = SyncCheckpointRepository().latest_for_batch(str(batch_id))
+                batch = SyncBatchRepository().get_by_idempotency_key(
+                    f"native-financial-capture:{batch_id}"
+                )
+                if (
+                    cursor is None
+                    or cursor.run_id != str(run_id)
+                    or cursor.checkpoint_id != str(uuid5(batch_id, "prewrite-forecast"))
+                    or cursor.cursor_name != "native-financial-prewrite"
+                    or cursor.cursor_value != item.forecast_sha256
+                    or cursor.processed != item.stored
+                    or batch is None
+                    or batch.run_id != str(run_id)
+                    or batch.state.value != "succeeded"
+                    or batch.stored != item.stored
+                    or batch.fetched != 2
+                    or batch.failed
+                ):
+                    raise _incomplete()
             last_main = _native_audits(item, member, binding, run_id)
             output[item.asset_code] = item
         if last_main is None or sum(item.stored for item in output.values()) != run.stored:
             raise _incomplete()
-        return cls(inputs, run_id, output, last_main)
+        return cls(inputs, run_id, output, last_main, batch_scope_sha256)
 
     def list_current_publication_candidates(
         self, asset_codes: tuple[str, ...]
@@ -162,9 +228,26 @@ class NativeFinancialPublicationSelection:
                     forecast_sha256=item.forecast_sha256,
                     repository=repository,
                 )
-                selected = repository.list_current_publication_candidates(
-                    (item.asset_code,), verification_request=request
-                )
+                if self.batch_scope_sha256 is None:
+                    selected = repository.list_current_publication_candidates(
+                        (item.asset_code,), verification_request=request
+                    )
+                else:
+                    fact_pks = tuple(str(row["fact_pk"]) for row in readback)
+                    facts = tuple(
+                        repository.get_facts(
+                            item.asset_code,
+                            fact_pks=fact_pks,
+                            limit=len(fact_pks),
+                            verification_request=FinancialV3FactVerificationRequest(
+                                FinancialNumericVerificationPurpose.CURRENT_READ
+                            ),
+                        )
+                    )
+                    member.check_facts(facts)
+                    selected = repository.list_publication_candidates(
+                        facts, verification_request=request
+                    )
                 if len(selected) != item.stored or {ref.fact_pk for ref in selected} != {
                     str(row["fact_pk"]) for row in readback
                 }:

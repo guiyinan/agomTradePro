@@ -216,6 +216,9 @@ def prepare_financial_scope_capacity_import_record(
         logical_request_ceiling=logical_request_ceiling,
         now=now,
     )
+    batch_scope = production_ceiling.batch_scope_sha256
+    if batch_scope is not None:
+        _require_batch_reviews(production_ceiling, owner, reviewer)
 
     record: dict[str, object] = {
         "schema": "data-center.financial-scope-capacity-import.v1",
@@ -247,6 +250,11 @@ def prepare_financial_scope_capacity_import_record(
             "reviewer_event_id": reviewed.reviewer_event_id,
         },
         "production_ceiling": {
+            **(
+                {"batch_scope_sha256": batch_scope, "approved_by": owner.approved_by}
+                if batch_scope is not None
+                else {}
+            ),
             "approval_id": production_ceiling.approval_id,
             "event_id": production_ceiling_event_id,
             "record_sha256": production_ceiling_record_sha256,
@@ -445,6 +453,24 @@ def _validate_artifact_projection(
         raise FinancialScopeCapacityImportError("FINANCIAL_SCOPE_IMPORT_ARTIFACT_MISMATCH")
 
 
+def _require_batch_reviews(
+    ceiling: GovernedFinancialProductionCeiling,
+    owner: FinancialScopeManifestReview,
+    reviewer: FinancialScopeManifestReview,
+) -> None:
+    """Require both authenticated people to endorse the same batch as the production owner."""
+    if (
+        not ceiling.batch_scope_sha256
+        or owner.receipt_sha256 != ceiling.batch_scope_sha256
+        or reviewer.receipt_sha256 != ceiling.batch_scope_sha256
+        or ceiling.approved_by != owner.approved_by
+        or owner.recorded_by != reviewer.approved_by
+        or reviewer.recorded_by != owner.approved_by
+        or owner.approved_by.casefold() == reviewer.approved_by.casefold()
+    ):
+        raise FinancialScopeCapacityImportError("FINANCIAL_SCOPE_IMPORT_BATCH_REVIEW_MISMATCH")
+
+
 def _validate_production_ceiling(
     *,
     production_ceiling: GovernedFinancialProductionCeiling,
@@ -459,8 +485,8 @@ def _validate_production_ceiling(
         production_ceiling.binding != runtime_binding
         or production_ceiling.receipt_sha256 != receipt_sha256
         or production_ceiling.manifest_sha256 != scope_manifest_sha256
-        or production_ceiling.maximum_slices != asset_count
-        or production_ceiling.maximum_provider_requests != logical_request_ceiling
+        or not production_ceiling.covers(asset_count)
+        or production_ceiling.maximum_provider_requests > logical_request_ceiling
         or production_ceiling.approved is not True
         or production_ceiling.approved_at > now
         or production_ceiling.expires_at <= now

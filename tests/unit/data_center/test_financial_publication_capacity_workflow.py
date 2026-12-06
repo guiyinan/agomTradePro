@@ -476,6 +476,7 @@ def _start_formal_replay_workflow(
     slices: tuple[FinancialPublicationSlice, ...] | None = None,
     selector: FinancialFormalSliceSelector | None = None,
     formal_runner: _SliceRunner | None = None,
+    batch_scope_sha256: str | None = None,
 ) -> tuple[
     FinancialCapacityWorkflow,
     _RuntimeBinding,
@@ -510,6 +511,7 @@ def _start_formal_replay_workflow(
     production_binding = _RuntimeBinding(isolated_binding.for_environment("production"))
     manifest = _Manifest(slices)
     runner = formal_runner or _SliceRunner()
+    ceiling_slices = len(slices) if batch_scope_sha256 is None else 10
     ceiling = GovernedFinancialProductionCeiling(
         approval_id=f"governance:financial-capacity:{workflow_id}",
         approved_by="owner:financial-data",
@@ -518,8 +520,9 @@ def _start_formal_replay_workflow(
         receipt_sha256=receipt.sha256,
         binding=production_binding.binding,
         manifest_sha256=receipt.manifest_sha256,
-        maximum_slices=len(slices),
-        maximum_provider_requests=2 * len(slices),
+        maximum_slices=ceiling_slices,
+        maximum_provider_requests=2 * ceiling_slices,
+        batch_scope_sha256=batch_scope_sha256,
         expires_at=datetime(2026, 10, 9, tzinfo=UTC),
         approved=True,
     )

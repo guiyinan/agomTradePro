@@ -402,8 +402,7 @@ def _ceiling_matches(
         and ceiling.receipt_sha256 == receipt.sha256
         and ceiling.binding == binding
         and ceiling.manifest_sha256 == manifest_sha256
-        and ceiling.maximum_slices == receipt.manifest_count
-        and ceiling.maximum_provider_requests == receipt.manifest_count * _SLICE_REQUESTS
+        and ceiling.covers(receipt.manifest_count)
     )
 
 

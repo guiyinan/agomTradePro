@@ -213,6 +213,18 @@ class DjangoFinancialScopeCapacityImportAuthoritySource:
             raise FinancialCapacityWorkflowError(
                 "financial capacity scope import is unavailable"
             ) from None
+        imported_ceiling = row.record_payload.get("production_ceiling", {})
+        ceiling = checkpoint.governed_ceiling
+        if (
+            not isinstance(imported_ceiling, Mapping)
+            or ceiling is None
+            or imported_ceiling.get("batch_scope_sha256") != ceiling.batch_scope_sha256
+            or (
+                ceiling.batch_scope_sha256 is not None
+                and ceiling.approved_by != imported_ceiling.get("approved_by")
+            )
+        ):
+            raise FinancialCapacityWorkflowError("financial_capacity_scope_import_ceiling_drift")
         reason = self._validate_row(
             row=row,
             record_sha256=record_sha256,
@@ -249,6 +261,61 @@ class DjangoFinancialScopeCapacityImportAuthoritySource:
             raise FinancialCapacityWorkflowError(
                 "financial capacity scope import consumption failed"
             ) from None
+
+    def lock_batch_publication_authority(
+        self, checkpoint: FinancialCapacityCheckpoint, scope: str
+    ) -> None:
+        """Lock both reviews and the ceiling inside the same transaction as the batch pointer."""
+        now = timezone.now()
+        ceiling = checkpoint.governed_ceiling
+        if (
+            not connection.in_atomic_block
+            or ceiling is None
+            or ceiling.batch_scope_sha256 != scope
+            or not checkpoint.scope_capacity_import_id
+            or not checkpoint.scope_capacity_import_record_sha256
+            or not ceiling.approved
+            or not ceiling.approved_at <= now < ceiling.expires_at
+        ):
+            raise FinancialCapacityWorkflowError("financial_native_batch_approval_invalid")
+        row = FinancialScopeCapacityImportModel.objects.select_for_update().get(
+            import_id=checkpoint.scope_capacity_import_id
+        )
+        imported_ceiling = row.record_payload.get("production_ceiling")
+        if (
+            not isinstance(imported_ceiling, Mapping)
+            or imported_ceiling.get("batch_scope_sha256") != scope
+            or imported_ceiling.get("approved_by") != ceiling.approved_by
+        ):
+            raise FinancialCapacityWorkflowError("financial_native_batch_approval_invalid")
+        _lock_authority_rows(
+            owner_approval_id=row.owner_approval_id,
+            reviewer_approval_id=row.reviewer_approval_id,
+            ceiling_approval_id=ceiling.approval_id,
+        )
+        if (
+            _load_production_ceiling(
+                receipt_sha256=ceiling.receipt_sha256,
+                candidate_sha=checkpoint.binding.candidate_sha,
+                manifest_sha256=checkpoint.manifest_sha256,
+            )
+            != ceiling
+        ):
+            raise FinancialCapacityWorkflowError("financial_native_batch_approval_invalid")
+        reason = self._validate_row(
+            row=row,
+            record_sha256=checkpoint.scope_capacity_import_record_sha256,
+            workflow_id=checkpoint.workflow_id,
+            binding=checkpoint.binding,
+            manifest_sha256=checkpoint.manifest_sha256,
+            active_universe_sha256=checkpoint.active_universe_sha256 or "",
+            source_revision_sha256=checkpoint.source_revision_sha256,
+            now=now,
+            expected_consumed=True,
+            lock_authorities=True,
+        )
+        if reason:
+            raise FinancialCapacityWorkflowError(reason)
 
     def _validate_row(
         self,

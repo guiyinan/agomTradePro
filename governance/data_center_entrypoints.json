@@ -11,7 +11,7 @@
       "compatibility_facade": 95,
       "current_data_surface": 124,
       "dynamic_import_edge": 15,
-      "management_command": 59,
+      "management_command": 60,
       "management_command_edge": 67,
       "mcp_tool": 40,
       "migration_evidence": 14,
@@ -30,13 +30,13 @@
       "workflow_step": 15
     },
     "by_status": {
-      "active_public": 960,
+      "active_public": 961,
       "adjacent_operational": 351,
       "candidate-review": 88,
       "compatibility": 139,
       "retired_blocked": 0
     },
-    "total": 1538
+    "total": 1539
   },
   "entries": [
     {
@@ -6857,6 +6857,16 @@
       "path": "apps/data_center/management/commands/prepare_native_financial_batch_inputs.py",
       "status": "active_public",
       "symbol": "prepare_native_financial_batch_inputs",
+      "target": ""
+    },
+    {
+      "category": "management_command",
+      "evidence": "Data Center-owned Django command",
+      "id": "management_command:apps/data_center/management/commands/publish_native_financial_batch.py:publish_native_financial_batch:",
+      "locator": "",
+      "path": "apps/data_center/management/commands/publish_native_financial_batch.py",
+      "status": "active_public",
+      "symbol": "publish_native_financial_batch",
       "target": ""
     },
     {

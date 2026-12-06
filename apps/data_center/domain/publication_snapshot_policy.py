@@ -12,6 +12,7 @@ from .control_plane import (
     PublicationMember,
 )
 from .market_time import cn_market_date_from_observation, cn_market_session_close_utc
+from .publication_lanes import FINANCIAL_BATCH_SECURITIES, is_financial_batch_key
 
 SourceSelectionItem = PublicationFactReference | PublicationMember | str
 
@@ -72,6 +73,24 @@ def validate_publication_snapshot_policy(
     if publication.policy_version != policy.identity:
         raise ValueError("Publication policy identity mismatch")
     market_suspension_scope = is_policy_authorized_market_suspension_scope(policy, publication)
+    batch = is_financial_batch_key(publication.dataset_key, publication.publication_key)
+    if batch:
+        coverage = publication.coverage
+        if (
+            policy.policy_version != "3"
+            or not publication.run_id
+            or publication.scope_blocks
+            or coverage.eligible_count != coverage.selected_count
+            or coverage.eligible_count != publication.member_count
+            or coverage.requested_count != coverage.selected_count + coverage.missing_count
+            or coverage.requested_count % FINANCIAL_BATCH_SECURITIES != 0
+            or (
+                members is not None
+                and len({m.natural_key.split(":", 1)[0] for m in members})
+                != FINANCIAL_BATCH_SECURITIES
+            )
+        ):
+            raise ValueError("The reviewed financial publication has incomplete batch coverage")
     effective_coverage_ratio = publication_policy_coverage_ratio(policy, publication)
     if effective_coverage_ratio < policy.minimum_coverage_ratio:
         raise ValueError("Publication coverage is below policy threshold")
@@ -79,6 +98,7 @@ def validate_publication_snapshot_policy(
         publication.coverage.coverage_ratio < 1.0
         and not policy.allow_partial
         and not market_suspension_scope
+        and not batch
     ):
         raise ValueError("Publication policy does not allow partial coverage")
     if publication.scope_blocks and (
@@ -121,7 +141,9 @@ def publication_policy_coverage_ratio(
         raise TypeError("policy must be a PublicationPolicy")
     if not isinstance(publication, CanonicalPublication):
         raise TypeError("publication must be a CanonicalPublication")
-    if is_policy_authorized_market_suspension_scope(policy, publication):
+    if is_policy_authorized_market_suspension_scope(policy, publication) or is_financial_batch_key(
+        publication.dataset_key, publication.publication_key
+    ):
         return publication.coverage.eligible_coverage_ratio
     return publication.coverage.coverage_ratio
 

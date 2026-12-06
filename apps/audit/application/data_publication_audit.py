@@ -234,18 +234,28 @@ class DataPublicationManifestAuditObservation:
             raise TypeError("manifest publication audit requires an exact AuditScopeRef")
 
 
-def _stable_event_id(observation: DataPublicationAuditObservation) -> str:
-    material = "|".join(
-        (
-            observation.run_id,
-            observation.ingested_run_id,
-            observation.dataset_key,
-            observation.publication_id,
-            observation.outcome.value,
-        )
-    )
+def publication_audit_event_id(
+    *,
+    run_id: str,
+    ingested_run_id: str,
+    dataset_key: str,
+    publication_id: str,
+    outcome: AuditOutcome,
+) -> str:
+    """Return the exact publication event identity shared by append and independent readback."""
+    material = "|".join((run_id, ingested_run_id, dataset_key, publication_id, outcome.value))
     digest = hashlib.sha256(material.encode("utf-8")).hexdigest()[:48]
     return f"data-publication-{digest}"
+
+
+def _stable_event_id(observation: DataPublicationAuditObservation) -> str:
+    return publication_audit_event_id(
+        run_id=observation.run_id,
+        ingested_run_id=observation.ingested_run_id,
+        dataset_key=observation.dataset_key,
+        publication_id=observation.publication_id,
+        outcome=observation.outcome,
+    )
 
 
 def _stable_manifest_event_id(observation: DataPublicationManifestAuditObservation) -> str:
@@ -975,4 +985,5 @@ __all__ = [
     "VerifyDataPublicationManifestGroupUseCase",
     "build_data_publication_manifest_audit_event",
     "build_data_publication_audit_event",
+    "publication_audit_event_id",
 ]

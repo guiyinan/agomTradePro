@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from datetime import datetime
 from typing import Final
@@ -32,6 +32,7 @@ from apps.data_center.domain.control_plane import (
     PublicationState,
 )
 from apps.data_center.domain.publication_evidence import validate_publication_evidence
+from apps.data_center.domain.publication_lanes import is_financial_batch_key
 from apps.data_center.domain.publication_snapshot_policy import (
     validate_publication_snapshot_policy,
 )
@@ -66,10 +67,16 @@ _CANDIDATE_STATES: Final[frozenset[str]] = frozenset(
 class DjangoPublicationActivationRepository:
     """Stage immutable members and atomically activate one exact candidate."""
 
-    def __init__(self, *, using: str = _DEFAULT_ALIAS) -> None:
+    def __init__(
+        self,
+        *,
+        using: str = _DEFAULT_ALIAS,
+        batch_authority: Callable[[CanonicalPublication], None] | None = None,
+    ) -> None:
         if using != _DEFAULT_ALIAS:
             raise ValueError("publication activation currently requires the default database alias")
         self._using = using
+        self._batch_authority = batch_authority
 
     @property
     def database_alias(self) -> str:
@@ -388,6 +395,14 @@ class DjangoPublicationActivationRepository:
             raise PublicationActivationError("candidate member manifest drifted")
         self._validate_fact_snapshot(candidate.to_domain(), members)
         self._validate_policy_snapshot(candidate.to_domain(), members, activation_at)
+        if is_financial_batch_key(candidate.dataset_key, candidate.publication_key):
+            if self._batch_authority is None or (
+                pointer.publication_id is not None and not same_current
+            ):
+                raise PublicationActivationError(
+                    "the immutable financial batch needs its exact signed authority"
+                )
+            self._batch_authority(candidate.to_domain())
         activated = replace(
             candidate.to_domain(),
             state=PublicationState.PUBLISHED,
