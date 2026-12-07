@@ -82,8 +82,9 @@ plan 绑定的独立 PostgreSQL 容器和 volume。候选 exporter 在三个 mod
 
 生产 Web 的 `Config.Env` 只在内存中解析。`provider.env` 只保留后续 S6 provider 阶段的明确白名单：Tushare token/URL/request mode、
 部署区域、显式 HTTP(S) proxy 和 `DJANGO_SETTINGS_MODULE`；生产 `SECRET_KEY`、数据库 DSN、Redis 配置及未知 token/API key 不进入该文件。
-`prepare-export.env` 与 `provider.env` 分离，只包含新生成的 rehearsal Django/encryption key 和连接隔离只读数据库所需字段；三次 exporter
-只挂载前者，不接收 provider token、真实生产加密密钥或 Redis 环境。后续 `isolated-postgres.env` / `isolated-migrator.env` 才组合
+`prepare-export.env` 包含新生成的 rehearsal Django/encryption key、隔离只读数据库连接字段，以及 Web 已配置的
+`DATA_CENTER_DEPLOYMENT_REGION` 和 `AGOMTRADEPRO_DEPLOYMENT_REGION`。导出器和 runner 由此按相同优先级解析财务供应商的部署区域。
+三次 exporter 使用 `prepare-export.env`，provider token、生产加密密钥和 Redis 环境仍由各自的运行阶段读取。后续 `isolated-postgres.env` / `isolated-migrator.env` 才组合
 隔离 DB/Redis 身份、provider 白名单和需要读取快照加密数据的 production encryption key。三个 exporter 成功后 wrapper 断开隔离 PG
 并删除 prepare network；失败会保留 attempt、容器、volume、网络与诊断供调查，不回滚 planner reservation。
 

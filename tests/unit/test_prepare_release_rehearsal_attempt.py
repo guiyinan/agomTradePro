@@ -192,9 +192,23 @@ def _read_env_file(path: Path) -> dict[str, str]:
     return values
 
 
+@pytest.mark.parametrize(
+    "region_environment",
+    [
+        {},
+        {"DATA_CENTER_DEPLOYMENT_REGION": "demo-vps"},
+        {"AGOMTRADEPRO_DEPLOYMENT_REGION": "legacy-site"},
+        {
+            "DATA_CENTER_DEPLOYMENT_REGION": "demo-vps",
+            "AGOMTRADEPRO_DEPLOYMENT_REGION": "legacy-site",
+        },
+    ],
+    ids=("unset", "primary", "fallback", "both"),
+)
 def test_filtered_and_exporter_environments_execute_with_secret_negative_cases(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    region_environment: dict[str, str],
 ) -> None:
     source = _wrapper_text()
     allowlist_start = source.index("provider_allowlist = {")
@@ -211,7 +225,7 @@ def test_filtered_and_exporter_environments_execute_with_secret_negative_cases(
         "TUSHARE_TOKEN=provider-token-test-only",
         "TUSHARE_HTTP_URL=https://provider.invalid",
         "TUSHARE_REQUEST_MODE=rest_path",
-        "DATA_CENTER_DEPLOYMENT_REGION=overseas_vps",
+        *(f"{key}={value}" for key, value in region_environment.items()),
         "HTTP_PROXY=http://proxy.invalid",
         "SECRET_KEY=production-secret-must-not-escape",
         "DATABASE_URL=postgresql://prod-user:prod-secret@prod-db/prod",
@@ -237,7 +251,7 @@ def test_filtered_and_exporter_environments_execute_with_secret_negative_cases(
 
     provider = _read_env_file(provider_path)
     assert provider == {
-        "DATA_CENTER_DEPLOYMENT_REGION": "overseas_vps",
+        **region_environment,
         "DJANGO_SETTINGS_MODULE": "core.settings.production",
         "HTTP_PROXY": "http://proxy.invalid",
         "TUSHARE_HTTP_URL": "https://provider.invalid",
@@ -282,6 +296,7 @@ def test_filtered_and_exporter_environments_execute_with_secret_negative_cases(
 
     export_environment = _read_env_file(inputs / "prepare-export.env")
     assert export_environment == {
+        **region_environment,
         "AGOMTRADEPRO_ENCRYPTION_KEY": "generated-export-encryption-key",
         "DATABASE_URL": "postgresql://agomtradepro_s6_exporter:"
         + "d" * 32
@@ -298,6 +313,8 @@ def test_filtered_and_exporter_environments_execute_with_secret_negative_cases(
     assert "UNRECOGNIZED_API_TOKEN" not in export_environment
     assert not any(key.startswith("REDIS_") for key in export_environment)
     isolated = _read_env_file(inputs / "isolated-postgres.env")
+    for key in ("DATA_CENTER_DEPLOYMENT_REGION", "AGOMTRADEPRO_DEPLOYMENT_REGION"):
+        assert isolated.get(key) == export_environment.get(key) == region_environment.get(key)
     assert isolated["TUSHARE_TOKEN"] == "provider-token-test-only"
     assert isolated["AGOMTRADEPRO_ENCRYPTION_KEY"] == "production-encryption-key-test-only"
     assert isolated["REDIS_HOST"] == "s6_test_redis"
