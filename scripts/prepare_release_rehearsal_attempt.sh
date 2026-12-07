@@ -508,7 +508,11 @@ def write(name, payload):
 runtime_url = f"postgresql://agomtradepro_runtime:{quote(runtime, safe='')}@{postgres}:5432/{database}"
 migrator_url = f"postgresql://agomtradepro_migrator:{quote(migrator, safe='')}@{postgres}:5432/{database}"
 exporter_url = f"postgresql://agomtradepro_s6_exporter:{quote(exporter, safe='')}@{prepare_alias}:5432/{database}"
-export_values = {}
+export_values = {
+    key: values[key]
+    for key in ("DATA_CENTER_DEPLOYMENT_REGION", "AGOMTRADEPRO_DEPLOYMENT_REGION")
+    if key in values
+}
 export_values.update({
     "AGOMTRADEPRO_ENCRYPTION_KEY": export_encryption_key,
     "DATABASE_URL": exporter_url,
