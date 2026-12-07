@@ -132,6 +132,8 @@ class FirstFinancialBatch(DjangoNativeFinancialCapacity):
         self._retained: RetainedFirstPair | None = None
         if reviewed_replay and retained_source_run is not None:
             owner_id = record.get("owner_id")
+            source_trial = record.get("trial")
+            source_digest = record.get("isolated_receipt_sha256")
             if type(owner_id) is not int:
                 raise DataValidationError("Missing authenticated financial replay Owner.")
             with transaction.atomic():
@@ -143,6 +145,10 @@ class FirstFinancialBatch(DjangoNativeFinancialCapacity):
                     str(record["owner_name"]),
                     owner_id,
                     _historical_approval,
+                    completed_trial=source_trial if isinstance(source_trial, dict) else None,
+                    completed_trial_sha256=(
+                        source_digest if isinstance(source_digest, str) else None
+                    ),
                 )
                 if record.get("retained_source_set") != self._reviewed.record:
                     raise DataValidationError(
@@ -466,10 +472,22 @@ class FirstFinancialBatch(DjangoNativeFinancialCapacity):
                 )
                 row["writer_run_id"] = str(run_id)
             _native_audits(e, m, self.binding, acquisition)
-            row["originals"] = {
+            originals = {
                 m.plan.discovery_plan.main_request.endpoint: e.main.to_dict(),
                 m.plan.discovery_plan.balance_request.endpoint: e.balance.to_dict(),
             }
+            row["originals"] = originals
+            if self._reviewed is not None and "completed_trial_sha256" in self._reviewed.record:
+                pins = self._reviewed.pairs[i].originals
+                if pins.keys() != originals.keys() or any(
+                    pins[endpoint].get(key) != value
+                    for endpoint, reference in originals.items()
+                    for key, value in reference.items()
+                ):
+                    raise DataValidationError(
+                        "The new trial readback differs from its authenticated acquisition."
+                    )
+                row["originals"] = pins
             if self.retained_source_run is not None:
                 row["acquisition_run_id"] = str(acquisition)
                 row["new_physical_requests"] = cp.slice_request_count(i)
@@ -487,7 +505,11 @@ class FirstFinancialBatch(DjangoNativeFinancialCapacity):
         if self._reviewed is not None:
             reused = 2 * len(self._reviewed.pairs)
             receipt.update(
-                schema="financial.first-ten-isolated-write.v3",
+                schema=(
+                    "financial.first-ten-isolated-write.v4"
+                    if "completed_trial_sha256" in self._reviewed.record
+                    else "financial.first-ten-isolated-write.v3"
+                ),
                 retained_source_set=self._reviewed.record,
                 prior_physical_requests=reused,
                 reused_responses=reused,

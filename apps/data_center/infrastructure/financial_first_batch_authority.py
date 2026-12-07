@@ -245,7 +245,17 @@ def approve_first_batch(
         value is not None
         for value in (trial_path, trial_sha256, release_bundle, release_manifest_sha256)
     ):
-        raise DataValidationError("The isolated batch measures its own writes.")
+        if (
+            not reviewed_replay
+            or trial_path is None
+            or not trial_sha256
+            or release_bundle is not None
+            or release_manifest_sha256 is not None
+        ):
+            raise DataValidationError(
+                "Only a completed isolated replay accepts its source trial receipt."
+            )
+        trial = read_trial_file(trial_path, trial_sha256)
     record: dict[str, object] = {
         "schema": "financial.first-ten-owner.v1",
         "binding": binding.to_dict(),
@@ -273,6 +283,8 @@ def approve_first_batch(
                 owner_name,
                 authenticated_owner_id,
                 _historical_approval,
+                completed_trial=trial,
+                completed_trial_sha256=trial_sha256,
             )
             record.update(
                 retained_source_set=replay.record,

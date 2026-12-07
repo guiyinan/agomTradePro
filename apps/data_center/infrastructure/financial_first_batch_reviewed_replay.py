@@ -76,6 +76,11 @@ _RUN_KEYS = {
     "failure_reason",
     "physical_requests",
 }
+_COMPLETED_REASON = "financial_native_batch_scope_complete"
+_COMPLETED_RUN_KEYS = (_RUN_KEYS - {"failure_reason"}) | {
+    "terminal_reason",
+    "evidence_ledger_sha256",
+}
 _PIN_KEYS = {
     "capture_id",
     "raw_audit_id",
@@ -127,7 +132,9 @@ def _previous_inputs(
 
 
 def _source_run(source: object, previous: NativeBatchInputs, reason: str, count: int) -> UUID:
-    if not isinstance(source, dict) or source.keys() != _RUN_KEYS:
+    completed = reason == _COMPLETED_REASON
+    keys = _COMPLETED_RUN_KEYS if completed else _RUN_KEYS
+    if not isinstance(source, dict) or source.keys() != keys:
         raise DataValidationError("Invalid retained financial run record.")
     candidate = source["candidate_sha"]
     revision = source["checkpoint_revision"]
@@ -139,11 +146,12 @@ def _source_run(source: object, previous: NativeBatchInputs, reason: str, count:
         or not _valid_digest(source["owner_event_sha256"])
         or type(revision) is not int
         or revision <= 0
-        or source["failure_reason"] != reason
+        or source["terminal_reason" if completed else "failure_reason"] != reason
+        or (completed and not _valid_digest(source["evidence_ledger_sha256"]))
         or not _count_is(source["physical_requests"], count)
     ):
         raise DataValidationError(
-            "The retained run differs from its prior scope or failure evidence."
+            "The retained run differs from its prior scope or terminal evidence."
         )
     return UUID(source["run_id"])
 
@@ -178,12 +186,16 @@ def verify_reviewed_replay(
     slices: list[object],
 ) -> None:
     """Bind each retained pair to its acquisition and every new write to the same replay."""
+    completed = receipt.get("schema") == "financial.first-ten-isolated-write.v4"
+    keys = {"runs", "changed_ordinal", "previous_plan_sha256", "previous_fields", "pairs"}
+    if completed:
+        keys.add("completed_trial_sha256")
     source = receipt.get("retained_source_set")
     if (
         "retained_source" in receipt
         or not isinstance(source, dict)
-        or source.keys()
-        != {"runs", "changed_ordinal", "previous_plan_sha256", "previous_fields", "pairs"}
+        or source.keys() != keys
+        or (completed and not _valid_digest(source["completed_trial_sha256"]))
     ):
         raise DataValidationError("Invalid retained financial source set.")
     changed, pairs, runs = source["changed_ordinal"], source["pairs"], source["runs"]
@@ -193,7 +205,7 @@ def verify_reviewed_replay(
         or not 1 <= changed < size
         or not isinstance(pairs, list)
         or not isinstance(runs, list)
-        or len(runs) not in (2, 3)
+        or len(runs) not in ((4,) if completed else (2, 3))
         or not _count_is(receipt.get("prior_physical_requests"), 2 * len(pairs))
         or not _count_is(receipt.get("reused_responses"), 2 * len(pairs))
         or not _count_is(receipt.get("physical_requests"), 2 * (size - len(pairs)))
@@ -202,9 +214,9 @@ def verify_reviewed_replay(
     ):
         raise DataValidationError("Invalid reviewed financial replay prefix or request counts.")
     corrected_prefix = changed + 1
-    successor = len(runs) == 3
+    successor = len(runs) >= 3
     if successor:
-        if changed != 4 or len(pairs) != 8 or size != 10:
+        if changed != 4 or size != 10 or len(pairs) != (size if completed else 8):
             raise DataValidationError("Invalid retained prefix for the financial successor.")
     elif len(pairs) != corrected_prefix:
         raise DataValidationError("Invalid retained prefix for the reviewed financial replay.")
@@ -221,12 +233,22 @@ def verify_reviewed_replay(
             runs[2],
             inputs,
             "FINANCIAL_E1_WRITE_READBACK_FAILED",
-            2 * (len(pairs) - corrected_prefix),
+            2 * (8 - corrected_prefix),
         )
         if third != reviewed or runs[2]["candidate_sha"] == inputs.candidate_sha:
             raise DataValidationError("Invalid source for the candidate-only financial replay.")
-        acquisitions.extend([third] * (len(pairs) - corrected_prefix))
-        writer = str(reviewed_replay_run_id(third))
+        acquisitions.extend([third] * (8 - corrected_prefix))
+        next_writer = reviewed_replay_run_id(third)
+        if completed:
+            fourth = _source_run(runs[3], inputs, _COMPLETED_REASON, 2 * (size - 8))
+            if fourth != next_writer or runs[3]["candidate_sha"] in (
+                runs[2]["candidate_sha"],
+                inputs.candidate_sha,
+            ):
+                raise DataValidationError("Invalid source for the completed financial replay.")
+            acquisitions.extend([fourth] * (size - 8))
+            next_writer = reviewed_replay_run_id(fourth)
+        writer = str(next_writer)
     else:
         writer = str(reviewed)
     if child != recovery_run_id(parent) or receipt.get("run_id") != writer:
@@ -246,3 +268,5 @@ def verify_reviewed_replay(
             _verify_prefix_pair(
                 pairs[ordinal], record, ordinal, member.item.asset_code, acquisition, egress_ids
             )
+            if completed and record.get("originals") != pairs[ordinal]["originals"]:
+                raise DataValidationError("The completed replay must bind all six original pins.")

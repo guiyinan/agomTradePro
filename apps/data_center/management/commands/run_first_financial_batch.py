@@ -55,7 +55,7 @@ class Command(BaseCommand):
         sources.add_argument(
             "--replay-reviewed-from",
             type=UUID,
-            help="Terminated isolated issuer review or its failed reviewed writer, restored with the original acquisitions.",
+            help="Prior isolated issuer review or reviewed writer, restored with its original acquisitions. A completed source requires its sealed isolated receipt at approval.",
         )
         parser.add_argument(
             "--previous-inputs",

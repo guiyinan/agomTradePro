@@ -209,12 +209,17 @@ def _failed_first_pair(monkeypatch, tmp_path, *, corrected_issuer=False):
     )
     final = replace(successor, candidate_sha="f" * 40, isolation_attestation_sha256="c" * 64)
     final_inputs = replace(corrected_inputs, candidate_sha=final.candidate_sha, sha256="7" * 64)
+    requalified = replace(final, candidate_sha="e" * 40, isolation_attestation_sha256="2" * 64)
+    requalified_inputs = replace(
+        final_inputs, candidate_sha=requalified.candidate_sha, sha256="3" * 64
+    )
     paths = {}
     by_candidate = {
         old.candidate_sha: inputs,
         new.candidate_sha: child_inputs,
         successor.candidate_sha: corrected_inputs,
         final.candidate_sha: final_inputs,
+        requalified.candidate_sha: requalified_inputs,
     }
     for candidate, data in by_candidate.items():
         path = tmp_path / (candidate + ".json")
@@ -228,7 +233,9 @@ def _failed_first_pair(monkeypatch, tmp_path, *, corrected_issuer=False):
     monkeypatch.setattr(
         command,
         "first_batch_binding",
-        lambda env, sha, att: {x.candidate_sha: x for x in (old, new, successor, final)}[sha],
+        lambda env, sha, att: {
+            x.candidate_sha: x for x in (old, new, successor, final, requalified)
+        }[sha],
     )
     monkeypatch.setattr(
         authority,
@@ -345,6 +352,7 @@ def _failed_first_pair(monkeypatch, tmp_path, *, corrected_issuer=False):
         successor=successor,
         final=final,
         final_inputs=final_inputs,
+        requalified=requalified,
         child_inputs=child_inputs,
         parent_state=parent_state,
         sends=sends,
@@ -608,3 +616,73 @@ def _continue_after_integer_readback_failure(case, monkeypatch, tmp_path, source
     assert Counter(asset for _, asset, _ in case.sends) == {
         m.item.asset_code: 2 for m in case.members
     }
+    _requalify_completed_trial(case, tmp_path, writer, receipt, acquisitions)
+
+
+def _requalify_completed_trial(case, tmp_path, source, source_receipt, acquisitions):
+    receipt_path = tmp_path / "completed-v3.json"
+    original = json.dumps(source_receipt, sort_keys=True).encode()
+    receipt_path.write_bytes(original)
+    digest = sha256(original).hexdigest()
+    previous = {
+        "previous_inputs": tmp_path / (case.final.candidate_sha + ".json"),
+        "isolated_receipt": receipt_path,
+        "isolated_receipt_sha256": digest,
+    }
+    options = {"replay_reviewed_from": source}
+    audits = list(RawAuditModel.objects.order_by("pk").values_list("pk", "content_hash"))
+    with pytest.raises(CommandError):
+        case.invoke("approve", case.requalified, **previous, **options)
+    FinancialFactModel.objects.filter(ingested_run_id=source).delete()
+    with pytest.raises(CommandError):
+        case.invoke(
+            "approve",
+            case.requalified,
+            **(previous | {"isolated_receipt_sha256": "0" * 64}),
+            **options,
+        )
+    altered = json.loads(original)
+    altered["slices"][-1]["forecast_sha256"] = "f" * 64
+    altered_path = tmp_path / "changed-v3.json"
+    altered_path.write_bytes(json.dumps(altered, sort_keys=True).encode())
+    with pytest.raises(CommandError):
+        case.invoke(
+            "approve",
+            case.requalified,
+            **(
+                previous
+                | {
+                    "isolated_receipt": altered_path,
+                    "isolated_receipt_sha256": sha256(altered_path.read_bytes()).hexdigest(),
+                }
+            ),
+            **options,
+        )
+    case.invoke("approve", case.requalified, **previous, **options)
+    result = case.invoke("run", case.requalified, **options)
+    writer = uuid5(source, "financial-first-ten-reviewed-replay.v1")
+    assert result["run_id"] == str(writer) and result["reconciled_securities"] == 10
+    assert result["reserved_attempts"] == result["observed_attempts"] == 0
+    assert case.invoke("run", case.requalified, **options) == result
+    backend = _pid()
+    receipt = case.invoke("verify", case.requalified, **options)
+    assert _pid() != backend and receipt["schema"] == "financial.first-ten-isolated-write.v4"
+    assert receipt["retained_source_set"]["completed_trial_sha256"] == digest
+    assert (
+        receipt["prior_physical_requests"]
+        == receipt["reused_responses"]
+        == receipt["cumulative_physical_requests"]
+        == 20
+    )
+    assert [row["acquisition_run_id"] for row in receipt["slices"]] == list(map(str, acquisitions))
+    assert all(
+        row["writer_run_id"] == str(writer) and row["new_physical_requests"] == 0
+        for row in receipt["slices"]
+    )
+    assert set(
+        FinancialFactModel.objects.filter(ingested_run_id=writer).values_list(
+            "asset_code", flat=True
+        )
+    ) == set(case.operations)
+    assert audits == list(RawAuditModel.objects.order_by("pk").values_list("pk", "content_hash"))
+    assert len(case.sends) == 20

@@ -395,3 +395,151 @@ def test_earlier_versions_reject_reviewed_fields(trial, version, key):
         receipt["slices"][9][key] = receipt["run_id"]
     with pytest.raises(DataValidationError):
         check(trial)
+
+
+@pytest.fixture
+def completed(successor):
+    receipt, inputs, binding = successor
+    check(successor)
+    source = receipt["retained_source_set"]
+    last = receipt["run_id"]
+    writer = str(uuid5(UUID(last), "financial-first-ten-reviewed-replay.v1"))
+    source["completed_trial_sha256"] = "6" * 64
+    source["runs"].append(
+        {
+            "run_id": last,
+            "candidate_sha": inputs.candidate_sha,
+            "scope_sha256": inputs.scope_sha256(),
+            "owner_event_sha256": receipt["owner_event_sha256"],
+            "evidence_ledger_sha256": receipt["evidence_ledger_sha256"],
+            "terminal_reason": "financial_native_batch_scope_complete",
+            "checkpoint_revision": 21,
+            "physical_requests": 4,
+        }
+    )
+    inputs = replace(inputs, candidate_sha="9" * 40)
+    receipt.update(
+        schema="financial.first-ten-isolated-write.v4",
+        scope_sha256=inputs.scope_sha256(),
+        run_id=writer,
+        physical_requests=0,
+        prior_physical_requests=20,
+        reused_responses=20,
+        binding=dict(receipt["binding"], candidate_sha=inputs.candidate_sha),
+    )
+    for i, row in enumerate(receipt["slices"]):
+        row.update(writer_run_id=writer, new_physical_requests=0)
+        if i >= 8:
+            source["pairs"].append(
+                {
+                    "ordinal": i,
+                    "asset_code": row["asset_code"],
+                    "acquisition_run_id": last,
+                    "originals": {
+                        name: dict(pin, egress_audit_id=200 + 2 * i + j, raw_audit_sha256="e" * 64)
+                        for j, (name, pin) in enumerate(row["originals"].items())
+                    },
+                }
+            )
+        row["originals"] = {
+            name: dict(pin) for name, pin in source["pairs"][i]["originals"].items()
+        }
+    return receipt, inputs, dict(binding, candidate_sha=inputs.candidate_sha)
+
+
+def test_completed_trial_rewrites_ten_without_new_acquisitions(completed):
+    receipt, _, _ = completed
+    assert list(map(len, check(completed))) == [8, 8, 8, 8, 7, 8, 8, 8, 8, 8]
+    assert sum(len(s["missing_metrics"]) for s in receipt["slices"]) == 21
+    assert [r["physical_requests"] for r in receipt["retained_source_set"]["runs"]] == [2, 8, 6, 4]
+
+
+@pytest.mark.parametrize(
+    ("path", "bad"),
+    [
+        (("retained_source_set", "completed_trial_sha256"), "bad"),
+        (("retained_source_set", "runs", 3, "terminal_reason"), "failed"),
+        (("retained_source_set", "runs", 3, "scope_sha256"), "0" * 64),
+        (("retained_source_set", "runs", 3, "owner_event_sha256"), None),
+        (("retained_source_set", "runs", 3, "evidence_ledger_sha256"), None),
+        (("retained_source_set", "runs", 3, "checkpoint_revision"), True),
+        (("retained_source_set", "runs", 3, "physical_requests"), 4.0),
+        (("retained_source_set", "runs", 2, "physical_requests"), 10),
+        (("retained_source_set", "pairs", 8, "ordinal"), 9),
+        (("prior_physical_requests",), 16),
+        (("physical_requests",), False),
+        (("reused_responses",), 16),
+        (("cumulative_physical_requests",), 24),
+        (("slices", 9, "new_physical_requests"), 2),
+        (("slices", 9, "fields", 0, "canonical_value"), "9.00"),
+        (("slices", 4, "missing_metrics"), []),
+    ],
+)
+def test_completed_trial_rejects_invalid_evidence(completed, path, bad):
+    node = completed[0]
+    for key in path[:-1]:
+        node = node[key]
+    node[path[-1]] = bad
+    with pytest.raises(DataValidationError):
+        check(completed)
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        "wrong-fourth-run",
+        "same-candidate",
+        "same-as-third",
+        "wrong-writer",
+        "old-slice-writer",
+        "shift-acquisition",
+        "missing-pin",
+        "duplicate-egress",
+        "fourth-failure",
+        "short-prefix",
+        "drop-completed-hash",
+        "v3-with-four-runs",
+        "v3-eight-with-completed-hash",
+    ],
+)
+def test_completed_trial_rejects_spliced_chain(completed, mutation):
+    receipt, inputs, _ = completed
+    src = receipt["retained_source_set"]
+    runs, pairs = src["runs"], src["pairs"]
+    last = runs[3]
+    endpoint = next(iter(pairs[9]["originals"]))
+    if mutation == "wrong-fourth-run":
+        last["run_id"] = runs[1]["run_id"]
+    elif mutation == "same-candidate" or mutation == "same-as-third":
+        sha = inputs.candidate_sha if mutation == "same-candidate" else runs[2]["candidate_sha"]
+        last.update(
+            candidate_sha=sha, scope_sha256=replace(inputs, candidate_sha=sha).scope_sha256()
+        )
+    elif mutation == "wrong-writer":
+        receipt["run_id"] = last["run_id"]
+    elif mutation == "old-slice-writer":
+        receipt["slices"][-1]["writer_run_id"] = last["run_id"]
+    elif mutation == "shift-acquisition":
+        pairs[8]["acquisition_run_id"] = receipt["slices"][8]["acquisition_run_id"] = runs[2][
+            "run_id"
+        ]
+    elif mutation == "missing-pin":
+        del receipt["slices"][9]["originals"][endpoint]["raw_audit_sha256"]
+    elif mutation == "duplicate-egress":
+        both = pairs[9]["originals"][endpoint]
+        both["egress_audit_id"] = pairs[8]["originals"][endpoint]["egress_audit_id"]
+        receipt["slices"][9]["originals"][endpoint].update(both)
+    elif mutation == "fourth-failure":
+        last["failure_reason"] = last.pop("terminal_reason")
+    elif mutation == "short-prefix":
+        pairs.pop()
+        receipt.update(physical_requests=2, prior_physical_requests=18, reused_responses=18)
+    elif mutation == "drop-completed-hash":
+        del src["completed_trial_sha256"]
+    else:
+        receipt["schema"] = "financial.first-ten-isolated-write.v3"
+        if mutation == "v3-eight-with-completed-hash":
+            runs.pop()
+            del pairs[8:]
+    with pytest.raises(DataValidationError):
+        check(completed)

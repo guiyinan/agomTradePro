@@ -192,7 +192,10 @@ def verify_trial(
     slices = receipt.get("slices")
     identity = receipt.get("binding")
     recovery = receipt.get("schema") == "financial.first-ten-isolated-write.v2"
-    replay = receipt.get("schema") == "financial.first-ten-isolated-write.v3"
+    replay = receipt.get("schema") in (
+        "financial.first-ten-isolated-write.v3",
+        "financial.first-ten-isolated-write.v4",
+    )
     if (
         (
             not recovery
@@ -219,7 +222,7 @@ def verify_trial(
         "retained_source_set" in receipt
         or any(isinstance(row, dict) and "writer_run_id" in row for row in slices)
     ):
-        raise DataValidationError("Reviewed replay fields require a v3 financial receipt.")
+        raise DataValidationError("Reviewed replay fields require a reviewed financial receipt.")
     if recovery or replay:
         if identity.get("candidate_sha") != inputs.candidate_sha:
             raise DataValidationError("The recovery trial differs from the approved candidate.")

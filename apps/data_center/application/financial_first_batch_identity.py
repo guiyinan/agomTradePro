@@ -8,6 +8,7 @@ FIRST_BATCH_WORKFLOW = "data02-first-financial-batch"
 RECOVERY_WORKFLOW = FIRST_BATCH_WORKFLOW + ":retained"
 REVIEWED_REPLAY_WORKFLOW = FIRST_BATCH_WORKFLOW + ":reviewed-replay"
 CONTINUED_REPLAY_WORKFLOW = REVIEWED_REPLAY_WORKFLOW + ":continued"
+COMPLETED_REPLAY_WORKFLOW = REVIEWED_REPLAY_WORKFLOW + ":completed"
 
 
 def recovery_run_id(source: UUID) -> UUID:
@@ -24,12 +25,16 @@ def retained_run_matches(writer: UUID, acquisition: UUID, reviewed_source: UUID 
     """Require the physical acquisition and writer to belong to the approved run chain."""
     if reviewed_source is None:
         return writer == recovery_run_id(acquisition)
-    recovered = recovery_run_id(acquisition)
-    return writer == reviewed_replay_run_id(reviewed_source) and (
-        acquisition == reviewed_source
-        or recovered == reviewed_source
-        or reviewed_replay_run_id(acquisition) == reviewed_source
-        or reviewed_replay_run_id(recovered) == reviewed_source
+    if writer != reviewed_replay_run_id(reviewed_source):
+        return False
+    return any(
+        reviewed_source
+        in (
+            origin,
+            reviewed_replay_run_id(origin),
+            reviewed_replay_run_id(reviewed_replay_run_id(origin)),
+        )
+        for origin in (acquisition, recovery_run_id(acquisition))
     )
 
 
@@ -45,6 +50,8 @@ def retained_prefix_length(
         return 0
     if workflow == RECOVERY_WORKFLOW and budget == 2 * (count - 1):
         return 1
+    if workflow == COMPLETED_REPLAY_WORKFLOW and budget == 0:
+        return count
     if (
         workflow in (REVIEWED_REPLAY_WORKFLOW, CONTINUED_REPLAY_WORKFLOW)
         and 0 <= budget <= 2 * (count - 2)
