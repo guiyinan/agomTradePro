@@ -21,6 +21,7 @@ from apps.data_center.application.financial_e1_discovery_runner import (
     NATIVE_FINANCIAL_BATCH_TRIGGER,
 )
 from apps.data_center.application.financial_first_batch_identity import (
+    CONTINUED_REPLAY_WORKFLOW,
     FIRST_BATCH_WORKFLOW,
     RECOVERY_WORKFLOW,
     REVIEWED_REPLAY_WORKFLOW,
@@ -64,7 +65,8 @@ from apps.data_center.infrastructure.models import (
 from apps.data_center.infrastructure.provider_state_repositories import RawAuditRepository
 
 ISSUER_MISMATCH = "financial_native_issuer_value_mismatch"
-HistoryReader = Callable[[UUID | None], tuple[Mapping[str, object], str]]
+READBACK_FAILED = "FINANCIAL_E1_WRITE_READBACK_FAILED"
+HistoryReader = Callable[[UUID | None, bool], tuple[Mapping[str, object], str]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,10 +119,19 @@ class ReviewedAcquisition:
 
 @dataclass(frozen=True, slots=True)
 class ReviewedReplay:
-    """The two sealed source ledgers and the ordered prefix the isolated writer can reopen."""
+    """Sealed source ledgers and the ordered prefix the isolated writer can reopen."""
 
     record: dict[str, object]
     pairs: tuple[ReviewedAcquisition, ...]
+
+
+def reviewed_workflow_for(source: UUID) -> str:
+    """Select the separate continuation checkpoint when the reviewed writer is the source."""
+    if FinancialPublicationCapacityWorkflowModel.objects.filter(
+        workflow_id=REVIEWED_REPLAY_WORKFLOW, checkpoint__run_id=str(source)
+    ).exists():
+        return CONTINUED_REPLAY_WORKFLOW
+    return REVIEWED_REPLAY_WORKFLOW
 
 
 def _checkpoint(workflow: str) -> FinancialCapacityCheckpoint:
@@ -206,20 +217,21 @@ def _source_pairs(
     started: datetime,
     finished: datetime,
     expires: datetime,
-    first: RetainedFirstPair,
+    inherited: tuple[ReviewedAcquisition, ...],
 ) -> tuple[ReviewedAcquisition, ...]:
     if cp.run_id is None:
         raise _reject("source run missing")
     acquired = UUID(cp.run_id)
     prefix = inputs.members[: cp.next_slice_index + 1]
+    fresh = prefix[len(inherited) :]
     raw_ids = list(
         RawAuditModel.objects.select_for_update()
         .filter(run_id=acquired)
         .values_list("pk", flat=True)[: 2 * len(prefix) + 1]
     )
-    if len(raw_ids) != 2 * (len(prefix) - 1):
+    if len(raw_ids) != 2 * len(fresh):
         raise _reject("source acquisition count")
-    member_by_asset = {m.item.asset_code: m for m in prefix[1:]}
+    member_by_asset = {m.item.asset_code: m for m in fresh}
     by_asset: dict[str, dict[str, dict[str, object]]] = {}
     repository = RawAuditRepository()
     for pk in raw_ids:
@@ -247,14 +259,8 @@ def _source_pairs(
         pins[endpoint] = _pin_endpoint(
             audit, binding, endpoint=endpoint, dataset_key=plan.main_request.dataset_key
         )
-    head = {}
-    for response in (first.main, first.balance):
-        req = response.request
-        head[req.endpoint] = _pin_endpoint(
-            response.retention.audit, binding, endpoint=req.endpoint, dataset_key=req.dataset_key
-        )
-    pairs = [ReviewedAcquisition(UUID(str(first.source["run_id"])), head)]
-    for member in prefix[1:]:
+    pairs = list(inherited)
+    for member in fresh:
         plan = member.plan.discovery_plan
         source_pins = by_asset.get(member.item.asset_code, {})
         if set(source_pins) != {plan.main_request.endpoint, plan.balance_request.endpoint}:
@@ -272,7 +278,7 @@ def sealed_reviewed_replay(
     owner_id: int,
     read_history: HistoryReader,
 ) -> ReviewedReplay:
-    """Prove the changed issuer, the signed original inputs and every actual acquisition in the prefix."""
+    """Authenticate the signed inputs and every settled acquisition up to the failed ordinal."""
     if (
         binding.environment != "isolated"
         or not connection.in_atomic_block
@@ -281,21 +287,25 @@ def sealed_reviewed_replay(
         raise _reject("fresh isolated trial and original index required")
     parent = _checkpoint(FIRST_BATCH_WORKFLOW)
     child = _checkpoint(RECOVERY_WORKFLOW)
-    if (
-        parent.run_id is None
-        or child.run_id != str(source)
-        or recovery_run_id(UUID(parent.run_id)) != source
-    ):
+    if parent.run_id is None or child.run_id != str(recovery_run_id(UUID(parent.run_id))):
         raise _reject("original two-run chain")
     parent_id = UUID(parent.run_id)
-    first_owner, first_digest = read_history(None)
-    last_owner, last_digest = read_history(parent_id)
+    issuer_run = recovery_run_id(parent_id)
+    continued = source != issuer_run
+    if continued:
+        if source != reviewed_replay_run_id(issuer_run):
+            raise _reject("unknown source for reviewed financial replay")
+        child = _checkpoint(REVIEWED_REPLAY_WORKFLOW)
+    first_owner, first_digest = read_history(None, False)
+    last_owner, last_digest = read_history(issuer_run if continued else parent_id, continued)
     old = NativeBatchInputs.load(
         previous_path, str(last_owner.get("inputs_sha256")), allow_pending_import=True
     )
     failure = child.next_slice_index
+    reason = READBACK_FAILED if continued else ISSUER_MISMATCH
     if (
-        old.candidate_sha != child.binding.candidate_sha
+        child.run_id != str(source)
+        or old.candidate_sha != child.binding.candidate_sha
         or old.scope_sha256() != last_owner.get("scope_sha256")
         or old.candidate_sha == new.candidate_sha
         or child.source_revision_sha256 != last_digest
@@ -314,22 +324,71 @@ def sealed_reviewed_replay(
             for r in (first_owner, last_owner)
         )
         or child.status != "failed"
-        or child.blocked_reason != ISSUER_MISMATCH
+        or child.blocked_reason != reason
         or not 1 <= failure < len(new.members)
         or child.in_flight_slice_index != failure
         or child.evidence_count != child.atomic_fact_write_count
         or child.evidence_count != failure
         or child.reserved_provider_requests != child.observed_provider_requests
-        or child.observed_provider_requests != 2 * failure
-        or FinancialFactModel.objects.filter(ingested_run_id__in=(parent_id, source)).exists()
+        or FinancialFactModel.objects.filter(
+            ingested_run_id__in=(parent_id, issuer_run, source)
+        ).exists()
     ):
         raise _reject("terminated issuer review, original Owner or clean trial database")
-    _check_correction(old, new, failure)
-    first = sealed_first_pair(parent_id, old, binding, first_owner, first_digest)
-    if first.source != last_owner.get("retained_source"):
-        raise _reject("original retained first pair")
+    if continued:
+        same_inputs = replace(new, candidate_sha=old.candidate_sha, sha256=old.sha256)
+        if same_inputs != old or same_inputs.scope_sha256() != old.scope_sha256():
+            raise _reject("reviewed financial inputs changed beyond the candidate")
+        prior = sealed_reviewed_replay(
+            issuer_run,
+            old,
+            child.binding,
+            Path(str(last_owner.get("previous_inputs_path"))),
+            owner_name,
+            owner_id,
+            read_history,
+        )
+        if prior.record != last_owner.get("retained_source_set"):
+            raise _reject("changed signed acquisition history")
+        inherited = prior.pairs
+        metadata = dict(prior.record)
+        histories = metadata.get("runs")
+        if not isinstance(histories, list) or len(inherited) != 5 or failure != 7:
+            raise _reject("unexpected measured financial prefix")
+    else:
+        _check_correction(old, new, failure)
+        first = sealed_first_pair(parent_id, old, binding, first_owner, first_digest)
+        if first.source != last_owner.get("retained_source"):
+            raise _reject("original retained first pair")
+        pins = {
+            r.request.endpoint: _pin_endpoint(
+                r.retention.audit,
+                binding,
+                endpoint=r.request.endpoint,
+                dataset_key=r.request.dataset_key,
+            )
+            for r in (first.main, first.balance)
+        }
+        inherited = (ReviewedAcquisition(parent_id, pins),)
+        changed = old.members[failure]
+        metadata = {
+            "changed_ordinal": failure,
+            "previous_plan_sha256": changed.plan.plan_file_sha256,
+            "previous_fields": {
+                k: {
+                    "qualification": v.qualification,
+                    "unit": v.unit,
+                    "value": str(v.value),
+                    "comparison": v.comparison,
+                }
+                for k, v in changed.fields.items()
+            },
+        }
+        histories = [_history_record(parent, first_owner)]
+    if child.observed_provider_requests != 2 * (failure + 1 - len(inherited)):
+        raise _reject("unsettled financial source requests")
     repo = DjangoFinancialCapacityCheckpointRepository()
-    if repo.stream_manifest(RECOVERY_WORKFLOW) != tuple(m.item for m in old.members):
+    if repo.stream_manifest(child.workflow_id) != tuple(m.item for m in old.members):
         raise _reject("failed run manifest differs from the signed issuers")
     run = SyncRunModel.objects.select_for_update().get(run_id=source).to_domain()
     event = FinancialCapacityOwnerApprovalEventModel.objects.get(
@@ -342,7 +401,7 @@ def sealed_reviewed_replay(
         run.status != SyncRunStatus.FAILED
         or run.outcome != "partial"
         or run.finished_at is None
-        or run.error_code != ISSUER_MISMATCH
+        or run.error_code != reason
         or run.trigger != NATIVE_FINANCIAL_BATCH_TRIGGER
         or run.contract_version != "financial.native-batch.v1"
         or run.config_snapshot_hash != old.sha256
@@ -366,9 +425,9 @@ def sealed_reviewed_replay(
         run.started_at,
         run.finished_at,
         datetime.fromisoformat(str(last_owner["expires_at"])),
-        first,
+        inherited,
     )
-    ledger = repo.stream_evidence(RECOVERY_WORKFLOW)
+    ledger = repo.stream_evidence(child.workflow_id)
     if len(ledger) != failure:
         raise _reject("prior financial evidence length")
     docs = []
@@ -377,9 +436,9 @@ def sealed_reviewed_replay(
         if (
             batch is None
             or batch.requested != len(member.fields)
-            or batch.fetched != (0 if i == 0 else 2)
+            or batch.fetched != (0 if i < len(inherited) else 2)
             or batch.stored != (0 if i == failure else len(member.fields))
-            or batch.error_code != (ISSUER_MISMATCH if i == failure else "")
+            or batch.error_code != (reason if i == failure else "")
             or batch.state != ("failed" if i == failure else "succeeded")
         ):
             raise _reject("source ordinal settlement")
@@ -410,26 +469,8 @@ def sealed_reviewed_replay(
                 "originals": pair.originals,
             }
         )
-    changed = old.members[failure]
-    fields = {
-        k: {
-            "qualification": v.qualification,
-            "unit": v.unit,
-            "value": str(v.value),
-            "comparison": v.comparison,
-        }
-        for k, v in changed.fields.items()
-    }
-    return ReviewedReplay(
-        {
-            "runs": [_history_record(parent, first_owner), _history_record(child, last_owner)],
-            "changed_ordinal": failure,
-            "previous_plan_sha256": changed.plan.plan_file_sha256,
-            "previous_fields": fields,
-            "pairs": docs,
-        },
-        pairs,
-    )
+    metadata.update(runs=[*histories, _history_record(child, last_owner)], pairs=docs)
+    return ReviewedReplay(metadata, pairs)
 
 
 def validate_reviewed_write(
@@ -444,10 +485,11 @@ def validate_reviewed_write(
     """Lock the active Owner claim and recheck both historical captures at the fact-write boundary."""
     if not connection.in_atomic_block or str(reviewed_replay_run_id(latest)) != run.run_id:
         raise _reject("writer transaction or reviewed run identity")
-    cp = _checkpoint(REVIEWED_REPLAY_WORKFLOW)
+    slot = reviewed_workflow_for(latest)
+    cp = _checkpoint(slot)
     current = (
         FinancialCapacityGovernanceRecordModel.objects.select_for_update(of=("self",))
-        .filter(approval_id=REVIEWED_REPLAY_WORKFLOW + ":isolated", revocation__isnull=True)
+        .filter(approval_id=slot + ":isolated", revocation__isnull=True)
         .first()
     )
     if current is None or not isinstance(current.record, dict):
@@ -480,14 +522,17 @@ def validate_reviewed_write(
         raise _reject("current reviewed claim")
     histories = descriptor.get("runs")
     pins = descriptor.get("pairs")
+    slots = [FIRST_BATCH_WORKFLOW, RECOVERY_WORKFLOW]
+    if slot == CONTINUED_REPLAY_WORKFLOW:
+        slots.append(REVIEWED_REPLAY_WORKFLOW)
     if (
         not isinstance(histories, list)
-        or len(histories) != 2
+        or len(histories) != len(slots)
         or not isinstance(pins, list)
         or not 0 <= ordinal < len(pins)
     ):
         raise _reject("reviewed original set")
-    for slot, old in zip((FIRST_BATCH_WORKFLOW, RECOVERY_WORKFLOW), histories, strict=True):
+    for slot, old in zip(slots, histories, strict=True):
         historical = _checkpoint(slot)
         obj = (
             FinancialCapacityOwnerApprovalEventModel.objects.select_for_update(of=("self",))

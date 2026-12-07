@@ -24,7 +24,6 @@ from apps.data_center.application.financial_e1_discovery_runner import (
     FinancialE1ExecutionAuthorityPort,
 )
 from apps.data_center.application.financial_first_batch_identity import (
-    REVIEWED_REPLAY_WORKFLOW,
     reviewed_replay_run_id,
 )
 from apps.data_center.domain.entities import FinancialFact
@@ -50,6 +49,7 @@ from apps.data_center.infrastructure.financial_first_batch_recovery import (
 )
 from apps.data_center.infrastructure.financial_first_batch_replay import (
     ReviewedReplay,
+    reviewed_workflow_for,
     sealed_reviewed_replay,
 )
 from apps.data_center.infrastructure.financial_native_batch_inputs import (
@@ -175,8 +175,8 @@ class FirstFinancialBatch(DjangoNativeFinancialCapacity):
 
     def checkpoint_id(self) -> str:
         """Keep a separate durable checkpoint for each isolated recovery mode."""
-        if self._reviewed_replay:
-            return REVIEWED_REPLAY_WORKFLOW
+        if self._reviewed_replay and self.retained_source_run is not None:
+            return reviewed_workflow_for(self.retained_source_run)
         return RECOVERY_WORKFLOW if self.retained_source_run is not None else FIRST_BATCH_WORKFLOW
 
     def retained_first_pair(

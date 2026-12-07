@@ -573,7 +573,10 @@ def test_balance_decimal_claim_replays_through_exact_endpoint_and_typed_catalog(
     assert type(fact.value) is Decimal
 
 
-def test_complete_raw_context_preserves_unconfigured_fields_and_exact_json_types() -> None:
+@pytest.mark.parametrize("equity", ["987654321.875", "3893073633"])
+def test_complete_raw_context_preserves_unconfigured_fields_and_exact_json_types(
+    equity: str,
+) -> None:
     """Catalog sees every row value, while no currency or scope is invented."""
 
     body = (
@@ -583,7 +586,7 @@ def test_complete_raw_context_preserves_unconfigured_fields_and_exact_json_types
         b'"CONSOLIDATED":false,"SYNTHETIC_COUNT":7,'
         b'"SYNTHETIC_NESTED":{"label":"raw-text","amount":1.2300},'
         b'"TOTAL_ASSETS":123456789012345.1234567,'
-        b'"TOTAL_LIABILITIES":234567890123.45009,"TOTAL_EQUITY":987654321.875}]}}'
+        b'"TOTAL_LIABILITIES":234567890123.45009,"TOTAL_EQUITY":' + equity.encode() + b"}]}}"
     )
     parser_contract = _parser_contract(
         base_filter_terms=('(CALLER_SUPPLIED_FILTER="synthetic-only")',)
@@ -601,7 +604,7 @@ def test_complete_raw_context_preserves_unconfigured_fields_and_exact_json_types
                 "TOTAL_LIABILITIES", "234567890123.45009", compare_as_decimal=True
             ),
             FinancialNumericSourceContextRequirement(
-                "TOTAL_EQUITY", "987654321.875", compare_as_decimal=True
+                "TOTAL_EQUITY", equity, compare_as_decimal=True
             ),
         ),
     )
@@ -623,6 +626,7 @@ def test_complete_raw_context_preserves_unconfigured_fields_and_exact_json_types
     assert source_context["SYNTHETIC_COUNT"] == 7
     assert type(source_context["TOTAL_ASSETS"]) is Decimal
     assert source_context["TOTAL_ASSETS"].as_tuple().exponent == -7
+    assert type(source_context["TOTAL_EQUITY"]) is (Decimal if "." in equity else int)
     nested = source_context["SYNTHETIC_NESTED"]
     assert isinstance(nested, Mapping)
     assert nested["label"] == "raw-text"

@@ -36,6 +36,7 @@ from apps.data_center.infrastructure.financial_first_batch_evidence import (
     FIRST_BATCH_WORKFLOW,
     verify_trial,
 )
+from apps.data_center.infrastructure.financial_first_batch_runtime import FirstFinancialBatch
 from apps.data_center.infrastructure.financial_native_batch_inputs import NativeBatchInputs
 from apps.data_center.infrastructure.financial_response_artifact_repository import (
     FinancialResponseArtifactRepository,
@@ -206,11 +207,14 @@ def _failed_first_pair(monkeypatch, tmp_path, *, corrected_issuer=False):
     corrected_inputs = replace(
         inputs, candidate_sha=successor.candidate_sha, sha256="8" * 64, members=actual_members
     )
+    final = replace(successor, candidate_sha="f" * 40, isolation_attestation_sha256="c" * 64)
+    final_inputs = replace(corrected_inputs, candidate_sha=final.candidate_sha, sha256="7" * 64)
     paths = {}
     by_candidate = {
         old.candidate_sha: inputs,
         new.candidate_sha: child_inputs,
         successor.candidate_sha: corrected_inputs,
+        final.candidate_sha: final_inputs,
     }
     for candidate, data in by_candidate.items():
         path = tmp_path / (candidate + ".json")
@@ -224,7 +228,7 @@ def _failed_first_pair(monkeypatch, tmp_path, *, corrected_issuer=False):
     monkeypatch.setattr(
         command,
         "first_batch_binding",
-        lambda env, sha, att: {x.candidate_sha: x for x in (old, new, successor)}[sha],
+        lambda env, sha, att: {x.candidate_sha: x for x in (old, new, successor, final)}[sha],
     )
     monkeypatch.setattr(
         authority,
@@ -339,6 +343,8 @@ def _failed_first_pair(monkeypatch, tmp_path, *, corrected_issuer=False):
         child=child,
         new=new,
         successor=successor,
+        final=final,
+        final_inputs=final_inputs,
         child_inputs=child_inputs,
         parent_state=parent_state,
         sends=sends,
@@ -436,8 +442,9 @@ def test_retained_parent_pair_and_eighteen_new_requests(monkeypatch, tmp_path, b
 
 
 @pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("continued", [False, True], ids=["five-pairs", "eight-pairs"])
 def test_reviewed_replay_reopens_five_pairs_and_writes_all_ten(
-    monkeypatch, tmp_path, batch_runtime_role
+    monkeypatch, tmp_path, batch_runtime_role, continued
 ):
     assert batch_runtime_role["runtime_acl_verified"]
     case = _failed_first_pair(monkeypatch, tmp_path, corrected_issuer=True)
@@ -477,8 +484,11 @@ def test_reviewed_replay_reopens_five_pairs_and_writes_all_ten(
     assert RawAuditModel.objects.filter(run_id__in=(case.parent, case.child)).count() == 10
     assert not FinancialFactModel.objects.filter(ingested_run_id=case.child).exists()
     invoke("approve", case.successor, **options, **previous)
-    result = invoke("run", case.successor, **options)
     writer = uuid5(case.child, "financial-first-ten-reviewed-replay.v1")
+    if continued:
+        _continue_after_integer_readback_failure(case, monkeypatch, tmp_path, writer)
+        return
+    result = invoke("run", case.successor, **options)
     assert (
         result["run_id"] == str(writer)
         and result["reconciled_securities"] == result["stored_fields"] == 10
@@ -521,6 +531,80 @@ def test_reviewed_replay_reopens_five_pairs_and_writes_all_ten(
             .values_list("pk", "content_hash")
         ),
     ]
+    assert Counter(asset for _, asset, _ in case.sends) == {
+        m.item.asset_code: 2 for m in case.members
+    }
+
+
+def _continue_after_integer_readback_failure(case, monkeypatch, tmp_path, source):
+    original = FirstFinancialBatch.check_forecast
+
+    def fail_eighth(runtime, member, proposed, qualifications):
+        if member.item.asset_code == case.members[7].item.asset_code:
+            raise DataValidationError(
+                "Fixture rejected a whole amount.", code="FINANCIAL_E1_WRITE_READBACK_FAILED"
+            )
+        return original(runtime, member, proposed, qualifications)
+
+    with monkeypatch.context() as fault:
+        fault.setattr(FirstFinancialBatch, "check_forecast", fail_eighth)
+        with pytest.raises(CommandError) as stopped:
+            case.invoke("run", case.successor, replay_reviewed_from=case.child)
+    terminal = json.loads(str(stopped.value))
+    assert (terminal["run_id"], terminal["stored_fields"], terminal["observed_attempts"]) == (
+        str(source),
+        7,
+        6,
+    )
+    previous = {"previous_inputs": tmp_path / (case.successor.candidate_sha + ".json")}
+    options = {"replay_reviewed_from": source}
+    with pytest.raises(CommandError):
+        case.invoke("approve", case.final, **options, **previous)
+    # A fresh trial inherits the authenticated history and the pre-write financial table.
+    old_rows = FinancialFactModel.objects.filter(ingested_run_id=source)
+    assert old_rows.count() == 7
+    old_rows.delete()
+    assert len(case.sends) == 16
+    case.invoke("approve", case.final, **options, **previous)
+    result = case.invoke("run", case.final, **options)
+    writer = uuid5(source, "financial-first-ten-reviewed-replay.v1")
+    assert (result["run_id"], result["reconciled_securities"], result["observed_attempts"]) == (
+        str(writer),
+        10,
+        4,
+    )
+    assert case.invoke("run", case.final, **options) == result
+    backend = _pid()
+    receipt = case.invoke("verify", case.final, **options)
+    assert _pid() != backend
+    assert (
+        len(
+            verify_trial(
+                receipt,
+                inputs=case.final_inputs,
+                binding=case.final.for_environment("production").to_dict(),
+            )
+        )
+        == 10
+    )
+    assert (
+        receipt["physical_requests"],
+        receipt["reused_responses"],
+        receipt["cumulative_physical_requests"],
+    ) == (4, 16, 20)
+    acquisitions = [case.parent] + [case.child] * 4 + [source] * 3 + [writer] * 2
+    for i, (item, acquisition) in enumerate(zip(receipt["slices"], acquisitions, strict=True)):
+        assert item["acquisition_run_id"] == str(acquisition)
+        assert item["writer_run_id"] == str(writer)
+        assert item["new_physical_requests"] == (0 if i < 8 else 2)
+        assert all(
+            RawAuditModel.objects.get(pk=p["raw_audit_id"]).run_id == acquisition
+            for p in item["originals"].values()
+        )
+        assert all(
+            FinancialFactModel.objects.get(pk=p["fact_pk"]).ingested_run_id == writer
+            for p in item["fields"]
+        )
     assert Counter(asset for _, asset, _ in case.sends) == {
         m.item.asset_code: 2 for m in case.members
     }

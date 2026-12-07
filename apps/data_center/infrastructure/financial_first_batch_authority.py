@@ -19,7 +19,6 @@ from apps.data_center.application.financial_capacity_models import (
     FinancialCapacityBinding,
     _canonical_sha256,
 )
-from apps.data_center.application.financial_first_batch_identity import REVIEWED_REPLAY_WORKFLOW
 from apps.data_center.application.financial_scope_capacity_import import (
     _manifest_provider_identities,
     _manifest_release_asset_codes,
@@ -46,7 +45,10 @@ from apps.data_center.infrastructure.financial_first_batch_recovery import (
     RECOVERY_WORKFLOW,
     sealed_first_pair,
 )
-from apps.data_center.infrastructure.financial_first_batch_replay import sealed_reviewed_replay
+from apps.data_center.infrastructure.financial_first_batch_replay import (
+    reviewed_workflow_for,
+    sealed_reviewed_replay,
+)
 from apps.data_center.infrastructure.financial_native_batch_inputs import NativeBatchInputs
 from apps.data_center.infrastructure.financial_publication_capacity_runtime import (
     DjangoFinancialCapacityBindingSource,
@@ -76,7 +78,7 @@ def _approval_id(
             raise DataValidationError(
                 "A reviewed financial replay requires its failed isolated run."
             )
-        return f"{REVIEWED_REPLAY_WORKFLOW}:isolated"
+        return f"{reviewed_workflow_for(retained_source_run)}:isolated"
     if retained_source_run is not None:
         if environment != "isolated":
             raise DataValidationError(
@@ -370,5 +372,7 @@ def first_batch_authority(
     return data, digest
 
 
-def _historical_approval(source: UUID | None) -> tuple[Mapping[str, object], str]:
-    return first_batch_authority("isolated", lock=True, historical=True, retained_source_run=source)
+def _historical_approval(source: UUID | None, reviewed: bool) -> tuple[Mapping[str, object], str]:
+    return first_batch_authority(
+        "isolated", lock=True, historical=True, retained_source_run=source, reviewed_replay=reviewed
+    )

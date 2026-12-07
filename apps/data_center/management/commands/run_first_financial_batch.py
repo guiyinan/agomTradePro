@@ -55,12 +55,12 @@ class Command(BaseCommand):
         sources.add_argument(
             "--replay-reviewed-from",
             type=UUID,
-            help="Failed issuer-review run restored as a source in a fresh isolated database.",
+            help="Terminated isolated issuer review or its failed reviewed writer, restored with the original acquisitions.",
         )
         parser.add_argument(
             "--previous-inputs",
             type=Path,
-            help="Original signed index, at reviewed replay approval.",
+            help="Signed index of the specified source run, supplied when approving a reviewed replay.",
         )
 
     def handle(self, *args: object, **options: object) -> str:

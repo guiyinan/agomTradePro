@@ -200,8 +200,8 @@ class FinancialNumericSourceContextRequirement:
     """One caller-supplied exact source-row field/value prerequisite.
 
     Ordinary assertions compare exact scalar types. A decimal assertion
-    carries a canonical amount as JSON text and compares it with a Decimal
-    decoded from an original response. The catalog supplies every condition.
+    carries a canonical amount as JSON text and compares it with the exact
+    integer or decimal number decoded from the original response.
     """
 
     field_name: str
@@ -233,11 +233,9 @@ class FinancialNumericSourceContextRequirement:
             return False
         actual = context.get(self.field_name)
         if self.compare_as_decimal:
-            return (
-                type(actual) is Decimal
-                and actual.is_finite()
-                and actual == Decimal(self.expected_value)
-            )
+            if type(actual) is int or (type(actual) is Decimal and actual.is_finite()):
+                return actual == Decimal(self.expected_value)
+            return False
         return type(actual) is type(self.expected_value) and actual == self.expected_value
 
     def to_dict(self) -> dict[str, object]:

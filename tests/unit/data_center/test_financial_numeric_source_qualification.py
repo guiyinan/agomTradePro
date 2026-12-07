@@ -103,6 +103,25 @@ def test_decimal_requirement_checks_exact_decoded_amount_and_binds_all_siblings(
     )
 
 
+@pytest.mark.parametrize("whole", [0, 1, -1, 3893073633, 9007199254740993])
+def test_decimal_requirement_accepts_exact_whole_json_numbers(whole: int) -> None:
+    requirement = FinancialNumericSourceContextRequirement(
+        "TOTAL_EQUITY", str(whole), compare_as_decimal=True
+    )
+    for matching in (whole, Decimal(f"{whole}.00")):
+        assert requirement.matches({"TOTAL_EQUITY": matching})
+    for different in (
+        whole + 1,
+        Decimal(f"{whole}.01"),
+        float(whole),
+        str(whole),
+        bool(whole),
+        Decimal("NaN"),
+        Decimal("Infinity"),
+    ):
+        assert not requirement.matches({"TOTAL_EQUITY": different})
+
+
 @pytest.mark.parametrize("value", [None, True, 23, 23.25, "2E1", "1.00", "NaN", "２", "9" * 129])
 def test_decimal_requirement_rejects_noncanonical_or_untyped_comparators(value: object) -> None:
     with pytest.raises((TypeError, ValueError)):

@@ -134,6 +134,133 @@ def test_all_ten_written_by_new_runner_from_five_retained_and_five_new_pairs(rev
     assert sum(len(row["missing_metrics"]) for row in reviewed[0]["slices"]) == 21
 
 
+@pytest.fixture
+def successor(reviewed):
+    receipt, inputs, binding = reviewed
+    sources = receipt["retained_source_set"]
+    third = receipt["run_id"]
+    writer = str(uuid5(UUID(third), "financial-first-ten-reviewed-replay.v1"))
+    sources["runs"].append(
+        {
+            "run_id": third,
+            "candidate_sha": inputs.candidate_sha,
+            "scope_sha256": inputs.scope_sha256(),
+            "owner_event_sha256": receipt["owner_event_sha256"],
+            "checkpoint_revision": 18,
+            "failure_reason": "FINANCIAL_E1_WRITE_READBACK_FAILED",
+            "physical_requests": 6,
+        }
+    )
+    inputs = replace(inputs, candidate_sha="f" * 40)
+    receipt["binding"] = dict(receipt["binding"], candidate_sha=inputs.candidate_sha)
+    binding = dict(binding, candidate_sha=inputs.candidate_sha)
+    receipt.update(
+        scope_sha256=inputs.scope_sha256(),
+        owner_event_sha256="1" * 64,
+        run_id=writer,
+        physical_requests=4,
+        prior_physical_requests=16,
+        reused_responses=16,
+    )
+    for i, row in enumerate(receipt["slices"]):
+        row["writer_run_id"] = writer
+        if 5 <= i < 8:
+            row["new_physical_requests"] = 0
+            sources["pairs"].append(
+                {
+                    "ordinal": i,
+                    "asset_code": row["asset_code"],
+                    "acquisition_run_id": third,
+                    "originals": {
+                        name: dict(pin, egress_audit_id=200 + 2 * i + j, raw_audit_sha256="e" * 64)
+                        for j, (name, pin) in enumerate(row["originals"].items())
+                    },
+                }
+            )
+        if i >= 8:
+            row["acquisition_run_id"] = writer
+    return receipt, inputs, binding
+
+
+def test_three_failed_acquisitions_and_one_new_writer(successor):
+    receipt = successor[0]
+    assert sum(map(len, check(successor))) == 79
+    assert sum(len(row["missing_metrics"]) for row in receipt["slices"]) == 21
+    assert [run["physical_requests"] for run in receipt["retained_source_set"]["runs"]] == [2, 8, 6]
+    assert sum(row["new_physical_requests"] for row in receipt["slices"]) == 4
+    assert receipt["cumulative_physical_requests"] == 20
+
+
+@pytest.mark.parametrize(
+    ("path", "bad"),
+    [
+        (("retained_source_set", "runs", 2, "scope_sha256"), "1" * 64),
+        (("retained_source_set", "runs", 2, "run_id"), "00000000-0000-0000-0000-000000000001"),
+        (("retained_source_set", "runs", 2, "physical_requests"), 16),
+        (
+            ("retained_source_set", "runs", 2, "failure_reason"),
+            "financial_native_issuer_value_mismatch",
+        ),
+        (("retained_source_set", "runs", 2, "checkpoint_revision"), 0),
+        (("retained_source_set", "runs", 2, "owner_event_sha256"), None),
+        (("retained_source_set", "pairs", 7, "ordinal"), 6),
+        (("slices", 4, "writer_run_id"), "original-writer"),
+        (("slices", 7, "new_physical_requests"), 2),
+        (("slices", 8, "new_physical_requests"), 0),
+        (("slices", 9, "fields", 0, "canonical_value"), "9.00"),
+        (("slices", 4, "missing_metrics"), []),
+        (("physical_requests",), 4.0),
+        (("prior_physical_requests",), 10),
+        (("reused_responses",), 6),
+        (("cumulative_physical_requests",), 24),
+    ],
+)
+def test_successor_rejects_inconsistent_evidence(successor, path, bad):
+    node = successor[0]
+    for k in path[:-1]:
+        node = node[k]
+    node[path[-1]] = bad
+    with pytest.raises(DataValidationError):
+        check(successor)
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        "same-candidate",
+        "old-scope",
+        "truncated-prefix",
+        "extra-run",
+        "shift-origin",
+        "repeat-egress",
+    ],
+)
+def test_successor_rejects_splicing(successor, mutation):
+    receipt, inputs, _ = successor
+    source = receipt["retained_source_set"]
+    runs, pairs = source["runs"], source["pairs"]
+    if mutation == "same-candidate":
+        runs[2].update(candidate_sha=inputs.candidate_sha, scope_sha256=inputs.scope_sha256())
+    elif mutation == "old-scope":
+        runs[2]["scope_sha256"] = runs[1]["scope_sha256"]
+    elif mutation == "truncated-prefix":
+        pairs.pop()
+        receipt.update(prior_physical_requests=14, reused_responses=14, physical_requests=6)
+    elif mutation == "extra-run":
+        runs.append(dict(runs[-1]))
+    elif mutation == "shift-origin":
+        pairs[5]["acquisition_run_id"] = receipt["slices"][5]["acquisition_run_id"] = runs[1][
+            "run_id"
+        ]
+    else:
+        endpoint = next(iter(pairs[7]["originals"]))
+        pairs[7]["originals"][endpoint]["egress_audit_id"] = pairs[0]["originals"][endpoint][
+            "egress_audit_id"
+        ]
+    with pytest.raises(DataValidationError):
+        check(successor)
+
+
 @pytest.mark.parametrize(
     ("path", "value"),
     [

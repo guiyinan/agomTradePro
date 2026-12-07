@@ -177,7 +177,7 @@ def verify_reviewed_replay(
     inputs: NativeBatchInputs,
     slices: list[object],
 ) -> None:
-    """Bind the retained prefix to both failed runs and every new write to the same replay."""
+    """Bind each retained pair to its acquisition and every new write to the same replay."""
     source = receipt.get("retained_source_set")
     if (
         "retained_source" in receipt
@@ -192,9 +192,8 @@ def verify_reviewed_replay(
         type(changed) is not int
         or not 1 <= changed < size
         or not isinstance(pairs, list)
-        or len(pairs) != changed + 1
         or not isinstance(runs, list)
-        or len(runs) != 2
+        or len(runs) not in (2, 3)
         or not _count_is(receipt.get("prior_physical_requests"), 2 * len(pairs))
         or not _count_is(receipt.get("reused_responses"), 2 * len(pairs))
         or not _count_is(receipt.get("physical_requests"), 2 * (size - len(pairs)))
@@ -202,18 +201,40 @@ def verify_reviewed_replay(
         or not _count_is(receipt.get("securities_written"), size)
     ):
         raise DataValidationError("Invalid reviewed financial replay prefix or request counts.")
+    corrected_prefix = changed + 1
+    successor = len(runs) == 3
+    if successor:
+        if changed != 4 or len(pairs) != 8 or size != 10:
+            raise DataValidationError("Invalid retained prefix for the financial successor.")
+    elif len(pairs) != corrected_prefix:
+        raise DataValidationError("Invalid retained prefix for the reviewed financial replay.")
     prior = _previous_inputs(
         inputs, changed, source["previous_plan_sha256"], source["previous_fields"]
     )
     parent = _source_run(runs[0], prior, "FIN_AVAILABILITY_GOVERNANCE_SOURCE_CHANGED", 2)
     child = _source_run(runs[1], prior, "financial_native_issuer_value_mismatch", 2 * changed)
-    writer = str(reviewed_replay_run_id(child))
+    reviewed = reviewed_replay_run_id(child)
+    acquisitions = [parent] + [child] * changed
+    if successor:
+        # The third acquisition used the corrected filing. Only its candidate changed.
+        third = _source_run(
+            runs[2],
+            inputs,
+            "FINANCIAL_E1_WRITE_READBACK_FAILED",
+            2 * (len(pairs) - corrected_prefix),
+        )
+        if third != reviewed or runs[2]["candidate_sha"] == inputs.candidate_sha:
+            raise DataValidationError("Invalid source for the candidate-only financial replay.")
+        acquisitions.extend([third] * (len(pairs) - corrected_prefix))
+        writer = str(reviewed_replay_run_id(third))
+    else:
+        writer = str(reviewed)
     if child != recovery_run_id(parent) or receipt.get("run_id") != writer:
         raise DataValidationError("Invalid reviewed financial replay lineage.")
     egress_ids: set[int] = set()
     for ordinal, (member, record) in enumerate(zip(inputs.members, slices, strict=True)):
         retained = ordinal < len(pairs)
-        acquisition = str(parent if ordinal == 0 else child) if retained else writer
+        acquisition = str(acquisitions[ordinal]) if retained else writer
         if (
             not isinstance(record, dict)
             or record.get("acquisition_run_id") != acquisition

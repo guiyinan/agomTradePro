@@ -39,7 +39,7 @@
   "counts": {
     "approved_non_data_http_imports": 5,
     "cross_app_orm_imports": 47,
-    "current_surface_references": 7862,
+    "current_surface_references": 7863,
     "data_write_task_decorators": 66,
     "direct_data_center_imports_outside_data_center": 0,
     "external_http_imports_for_review": 0,
@@ -13609,6 +13609,10 @@
     {
       "path": "apps/data_center/infrastructure/financial_first_batch_replay.py",
       "text": "receipt = current.record"
+    },
+    {
+      "path": "apps/data_center/infrastructure/financial_first_batch_replay.py",
+      "text": "slot = reviewed_workflow_for(latest)"
     },
     {
       "path": "apps/data_center/infrastructure/financial_first_batch_runtime.py",
