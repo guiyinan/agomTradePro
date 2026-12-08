@@ -143,6 +143,7 @@ STAGES = (
 REQUIRED_PARAMIKO_VERSION = "5.0.0"
 _CONTAINER_TEMP_ROOT = "/tmp"
 _FINANCIAL_SCOPE_CONTAINER_OUTPUT_DIR = f"{_CONTAINER_TEMP_ROOT}/agom-s6-financial-scope-stage"
+_BUNDLE_BUILD_TIMEOUT_SECONDS = 1800.0
 _SECRET_READ_TIMEOUT_SECONDS = 30.0
 _INSECURE_DJANGO_SECRET_KEY_PATTERNS = (
     "django-insecure",
@@ -3950,7 +3951,7 @@ def _run_release_rehearsal(
                 argv=bundle_argv,
                 root=config.root,
                 label=stage,
-                timeout=120,
+                timeout=_BUNDLE_BUILD_TIMEOUT_SECONDS,
                 env={
                     "AGOM_CANDIDATE_IMAGE_ID": identity.candidate_image_id,
                     "AGOM_RELEASE_MANIFEST_PATH": str(manifest_path),

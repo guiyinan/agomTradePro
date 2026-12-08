@@ -2300,6 +2300,8 @@ def test_rehearsal_runs_ordered_stages_and_emits_non_authorizing_evidence_handof
         f"{financial_scope_output_dir}:rw"
     )
     assert expected_output_mount in financial_scope_command.argv
+    bundle_command = next(item for item in runner.commands if item.label == "bundle_build")
+    assert bundle_command.timeout_seconds == 1800
     receipt = verify_evidence_handoff_receipt(receipt_path)
     assert receipt["candidate_sha"] == CANDIDATE_SHA
     assert receipt["candidate_image_id"] == IMAGE_ID
