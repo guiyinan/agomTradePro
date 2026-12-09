@@ -221,7 +221,7 @@ def test_nightly_component_step_keeps_full_suite_and_fixed_two_worker_contract()
     component = next(step for step in steps if step.get("name") == "Run Component Tests")
     run = component["run"]
 
-    assert component["timeout-minutes"] == "45"
+    assert component["timeout-minutes"] == "60"
     assert "python -m pytest tests/component/ -vv -ra" in run
     assert "-n 2" in run
     assert "--dist=load" in run
