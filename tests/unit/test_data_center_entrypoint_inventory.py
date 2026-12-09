@@ -186,6 +186,7 @@ def test_data_center_script_imports_remain_candidate_review_after_registration(
         if entry["status"] == "candidate-review" and entry["category"] == "script"
     ]
     assert [entry["path"] for entry in candidate_script_entries] == [
+        "scripts/build_first_financial_batch_report.py",
         "scripts/build_release_rehearsal_manifest.py",
         "scripts/prepare_s6_candidate_source_snapshot.py",
         "scripts/refresh_s6_isolated_market_graph.py",
@@ -196,6 +197,7 @@ def test_data_center_script_imports_remain_candidate_review_after_registration(
         "scripts/validate_release_rehearsal.py",
     ]
     for path in (
+        "scripts/build_first_financial_batch_report.py",
         "scripts/build_release_rehearsal_manifest.py",
         "scripts/prepare_s6_candidate_source_snapshot.py",
         "scripts/refresh_s6_isolated_market_graph.py",
@@ -214,6 +216,7 @@ def test_data_center_script_imports_remain_candidate_review_after_registration(
         if entry["category"] == "operational_script"
         and entry["path"]
         in {
+            "scripts/build_first_financial_batch_report.py",
             "scripts/build_release_rehearsal_manifest.py",
             "scripts/prepare_s6_candidate_source_snapshot.py",
             "scripts/refresh_s6_isolated_market_graph.py",
@@ -221,6 +224,7 @@ def test_data_center_script_imports_remain_candidate_review_after_registration(
             "scripts/validate_release_rehearsal.py",
         }
     ) == [
+        "scripts/build_first_financial_batch_report.py",
         "scripts/build_release_rehearsal_manifest.py",
         "scripts/prepare_s6_candidate_source_snapshot.py",
         "scripts/refresh_s6_isolated_market_graph.py",

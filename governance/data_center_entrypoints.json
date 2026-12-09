@@ -16,7 +16,7 @@
       "mcp_tool": 40,
       "migration_evidence": 14,
       "operational_dispatch_edge": 76,
-      "operational_script": 41,
+      "operational_script": 42,
       "orchestration_entry": 22,
       "public_port": 99,
       "rest_url": 95,
@@ -30,13 +30,13 @@
       "workflow_step": 15
     },
     "by_status": {
-      "active_public": 962,
+      "active_public": 963,
       "adjacent_operational": 351,
       "candidate-review": 91,
       "compatibility": 139,
       "retired_blocked": 0
     },
-    "total": 1543
+    "total": 1544
   },
   "entries": [
     {
@@ -9191,6 +9191,16 @@
     },
     {
       "category": "operational_script",
+      "evidence": "bounded first-ten release report assembler; no provider or database access and no full-market authority",
+      "id": "operational_script:scripts/build_first_financial_batch_report.py:__main__:",
+      "locator": "",
+      "path": "scripts/build_first_financial_batch_report.py",
+      "status": "active_public",
+      "symbol": "__main__",
+      "target": "first-financial-batch release evidence construction"
+    },
+    {
+      "category": "operational_script",
       "evidence": "candidate-bound S6 release evidence manifest builder; script import remains under candidate review",
       "id": "operational_script:scripts/build_release_rehearsal_manifest.py:__main__:",
       "locator": "",
@@ -15483,7 +15493,7 @@
     "celery_tasks": 96,
     "current_data_contracts": 124,
     "legacy_entrypoints_and_wrappers": 0,
-    "operational_governance_rules": 45,
+    "operational_governance_rules": 46,
     "runtime_config_keys": 52
   },
   "source_contracts": [

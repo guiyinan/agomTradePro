@@ -88,6 +88,13 @@
     },
     {
       "category": "operational_script",
+      "evidence": "bounded first-ten release report assembler; no provider or database access and no full-market authority",
+      "path": "scripts/build_first_financial_batch_report.py",
+      "status": "active_public",
+      "target": "first-financial-batch release evidence construction"
+    },
+    {
+      "category": "operational_script",
       "evidence": "candidate-bound S6 release evidence manifest builder; script import remains under candidate review",
       "path": "scripts/build_release_rehearsal_manifest.py",
       "status": "active_public",
