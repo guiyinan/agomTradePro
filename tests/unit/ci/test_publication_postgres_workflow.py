@@ -431,6 +431,7 @@ def test_publication_workflow_keeps_standard_dispatch_behavior() -> None:
     assert events["workflow_dispatch"] == ""
     assert set(workflow["jobs"]) == {"publication-postgres"}
     assert "if" not in workflow["jobs"]["publication-postgres"]
+    assert workflow["jobs"]["publication-postgres"]["timeout-minutes"] == "60"
     assert workflow["concurrency"]["group"] == (
         "publication-postgres-${{ github.workflow }}-${{ github.ref }}"
     )

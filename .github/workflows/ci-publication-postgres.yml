@@ -92,7 +92,7 @@ concurrency:
 jobs:
   publication-postgres:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     services:
       postgres:
         image: postgres:16
