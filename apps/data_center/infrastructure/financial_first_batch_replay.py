@@ -283,6 +283,38 @@ def _source_pairs(
     return tuple(pairs)
 
 
+def _same_reviewed_replay_inputs(old: NativeBatchInputs, new: NativeBatchInputs) -> bool:
+    """Allow current qualification identities without changing any reviewed disclosure."""
+    if len(old.members) != len(new.members):
+        return False
+    members: list[NativeBatchMember] = []
+    for previous, current in zip(old.members, new.members, strict=True):
+        if previous.fields.keys() != current.fields.keys():
+            return False
+        fields = {}
+        for metric, previous_field in previous.fields.items():
+            normalized = replace(current.fields[metric], qualification=previous_field.qualification)
+            if normalized != previous_field:
+                return False
+            fields[metric] = normalized
+        plan = replace(
+            current.plan,
+            discovery_plan=replace(
+                current.plan.discovery_plan,
+                qualification_identities=previous.plan.discovery_plan.qualification_identities,
+            ),
+            plan_file_sha256=previous.plan.plan_file_sha256,
+        )
+        members.append(replace(current, plan=plan, fields=fields))
+    same_inputs = replace(
+        new,
+        candidate_sha=old.candidate_sha,
+        sha256=old.sha256,
+        members=tuple(members),
+    )
+    return same_inputs == old and same_inputs.scope_sha256() == old.scope_sha256()
+
+
 def sealed_reviewed_replay(
     source: UUID,
     new: NativeBatchInputs,
@@ -362,8 +394,7 @@ def sealed_reviewed_replay(
     ):
         raise _reject("terminated issuer review, original Owner or clean trial database")
     if continued:
-        same_inputs = replace(new, candidate_sha=old.candidate_sha, sha256=old.sha256)
-        if same_inputs != old or same_inputs.scope_sha256() != old.scope_sha256():
+        if not _same_reviewed_replay_inputs(old, new):
             raise _reject("reviewed financial inputs changed beyond the candidate")
         prior = sealed_reviewed_replay(
             prior_source,

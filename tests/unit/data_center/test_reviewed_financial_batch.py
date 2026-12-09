@@ -28,6 +28,9 @@ from apps.data_center.infrastructure.financial_capacity_checkpoint_codec import 
     _ceiling_from_payload,
     _ceiling_to_payload,
 )
+from apps.data_center.infrastructure.financial_first_batch_replay import (
+    _same_reviewed_replay_inputs,
+)
 from apps.data_center.infrastructure.financial_native_batch_inputs import (
     IssuerFieldValue,
     NativeBatchInputs,
@@ -252,3 +255,94 @@ def test_changed_input_rejected_before_native_request(monkeypatch, tmp_path):
     with pytest.raises(DataValidationError) as caught:
         native.preflight_manifest(checkpoint)
     assert caught.value.code == "financial_native_batch_scope_drift"
+
+
+def _current_qualification_inputs(inputs):
+    identities = {
+        field.qualification: str(uuid4())
+        for member in inputs.members
+        for field in member.fields.values()
+    }
+    members = []
+    for member in inputs.members:
+        fields = {
+            metric: replace(field, qualification=identities[field.qualification])
+            for metric, field in member.fields.items()
+        }
+        discovery = replace(
+            member.plan.discovery_plan,
+            qualification_identities=tuple(
+                identities[identity]
+                for identity in member.plan.discovery_plan.qualification_identities
+            ),
+        )
+        plan = replace(
+            member.plan,
+            discovery_plan=discovery,
+            plan_file_sha256=hashlib.sha256(
+                (member.plan.plan_file_sha256 + ":current").encode()
+            ).hexdigest(),
+        )
+        members.append(replace(member, plan=plan, fields=fields))
+    return replace(
+        inputs,
+        candidate_sha="b" * 40,
+        sha256="c" * 64,
+        members=tuple(members),
+    )
+
+
+def test_reviewed_replay_accepts_only_current_qualification_identity_changes(tmp_path):
+    old = _ten(tmp_path)
+    new = _current_qualification_inputs(old)
+
+    assert new.scope_sha256() != old.scope_sha256()
+    assert _same_reviewed_replay_inputs(old, new)
+
+
+def test_reviewed_replay_still_rejects_disclosure_plan_and_scope_changes(tmp_path):
+    old = _ten(tmp_path)
+    new = _current_qualification_inputs(old)
+    first, *remaining = new.members
+    metric, field = next(iter(first.fields.items()))
+    variants = [
+        replace(new, workflow_id="different"),
+        replace(new, operator="someone-else"),
+        replace(new, required_metrics=frozenset({"income", "unreported"})),
+        replace(
+            new,
+            members=(
+                replace(first, issuer_sha256="d" * 64),
+                *remaining,
+            ),
+        ),
+        replace(
+            new,
+            members=(
+                replace(
+                    first,
+                    fields={metric: replace(field, value=field.value + 1)},
+                ),
+                *remaining,
+            ),
+        ),
+        replace(
+            new,
+            members=(
+                replace(
+                    first,
+                    fields={metric: replace(field, unit="other")},
+                ),
+                *remaining,
+            ),
+        ),
+        replace(
+            new,
+            members=(
+                replace(first, plan=replace(first.plan, simulated_account_id=999)),
+                *remaining,
+            ),
+        ),
+    ]
+
+    assert all(not _same_reviewed_replay_inputs(old, variant) for variant in variants)
