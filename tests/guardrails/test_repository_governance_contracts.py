@@ -143,6 +143,17 @@ def test_postgres_current_data_contracts_run_with_migration_seed_evidence() -> N
     assert "--pytest-arg=--no-migrations" not in current_data_step
 
 
+def test_fast_feedback_matrix_has_slow_candidate_headroom() -> None:
+    """Keep the Python matrix from expiring after its tests have already passed."""
+
+    workflow = yaml.load(
+        (REPO_ROOT / ".github/workflows/ci-fast-feedback.yml").read_text(encoding="utf-8"),
+        Loader=yaml.BaseLoader,
+    )
+
+    assert workflow["jobs"]["fast-feedback"]["timeout-minutes"] == "75"
+
+
 def test_fast_feedback_production_check_has_postgres_configuration() -> None:
     """Keep production checks aligned with the mandatory PostgreSQL policy."""
 

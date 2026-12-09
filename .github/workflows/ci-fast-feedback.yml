@@ -455,7 +455,7 @@ jobs:
   fast-feedback:
     name: Fast feedback (Python ${{ matrix.python-version }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 75
     needs: detect-tests
     if: needs.detect-tests.outputs.runtime-required == 'true'
     strategy:
