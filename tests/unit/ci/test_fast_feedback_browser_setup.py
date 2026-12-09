@@ -32,7 +32,7 @@ def test_targeted_pytest_uses_bounded_xdist_without_changing_selection() -> None
     path = Path(__file__).resolve().parents[3] / ".github/workflows/ci-fast-feedback.yml"
     workflow = yaml.load(path.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
     job = workflow["jobs"]["fast-feedback"]
-    assert job["timeout-minutes"] == "45"
+    assert job["timeout-minutes"] == "75"
     targeted_step = next(
         step for step in job["steps"] if step.get("name") == "Run targeted pytest suite"
     )
