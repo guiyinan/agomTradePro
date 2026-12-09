@@ -39,7 +39,7 @@
   "counts": {
     "approved_non_data_http_imports": 5,
     "cross_app_orm_imports": 47,
-    "current_surface_references": 7872,
+    "current_surface_references": 7879,
     "data_write_task_decorators": 66,
     "direct_data_center_imports_outside_data_center": 0,
     "external_http_imports_for_review": 0,
@@ -13596,6 +13596,10 @@
     },
     {
       "path": "apps/data_center/infrastructure/financial_first_batch_replay.py",
+      "text": "\"\"\"Allow current qualification identities without changing any reviewed disclosure.\"\"\""
+    },
+    {
+      "path": "apps/data_center/infrastructure/financial_first_batch_replay.py",
       "text": "and previous.value.as_tuple().exponent != current.value.as_tuple().exponent"
     },
     {
@@ -13608,11 +13612,23 @@
     },
     {
       "path": "apps/data_center/infrastructure/financial_first_batch_replay.py",
+      "text": "current.plan,"
+    },
+    {
+      "path": "apps/data_center/infrastructure/financial_first_batch_replay.py",
+      "text": "current.plan.discovery_plan,"
+    },
+    {
+      "path": "apps/data_center/infrastructure/financial_first_batch_replay.py",
       "text": "event = FinancialCapacityOwnerApprovalEventModel.objects.get(governance_record=current)"
     },
     {
       "path": "apps/data_center/infrastructure/financial_first_batch_replay.py",
       "text": "for metric, current in after.fields.items():"
+    },
+    {
+      "path": "apps/data_center/infrastructure/financial_first_batch_replay.py",
+      "text": "for previous, current in zip(old.members, new.members, strict=True):"
     },
     {
       "path": "apps/data_center/infrastructure/financial_first_batch_replay.py",
@@ -13624,11 +13640,23 @@
     },
     {
       "path": "apps/data_center/infrastructure/financial_first_batch_replay.py",
+      "text": "if previous.fields.keys() != current.fields.keys():"
+    },
+    {
+      "path": "apps/data_center/infrastructure/financial_first_batch_replay.py",
       "text": "if replace(previous, value=current.value) != current or ("
     },
     {
       "path": "apps/data_center/infrastructure/financial_first_batch_replay.py",
       "text": "latest: UUID,"
+    },
+    {
+      "path": "apps/data_center/infrastructure/financial_first_batch_replay.py",
+      "text": "members.append(replace(current, plan=plan, fields=fields))"
+    },
+    {
+      "path": "apps/data_center/infrastructure/financial_first_batch_replay.py",
+      "text": "normalized = replace(current.fields[metric], qualification=previous_field.qualification)"
     },
     {
       "path": "apps/data_center/infrastructure/financial_first_batch_replay.py",
