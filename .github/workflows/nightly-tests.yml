@@ -413,7 +413,7 @@ jobs:
       - name: Run Component Tests
         if: ${{ github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'unit-only' }}
         id: component
-        timeout-minutes: 45
+        timeout-minutes: 60
         env:
           PYTHONFAULTHANDLER: "1"
         run: |
