@@ -4940,7 +4940,9 @@
         "apps/data_center/infrastructure/financial_numeric_catalog_repository.py",
         "apps/data_center/infrastructure/financial_numeric_catalog_models.py",
         "apps/data_center/management/commands/manage_financial_numeric_catalog.py",
-        "apps/data_center/migrations/0116_financial_numeric_catalog.py"
+        "apps/data_center/migrations/0116_financial_numeric_catalog.py",
+        "apps/data_center/infrastructure/financial_first_batch_release.py",
+        "apps/data_center/infrastructure/financial_first_batch_release_runtime.py"
       ],
       "required_markers": {
         "apps/data_center/application/query_services.py": [
@@ -5048,6 +5050,17 @@
         ],
         "apps/data_center/infrastructure/financial_fact_verification.py": [
           "native financial read requires independent catalog and body verification"
+        ],
+        "apps/data_center/infrastructure/financial_first_batch_release.py": [
+          "FIRST_BATCH_MANIFEST_SCHEMA = \"release.first-financial-batch-manifest.v1\"",
+          "\"financial_refresh\": False",
+          "\"data02_exit\": False",
+          "def validate_first_batch_manifest("
+        ],
+        "apps/data_center/infrastructure/financial_first_batch_release_runtime.py": [
+          "def verify_bounded_first_batch_release(",
+          "first_batch_scope(inputs)",
+          "first_batch_graph_digest(bundle, filename)"
         ]
       },
       "required_tests": [
@@ -5185,6 +5198,11 @@
           "case": "management_command_rejects_nondefault_database_before_auth_http_or_writes",
           "test_file": "tests/component/data_center/test_financial_numeric_catalog_postgres.py",
           "test_function": "test_management_command_rejects_nondefault_database_before_auth_http_or_writes"
+        },
+        {
+          "case": "first_ten_profile_cannot_authorize_full_market_financial_refresh",
+          "test_file": "tests/unit/data_center/test_first_financial_batch_release.py",
+          "test_function": "test_pilot_cannot_claim_full_market_capabilities"
         }
       ],
       "notes": " Explicit decision_at ports reject non-aware and future instants before query access. They preserve exact UTC cutoff and derive only the report-date upper bound in Shanghai. Legacy date-only consumers remain unchanged. This is a C2 read-boundary prerequisite; no calendar/opening qualification, source-time policy activation, provider call, current-pointer change or DATA-02/03 production acceptance is inferred. Native decimal-v2 reads additionally constrain fetched_at to the explicit knowledge cutoff before selecting the latest revision; strict numeric wire/storage reconstruction and the injected independent catalog/body verifier are required. Default composition remains blocked for v2 until a real catalog is supplied; this is not production activation. Published financial consumers reject numeric_evidence/exact_value_text fields under missing or legacy schema, including explicit nulls, before any legacy float conversion. Native v2 accepts only the public canonical value string plus its exact typed evidence; storage-only exact_value_text is rejected. Plain legacy numeric strings and legacy/v2 wire identities remain unchanged. This consumer boundary does not supply a production numeric catalog or widen current/PIT eligibility. The DB-owned numeric documentation capture/catalog/Owner lifecycle uses actual retained bytes, exact successful egress audit and normal authenticated Django superuser command writes on the default alias. Explicit PIT lookup is evidence-only; caller-owned same-alias PostgreSQL READ COMMITTED current fences hold contract/entry/capture/provider/audit locks until outer commit and reject newer Owner knowledge. Migration0116 refuses nonempty reversal after locking all three tables through DROP. These ports do not inject the eight production fact repositories, qualify Balance, seed units/configuration or grant DATA-02 production acceptance."

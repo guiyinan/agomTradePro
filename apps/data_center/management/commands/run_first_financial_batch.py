@@ -44,8 +44,10 @@ class Command(BaseCommand):
         parser.add_argument("--expires-at", type=datetime.fromisoformat)
         parser.add_argument("--isolated-receipt", type=Path)
         parser.add_argument("--isolated-receipt-sha256")
-        parser.add_argument("--s6-bundle", type=Path)
-        parser.add_argument("--s6-manifest-sha256")
+        parser.add_argument("--release-bundle", "--s6-bundle", dest="s6_bundle", type=Path)
+        parser.add_argument(
+            "--release-manifest-sha256", "--s6-manifest-sha256", dest="s6_manifest_sha256"
+        )
         sources = parser.add_mutually_exclusive_group()
         sources.add_argument(
             "--recover-from",

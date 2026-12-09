@@ -13,6 +13,15 @@ import shutil
 from pathlib import Path
 from typing import cast
 
+from apps.data_center.infrastructure.financial_first_batch_release import (
+    FIRST_BATCH_CAPABILITIES,
+    FIRST_BATCH_MANIFEST_SCHEMA,
+    FIRST_BATCH_PROFILE,
+    FIRST_BATCH_REPORT_SCHEMAS,
+    first_batch_policy,
+    read_first_batch_json,
+    validate_first_batch_manifest,
+)
 from apps.data_center.infrastructure.rehearsal_identity import (
     parse_rehearsal_identities,
     rehearsal_identity_dict,
@@ -247,8 +256,29 @@ def build_manifest(
     candidate_image_id: str,
     release_tag: str,
     image_tag: str,
+    profile: str = "full-market",
+    batch_scope_sha256: str | None = None,
 ) -> Path:
     """Copy each hash-linked report graph and create one exclusive manifest."""
+    if profile == FIRST_BATCH_PROFILE:
+        return _build_first_batch_manifest(
+            reports=reports,
+            output_dir=output_dir,
+            batch_scope_sha256=batch_scope_sha256,
+            identity={
+                "candidate_sha": candidate_sha,
+                "target_trade_date": target_trade_date,
+                "universe_sha256": universe_sha256,
+                "provider_identities_sha256": provider_identities_sha256,
+                "provider_settings_raw_file_sha256": provider_settings_raw_file_sha256,
+                "provider_settings_canonical_payload_sha256": provider_settings_canonical_payload_sha256,
+                "candidate_image_id": candidate_image_id,
+                "release_tag": release_tag,
+                "image_tag": image_tag,
+            },
+        )
+    if profile != "full-market" or batch_scope_sha256 is not None:
+        raise ValueError("REHEARSAL_BUNDLE_PROFILE_INVALID")
     if output_dir.exists():
         raise ValueError("REHEARSAL_BUNDLE_OUTPUT_EXISTS")
     if (
@@ -417,19 +447,116 @@ def build_manifest(
         raise
 
 
+def _build_first_batch_manifest(
+    *,
+    reports: dict[str, Path],
+    output_dir: Path,
+    batch_scope_sha256: str | None,
+    identity: dict[str, str],
+) -> Path:
+    """Build an explicitly limited financial release; never label it a full S6 bundle."""
+    first_batch_policy(RELEASE_POLICY_PATH)
+    if output_dir.exists() or set(reports) != set(FIRST_BATCH_REPORT_SCHEMAS):
+        raise ValueError("FIRST_BATCH_REPORT_SET_OR_OUTPUT_INVALID")
+    patterns = {
+        "candidate_sha": COMMIT_RE,
+        "candidate_image_id": IMAGE_ID_RE,
+        "release_tag": RELEASE_TAG_RE,
+        **dict.fromkeys(
+            (
+                "universe_sha256",
+                "provider_identities_sha256",
+                "provider_settings_raw_file_sha256",
+                "provider_settings_canonical_payload_sha256",
+            ),
+            SHA256_RE,
+        ),
+    }
+    if (
+        any(pattern.fullmatch(identity[key]) is None for key, pattern in patterns.items())
+        or identity["image_tag"] != f"agomtradepro-web:{identity['release_tag']}"
+    ):
+        raise ValueError("FIRST_BATCH_IDENTITY_INVALID")
+    loaded = {kind: read_first_batch_json(path.parent, path.name) for kind, path in reports.items()}
+    for kind, report in loaded.items():
+        if (
+            report.get("schema") != FIRST_BATCH_REPORT_SCHEMAS[kind]
+            or report.get("kind") != kind
+            or report.get("outcome") != "success"
+            or any(
+                report.get(key) != identity[key]
+                for key in (
+                    "candidate_sha",
+                    "target_trade_date",
+                    "universe_sha256",
+                    "provider_identities_sha256",
+                )
+            )
+            or (
+                kind != "candidate_regression_evidence"
+                and report.get("candidate_image_id") != identity["candidate_image_id"]
+            )
+        ):
+            raise ValueError("FIRST_BATCH_REPORT_IDENTITY_MISMATCH")
+    scoped = loaded["first_financial_batch"]
+    codes = scoped.get("asset_codes")
+    if scoped.get("batch_scope_sha256") != batch_scope_sha256:
+        raise ValueError("FIRST_BATCH_SCOPE_MISMATCH")
+    identities = loaded["production_policy_parity"].get("provider_identities")
+    manifest: dict[str, object] = {
+        **identity,
+        "schema": FIRST_BATCH_MANIFEST_SCHEMA,
+        "profile": FIRST_BATCH_PROFILE,
+        "batch_scope_sha256": batch_scope_sha256,
+        "release_universe": {
+            "asset_count": len(codes) if isinstance(codes, list) else 0,
+            "asset_codes": codes,
+            "sha256": identity["universe_sha256"],
+        },
+        "provider_identities": identities,
+        "capabilities": FIRST_BATCH_CAPABILITIES,
+    }
+    validate_first_batch_manifest(manifest)
+    _validate_isolated_database_migrations(loaded["isolated_database_migrations"])
+    normalized = [rehearsal_identity_dict(row) for row in parse_rehearsal_identities(identities)]
+    if (
+        _digest(json.dumps(normalized, sort_keys=True, separators=(",", ":")).encode())
+        != identity["provider_identities_sha256"]
+    ):
+        raise ValueError("FIRST_BATCH_PROVIDER_MISMATCH")
+    output_dir.mkdir(parents=True, exist_ok=False)
+    refs: list[dict[str, str]] = []
+    total = 0
+    try:
+        for kind, path in reports.items():
+            destination = output_dir / kind
+            destination.mkdir()
+            digest, copied = _copy_graph(path, destination)
+            total += copied
+            if total > MAX_BUNDLE_BYTES:
+                raise ValueError("FIRST_BATCH_BUNDLE_SIZE_LIMIT")
+            refs.append({"kind": kind, "path": f"{kind}/{path.name}", "sha256": digest})
+        manifest["reports"] = refs
+        target = output_dir / "release-rehearsal-manifest.json"
+        with target.open("xb") as stream:
+            stream.write((json.dumps(manifest, sort_keys=True, indent=2) + "\n").encode())
+            stream.flush()
+            os.fsync(stream.fileno())
+        return target
+    except (OSError, ValueError, TypeError):
+        shutil.rmtree(output_dir)
+        raise
+
+
 def main() -> int:
     """Build one immutable bundle from every policy-required producer report."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--real-response-unit-replay", required=True, type=Path)
-    parser.add_argument("--full-universe-capacity", required=True, type=Path)
-    parser.add_argument("--production-policy-parity", required=True, type=Path)
-    parser.add_argument("--isolated-write-rehearsal", required=True, type=Path)
-    parser.add_argument("--akshare-financial-slice", required=True, type=Path)
-    parser.add_argument("--financial-scope-capacity", required=True, type=Path)
-    parser.add_argument("--stage-environment-preflight", required=True, type=Path)
-    parser.add_argument("--isolated-database-migrations", required=True, type=Path)
-    parser.add_argument("--financial-scope-authorization", required=True, type=Path)
-    parser.add_argument("--candidate-regression-evidence", required=True, type=Path)
+    parser.add_argument(
+        "--profile", choices=("full-market", FIRST_BATCH_PROFILE), default="full-market"
+    )
+    parser.add_argument("--batch-scope-sha256")
+    for kind in dict.fromkeys((*REQUIRED_SCHEMAS, *FIRST_BATCH_REPORT_SCHEMAS)):
+        parser.add_argument(f"--{kind.replace('_', '-')}", type=Path)
     parser.add_argument("--output-dir", required=True, type=Path)
     parser.add_argument("--candidate-sha", required=True)
     parser.add_argument("--target-trade-date", required=True)
@@ -441,8 +568,18 @@ def main() -> int:
     parser.add_argument("--release-tag", required=True)
     parser.add_argument("--image-tag", required=True)
     args = parser.parse_args()
+    required = (
+        FIRST_BATCH_REPORT_SCHEMAS if args.profile == FIRST_BATCH_PROFILE else REQUIRED_SCHEMAS
+    )
+    supplied = {
+        kind: getattr(args, kind)
+        for kind in dict.fromkeys((*REQUIRED_SCHEMAS, *FIRST_BATCH_REPORT_SCHEMAS))
+        if getattr(args, kind) is not None
+    }
+    if set(supplied) != set(required):
+        parser.error("Supply exactly the reports required by the selected profile.")
     path = build_manifest(
-        reports={kind: getattr(args, kind) for kind in REQUIRED_SCHEMAS},
+        reports=supplied,
         output_dir=args.output_dir,
         candidate_sha=args.candidate_sha,
         target_trade_date=args.target_trade_date,
@@ -455,6 +592,8 @@ def main() -> int:
         candidate_image_id=args.candidate_image_id,
         release_tag=args.release_tag,
         image_tag=args.image_tag,
+        profile=args.profile,
+        batch_scope_sha256=args.batch_scope_sha256,
     )
     print(json.dumps({"outcome": "success", "manifest": str(path)}, sort_keys=True))
     return 0

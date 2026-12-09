@@ -45,6 +45,13 @@ from apps.data_center.infrastructure.financial_first_batch_recovery import (
     RECOVERY_WORKFLOW,
     sealed_first_pair,
 )
+from apps.data_center.infrastructure.financial_first_batch_release import (
+    FIRST_BATCH_MANIFEST_SCHEMA,
+    read_first_batch_json,
+)
+from apps.data_center.infrastructure.financial_first_batch_release_runtime import (
+    verify_bounded_first_batch_release,
+)
 from apps.data_center.infrastructure.financial_first_batch_replay import (
     reviewed_workflow_for,
     sealed_reviewed_replay,
@@ -114,9 +121,33 @@ def verify_first_batch_release(
     approved_manifest_sha256: str,
     inputs: NativeBatchInputs,
     binding: FinancialCapacityBinding,
+    *,
+    trial_sha256: str | None = None,
+    expires_at: datetime | None = None,
 ) -> str:
-    """Bind the deployed S6 manifest and all ten exact scope rows to the native writer."""
+    """Accept only a validated full S6 or the separate bounded first-ten release."""
     _require_production_database()
+    header = read_first_batch_json(
+        bundle, "release-rehearsal-manifest.json", approved_manifest_sha256
+    )
+    if header.get("schema") == FIRST_BATCH_MANIFEST_SCHEMA:
+        active_codes = set(
+            TargetDateFinancialScopeDiscoveryUniverseSource(
+                date.fromisoformat(str(header.get("target_trade_date")))
+            ).get_active_asset_codes()
+        )
+        if any(member.item.asset_code not in active_codes for member in inputs.members):
+            raise DataValidationError("A first-batch security is outside the active release scope.")
+        _, image_id = verify_candidate_release_image(Path(settings.BASE_DIR), binding.candidate_sha)
+        return verify_bounded_first_batch_release(
+            bundle=bundle,
+            approved_manifest_sha256=approved_manifest_sha256,
+            inputs=inputs,
+            binding=binding,
+            image_id=image_id,
+            trial_sha256=trial_sha256,
+            expires_at=expires_at,
+        )
     snapshot = _read_bundle_snapshot(bundle)
     manifest = _parse_release_manifest(snapshot.release_manifest)
     codes = _manifest_release_asset_codes(snapshot.release_manifest)
@@ -239,7 +270,12 @@ def approve_first_batch(
         trial = read_trial_file(trial_path, trial_sha256)
         verify_trial(trial, inputs=inputs, binding=binding.to_dict())
         release_sha = verify_first_batch_release(
-            release_bundle, release_manifest_sha256, inputs, binding
+            release_bundle,
+            release_manifest_sha256,
+            inputs,
+            binding,
+            trial_sha256=trial_sha256,
+            expires_at=expires_at,
         )
     elif any(
         value is not None

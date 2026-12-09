@@ -1,5 +1,11 @@
 # 当前数据新鲜度契约与 CI 门禁
 
+2026-12-09 财务首批 release profile：精确十只的候选、隔离实写、备份恢复、共享读写兼容、
+审计/权限/来源时间与数值仍独立验证；专用回执不能证明全市场覆盖、新鲜度、完整指标或决策可用。
+独立 batch Publication 保留真实缺项，默认全市场 `current` 与 DATA-02 退出门不变。
+防越界回归登记在既有 `data_center.financial_as_of_reads`；详细契约见
+[首批验收](financial-publication-capacity-gate.md#bounded-first-ten-release-profile-2026-12-09)。
+
 ### 2026-11-24 政策分级观测
 
 政策状态 API、SDK、MCP 和 Agent Runtime 快照使用生效分级事件的日期作为 `observed_at`。查询截止日单独保留；较晚的待审新闻可作为最新事件展示。缺少生效来源时，领域仍可返回默认档位，用户读口保留空观测和决策阻断。覆盖见 `agent_runtime.current_context`。

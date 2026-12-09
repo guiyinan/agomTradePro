@@ -59,6 +59,45 @@
     "maximum_file_bytes": 67108864,
     "maximum_total_bytes": 268435456
   },
+  "profiles": {
+    "first-financial-batch": {
+      "manifest_schema": "release.first-financial-batch-manifest.v1",
+      "required_reports": [
+        "production_policy_parity",
+        "isolated_database_migrations",
+        "isolated_write_rehearsal",
+        "candidate_regression_evidence",
+        "first_financial_batch"
+      ],
+      "maximum_securities": 10,
+      "maximum_physical_attempts": 20,
+      "maximum_evidence_age_hours": 24,
+      "environment_stages": [
+        "isolated_database_migrations",
+        "production_policy_parity",
+        "isolated_postgresql_write",
+        "github_ci_evidence",
+        "bundle_build",
+        "release_validator"
+      ],
+      "github_repository": "guiyinan/agomTradePro",
+      "required_ci_workflows": [
+        "Architecture Layer Guard",
+        "CI Fast Feedback",
+        "Consistency Check",
+        "Security Scan",
+        "Nightly Tests",
+        "Quote Metric PostgreSQL contracts",
+        "Publication PostgreSQL contracts"
+      ],
+      "capabilities": {
+        "first_financial_batch": true,
+        "market_refresh": false,
+        "financial_refresh": false,
+        "data02_exit": false
+      }
+    }
+  },
   "financial_scope_resilience": {
     "schema": "release.financial-scope-resilience.v1",
     "partial_evidence_mode": "isolated_partial_financial_capture",

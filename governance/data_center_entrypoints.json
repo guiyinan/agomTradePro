@@ -23,7 +23,7 @@
       "runbook": 7,
       "runtime_config_key": 52,
       "scheduler_writer": 18,
-      "script": 22,
+      "script": 23,
       "sdk": 57,
       "terminal_tui": 32,
       "test_evidence": 172,
@@ -32,11 +32,11 @@
     "by_status": {
       "active_public": 962,
       "adjacent_operational": 351,
-      "candidate-review": 90,
+      "candidate-review": 91,
       "compatibility": 139,
       "retired_blocked": 0
     },
-    "total": 1542
+    "total": 1543
   },
   "entries": [
     {
@@ -5461,7 +5461,7 @@
     },
     {
       "category": "current_data_surface",
-      "evidence": "governed current-data contract; source_files=25",
+      "evidence": "governed current-data contract; source_files=27",
       "id": "current_data_surface:governance/current_data_contracts.json:data_center.financial_as_of_reads:Financial decisions preserve legacy China-market-day-start boundaries and explicit aware decision instants without widening Publication eligibility",
       "locator": "Financial decisions preserve legacy China-market-day-start boundaries and explicit aware decision instants without widening Publication eligibility",
       "path": "governance/current_data_contracts.json",
@@ -12478,6 +12478,16 @@
       "status": "active_public",
       "symbol": "PeriodicTask",
       "target": "sentiment.refresh_current_sentiment_index"
+    },
+    {
+      "category": "script",
+      "evidence": "static Data Center reference; explicit owner review required",
+      "id": "script:scripts/build_first_financial_batch_report.py:__main__:",
+      "locator": "",
+      "path": "scripts/build_first_financial_batch_report.py",
+      "status": "candidate-review",
+      "symbol": "__main__",
+      "target": ""
     },
     {
       "category": "script",

@@ -1384,6 +1384,16 @@ The intervening OpenAPI-only commits preserve the model baseline; the exact next
 
 ### 48.4 E1 冻结后的最小整合边界
 
+2026-12-09 Owner 明确批准首批十只与全市场验收拆分。本次事项由当前会话负责，沿用
+`dev/next-development`，只修改首批 release profile、builder/validator、生产审批入口和对应测试/治理说明。
+另一团队在办的 `docs/testing/data02-current-acceptance-2026-11-15.json` 原有内容和 `.tmp` 运行输入保留。
+以下历史段落中“第 2 只前完整 S6”的要求仅在精确首批十只范围内由独立 profile 替代；
+全市场 S6、四 Publication 及 DATA-02 整单退出标准保持。具体契约与命令见
+[首批十只验收](../development/financial-publication-capacity-gate.md#bounded-first-ten-release-profile-2026-12-09)。
+当前开发事项不执行部署、供应商请求或生产写入，不追加请求预算，也不宣称首批已生产验收。
+本次仓库开发验证、精确源码身份、完整命令/退出码和保留原件登记在既有验收索引
+`followups[14].first_ten_release_profile_20261209`。新候选真实 CI、生产准入及首批独立生产验收仍待执行。
+
 Owner 要求冻结当前 E1 候选，只修必要验收、受控部署与真实单证券闭环的阻断；其余证券、来源、历史、界面与性能扩展后移。当前整合负责人仍为 Root，Luna Max 仅做隔离实现或只读复核。通用仓储入口中 E1 不使用的可选接线已撤下，保留原入口的阻断行为。
 
 最近可提交事项为 C2 治理、双原件数值资格、来源快照和 v3 同事务写入/读回；执行入口只复用现有审计权限、账户查询、真实 Run 与 Fetch Audit，不另建审批或工作流。必要检查通过后及时提交；2026-11-25 Owner 批准将单证券 E1 与扩围门拆分。候选 `8eaba967a047d1f7e22c6084ca613a36cf371588` 限账户 631、000858.SZ、2026-09-30、AKShare Main 7 项与 Balance 3 项。发送前核实候选运行身份和 CI、当前 Owner 与审计权限、真实来源资格、字段单位精度、备份回滚及预计写入。两端各限一次物理请求，禁重试、翻页与激活 Publication。保留响应及审计，写后独立读回逐项对账，失败核实零写入或执行已验证回滚。第 2 只证券前通过同候选完整 S6、全量覆盖、容量及四类 Publication 对账。已启动的隔离准备只收终态。已通过且相关输入未变的证据按绑定复用，不能把不同候选的成功拼成发布资格。

@@ -2712,6 +2712,7 @@ def _validate_regression(
     expected_github_run_id: int,
     now: datetime,
     max_age: timedelta,
+    validity_deadlines: list[datetime] | None = None,
 ) -> None:
     _require_true(report, "postgresql_vendor_verified", "REHEARSAL_POSTGRESQL_UNVERIFIED")
     _require_true(report, "selected_by_candidate", "REHEARSAL_SELECTION_UNVERIFIED")
@@ -2739,6 +2740,8 @@ def _validate_regression(
     )
     if github_finished > now + timedelta(minutes=5) or now - github_finished > max_age:
         _fail("REHEARSAL_GITHUB_RUN_STALE")
+    if validity_deadlines is not None:
+        validity_deadlines.append(github_finished + max_age)
     required = report.get("required_tests")
     if not isinstance(required, list) or any(
         not isinstance(item, str) or "::" not in item or not item.strip() for item in required
@@ -2787,6 +2790,8 @@ def _validate_regression(
         observed_at = _parse_datetime(value, "REHEARSAL_JUNIT_TIME_INVALID")
         if observed_at > now + timedelta(minutes=5) or now - observed_at > max_age:
             _fail("REHEARSAL_JUNIT_STALE")
+        if validity_deadlines is not None:
+            validity_deadlines.append(observed_at + max_age)
     if missing_required_postgresql_tests(roots):
         _fail("REHEARSAL_REQUIRED_TEST_MISSING")
 
@@ -3222,6 +3227,261 @@ def _akshare_financial_source_time_contract() -> dict[str, Any]:
     return contract
 
 
+def _validate_first_financial_batch(
+    *,
+    manifest_path: Path,
+    expected_candidate: str,
+    expected_image: str,
+    expected_date: str,
+    expected_universe: str,
+    expected_provider: str,
+    expected_settings_raw: str,
+    expected_settings_canonical: str,
+    expected_repository: str,
+    expected_run: int,
+    expected_scope: str | None,
+    now: datetime,
+    max_age: timedelta,
+) -> dict[str, object]:
+    """Validate a bounded pilot with the existing CI, migration and atomic-write checks."""
+    from apps.data_center.infrastructure.financial_first_batch_release import (
+        FIRST_BATCH_CAPABILITIES,
+        FIRST_BATCH_ENVIRONMENT_STAGES,
+        FIRST_BATCH_PROFILE,
+        FIRST_BATCH_REPORT_SCHEMAS,
+        FIRST_BATCH_REQUIRED_CI_WORKFLOWS,
+        first_batch_graph_digest,
+        first_batch_policy,
+        first_batch_reference,
+        read_first_batch_json,
+        validate_first_batch_manifest,
+        validate_first_batch_report,
+    )
+
+    base = manifest_path.absolute().parent
+    validity_deadlines: list[datetime] = []
+
+    def validate_ci_set(value: object, candidate: str, publication_run: int) -> None:
+        if not isinstance(value, dict) or set(value) != set(FIRST_BATCH_REQUIRED_CI_WORKFLOWS):
+            _fail("FIRST_BATCH_CI_SET_INCOMPLETE")
+        if value.get(REQUIRED_GITHUB_WORKFLOW) != publication_run:
+            _fail("FIRST_BATCH_CI_SET_MISMATCH")
+        for workflow, run_id in value.items():
+            if type(run_id) is not int or run_id <= 0:
+                _fail("FIRST_BATCH_CI_SET_INVALID")
+            run = _load_github_run(expected_repository, run_id)
+            repository = run.get("repository")
+            if (
+                not isinstance(repository, dict)
+                or repository.get("full_name") != expected_repository
+                or run.get("id") != run_id
+                or run.get("head_sha") != candidate
+                or run.get("name") != workflow
+                or run.get("status") != "completed"
+                or run.get("conclusion") != "success"
+            ):
+                _fail("FIRST_BATCH_CI_NOT_APPROVED")
+            finished = _parse_datetime(run.get("updated_at"), "FIRST_BATCH_CI_TIME_INVALID")
+            if finished > now + timedelta(minutes=5) or now - finished > max_age:
+                _fail("FIRST_BATCH_CI_STALE")
+            validity_deadlines.append(finished + max_age)
+
+    try:
+        profile = first_batch_policy(RELEASE_POLICY_PATH)
+        manifest = read_first_batch_json(base, manifest_path.name)
+        codes = validate_first_batch_manifest(manifest)
+        original_graph = first_batch_graph_digest(
+            base, manifest_path.name, validity_deadlines=validity_deadlines
+        )
+    except (OSError, ValueError) as exc:
+        raise RehearsalValidationError("FIRST_BATCH_MANIFEST_OR_POLICY_INVALID") from exc
+    if (
+        expected_scope is None
+        or manifest.get("batch_scope_sha256") != expected_scope
+        or profile.get("github_repository") != expected_repository
+        or max_age > timedelta(hours=24)
+    ):
+        _fail("FIRST_BATCH_SCOPE_OR_AUTHORITY_MISMATCH")
+    expected = {
+        "candidate_sha": expected_candidate,
+        "candidate_image_id": expected_image,
+        "target_trade_date": expected_date,
+        "universe_sha256": expected_universe,
+        "provider_identities_sha256": expected_provider,
+        "provider_settings_raw_file_sha256": expected_settings_raw,
+        "provider_settings_canonical_payload_sha256": expected_settings_canonical,
+    }
+    if any(manifest.get(key) != value for key, value in expected.items()):
+        _fail("FIRST_BATCH_MANIFEST_IDENTITY_MISMATCH")
+    release_tag = manifest.get("release_tag")
+    if (
+        not isinstance(release_tag, str)
+        or re.fullmatch(r"[0-9]{14}", release_tag) is None
+        or manifest.get("image_tag") != f"agomtradepro-web:{release_tag}"
+    ):
+        _fail("FIRST_BATCH_MANIFEST_IDENTITY_MISMATCH")
+    if _validate_provider_identities(manifest.get("provider_identities")) != expected_provider:
+        _fail("FIRST_BATCH_PROVIDER_MISMATCH")
+    references = manifest.get("reports")
+    if not isinstance(references, list) or len(references) != len(FIRST_BATCH_REPORT_SCHEMAS):
+        _fail("FIRST_BATCH_REPORT_SET_INVALID")
+    reports: dict[str, dict[str, Any]] = {}
+    paths: dict[str, Path] = {}
+    _validate_bundle_resources(base)
+    for value in references:
+        if not isinstance(value, dict):
+            _fail("FIRST_BATCH_REPORT_SET_INVALID")
+        kind = value.get("kind")
+        if not isinstance(kind, str) or kind not in FIRST_BATCH_REPORT_SCHEMAS or kind in reports:
+            _fail("FIRST_BATCH_REPORT_SET_INVALID")
+        path = _resolve_artifact(base, value.get("path"), value.get("sha256"))
+        try:
+            report = read_first_batch_json(path.parent, path.name)
+        except (OSError, ValueError) as exc:
+            raise RehearsalValidationError("FIRST_BATCH_REPORT_INVALID") from exc
+        paths[kind] = path
+        reports[kind] = report
+        if kind != "first_financial_batch":
+            _validate_common_report(
+                report=report,
+                kind=kind,
+                expected_candidate=expected_candidate,
+                expected_image_id=expected_image,
+                expected_date=expected_date,
+                expected_universe=expected_universe,
+                expected_provider_digest=expected_provider,
+                now=now,
+                max_age=max_age,
+            )
+        elif (
+            any(
+                report.get(key) != value
+                for key, value in expected.items()
+                if key
+                not in {
+                    "provider_settings_raw_file_sha256",
+                    "provider_settings_canonical_payload_sha256",
+                }
+            )
+            or report.get("batch_scope_sha256") != expected_scope
+            or report.get("asset_codes") != list(codes)
+        ):
+            _fail("FIRST_BATCH_REPORT_IDENTITY_MISMATCH")
+    try:
+        validate_first_batch_report(
+            reports["first_financial_batch"],
+            paths["first_financial_batch"].parent,
+            now=now,
+            max_age=max_age,
+        )
+    except (OSError, ValueError) as exc:
+        raise RehearsalValidationError("FIRST_BATCH_SAFETY_OR_TRIAL_INVALID") from exc
+    _validate_isolated_database_migrations(reports["isolated_database_migrations"])
+    _validate_isolated_write(
+        reports["isolated_write_rehearsal"],
+        paths["isolated_write_rehearsal"].parent,
+        expected_candidate=expected_candidate,
+        expected_image_id=expected_image,
+        expected_date=expected_date,
+        expected_universe=expected_universe,
+        expected_provider_digest=expected_provider,
+    )
+    _validate_policy_parity(
+        reports["production_policy_parity"],
+        paths["production_policy_parity"].parent,
+        expected_raw_file_sha256=expected_settings_raw,
+        expected_canonical_payload_sha256=expected_settings_canonical,
+    )
+    _validate_regression(
+        reports["candidate_regression_evidence"],
+        paths["candidate_regression_evidence"].parent,
+        expected_candidate,
+        expected_repository,
+        expected_run,
+        now,
+        max_age,
+        validity_deadlines,
+    )
+    scoped = reports["first_financial_batch"]
+    validate_ci_set(scoped.get("candidate_ci_runs"), expected_candidate, expected_run)
+    scoped_root = paths["first_financial_batch"].parent
+    try:
+        compatibility = first_batch_reference(scoped_root, scoped.get("compatibility"))
+        compatibility_reference = scoped["compatibility"]
+        assert isinstance(compatibility_reference, dict)
+        compatibility_root = scoped_root / Path(str(compatibility_reference["path"])).parent
+        standby_ref = compatibility.get("standby_regression")
+        standby_report = first_batch_reference(compatibility_root, standby_ref)
+        assert isinstance(standby_ref, dict)
+        standby_path = compatibility_root / Path(str(standby_ref["path"]))
+        standby_sha = str(compatibility["standby_candidate_sha"])
+        standby_run = standby_report.get("github_run_id")
+        if type(standby_run) is not int or standby_run <= 0:
+            raise ValueError("invalid standby CI")
+        _validate_common_report(
+            report=standby_report,
+            kind="candidate_regression_evidence",
+            expected_candidate=standby_sha,
+            expected_image_id=str(compatibility["standby_image_id"]),
+            expected_date=expected_date,
+            expected_universe=expected_universe,
+            expected_provider_digest=expected_provider,
+            now=now,
+            max_age=max_age,
+        )
+        _validate_regression(
+            standby_report,
+            standby_path.parent,
+            standby_sha,
+            expected_repository,
+            standby_run,
+            now,
+            max_age,
+            validity_deadlines,
+        )
+        validate_ci_set(compatibility.get("standby_ci_runs"), standby_sha, standby_run)
+        environment = first_batch_reference(scoped_root, scoped.get("environment"))
+        categories, _, minimum_disk, _, minimum_memory = _stage_environment_contract_policy()
+        _validate_stage_environment_matrix(
+            environment,
+            FIRST_BATCH_ENVIRONMENT_STAGES,
+            categories,
+            minimum_disk,
+            minimum_memory,
+        )
+        observations = environment.get("observations")
+        if not isinstance(observations, dict):
+            _fail("FIRST_BATCH_ENVIRONMENT_OBSERVATIONS_INVALID")
+        observed_at = _parse_datetime(
+            observations.get("observed_at"), "FIRST_BATCH_ENVIRONMENT_OBSERVATIONS_INVALID"
+        )
+        if observed_at > now + timedelta(minutes=5) or now - observed_at > max_age:
+            _fail("FIRST_BATCH_ENVIRONMENT_OBSERVATIONS_STALE")
+        migration = reports["isolated_database_migrations"]
+        if (
+            any(environment.get(k) != migration.get(k) for k in ("database_name", "database_host"))
+            or scoped.get("database_identity_sha256")
+            != reports["isolated_write_rehearsal"].get("database_identity_sha256")
+            or first_batch_graph_digest(base, manifest_path.name) != original_graph
+        ):
+            raise ValueError("database or evidence changed")
+    except RehearsalValidationError:
+        raise
+    except (OSError, ValueError) as exc:
+        raise RehearsalValidationError("FIRST_BATCH_DEPLOYMENT_SAFETY_INVALID") from exc
+    # Evidence custody is the same trusted-transfer boundary as full S6; this is
+    # independently re-executed at production approval, not a caller success flag.
+    return {
+        "outcome": "success",
+        "profile": FIRST_BATCH_PROFILE,
+        "capabilities": FIRST_BATCH_CAPABILITIES,
+        "batch_scope_sha256": expected_scope,
+        **expected,
+        "validated_reports": sorted(FIRST_BATCH_REPORT_SCHEMAS),
+        "valid_until": min(validity_deadlines).isoformat(),
+    }
+
+
 def validate_release_rehearsal(
     *,
     manifest_path: Path,
@@ -3236,6 +3496,8 @@ def validate_release_rehearsal(
     expected_github_run_id: int,
     max_age_hours: float,
     now: datetime | None = None,
+    profile: str = "full-market",
+    expected_batch_scope_sha256: str | None = None,
 ) -> dict[str, object]:
     """Validate four real evidence reports and return a safe release summary."""
     if COMMIT_PATTERN.fullmatch(expected_candidate) is None:
@@ -3268,6 +3530,24 @@ def validate_release_rehearsal(
     if raw_now.utcoffset() is None:
         _fail("REHEARSAL_NOW_INVALID")
     observed_now = raw_now.astimezone(UTC)
+    if profile == "first-financial-batch":
+        return _validate_first_financial_batch(
+            manifest_path=manifest_path,
+            expected_candidate=expected_candidate,
+            expected_image=expected_candidate_image_id,
+            expected_date=expected_target_date,
+            expected_universe=expected_universe_sha256,
+            expected_provider=expected_provider_identities_sha256,
+            expected_settings_raw=expected_provider_settings_raw_file_sha256,
+            expected_settings_canonical=expected_provider_settings_canonical_payload_sha256,
+            expected_repository=expected_github_repository,
+            expected_run=expected_github_run_id,
+            expected_scope=expected_batch_scope_sha256,
+            now=observed_now,
+            max_age=timedelta(hours=max_age_hours),
+        )
+    if profile != "full-market" or expected_batch_scope_sha256 is not None:
+        _fail("REHEARSAL_PROFILE_INVALID")
     manifest = _read_json(manifest_path, "REHEARSAL_MANIFEST_INVALID")
     if manifest.get("schema") != "release.rehearsal-manifest.v1":
         _fail("REHEARSAL_MANIFEST_SCHEMA_INVALID")
@@ -3463,6 +3743,10 @@ def main() -> int:
     """Validate command-line release evidence without collecting or mutating data."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", required=True, type=Path)
+    parser.add_argument(
+        "--profile", choices=("full-market", "first-financial-batch"), default="full-market"
+    )
+    parser.add_argument("--expected-batch-scope-sha256")
     parser.add_argument("--expected-candidate", required=True)
     parser.add_argument("--expected-target-date", required=True)
     parser.add_argument("--expected-universe-sha256", required=True)
@@ -3491,6 +3775,8 @@ def main() -> int:
             expected_github_repository=args.expected_github_repository,
             expected_github_run_id=args.expected_github_run_id,
             max_age_hours=args.max_age_hours,
+            profile=args.profile,
+            expected_batch_scope_sha256=args.expected_batch_scope_sha256,
         )
     except RehearsalValidationError as exc:
         print(json.dumps({"outcome": "blocked", "code": exc.code}), file=sys.stderr)

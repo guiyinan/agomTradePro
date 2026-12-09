@@ -51,6 +51,11 @@ agomtradepro/Scripts/python manage.py validate_personal_readiness_window --json
 
 ### 发布预检与 S6 策略快照
 
+2026-12-09 起，首批精确十只可以使用独立 `first-financial-batch` 验收类型，命令、必需原件和安全门见
+[首批十只验收](financial-publication-capacity-gate.md#bounded-first-ten-release-profile-2026-12-09)。
+该类型不要求全市场财务采集及容量回执，也不授予全市场刷新、决策、扩围或 DATA-02 关闭资格。
+下文默认完整 S6 的十份报告、五组 CI、策略快照及全部退出门保持。
+
 财务发现采用 `2026-10-16.v2` 最新已可用公告合同：历史坏日期隔离留存，局部网络/数据缺口发布逐资产 `partial`。
 `partial_evidence` 仅允许通过独立行情验收的能力，`financial_refresh=false`；不得导入为完整财务刷新凭证。
 完整规则及停止线见 [S6 恢复规范](s6-rehearsal-recovery.md#财务发现-v2-与能力隔离)。

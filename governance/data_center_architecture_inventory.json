@@ -39,7 +39,7 @@
   "counts": {
     "approved_non_data_http_imports": 5,
     "cross_app_orm_imports": 47,
-    "current_surface_references": 7863,
+    "current_surface_references": 7872,
     "data_write_task_decorators": 66,
     "direct_data_center_imports_outside_data_center": 0,
     "external_http_imports_for_review": 0,
@@ -13557,6 +13557,42 @@
     {
       "path": "apps/data_center/infrastructure/financial_first_batch_recovery.py",
       "text": "receipt = current.record"
+    },
+    {
+      "path": "apps/data_center/infrastructure/financial_first_batch_release_runtime.py",
+      "text": "\"\"\"Require the same independently read trial, current candidate and live official CI."
+    },
+    {
+      "path": "apps/data_center/infrastructure/financial_first_batch_release_runtime.py",
+      "text": "not isinstance(summary, dict)"
+    },
+    {
+      "path": "apps/data_center/infrastructure/financial_first_batch_release_runtime.py",
+      "text": "or summary.get(\"batch_scope_sha256\") != first_batch_scope(inputs)"
+    },
+    {
+      "path": "apps/data_center/infrastructure/financial_first_batch_release_runtime.py",
+      "text": "or summary.get(\"candidate_sha\") != binding.candidate_sha"
+    },
+    {
+      "path": "apps/data_center/infrastructure/financial_first_batch_release_runtime.py",
+      "text": "or summary.get(\"capabilities\") != FIRST_BATCH_CAPABILITIES"
+    },
+    {
+      "path": "apps/data_center/infrastructure/financial_first_batch_release_runtime.py",
+      "text": "or summary.get(\"outcome\") != \"success\""
+    },
+    {
+      "path": "apps/data_center/infrastructure/financial_first_batch_release_runtime.py",
+      "text": "or summary.get(\"profile\") != FIRST_BATCH_PROFILE"
+    },
+    {
+      "path": "apps/data_center/infrastructure/financial_first_batch_release_runtime.py",
+      "text": "summary = json.loads(result.stdout)"
+    },
+    {
+      "path": "apps/data_center/infrastructure/financial_first_batch_release_runtime.py",
+      "text": "valid_until = datetime.fromisoformat(str(summary.get(\"valid_until\")))"
     },
     {
       "path": "apps/data_center/infrastructure/financial_first_batch_replay.py",

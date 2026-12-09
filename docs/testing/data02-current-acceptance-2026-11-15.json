@@ -3599,6 +3599,66 @@
       ]
     },
     {
+      "first_ten_release_profile_20261209": {
+        "status": "repository_verified_not_deployed",
+        "owner_decision_date_beijing": "2026-12-09",
+        "profile": "first-financial-batch",
+        "scope": "Only the exact approved ten, twenty maximum physical production attempts, and their separate batch Publication. Full-market S6 and DATA-02 exit remain unchanged.",
+        "candidate_identity": {
+          "git_base_sha": "65801d1894840d97e0165cc91dc0b5d47ce1dd26",
+          "source_identity": {
+            "path": ".tmp/data02-first-ten-gate-split-20261209/source-identity-final-r6.json",
+            "sha256": "33762343aa39a19e5fcd21e8a13c24de95c037a0ec962a4adc8a76f64c101649"
+          },
+          "repository_candidate": "The containing development commit; no production release candidate is declared by this record."
+        },
+        "verification": {
+          "passed": 349,
+          "skipped": 1,
+          "skip_reason": "Existing symlink-artifact test is unavailable on Windows; traversal, digest and duplicate-key tests executed.",
+          "junit": {
+            "path": ".tmp/data02-first-ten-gate-split-20261209/junit-final-r6.xml",
+            "sha256": "dd35e2820fbc49326bffe26cdafc5f894effcfe17af48d893f79872e752cc976"
+          },
+          "pytest_log": {
+            "path": ".tmp/data02-first-ten-gate-split-20261209/regression-final-r6.log",
+            "sha256": "d4332c956ed8b5c8728d4fbfaf71aaab648e1980161b43369dc49bdda77abe81"
+          },
+          "exact_commands_and_exit_codes": {
+            "path": ".tmp/data02-first-ten-gate-split-20261209/final-gates.json",
+            "sha256": "e4d46626366153e3dae01d4d94b71e88e6684a6d71656afeea2e17217d2b82ae"
+          },
+          "mypy_regressions": 0,
+          "full_production_mypy_errors": 0,
+          "gate_names": [
+            "ruff-r6",
+            "black-r6",
+            "isort-r6",
+            "mypy-r6",
+            "mypy-debt-r6",
+            "module-map-r6",
+            "architecture-inventory-r6",
+            "entrypoints-r6",
+            "current-contracts-r6",
+            "registry-r6",
+            "architecture-r6"
+          ],
+          "scope_note": "Local isolated unit/contract tests, including complete legacy S6 builder/validator regression. Official GitHub calls and production-approval subprocesses use explicit fixtures/mocks in these tests; live CI is rechecked by the actual production boundary."
+        },
+        "retained_failures": "Earlier red, contract, profile and mypy logs remain in the same ignored task directory; only the final r6 source identity and final gates qualify this repository change.",
+        "safety": "Selected active scope, real isolated trial pin, native number/unit/time and current Owner/account/audit checks retained. Main/standby official CI, migrations, measured environment thresholds, backup restore and writable rollback remain required. The bounded receipt cannot enter full-scope import or authorize an eleventh security, full-market current, decisions/trading or DATA-03.",
+        "production_actions": {
+          "deployment": false,
+          "provider_requests": 0,
+          "fact_writes": 0,
+          "publication_writes": 0
+        },
+        "remaining": [
+          "Freeze the new candidate and obtain its actual applicable official CI.",
+          "Collect and validate actual candidate-bound first-ten and deployment proofs under the existing action-specific authority and budget.",
+          "Perform separately authorized production writes, batch publication, independent readback and audit-delivery acceptance."
+        ]
+      },
       "date": "2026-11-16T18:08:48.512032+00:00",
       "kind": "e1_frozen_integrated_c2_numeric_v3_preparation",
       "status": "same_c5_840d_standard_s6_terminal_inputs_output_directory_exists",

@@ -1,5 +1,10 @@
 # S6 阶段环境契约
 
+2026-12-09 首批十只拆分：本文件的完整 S6 阶段与全市场环境门继续适用完整发布。
+单独的 `first-financial-batch` 类型按[财务首批验收](financial-publication-capacity-gate.md#bounded-first-ten-release-profile-2026-12-09)
+验证同候选迁移、原生隔离实写、六类环境证据、备份恢复、共享读写兼容与可写回退；
+它不运行全市场发现/容量阶段，也不生成或冒充完整 S6 回执。
+
 本文是 S6 阶段进入条件的人工可读真源。运行时登记位于
 `shared/release_rehearsal_stage_environment.py::CONTRACT_STAGES`；测试要求本表与 runner 的
 `STAGES` 同步。新增阶段若未同时登记运行时契约、本矩阵和测试，统一 preflight 以

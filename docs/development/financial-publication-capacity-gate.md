@@ -16,7 +16,50 @@ If the reviewed writer acquired the eighth pair and stopped at financial readbac
 
 A completed eight-pair replay can supply all ten pairs to a fresh isolated trial after a candidate change. At approval pass its writer UUID with `--replay-reviewed-from`, its signed index with `--previous-inputs`, and the original independently verified v3 receipt and its file digest with `--isolated-receipt` and `--isolated-receipt-sha256`. The Owner approves the same issuer plans, disclosures and gaps on the new build. The writer verifies the four acquisition runs, the completed evidence ledger, all twenty encrypted responses and their egress audits in the restored database. It writes all ten securities to a clean financial target with zero new provider requests. Independent verification records a v4 receipt with the new writer, the original receipt digest, and the acquisition and audit identities for every response.
 
-Production approval binds the independently verified isolated file and its SHA-256, the deployed candidate, and the validated S6 bundle and manifest SHA-256. Each production forecast must agree with its measured isolated values, source units and announcement times. A failed or indeterminate reservation stays recorded. Run `publish_native_financial_batch --publish` with the workflow, run, candidate and scope digest to activate the separate `batch-<scope-sha256>` Publication. Run the same command without `--publish` on another connection to read the members, missing fields, audit event and outbox record. Expansion beyond these ten uses the full-market financial workflow.
+Production approval binds the independently verified isolated file and its SHA-256, the deployed candidate, and either a validated full S6 bundle or the separately governed `first-financial-batch` release profile. The bounded profile replaces the historical full-market S6 prerequisite only for the exact first ten. Each production forecast must agree with its measured isolated values, source units and announcement times. A failed or indeterminate reservation stays recorded. Run `publish_native_financial_batch --publish` with the workflow, run, candidate and scope digest to activate the separate `batch-<scope-sha256>` Publication. Run the same command without `--publish` on another connection to read the members, missing fields, audit event and outbox record. Expansion beyond these ten requires a separate scope-specific capacity release; the current full-market workflow retains its full-scope contract.
+
+### Bounded first-ten release profile (2026-12-09)
+
+`governance/release_rehearsal_policy.json` defines the profile, its distinct manifest schema, five required reports, ten securities, twenty physical production attempts, and at most 24 hours of evidence age. `candidate_ci_runs` in the first-ten report and `standby_ci_runs` in the compatibility proof map each of the seven configured workflow names to a positive official run ID. Both sets must independently pass live same-SHA/repository/name/status/freshness checks; the Publication run must equal that candidate's independently verified PostgreSQL/JUnit regression run. Static, security, full Nightly and both PostgreSQL workflows remain required. The default builder and validator remain full-market. A first-ten manifest is rejected by full S6 validation and full-scope receipt import. It grants `first_financial_batch=true` only; `market_refresh`, `financial_refresh` and `data02_exit` are false. No eleventh security, automatic refresh, full-market `current` change, decision/trading activation or DATA-03 start follows from this receipt. An initial batch can retain explicitly approved missing metrics, with security and field coverage reported separately; those gaps do not qualify a complete financial dataset.
+
+Keep these producer reports on the same candidate, image, ten-code universe digest, provider identities, target-date context and frozen provider settings: `production_policy_parity`, `isolated_database_migrations`, `isolated_write_rehearsal`, `candidate_regression_evidence`. The existing policy-parity, PostgreSQL migration, atomic write/rollback and live official GitHub/JUnit validators are reused. No global required report is removed. The fifth report, `first_financial_batch`, binds the original independent native trial plus the deployment safety proofs below. Financial announcement/availability, C2 rule/calendar witness, D1 native number/units, filing precision, Owner/account scope, audit, budget, restricted database role, per-write forecast and independent post-write readback retain their existing checks. The target-date context is an evidence identity, not proof of current market freshness or a new source observation time.
+
+Produce the native trial with `run_first_financial_batch verify --environment isolated` on a separate connection. Its original bytes and independently recorded digest are the same bytes supplied at production approval. Changed candidates require their own isolated writes/readback; unchanged retained acquisition originals may be reused through the existing reviewed-replay path. The trial is not relabelled as a full-scope capacity receipt.
+
+The three deployment proof schemas are `release.first-ten-backup-restore.v1`, `release.first-ten-compatibility.v1`, and `release.first-ten-environment.v1`. Every proof carries `candidate_sha`, `candidate_image_id`, `batch_scope_sha256`, `database_identity_sha256`, aware `started_at`/`finished_at`, and `outcome=success`. They are retained measured results, never pre-filled pass flags:
+
+- Backup/restore binds `backup_sha256`, positive `backup_bytes`, actual `source_fact_count`/`restored_fact_count`, equal `source_fingerprint`/`restored_fingerprint`, and `restore_exit_code=0`. The ordinary production pre-write backup and recovery checks still apply at the real deployment window.
+- Compatibility binds the exact `standby_candidate_sha` and `standby_image_id`; `steps` records primary write, standby read/write, primary reread in that order with matching positive `fact_count` and `fingerprint`, and each step binds the same `database_identity_sha256`. It also records successful legacy-reader/writer, audit rollback and permission revocation verification. `standby_regression` references its own candidate regression report and official JUnit graph. The validator independently checks both candidates' official successful CI; two full-market S6 collections are not required for this pilot.
+- Environment binds the migration report's `database_name`/`database_host`, `database_scope=disposable`, zero `production_writes`, and `automatic_refresh_enabled=false`. Its `checks` contains all six existing environment categories, each with `status=pass` and a `path`/`sha256` reference to the retained secret-free JSON observation. Include the existing `evaluate_stage_environment` result (`categories`, `stages`, `issues`, `matrix`, `observations`) for the six stages in the profile's `environment_stages`; the report envelope retains `outcome=success`. The existing matrix validator enforces the unchanged policy disk/memory thresholds, complete category coverage and timeout hierarchy; stale observation clocks block. Filesystem safety, transfer integrity, route/network restrictions, secrets/identity and external state remain required. The first-ten report's database digest must equal the atomic-write report's database digest.
+
+Assemble these original proofs without database or provider access:
+
+```bash
+python -m scripts.build_first_financial_batch_report \
+  --trial <independent-native-trial.json> --trial-sha256 <independent-file-sha256> \
+  --backup-restore <backup-restore.json> --compatibility <main-standby-main.json> \
+  --environment <environment.json> --identity-report <isolated-write-rehearsal.json> \
+  --candidate-ci-runs <workflow-name-to-official-run-id.json> \
+  --output-dir <new-first-ten-report-directory>
+
+python -m scripts.build_release_rehearsal_manifest \
+  --profile first-financial-batch --batch-scope-sha256 <approved-ten-scope> \
+  --first-financial-batch <first-ten-report-directory/first-financial-batch.json> \
+  --production-policy-parity <policy-parity.json> \
+  --isolated-database-migrations <migrations.json> \
+  --isolated-write-rehearsal <isolated-write.json> \
+  --candidate-regression-evidence <regression.json> \
+  <existing candidate/image/date/provider/settings identity options> --output-dir <new-bundle>
+
+python -m scripts.validate_release_rehearsal \
+  --profile first-financial-batch --expected-batch-scope-sha256 <approved-ten-scope> \
+  --manifest <new-bundle/release-rehearsal-manifest.json> \
+  <existing exact expected candidate/image/date/provider/settings/official-CI options>
+```
+
+Use `--release-bundle` and `--release-manifest-sha256` at the existing production `approve` command (`--s6-*` spellings remain aliases). Production verifies the actual deployed image, exact ten plans and independently pinned trial, re-executes the candidate's validator with the same inherited GitHub authentication used by official evidence collection, then rehashes the complete graph before persisting Owner authority. Failed/unknown validator results, expired evidence, changed bytes, different scope or an approval expiry beyond any report's 24-hour window block before provider requests. Current runtime Owner/account authority and pre-send/post-write checks remain mandatory; the profile alone is not a deployment or write instruction.
+
+The first batch exits only after actual production 10/10 writes, its separate batch Publication, independent value/unit/time/gap reconciliation and delivered audit evidence. The 100-security stage needs separate measured capacity, request authority and release implementation; this profile cannot authorize it. Full S6, full frozen coverage/history/freshness/metrics and four-Publication reconciliation remain mandatory for full-market activation and DATA-02 closure. Existing same-stage repeated-failure stop rules and request ledgers remain in force; this change allocates no new provider budget.
 
 ## Full-market financial workflow
 
