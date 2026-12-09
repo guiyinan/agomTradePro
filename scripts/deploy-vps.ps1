@@ -34,6 +34,9 @@ param(
     [string]$GitBranch,
     [string]$ReleaseRehearsalManifest,
     [string]$ReleaseRehearsalReceipt,
+    [ValidateSet('full-market', 'first-financial-batch')]
+    [string]$ReleaseRehearsalProfile = 'full-market',
+    [string]$RehearsalBatchScopeSha256,
     [string]$PrebuiltReleaseTag,
     [string]$PrebuiltImageId,
     [string]$CompatibleRollbackReceipt,
@@ -148,6 +151,12 @@ $PythonExe = if (Test-Path $ProjectPython) { $ProjectPython } else { 'python' }
 if (-not $ReleaseRehearsalManifest -or -not $ReleaseRehearsalReceipt -or -not $RehearsalTargetDate -or -not $RehearsalUniverseSha256 -or -not $RehearsalProviderIdentitiesSha256 -or -not $GitHubRepository -or $GitHubRunId -le 0) {
     Throw-Err "Candidate-bound release rehearsal manifest, target date, universe digest, provider identity digest and GitHub Actions run are required."
 }
+if ($ReleaseRehearsalProfile -eq 'first-financial-batch' -and $RehearsalBatchScopeSha256 -cnotmatch '^[0-9a-f]{64}$') {
+    Throw-Err "The first-financial-batch profile requires an exact batch scope SHA-256."
+}
+if ($ReleaseRehearsalProfile -eq 'full-market' -and $RehearsalBatchScopeSha256) {
+    Throw-Err "A batch scope SHA-256 is only valid for the first-financial-batch profile."
+}
 if ($PrebuiltReleaseTag -notmatch '^[0-9]{14}$' -or $PrebuiltImageId -notmatch '^sha256:[0-9a-f]{64}$') {
     Throw-Err "An exact prebuilt release tag and Docker image ID are required after candidate rehearsal."
 }
@@ -164,6 +173,7 @@ $rehearsalValidator = Join-Path $PSScriptRoot "validate_release_rehearsal.py"
 $rehearsalArgs = @(
     $rehearsalValidator,
     '--manifest', $ReleaseRehearsalManifest,
+    '--profile', $ReleaseRehearsalProfile,
     '--expected-candidate', $expectedCommit,
     '--expected-target-date', $RehearsalTargetDate,
     '--expected-universe-sha256', $RehearsalUniverseSha256,
@@ -174,6 +184,9 @@ $rehearsalArgs = @(
     '--max-age-hours', "$RehearsalMaxAgeHours"
 )
 $rehearsalArgs += $providerSettingsDigestValidatorArgs
+if ($RehearsalBatchScopeSha256) {
+    $rehearsalArgs += @('--expected-batch-scope-sha256', $RehearsalBatchScopeSha256)
+}
 Write-Info "Validating candidate-bound release rehearsal evidence..."
 & $PythonExe @rehearsalArgs
 if ($LASTEXITCODE -ne 0) {
@@ -265,10 +278,14 @@ try {
         '--prebuilt-image-id', $PrebuiltImageId,
         '--release-rehearsal-sha256', $rehearsalManifestHash,
         '--release-rehearsal-receipt', $ReleaseRehearsalReceipt,
+        '--release-rehearsal-profile', $ReleaseRehearsalProfile,
         '--allowed-hosts', $AllowedHosts,
         '--timeout', "$BuildTimeoutSeconds"
     )
 
+    if ($RehearsalBatchScopeSha256) {
+        $pyArgs += @('--release-batch-scope-sha256', $RehearsalBatchScopeSha256)
+    }
     if ($CompatibleRollbackReceipt -or $CompatibleRollbackReceiptSha256) {
         $pyArgs += @('--compatible-rollback-receipt', $CompatibleRollbackReceipt,
                      '--compatible-rollback-receipt-sha256', $CompatibleRollbackReceiptSha256)

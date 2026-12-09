@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+import hashlib
 import importlib.util
 import io
 import json
@@ -552,6 +553,8 @@ def test_prebuilt_receipt_binds_bundle_to_exact_deployment_inputs(
         "expected_github_repository": "example/repo",
         "expected_github_run_id": 123,
         "max_age_hours": 24.0,
+        "profile": "full-market",
+        "expected_batch_scope_sha256": None,
     }
 
     with pytest.raises(ValueError, match="identity does not match"):
@@ -561,6 +564,162 @@ def test_prebuilt_receipt_binds_bundle_to_exact_deployment_inputs(
             image_id=image_id,
             rehearsal_sha256=digest,
         )
+
+
+def test_first_batch_prebuilt_receipt_forwards_profile_and_scope(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    image_id = "sha256:" + "a" * 64
+    digest = "b" * 64
+    scope = "f" * 64
+    validator_kwargs: dict[str, object] = {}
+    monkeypatch.setattr(
+        remote_build_deploy_vps,
+        "verify_evidence_handoff_receipt",
+        lambda _path: {
+            "release_tag": "20260925010101",
+            "candidate_image_id": image_id,
+            "manifest_sha256": digest,
+            "bundle_dir": str(tmp_path / "bundle"),
+            "candidate_sha": "c" * 40,
+            "target_trade_date": "2026-12-09",
+            "universe_sha256": "d" * 64,
+            "provider_identities_sha256": "e" * 64,
+            "provider_settings_raw_file_sha256": "9" * 64,
+            "provider_settings_canonical_payload_sha256": "8" * 64,
+            "github_repository": "example/repo",
+            "github_run_id": 123,
+            "max_age_hours": 24.0,
+            "capabilities": {
+                "first_financial_batch": True,
+                "market_refresh": False,
+                "financial_refresh": False,
+                "data02_exit": False,
+            },
+        },
+    )
+
+    def fake_validator(**kwargs: object) -> dict[str, object]:
+        validator_kwargs.update(kwargs)
+        return {"outcome": "success"}
+
+    monkeypatch.setattr(remote_build_deploy_vps, "validate_release_rehearsal", fake_validator)
+
+    remote_build_deploy_vps._validate_prebuilt_rehearsal_receipt(
+        receipt_path=tmp_path / "receipt.json",
+        release_tag="20260925010101",
+        image_id=image_id,
+        rehearsal_sha256=digest,
+        profile="first-financial-batch",
+        batch_scope_sha256=scope,
+    )
+
+    assert validator_kwargs["profile"] == "first-financial-batch"
+    assert validator_kwargs["expected_batch_scope_sha256"] == scope
+
+
+def test_first_batch_compatibility_proof_binds_writable_standby(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    bundle = tmp_path / "bundle"
+    bundle.mkdir()
+
+    def write(path: Path, payload: dict[str, object]) -> str:
+        raw = json.dumps(payload, sort_keys=True).encode()
+        path.write_bytes(raw)
+        return hashlib.sha256(raw).hexdigest()
+
+    primary_sha = "c" * 40
+    standby_sha = "d" * 40
+    primary_image = "sha256:" + "a" * 64
+    standby_image = "sha256:" + "b" * 64
+    scope = "e" * 64
+    plan = ["data_center.0119_szse_calendar_renewal"]
+    compatibility = {
+        "schema": "release.first-ten-compatibility.v1",
+        "candidate_sha": primary_sha,
+        "candidate_image_id": primary_image,
+        "batch_scope_sha256": scope,
+        "standby_candidate_sha": standby_sha,
+        "standby_image_id": standby_image,
+        "standby_release_tag": "20261209000002",
+        "migration_plan": plan,
+    }
+    compatibility_digest = write(bundle / "compatibility.json", compatibility)
+    first_digest = write(
+        bundle / "first-financial-batch.json",
+        {
+            "compatibility": {"path": "compatibility.json", "sha256": compatibility_digest},
+        },
+    )
+    migration_digest = write(
+        bundle / "migrations.json",
+        {"pending_before": plan, "applied_migrations": plan, "pending_after": []},
+    )
+    manifest_digest = write(
+        bundle / "release-rehearsal-manifest.json",
+        {
+            "profile": "first-financial-batch",
+            "batch_scope_sha256": scope,
+            "reports": [
+                {
+                    "kind": "first_financial_batch",
+                    "path": "first-financial-batch.json",
+                    "sha256": first_digest,
+                },
+                {
+                    "kind": "isolated_database_migrations",
+                    "path": "migrations.json",
+                    "sha256": migration_digest,
+                },
+            ],
+        },
+    )
+    primary_receipt = tmp_path / "primary.json"
+    primary_receipt.write_bytes(b"{}")
+    primary = {
+        "candidate_sha": primary_sha,
+        "candidate_image_id": primary_image,
+        "release_tag": "20261209000001",
+        "manifest_sha256": manifest_digest,
+        "bundle_dir": str(bundle),
+        "capabilities": {
+            "first_financial_batch": True,
+            "market_refresh": False,
+            "financial_refresh": False,
+            "data02_exit": False,
+        },
+    }
+    monkeypatch.setattr(
+        remote_build_deploy_vps,
+        "verify_evidence_handoff_receipt",
+        lambda path: (
+            primary if path == primary_receipt else (_ for _ in ()).throw(AssertionError(path))
+        ),
+    )
+    validated: list[dict[str, object]] = []
+    monkeypatch.setattr(
+        remote_build_deploy_vps,
+        "_validate_prebuilt_rehearsal_receipt",
+        lambda **kwargs: validated.append(kwargs),
+    )
+
+    binding, actual_plan = remote_build_deploy_vps._compatible_rollback_inputs(
+        receipt_path=bundle / "compatibility.json",
+        pinned_digest=compatibility_digest,
+        candidate_receipt=primary_receipt,
+        candidate_sha=primary_sha,
+    )
+
+    assert binding == {
+        "release_tag": "20261209000002",
+        "source_commit": standby_sha,
+        "image_id": standby_image,
+        "receipt_sha256": compatibility_digest,
+    }
+    assert actual_plan == plan
+    assert validated[0]["profile"] == "first-financial-batch"
+    assert validated[0]["batch_scope_sha256"] == scope
 
 
 def test_prebuilt_receipt_cannot_bypass_independent_validator(
@@ -1628,6 +1787,11 @@ def test_one_click_deploy_requires_explicit_release_rehearsal_inputs() -> None:
     assert "'--expected-candidate-image-id', $PrebuiltImageId" in wrapper
     assert "'--prebuilt-image-id', $PrebuiltImageId" in wrapper
     assert "'--release-rehearsal-sha256', $rehearsalManifestHash" in wrapper
+    assert "[ValidateSet('full-market', 'first-financial-batch')]" in wrapper
+    assert "'--profile', $ReleaseRehearsalProfile" in wrapper
+    assert "'--expected-batch-scope-sha256', $RehearsalBatchScopeSha256" in wrapper
+    assert "'--release-rehearsal-profile', $ReleaseRehearsalProfile" in wrapper
+    assert "'--release-batch-scope-sha256', $RehearsalBatchScopeSha256" in wrapper
 
 
 def test_release_validator_required_options_reach_every_cli_consumer() -> None:
@@ -1670,6 +1834,10 @@ def test_remote_builder_reuses_only_the_rehearsed_prebuilt_image() -> None:
     assert 'ap.add_argument("--prebuilt-release-tag"' in source
     assert 'ap.add_argument("--prebuilt-image-id"' in source
     assert 'ap.add_argument("--release-rehearsal-sha256"' in source
+    assert '"--release-rehearsal-profile"' in source
+    assert 'ap.add_argument("--release-batch-scope-sha256"' in source
+    assert source.count("profile=args.release_rehearsal_profile") == 2
+    assert source.count("batch_scope_sha256=args.release_batch_scope_sha256 or None") == 2
     assert "Prebuilt candidate validation failed" in source
     assert "actual_image_id != expected_image_id" in source
     assert "actual_revision != source_commit" in source

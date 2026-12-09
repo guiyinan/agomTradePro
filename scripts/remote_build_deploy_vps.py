@@ -981,9 +981,15 @@ def _validate_prebuilt_deployment_inputs(
 
 
 def _validate_prebuilt_rehearsal_receipt(
-    *, receipt_path: Path, release_tag: str, image_id: str, rehearsal_sha256: str
+    *,
+    receipt_path: Path,
+    release_tag: str,
+    image_id: str,
+    rehearsal_sha256: str,
+    profile: str = "full-market",
+    batch_scope_sha256: str | None = None,
 ) -> None:
-    """Recheck the launcher-owned bundle graph and bind it to deployment inputs."""
+    """Recheck the selected launcher-owned bundle graph and bind it to deployment inputs."""
     try:
         receipt = verify_evidence_handoff_receipt(receipt_path)
     except (OSError, RehearsalBlocked, TypeError, ValueError) as exc:
@@ -1017,6 +1023,8 @@ def _validate_prebuilt_rehearsal_receipt(
             expected_github_repository=cast(str, receipt["github_repository"]),
             expected_github_run_id=cast(int, receipt["github_run_id"]),
             max_age_hours=float(cast(float, receipt["max_age_hours"])),
+            profile=profile,
+            expected_batch_scope_sha256=batch_scope_sha256,
         )
     except (OSError, TypeError, ValueError, KeyError) as exc:
         raise ValueError("Independent release rehearsal validation failed") from exc
@@ -1029,14 +1037,132 @@ def _validate_prebuilt_rehearsal_receipt(
         raise ValueError("Independent release rehearsal validation failed")
 
 
+def _first_batch_compatible_rollback_inputs(
+    *,
+    receipt_path: Path,
+    pinned_digest: str,
+    candidate_receipt: Path,
+    primary: dict[str, object],
+    candidate_sha: str,
+) -> tuple[dict[str, str], list[str]]:
+    """Bind the pilot's hash-linked standby proof to the writable recovery image."""
+    bundle = Path(cast(str, primary["bundle_dir"])).resolve(strict=True)
+    manifest_path = bundle / "release-rehearsal-manifest.json"
+    manifest = json.loads(manifest_path.read_bytes())
+    if not isinstance(manifest, dict):
+        raise ValueError("First-batch release manifest is invalid")
+    scope = manifest.get("batch_scope_sha256")
+    if (
+        manifest.get("profile") != "first-financial-batch"
+        or not isinstance(scope, str)
+        or re.fullmatch(r"[0-9a-f]{64}", scope) is None
+    ):
+        raise ValueError("First-batch release scope is invalid")
+    _validate_prebuilt_rehearsal_receipt(
+        receipt_path=candidate_receipt,
+        release_tag=cast(str, primary["release_tag"]),
+        image_id=cast(str, primary["candidate_image_id"]),
+        rehearsal_sha256=cast(str, primary["manifest_sha256"]),
+        profile="first-financial-batch",
+        batch_scope_sha256=scope,
+    )
+
+    def read_report(root: Path, value: object) -> tuple[dict[str, object], Path]:
+        if not isinstance(value, dict):
+            raise ValueError("First-batch report reference is invalid")
+        relative = value.get("path")
+        expected_digest = value.get("sha256")
+        if (
+            not isinstance(relative, str)
+            or not isinstance(expected_digest, str)
+            or re.fullmatch(r"[0-9a-f]{64}", expected_digest) is None
+        ):
+            raise ValueError("First-batch report reference is invalid")
+        root = root.resolve(strict=True)
+        path = (root / relative).resolve(strict=True)
+        if not path.is_relative_to(root):
+            raise ValueError("First-batch report reference changed")
+        raw = path.read_bytes()
+        if hashlib.sha256(raw).hexdigest() != expected_digest:
+            raise ValueError("First-batch report reference changed")
+        payload = json.loads(raw)
+        if not isinstance(payload, dict):
+            raise ValueError("First-batch report is invalid")
+        return cast(dict[str, object], payload), path
+
+    references = manifest.get("reports")
+    if not isinstance(references, list):
+        raise ValueError("First-batch report set is invalid")
+    selected = {
+        value.get("kind"): value
+        for value in references
+        if isinstance(value, dict)
+        and value.get("kind") in {"first_financial_batch", "isolated_database_migrations"}
+    }
+    if set(selected) != {"first_financial_batch", "isolated_database_migrations"}:
+        raise ValueError("First-batch deployment reports are incomplete")
+    first_report, first_path = read_report(bundle, selected["first_financial_batch"])
+    migration, _ = read_report(bundle, selected["isolated_database_migrations"])
+    compatibility, compatibility_path = read_report(
+        first_path.parent, first_report.get("compatibility")
+    )
+    if compatibility_path.read_bytes() != receipt_path.read_bytes():
+        raise ValueError("First-batch compatibility receipt differs from the release graph")
+    standby_sha = compatibility.get("standby_candidate_sha")
+    standby_image = compatibility.get("standby_image_id")
+    standby_tag = compatibility.get("standby_release_tag")
+    plan = compatibility.get("migration_plan")
+    if (
+        compatibility.get("schema") != "release.first-ten-compatibility.v1"
+        or compatibility.get("candidate_sha") != candidate_sha
+        or compatibility.get("candidate_image_id") != primary["candidate_image_id"]
+        or compatibility.get("batch_scope_sha256") != scope
+        or not isinstance(standby_sha, str)
+        or re.fullmatch(r"[0-9a-f]{40}", standby_sha) is None
+        or standby_sha == candidate_sha
+        or not isinstance(standby_image, str)
+        or re.fullmatch(r"sha256:[0-9a-f]{64}", standby_image) is None
+        or standby_image == primary["candidate_image_id"]
+        or not isinstance(standby_tag, str)
+        or re.fullmatch(r"[0-9]{14}", standby_tag) is None
+        or standby_tag == primary["release_tag"]
+        or not isinstance(plan, list)
+        or not plan
+        or any(not isinstance(name, str) for name in plan)
+        or plan != migration.get("pending_before")
+    ):
+        raise ValueError("First-batch compatible rollback identity or migration plan is invalid")
+    if hashlib.sha256(receipt_path.read_bytes()).hexdigest() != pinned_digest:
+        raise ValueError("First-batch compatible rollback receipt changed during validation")
+    return {
+        "release_tag": standby_tag,
+        "source_commit": standby_sha,
+        "image_id": standby_image,
+        "receipt_sha256": pinned_digest,
+    }, cast(list[str], plan)
+
+
 def _compatible_rollback_inputs(
     *, receipt_path: Path, pinned_digest: str, candidate_receipt: Path, candidate_sha: str
 ) -> tuple[dict[str, str], list[str]]:
     """Validate the independent image and bind both rehearsals to the same schema transition."""
     if hashlib.sha256(receipt_path.read_bytes()).hexdigest() != pinned_digest:
         raise ValueError("Compatible rollback receipt digest mismatch")
-    fallback = verify_evidence_handoff_receipt(receipt_path)
     primary = verify_evidence_handoff_receipt(candidate_receipt)
+    if primary.get("capabilities") == {
+        "first_financial_batch": True,
+        "market_refresh": False,
+        "financial_refresh": False,
+        "data02_exit": False,
+    }:
+        return _first_batch_compatible_rollback_inputs(
+            receipt_path=receipt_path,
+            pinned_digest=pinned_digest,
+            candidate_receipt=candidate_receipt,
+            primary=primary,
+            candidate_sha=candidate_sha,
+        )
+    fallback = verify_evidence_handoff_receipt(receipt_path)
     if (
         primary["candidate_sha"] != candidate_sha
         or primary["github_repository"] != fallback["github_repository"]
@@ -3748,6 +3874,12 @@ def main() -> int:
     ap.add_argument("--prebuilt-image-id", default="")
     ap.add_argument("--release-rehearsal-sha256", default="")
     ap.add_argument("--release-rehearsal-receipt", default="")
+    ap.add_argument(
+        "--release-rehearsal-profile",
+        choices=("full-market", "first-financial-batch"),
+        default="full-market",
+    )
+    ap.add_argument("--release-batch-scope-sha256", default="")
     ap.add_argument("--compatible-rollback-receipt", default="")
     ap.add_argument("--compatible-rollback-receipt-sha256", default="")
     ap.add_argument("--observed-rollback-baseline-json", default="")
@@ -3798,6 +3930,8 @@ def main() -> int:
                     release_tag=args.prebuilt_release_tag,
                     image_id=args.prebuilt_image_id,
                     rehearsal_sha256=args.release_rehearsal_sha256,
+                    profile=args.release_rehearsal_profile,
+                    batch_scope_sha256=args.release_batch_scope_sha256 or None,
                 )
         except ValueError as exc:
             _die(str(exc))
@@ -3975,6 +4109,8 @@ def main() -> int:
                 release_tag=args.prebuilt_release_tag,
                 image_id=args.prebuilt_image_id,
                 rehearsal_sha256=args.release_rehearsal_sha256,
+                profile=args.release_rehearsal_profile,
+                batch_scope_sha256=args.release_batch_scope_sha256 or None,
             )
         if rollback_binding:
             rechecked = _compatible_rollback_inputs(

@@ -3459,7 +3459,10 @@ def _validate_first_financial_batch(
             _fail("FIRST_BATCH_ENVIRONMENT_OBSERVATIONS_STALE")
         migration = reports["isolated_database_migrations"]
         if (
-            any(environment.get(k) != migration.get(k) for k in ("database_name", "database_host"))
+            compatibility.get("migration_plan") != migration.get("pending_before")
+            or any(
+                environment.get(k) != migration.get(k) for k in ("database_name", "database_host")
+            )
             or scoped.get("database_identity_sha256")
             != reports["isolated_write_rehearsal"].get("database_identity_sha256")
             or first_batch_graph_digest(base, manifest_path.name) != original_graph

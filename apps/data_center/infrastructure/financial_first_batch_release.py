@@ -336,6 +336,20 @@ def validate_first_batch_report(
     )
     standby = _token(compatibility.get("standby_candidate_sha"), r"[0-9a-f]{40}")
     standby_image = _token(compatibility.get("standby_image_id"), r"sha256:[0-9a-f]{64}")
+    _token(compatibility.get("standby_release_tag"), r"[0-9]{14}")
+    raw_plan = compatibility.get("migration_plan")
+    if not isinstance(raw_plan, list) or any(
+        not isinstance(name, str) or re.fullmatch(r"\w+\.\w+", name) is None for name in raw_plan
+    ):
+        raise ValueError("FIRST_BATCH_COMPATIBILITY_INVALID")
+    migration_plan = cast(list[str], raw_plan)
+    if (
+        standby == candidate
+        or standby_image == image
+        or not migration_plan
+        or migration_plan != sorted(set(migration_plan))
+    ):
+        raise ValueError("FIRST_BATCH_COMPATIBILITY_INVALID")
     steps = compatibility.get("steps")
     expected = (
         (candidate, image, "primary_write"),

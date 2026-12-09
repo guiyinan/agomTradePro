@@ -72,6 +72,8 @@ def _report(tmp_path):
             name: 200 + i for i, name in enumerate(FIRST_BATCH_REQUIRED_CI_WORKFLOWS)
         },
         "standby_image_id": "sha256:" + "2" * 64,
+        "standby_release_tag": "20261209000001",
+        "migration_plan": ["data_center.0119_szse_calendar_renewal"],
         "steps": [
             {
                 "candidate_sha": candidate,
@@ -190,6 +192,8 @@ def test_scope_and_identity_changes_cannot_reuse_ten_security_evidence(tmp_path,
         ("compatibility", {"legacy_readers_verified": False}),
         ("compatibility", {"audit_rollback_verified": False}),
         ("compatibility", {"permission_revocation_verified": False}),
+        ("compatibility", {"standby_release_tag": "not-a-release"}),
+        ("compatibility", {"migration_plan": []}),
         ("environment", {"automatic_refresh_enabled": True}),
         ("environment", {"production_writes": 1}),
     ],
@@ -265,6 +269,7 @@ def _bundle(tmp_path, monkeypatch):
     report["candidate_ci_runs"]["Publication PostgreSQL contracts"] = full.GITHUB_RUN_ID
     write = json.loads(reports["isolated_write_rehearsal"].read_bytes())
     report["database_identity_sha256"] = write["database_identity_sha256"]
+    migration = json.loads(reports["isolated_database_migrations"].read_bytes())
     for kind in ("backup_restore", "compatibility", "environment"):
         proof_path = scoped_root / report[kind]["path"]
         proof = json.loads(proof_path.read_bytes())
@@ -272,6 +277,7 @@ def _bundle(tmp_path, monkeypatch):
         if kind == "compatibility":
             for step in proof["steps"]:
                 step["database_identity_sha256"] = report["database_identity_sha256"]
+            proof["migration_plan"] = migration["pending_before"]
             regression = json.loads(reports["candidate_regression_evidence"].read_bytes())
             regression["candidate_sha"] = proof["standby_candidate_sha"]
             regression["github_run_id"] = full.GITHUB_RUN_ID + 1
@@ -281,7 +287,6 @@ def _bundle(tmp_path, monkeypatch):
             proof["standby_regression"] = _write(scoped_root / "standby.json", regression)
             proof["standby_ci_runs"]["Publication PostgreSQL contracts"] = full.GITHUB_RUN_ID + 1
         if kind == "environment":
-            migration = json.loads(reports["isolated_database_migrations"].read_bytes())
             proof.update({k: migration[k] for k in ("database_name", "database_host")})
         report[kind] = _write(proof_path, proof)
     report_path = scoped_root / "first-financial-batch.json"
@@ -372,6 +377,25 @@ def test_pilot_cannot_claim_full_market_capabilities(tmp_path, monkeypatch):
     payload = json.loads(manifest.read_bytes())
     payload["capabilities"]["financial_refresh"] = True
     _write(manifest, payload)
+    with pytest.raises(validator.RehearsalValidationError):
+        validator.validate_release_rehearsal(**options)
+
+
+def test_pilot_rejects_standby_migration_plan_drift(tmp_path, monkeypatch):
+    manifest, options, validator, _ = _bundle(tmp_path, monkeypatch)
+    manifest_payload = json.loads(manifest.read_bytes())
+    first_reference = next(
+        ref for ref in manifest_payload["reports"] if ref["kind"] == "first_financial_batch"
+    )
+    first_path = manifest.parent / first_reference["path"]
+    first = json.loads(first_path.read_bytes())
+    compatibility_path = first_path.parent / first["compatibility"]["path"]
+    compatibility = json.loads(compatibility_path.read_bytes())
+    compatibility["migration_plan"] = ["data_center.0000_not_the_primary_plan"]
+    first["compatibility"] = _write(compatibility_path, compatibility)
+    first_reference["sha256"] = _write(first_path, first)["sha256"]
+    _write(manifest, manifest_payload)
+
     with pytest.raises(validator.RehearsalValidationError):
         validator.validate_release_rehearsal(**options)
 
