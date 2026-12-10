@@ -41,6 +41,9 @@ from apps.data_center.infrastructure.financial_first_batch_recovery import (
     _reject,
     sealed_first_pair,
 )
+from apps.data_center.infrastructure.financial_first_batch_reviewed_replay import (
+    previous_qualification_members,
+)
 from apps.data_center.infrastructure.financial_native_batch_inputs import (
     NativeBatchInputs,
     NativeBatchMember,
@@ -430,6 +433,12 @@ def sealed_reviewed_replay(
             ):
                 raise _reject("completed receipt differs from the original signed trial")
             metadata["completed_trial_sha256"] = completed_trial_sha256
+        if any(
+            previous_field.qualification != current.fields[metric].qualification
+            for previous, current in zip(old.members, new.members, strict=True)
+            for metric, previous_field in previous.fields.items()
+        ):
+            metadata.setdefault("previous_members", previous_qualification_members(old))
     else:
         _check_correction(old, new, written)
         first = sealed_first_pair(parent_id, old, binding, first_owner, first_digest)

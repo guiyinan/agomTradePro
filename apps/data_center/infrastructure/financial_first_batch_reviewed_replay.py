@@ -112,8 +112,8 @@ def _previous_inputs(
     if (
         len({field.qualification for field in fields.values()}) != len(fields)
         or any(
-            (field.qualification, field.unit, field.comparison)
-            != (fields[key].qualification, fields[key].unit, fields[key].comparison)
+            fields[key].qualification != member.fields[key].qualification
+            or (field.unit, field.comparison) != (fields[key].unit, fields[key].comparison)
             or (
                 field.comparison == "printed"
                 and field.value.as_tuple().exponent != fields[key].value.as_tuple().exponent
@@ -129,6 +129,54 @@ def _previous_inputs(
     return replace(
         inputs, members=inputs.members[:ordinal] + (old_member,) + inputs.members[ordinal + 1 :]
     )
+
+
+def previous_qualification_members(inputs: NativeBatchInputs) -> list[dict[str, object]]:
+    """Seal the prior identity graph needed to recompute historical run scopes."""
+    return [
+        {
+            "plan_sha256": member.plan.plan_file_sha256,
+            "qualifications": {
+                metric: field.qualification for metric, field in member.fields.items()
+            },
+        }
+        for member in inputs.members
+    ]
+
+
+def restore_previous_qualifications(
+    inputs: NativeBatchInputs, history: object
+) -> NativeBatchInputs:
+    """Rebuild the prior inputs when only current qualification identities changed."""
+    if history is None:
+        return inputs
+    if not isinstance(history, list) or len(history) != len(inputs.members):
+        raise DataValidationError("Invalid prior qualification history.")
+    members = []
+    for member, record in zip(inputs.members, history, strict=True):
+        if not isinstance(record, dict) or record.keys() != {"plan_sha256", "qualifications"}:
+            raise DataValidationError("Invalid prior qualification member.")
+        plan_sha = record["plan_sha256"]
+        qualifications = record["qualifications"]
+        if (
+            not _valid_digest(plan_sha)
+            or not isinstance(qualifications, dict)
+            or qualifications.keys() != member.fields.keys()
+            or any(not isinstance(value, str) or not value for value in qualifications.values())
+            or len(set(qualifications.values())) != len(qualifications)
+        ):
+            raise DataValidationError("Invalid prior qualification identity graph.")
+        fields = {
+            metric: replace(field, qualification=qualifications[metric])
+            for metric, field in member.fields.items()
+        }
+        discovery = replace(
+            member.plan.discovery_plan,
+            qualification_identities=tuple(sorted(qualifications.values())),
+        )
+        plan = replace(member.plan, discovery_plan=discovery, plan_file_sha256=plan_sha)
+        members.append(replace(member, plan=plan, fields=fields))
+    return replace(inputs, members=tuple(members))
 
 
 def _source_run(source: object, previous: NativeBatchInputs, reason: str, count: int) -> UUID:
@@ -194,7 +242,7 @@ def verify_reviewed_replay(
     if (
         "retained_source" in receipt
         or not isinstance(source, dict)
-        or source.keys() != keys
+        or source.keys() not in (keys, keys | {"previous_members"})
         or (completed and not _valid_digest(source["completed_trial_sha256"]))
     ):
         raise DataValidationError("Invalid retained financial source set.")
@@ -220,8 +268,9 @@ def verify_reviewed_replay(
             raise DataValidationError("Invalid retained prefix for the financial successor.")
     elif len(pairs) != corrected_prefix:
         raise DataValidationError("Invalid retained prefix for the reviewed financial replay.")
+    historical = restore_previous_qualifications(inputs, source.get("previous_members"))
     prior = _previous_inputs(
-        inputs, changed, source["previous_plan_sha256"], source["previous_fields"]
+        historical, changed, source["previous_plan_sha256"], source["previous_fields"]
     )
     parent = _source_run(runs[0], prior, "FIN_AVAILABILITY_GOVERNANCE_SOURCE_CHANGED", 2)
     child = _source_run(runs[1], prior, "financial_native_issuer_value_mismatch", 2 * changed)
@@ -231,7 +280,7 @@ def verify_reviewed_replay(
         # The third acquisition used the corrected filing. Only its candidate changed.
         third = _source_run(
             runs[2],
-            inputs,
+            historical,
             "FINANCIAL_E1_WRITE_READBACK_FAILED",
             2 * (8 - corrected_prefix),
         )
@@ -240,7 +289,7 @@ def verify_reviewed_replay(
         acquisitions.extend([third] * (8 - corrected_prefix))
         next_writer = reviewed_replay_run_id(third)
         if completed:
-            fourth = _source_run(runs[3], inputs, _COMPLETED_REASON, 2 * (size - 8))
+            fourth = _source_run(runs[3], historical, _COMPLETED_REASON, 2 * (size - 8))
             if fourth != next_writer or runs[3]["candidate_sha"] in (
                 runs[2]["candidate_sha"],
                 inputs.candidate_sha,

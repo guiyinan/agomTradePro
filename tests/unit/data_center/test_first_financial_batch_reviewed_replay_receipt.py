@@ -1,5 +1,6 @@
 """Public production verifier for the ten-security reviewed replay receipt."""
 
+import hashlib
 from dataclasses import replace
 from decimal import Decimal
 from uuid import UUID, uuid5
@@ -7,6 +8,9 @@ from uuid import UUID, uuid5
 import pytest
 
 from apps.data_center.infrastructure.financial_first_batch_evidence import verify_trial
+from apps.data_center.infrastructure.financial_first_batch_reviewed_replay import (
+    previous_qualification_members,
+)
 from core.exceptions import DataValidationError
 from tests.unit.data_center.test_first_financial_batch_recovery_receipt import trial as trial
 
@@ -132,6 +136,46 @@ def test_all_ten_written_by_new_runner_from_five_retained_and_five_new_pairs(rev
     written = check(reviewed)
     assert [len(row) for row in written] == [8, 8, 8, 8, 7, 8, 8, 8, 8, 8]
     assert sum(len(row["missing_metrics"]) for row in reviewed[0]["slices"]) == 21
+
+
+def test_verify_accepts_current_qualification_identities(reviewed):
+    receipt, inputs, binding = reviewed
+    members = []
+    for i, member in enumerate(inputs.members):
+        fields = {
+            metric: replace(field, qualification=f"current-{i}-{metric}")
+            for metric, field in member.fields.items()
+        }
+        discovery = replace(
+            member.plan.discovery_plan,
+            qualification_identities=tuple(
+                sorted(field.qualification for field in fields.values())
+            ),
+        )
+        plan = replace(
+            member.plan,
+            discovery_plan=discovery,
+            plan_file_sha256=hashlib.sha256(
+                (member.plan.plan_file_sha256 + ":current").encode()
+            ).hexdigest(),
+        )
+        members.append(replace(member, plan=plan, fields=fields))
+    current = replace(inputs, candidate_sha="b" * 40, sha256="c" * 64, members=tuple(members))
+    receipt["retained_source_set"]["previous_members"] = previous_qualification_members(inputs)
+    receipt["scope_sha256"] = current.scope_sha256()
+    receipt["binding"] = dict(receipt["binding"], candidate_sha=current.candidate_sha)
+    binding = dict(binding, candidate_sha=current.candidate_sha)
+    for row, member in zip(receipt["slices"], current.members, strict=True):
+        row["plan_sha256"] = member.plan.plan_file_sha256
+        for field in row["fields"]:
+            field["qualification"] = member.fields[field["metric_code"]].qualification
+
+    assert sum(map(len, check((receipt, current, binding)))) == 79
+
+    metric = next(iter(inputs.members[0].fields))
+    receipt["retained_source_set"]["previous_members"][0]["qualifications"][metric] = "forged"
+    with pytest.raises(DataValidationError):
+        check((receipt, current, binding))
 
 
 @pytest.fixture
