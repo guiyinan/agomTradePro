@@ -558,6 +558,7 @@ def test_report_assembler_copies_the_original_independently_pinned_trial(tmp_pat
         identity_report=identity,
         candidate_ci_runs=ci,
         output_dir=tmp_path / "output",
+        now=NOW,
     )
     copied = json.loads(output.read_bytes())["trial"]
     assert (output.parent / copied["path"]).read_bytes() == trial.read_bytes()
