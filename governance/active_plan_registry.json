@@ -522,7 +522,7 @@
       {
         "id": 3,
         "title": "Candidate release and user acceptance",
-        "rule": "Bind release CI/complete RC/independent Publication PostgreSQL/fresh S6, deployment, real-user UAT and rollback to one immutable candidate. Start TUI-02 real14-day telemetry promptly when its own prerequisites pass, without a new DATA-03 hard dependency; close DATA-18 separately under its original gates. CAL-03 is completed with repository handoff pending, CAL-04/05 unstarted, and TAR-05/AI-01/ASH-09/12 stay deferred; the completed TAR-06 collector is not capacity acceptance. Sequence: docs/plans/release-blocker-closure-execution-plan-2026-08-29.md §3."
+        "rule": "Bind release CI/complete RC/independent Publication PostgreSQL/fresh S6, deployment, real-user UAT and rollback to one immutable candidate. Start TUI-02 real14-day telemetry promptly when its own prerequisites pass, without a new DATA-03 hard dependency; close DATA-18 separately under its original gates. CAL-03 is completed with repository handoff recorded in CAL plan §13.17, CAL-04/05 unstarted, and TAR-05/AI-01/ASH-09/12 stay deferred; the completed TAR-06 collector is not capacity acceptance. Sequence: docs/plans/release-blocker-closure-execution-plan-2026-08-29.md §3."
       },
       {
         "id": 4,
