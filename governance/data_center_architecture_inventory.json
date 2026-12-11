@@ -13596,7 +13596,7 @@
     },
     {
       "path": "apps/data_center/infrastructure/financial_first_batch_replay.py",
-      "text": "\"\"\"Allow current qualification identities without changing any reviewed disclosure.\"\"\""
+      "text": "\"\"\"Allow current qualification identities without changing any reviewed disclosure."
     },
     {
       "path": "apps/data_center/infrastructure/financial_first_batch_replay.py",

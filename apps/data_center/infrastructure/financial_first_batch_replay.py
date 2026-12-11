@@ -287,8 +287,17 @@ def _source_pairs(
 
 
 def _same_reviewed_replay_inputs(old: NativeBatchInputs, new: NativeBatchInputs) -> bool:
-    """Allow current qualification identities without changing any reviewed disclosure."""
+    """Allow current qualification identities without changing any reviewed disclosure.
+
+    A renewed Owner-signed index may also add historical provider identity hashes so a
+    retained receipt's prior route can be recognised; it may never drop a listed one.
+    Which hash is actually substituted stays bound by the caller's binding check.
+    """
     if len(old.members) != len(new.members):
+        return False
+    if not set(old.historical_provider_identity_sha256) <= set(
+        new.historical_provider_identity_sha256
+    ):
         return False
     members: list[NativeBatchMember] = []
     for previous, current in zip(old.members, new.members, strict=True):
@@ -313,6 +322,7 @@ def _same_reviewed_replay_inputs(old: NativeBatchInputs, new: NativeBatchInputs)
         new,
         candidate_sha=old.candidate_sha,
         sha256=old.sha256,
+        historical_provider_identity_sha256=old.historical_provider_identity_sha256,
         members=tuple(members),
     )
     return same_inputs == old and same_inputs.scope_sha256() == old.scope_sha256()

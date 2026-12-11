@@ -300,6 +300,33 @@ def test_reviewed_replay_accepts_only_current_qualification_identity_changes(tmp
     assert _same_reviewed_replay_inputs(old, new)
 
 
+def test_reviewed_replay_accepts_an_added_signed_historical_provider_identity(tmp_path):
+    """A renewed index may list the prior provider hash its retained receipt used."""
+    old = _ten(tmp_path)
+    new = replace(
+        _current_qualification_inputs(old),
+        historical_provider_identity_sha256=("e" * 64,),
+    )
+
+    assert new.scope_sha256() != _current_qualification_inputs(old).scope_sha256()
+    assert _same_reviewed_replay_inputs(old, new)
+
+
+def test_reviewed_replay_rejects_dropping_a_listed_historical_provider_identity(tmp_path):
+    old = replace(_ten(tmp_path), historical_provider_identity_sha256=("e" * 64, "f" * 64))
+    kept = replace(
+        _current_qualification_inputs(old),
+        historical_provider_identity_sha256=("e" * 64, "f" * 64, "a" * 64),
+    )
+    dropped = replace(
+        _current_qualification_inputs(old),
+        historical_provider_identity_sha256=("e" * 64,),
+    )
+
+    assert _same_reviewed_replay_inputs(old, kept)
+    assert not _same_reviewed_replay_inputs(old, dropped)
+
+
 def test_reviewed_replay_still_rejects_disclosure_plan_and_scope_changes(tmp_path):
     old = _ten(tmp_path)
     new = _current_qualification_inputs(old)
