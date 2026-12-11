@@ -39,7 +39,7 @@
   "counts": {
     "approved_non_data_http_imports": 5,
     "cross_app_orm_imports": 47,
-    "current_surface_references": 7882,
+    "current_surface_references": 7886,
     "data_write_task_decorators": 66,
     "direct_data_center_imports_outside_data_center": 0,
     "external_http_imports_for_review": 0,
@@ -20695,6 +20695,10 @@
       "text": "\"\"\"Return current artifact attestation or ``None``.\"\"\""
     },
     {
+      "path": "apps/research/application/etf_activity.py",
+      "text": "\"\"\"Return, per ETF and session, the latest version available at ``known_at``.\"\"\""
+    },
+    {
       "path": "apps/research/application/evid_02_head_audit.py",
       "text": "\"\"\"Read-only EVID-02 approval/current-head audit contract."
     },
@@ -21445,6 +21449,18 @@
     {
       "path": "apps/research/domain/advanced_state_model.py",
       "text": "publish current state, authorize decisions, or replace the canonical Regime."
+    },
+    {
+      "path": "apps/research/domain/etf_activity.py",
+      "text": "\"\"\"Disclosed membership as known at a cutoff; current holding is never inferred.\"\"\""
+    },
+    {
+      "path": "apps/research/domain/etf_activity.py",
+      "text": "a, b = previous.get(etf_id), current.get(etf_id)"
+    },
+    {
+      "path": "apps/research/domain/etf_activity.py",
+      "text": "current: Mapping[str, ShareObservation],"
     },
     {
       "path": "apps/research/domain/institutional_event_study.py",
