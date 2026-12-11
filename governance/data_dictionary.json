@@ -64164,6 +64164,215 @@
       "models": [
         {
           "bases": [
+            "_EtfImmutableModel"
+          ],
+          "class_name": "EtfMembershipEvidenceModel",
+          "docstring": "One formally disclosed holder record binding an ETF to an observation pool.",
+          "fields": [
+            {
+              "field_type": "CharField",
+              "kwargs": {
+                "max_length": 64
+              },
+              "name": "pool_id",
+              "positional_args": []
+            },
+            {
+              "field_type": "CharField",
+              "kwargs": {
+                "max_length": 32
+              },
+              "name": "etf_id",
+              "positional_args": []
+            },
+            {
+              "field_type": "CharField",
+              "kwargs": {
+                "max_length": 128
+              },
+              "name": "holder_entity_id",
+              "positional_args": []
+            },
+            {
+              "field_type": "DateField",
+              "name": "report_period_end",
+              "positional_args": []
+            },
+            {
+              "field_type": "BooleanField",
+              "name": "covers_complete_report",
+              "positional_args": []
+            },
+            {
+              "field_type": "BooleanField",
+              "name": "required",
+              "positional_args": []
+            },
+            {
+              "field_type": "CharField",
+              "kwargs": {
+                "max_length": 64
+              },
+              "name": "source_sha256",
+              "positional_args": []
+            },
+            {
+              "field_type": "DateTimeField",
+              "name": "available_at",
+              "positional_args": []
+            },
+            {
+              "field_type": "DateTimeField",
+              "name": "first_seen_at",
+              "positional_args": []
+            },
+            {
+              "field_type": "DateTimeField",
+              "name": "recorded_at",
+              "positional_args": []
+            }
+          ],
+          "meta": {
+            "abstract": false,
+            "constraints": "[models.UniqueConstraint(fields=['pool_id', 'etf_id', 'holder_entity_id', 'report_period_end', 'source_sha256'], name='retf_membership_version_uq')]",
+            "db_table": "research_etf_membership_evidence",
+            "indexes": "[models.Index(fields=['pool_id', 'available_at'])]"
+          },
+          "source_file": "infrastructure/etf_activity_models.py"
+        },
+        {
+          "bases": [
+            "_EtfImmutableModel"
+          ],
+          "class_name": "EtfShareObservationModel",
+          "docstring": "One ETF reading inside a snapshot; ``shares`` is null when unparsable.",
+          "fields": [
+            {
+              "field_type": "ForeignKey",
+              "kwargs": {
+                "on_delete": "models.PROTECT",
+                "related_name": "observations"
+              },
+              "name": "snapshot",
+              "positional_args": [
+                "EtfShareSnapshotModel"
+              ]
+            },
+            {
+              "field_type": "CharField",
+              "kwargs": {
+                "max_length": 32
+              },
+              "name": "etf_id",
+              "positional_args": []
+            },
+            {
+              "field_type": "DecimalField",
+              "kwargs": {
+                "decimal_places": 6,
+                "max_digits": 28,
+                "null": true
+              },
+              "name": "shares",
+              "null": true,
+              "positional_args": []
+            }
+          ],
+          "meta": {
+            "abstract": false,
+            "constraints": "[models.UniqueConstraint(fields=['snapshot', 'etf_id'], name='retf_share_obs_uq'), models.CheckConstraint(condition=models.Q(shares__isnull=True) | models.Q(shares__gt=0), name='retf_share_obs_positive_ck')]",
+            "db_table": "research_etf_share_observation"
+          },
+          "source_file": "infrastructure/etf_activity_models.py"
+        },
+        {
+          "bases": [
+            "_EtfImmutableModel"
+          ],
+          "class_name": "EtfShareSnapshotModel",
+          "docstring": "Header of one validated one-day exchange ETF total-share snapshot version.",
+          "fields": [
+            {
+              "field_type": "CharField",
+              "kwargs": {
+                "max_length": 16
+              },
+              "name": "exchange",
+              "positional_args": []
+            },
+            {
+              "field_type": "DateField",
+              "name": "session_on",
+              "positional_args": []
+            },
+            {
+              "field_type": "CharField",
+              "kwargs": {
+                "max_length": 32
+              },
+              "name": "unit",
+              "positional_args": []
+            },
+            {
+              "field_type": "PositiveIntegerField",
+              "name": "row_count",
+              "positional_args": []
+            },
+            {
+              "field_type": "CharField",
+              "kwargs": {
+                "max_length": 64
+              },
+              "name": "source_sha256",
+              "positional_args": []
+            },
+            {
+              "field_type": "CharField",
+              "kwargs": {
+                "max_length": 64
+              },
+              "name": "parser_version",
+              "positional_args": []
+            },
+            {
+              "field_type": "DateTimeField",
+              "name": "available_at",
+              "positional_args": []
+            },
+            {
+              "field_type": "DateTimeField",
+              "name": "first_seen_at",
+              "positional_args": []
+            },
+            {
+              "field_type": "DateTimeField",
+              "name": "recorded_at",
+              "positional_args": []
+            }
+          ],
+          "meta": {
+            "abstract": false,
+            "constraints": "[models.UniqueConstraint(fields=['exchange', 'session_on', 'source_sha256'], name='retf_share_snapshot_version_uq'), models.CheckConstraint(condition=models.Q(first_seen_at__lte=models.F('recorded_at')), name='retf_share_snapshot_clock_ck')]",
+            "db_table": "research_etf_share_snapshot",
+            "indexes": "[models.Index(fields=['exchange', 'session_on', 'available_at'])]"
+          },
+          "source_file": "infrastructure/etf_activity_models.py"
+        },
+        {
+          "abstract": true,
+          "bases": [
+            "models.Model"
+          ],
+          "class_name": "_EtfImmutableModel",
+          "meta": {
+            "abstract": true,
+            "base_manager_name": "objects",
+            "default_manager_name": "objects"
+          },
+          "source_file": "infrastructure/etf_activity_models.py"
+        },
+        {
+          "bases": [
             "_StudyImmutableModel"
           ],
           "class_name": "EventStudyBindingModel",
