@@ -173,11 +173,6 @@ class PromotionDecision(models.Model):
         return super().save(*args, **kwargs)
 
 
-from apps.research.infrastructure.etf_activity_models import (  # noqa: E402,F401
-    EtfMembershipEvidenceModel,
-    EtfShareObservationModel,
-    EtfShareSnapshotModel,
-)
 from apps.research.infrastructure.event_study_control_models import (  # noqa: E402,F401
     EventStudyBindingModel,
     EventStudyFinalOOSClaimModel,

@@ -48,7 +48,7 @@ class Fake:
         ]
 
     def read_shares(
-        self, etf_ids: Sequence[str], start: date, end: date, known_at: datetime
+        self, etf_ids: Sequence[str], start: date, end: date
     ) -> Sequence[ShareObservation]:
         self.share_calls.append((start, end))
         out = []

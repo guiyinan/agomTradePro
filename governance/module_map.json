@@ -9900,7 +9900,7 @@
       "layers": {
         "application": 75,
         "domain": 68,
-        "infrastructure": 115,
+        "infrastructure": 113,
         "interface": 6,
         "management": 1,
         "root": 36

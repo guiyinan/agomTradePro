@@ -58,9 +58,9 @@ class ShareReader(Protocol):
     """Read exact ETF total-share versions."""
 
     def read_shares(
-        self, etf_ids: Sequence[str], start: date, end: date, known_at: datetime
+        self, etf_ids: Sequence[str], start: date, end: date
     ) -> Sequence[ShareObservation]:
-        """Return, per ETF and session, the latest version available at ``known_at``."""
+        """Return versions for the closed session range."""
         ...
 
 
@@ -147,7 +147,7 @@ class ObserveEtfPoolActivity:
         if index == 0:
             return None
         previous = sessions[index - 1]
-        rows = self.shares.read_shares(etf_ids, previous, target, known_at)
+        rows = self.shares.read_shares(etf_ids, previous, target)
         prev = {r.etf_id: r for r in rows if r.session_on == previous}
         cur = {r.etf_id: r for r in rows if r.session_on == target}
         return assess_share_quality(etf_ids, prev, cur, known_at, self.config)

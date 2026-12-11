@@ -7,8 +7,8 @@
 ## 概览
 
 - App 数：42
-- 模型数：636
-- 字段数：9782
+- 模型数：632
+- 字段数：9760
 
 口径说明：仅覆盖 `apps/*/infrastructure/` 下的 `models.py`、`models/` 包与 `*_models.py`；字段为类体内显式赋值的 Django 字段，继承字段不展开，动态字段与隐式自增主键不在投影内。
 
@@ -10114,60 +10114,6 @@
 
 
 ## research
-
-### EtfMembershipEvidenceModel
-
-- 来源文件：`apps/research/infrastructure/etf_activity_models.py`
-- 数据表：`research_etf_membership_evidence`
-- 说明：One formally disclosed holder record binding an ETF to an observation pool.
-
-| 字段 | 类型 | null | unique | 默认值 | 说明 | 关系目标 |
-| --- | --- | --- | --- | --- | --- | --- |
-| `pool_id` | `CharField` |  |  |  |  |  |
-| `etf_id` | `CharField` |  |  |  |  |  |
-| `holder_entity_id` | `CharField` |  |  |  |  |  |
-| `report_period_end` | `DateField` |  |  |  |  |  |
-| `covers_complete_report` | `BooleanField` |  |  |  |  |  |
-| `required` | `BooleanField` |  |  |  |  |  |
-| `source_sha256` | `CharField` |  |  |  |  |  |
-| `available_at` | `DateTimeField` |  |  |  |  |  |
-| `first_seen_at` | `DateTimeField` |  |  |  |  |  |
-| `recorded_at` | `DateTimeField` |  |  |  |  |  |
-
-### EtfShareObservationModel
-
-- 来源文件：`apps/research/infrastructure/etf_activity_models.py`
-- 数据表：`research_etf_share_observation`
-- 说明：One ETF reading inside a snapshot; ``shares`` is null when unparsable.
-
-| 字段 | 类型 | null | unique | 默认值 | 说明 | 关系目标 |
-| --- | --- | --- | --- | --- | --- | --- |
-| `snapshot` | `ForeignKey` |  |  |  |  | EtfShareSnapshotModel |
-| `etf_id` | `CharField` |  |  |  |  |  |
-| `shares` | `DecimalField` | 是 |  |  |  |  |
-
-### EtfShareSnapshotModel
-
-- 来源文件：`apps/research/infrastructure/etf_activity_models.py`
-- 数据表：`research_etf_share_snapshot`
-- 说明：Header of one validated one-day exchange ETF total-share snapshot version.
-
-| 字段 | 类型 | null | unique | 默认值 | 说明 | 关系目标 |
-| --- | --- | --- | --- | --- | --- | --- |
-| `exchange` | `CharField` |  |  |  |  |  |
-| `session_on` | `DateField` |  |  |  |  |  |
-| `unit` | `CharField` |  |  |  |  |  |
-| `row_count` | `PositiveIntegerField` |  |  |  |  |  |
-| `source_sha256` | `CharField` |  |  |  |  |  |
-| `parser_version` | `CharField` |  |  |  |  |  |
-| `available_at` | `DateTimeField` |  |  |  |  |  |
-| `first_seen_at` | `DateTimeField` |  |  |  |  |  |
-| `recorded_at` | `DateTimeField` |  |  |  |  |  |
-
-### _EtfImmutableModel
-
-- 来源文件：`apps/research/infrastructure/etf_activity_models.py`
-- 抽象模型：是
 
 ### EventStudyBindingModel
 
