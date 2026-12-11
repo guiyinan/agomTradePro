@@ -94,7 +94,8 @@ concurrency:
 jobs:
   publication-postgres:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # 38 min on a typical runner; slower hosted runners have needed about 50 min.
+    timeout-minutes: 75
     services:
       postgres:
         image: postgres:16
