@@ -17,21 +17,58 @@ FULL_ONLY_STEPS = {
     "Enforce full-production mypy debt ceiling",
     "Run frontend Node contract tests",
     "Verify test-tier inventory",
-    "Run Component Tests",
-    "Run API And Migration Tests",
-    "Run Critical Reliability (SQLite + Fake Agent)",
-    "Run Integration Tests (core)",
-    "Run App-Local Module Tests",
-    "Run SDK client tests",
-    "Run MCP contract tests",
-    "Run Django E2E tests",
-    "Run Guardrail Tests",
+    "Download component shard measurements from this run",
+    "Download api-migrations shard measurements from this run",
+    "Download suites shard measurements from this run",
+    "Restore shard coverage reports",
     "Download PostgreSQL coverage from this run",
     "Build final coverage report and enforce ratchet",
     "Generate Architecture Audit Report",
     "Run Playwright Smoke Tests",
     "Full lint fallback (non-blocking)",
 }
+SHARD_IF = (
+    "${{ github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' "
+    "|| (inputs.suite != 'unit-only' && inputs.suite != 'critical-pg-only') }}"
+)
+VERIFY_IF = (
+    "${{ !cancelled() && (github.event_name != 'workflow_dispatch' || "
+    "github.workflow != 'Nightly Tests' || inputs.suite != 'unit-only') }}"
+)
+# (suite step id, shard job, suite step name, aggregator verification step name)
+SHARD_SUITES = (
+    ("component", "nightly-component", "Run Component Tests", "Verify component test result"),
+    (
+        "api_migrations",
+        "nightly-api-migrations",
+        "Run API And Migration Tests",
+        "Verify API and migration test result",
+    ),
+    (
+        "critical_sqlite",
+        "nightly-suites",
+        "Run Critical Reliability (SQLite + Fake Agent)",
+        "Verify critical reliability test result",
+    ),
+    (
+        "integration",
+        "nightly-suites",
+        "Run Integration Tests (core)",
+        "Verify integration test result",
+    ),
+    (
+        "app_local",
+        "nightly-suites",
+        "Run App-Local Module Tests",
+        "Verify app-local module test result",
+    ),
+    ("sdk", "nightly-suites", "Run SDK client tests", "Verify SDK client test result"),
+    ("mcp", "nightly-suites", "Run MCP contract tests", "Verify MCP contract test result"),
+    ("e2e", "nightly-suites", "Run Django E2E tests", "Verify Django E2E test result"),
+    ("guardrails", "nightly-suites", "Run Guardrail Tests", "Verify guardrail test result"),
+)
+SHARD_JOBS = ("nightly-component", "nightly-api-migrations", "nightly-suites")
+SHARD_VERIFY_STEPS = {verify for *_, verify in SHARD_SUITES}
 UNIT_DIAGNOSTIC_ALLOWED_STEPS = {
     "Checkout",
     "Prepare pytest temp parent",
@@ -142,7 +179,12 @@ def test_manual_scope_defaults_full_and_other_triggers_remain_full() -> None:
         "critical-postgres",
         "sqlite-contracts",
         "nightly-unit",
+        *SHARD_JOBS,
     }
+    for shard in SHARD_JOBS:
+        assert "needs" not in jobs[shard]
+        assert jobs[shard]["if"] == SHARD_IF
+        assert jobs[shard]["runs-on"] == jobs["nightly"]["runs-on"]
     assert jobs["nightly"]["if"] == (
         "${{ !cancelled() && (needs.critical-postgres.result == 'success' || "
         "needs.critical-postgres.result == 'skipped') && "
@@ -161,9 +203,11 @@ def test_unit_only_keeps_only_unit_gates_and_skips_global_ratchet() -> None:
     workflow = _load_workflow()
     steps = _steps_by_name(workflow["jobs"]["nightly"])
     assert FULL_ONLY_STEPS <= steps.keys()
-    assert FULL_ONLY_STEPS | UNIT_DIAGNOSTIC_ALLOWED_STEPS == steps.keys()
+    assert FULL_ONLY_STEPS | SHARD_VERIFY_STEPS | UNIT_DIAGNOSTIC_ALLOWED_STEPS == steps.keys()
     for name in FULL_ONLY_STEPS:
         assert steps[name]["if"] == FULL_ONLY_IF
+    for name in SHARD_VERIFY_STEPS:
+        assert steps[name]["if"] == VERIFY_IF
 
     unit_step = _steps_by_name(workflow["jobs"]["nightly-unit"])["Run Unit Tests (full)"]
     assert unit_step["timeout-minutes"] == "45"
@@ -250,12 +294,22 @@ def test_workflow_conditions_default_to_full_except_explicit_standalone_unit_onl
         expected_postgres,
         expected_full,
     ) in scenarios:
-        assert _evaluate_workflow_condition(
-            jobs["sqlite-contracts"]["if"],
-            event_name=event_name,
-            workflow_name=workflow_name,
-            suite=suite,
-        ) is (expected_nightly and expected_full), name
+        for shard_runner in ("sqlite-contracts", *SHARD_JOBS):
+            assert _evaluate_workflow_condition(
+                jobs[shard_runner]["if"],
+                event_name=event_name,
+                workflow_name=workflow_name,
+                suite=suite,
+            ) is (expected_nightly and expected_full), (name, shard_runner)
+        assert (
+            _evaluate_workflow_condition(
+                VERIFY_IF,
+                event_name=event_name,
+                workflow_name=workflow_name,
+                suite=suite,
+            )
+            is expected_full
+        ), name
         assert (
             _evaluate_workflow_condition(
                 jobs["nightly-unit"]["if"],
@@ -323,6 +377,33 @@ def test_full_coverage_requires_both_inputs_from_the_same_run_and_commit() -> No
         'coverage combine --append --keep "$native"'
     )
     assert gate.index('test -s "$native"') < gate.index("coverage combine") < gate.index("--check")
+    assert gate.index('do test -s "$shard"; done') < gate.index("coverage combine")
+    assert 'coverage combine --append --keep "$native" "${shards[@]}"' in gate
+    assert '"$native" "${shards[@]}" > reports/quality/coverage-inputs.sha256' in gate
+    step_names = list(main)
+    for shard in SHARD_JOBS:
+        name = shard.removeprefix("nightly-")
+        coverage_file = f"reports/quality/{shard}.coverage"
+        assert coverage_file in gate
+        producer = _steps_by_name(jobs[shard])
+        preserve = producer["Preserve shard coverage for this run"]
+        shard_upload = producer["Upload shard measurements for this run"]
+        shard_download = main[f"Download {name} shard measurements from this run"]["with"]
+        assert preserve["if"] == shard_upload["if"] == "always()"
+        assert "test -s .coverage" in preserve["run"]
+        assert f"cp -- .coverage {coverage_file}" in preserve["run"]
+        assert (
+            shard_upload["with"]["name"]
+            == shard_download["name"]
+            == f"{shard}-${{{{ github.run_id }}}}-${{{{ github.sha }}}}"
+        )
+        assert shard_upload["with"]["if-no-files-found"] == "error"
+        assert coverage_file in shard_upload["with"]["path"].splitlines()
+        assert "run-id" not in shard_download and "repository" not in shard_download
+        assert shard_download["path"] == "reports/quality"
+        assert step_names.index(f"Download {name} shard measurements from this run") < (
+            step_names.index("Build final coverage report and enforce ratchet")
+        )
     for result in ("failure", "cancelled"):
         assert not _evaluate_workflow_condition(
             jobs["nightly"]["if"],
@@ -366,7 +447,7 @@ def test_unit_coverage_collection_and_reports_use_separate_processes() -> None:
     assert (
         step_names.index("Download unit measurements from this run")
         < step_names.index("Restore unit coverage and render reports")
-        < step_names.index("Run Component Tests")
+        < step_names.index("Verify component test result")
     )
     pytest_command = unit_run.split("; then", maxsplit=1)[0]
     assert "tests/unit/ -vv -ra" in pytest_command
@@ -402,7 +483,9 @@ def test_unit_coverage_collection_and_reports_use_separate_processes() -> None:
     )
     assert (
         "--cov-append"
-        in _steps_by_name(_load_workflow()["jobs"]["nightly"])["Run Component Tests"]["run"]
+        in _steps_by_name(_load_workflow()["jobs"]["nightly-component"])["Run Component Tests"][
+            "run"
+        ]
     )
     assert (
         "reports/quality/"
@@ -446,8 +529,28 @@ def test_sqlite_contract_results_reach_main_quality_report() -> None:
 
 def test_main_suites_defer_cumulative_reports_and_keep_required_xml() -> None:
     """Retain raw branch hits for the final ratchet and XML for its existing consumers."""
-    steps = _load_workflow()["jobs"]["nightly"]["steps"]
-    by_id = {step.get("id"): step for step in steps}
+    jobs = _load_workflow()["jobs"]
+    by_id: dict[str, dict[str, Any]] = {}
+    main = _steps_by_name(jobs["nightly"])
+    for key, shard, suite_name, verify_name in SHARD_SUITES:
+        suite = _steps_by_name(jobs[shard])[suite_name]
+        assert suite["id"] == key and "if" not in suite
+        assert jobs[shard]["outputs"][key] == "${{ steps." + key + ".outcome }}"
+        verify = main[verify_name]
+        assert verify["id"] == key
+        assert verify["env"]["SUITE_OUTCOME"] == "${{ needs." + shard + ".outputs." + key + " }}"
+        assert verify["run"] == 'test "$SUITE_OUTCOME" = success'
+        by_id[key] = suite
+    suites = _steps_by_name(jobs["nightly-suites"])
+    preserve = suites["Preserve shard coverage for this run"]["run"]
+    restore = main["Restore shard coverage reports"]["run"]
+    for xml in ("coverage-integration.xml", "coverage-guardrail.xml"):
+        assert f"cp -- {xml} reports/quality/shard-{xml}" in preserve
+        assert (
+            f"reports/quality/shard-{xml}"
+            in suites["Upload shard measurements for this run"]["with"]["path"].splitlines()
+        )
+        assert f"cp -- reports/quality/shard-{xml} {xml}" in restore
     slices = (
         "component",
         "api_migrations",

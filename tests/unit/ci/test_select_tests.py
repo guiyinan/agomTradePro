@@ -796,7 +796,7 @@ class TestNativePostgresCalendarSelection(unittest.TestCase):
         workflow_path = PROJECT_ROOT / ".github/workflows/nightly-tests.yml"
         workflow = yaml.load(workflow_path.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
 
-        nightly_steps = workflow["jobs"]["nightly"]["steps"]
+        nightly_steps = workflow["jobs"]["nightly-component"]["steps"]
         sqlite_component = next(
             step for step in nightly_steps if step.get("name") == "Run Component Tests"
         )
@@ -944,7 +944,7 @@ class TestNativePostgresCalendarSelection(unittest.TestCase):
 
         sqlite_component = next(
             step
-            for step in nightly["jobs"]["nightly"]["steps"]
+            for step in nightly["jobs"]["nightly-component"]["steps"]
             if step.get("name") == "Run Component Tests"
         )
         for target in self.c2_native_targets:

@@ -217,7 +217,7 @@ def test_critical_step_binds_the_precreated_database() -> None:
 def test_nightly_component_step_keeps_full_suite_and_fixed_two_worker_contract() -> None:
     """The component suite parallelizes within its original bounded nightly step."""
     workflow = yaml.load(WORKFLOW_PATH.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
-    steps = workflow["jobs"]["nightly"]["steps"]
+    steps = workflow["jobs"]["nightly-component"]["steps"]
     component = next(step for step in steps if step.get("name") == "Run Component Tests")
     run = component["run"]
 
@@ -284,7 +284,7 @@ def test_native_publication_contracts_bind_the_empty_database_and_latency_case()
 def test_nightly_api_migrations_keep_bounded_xdist_and_junit_contract() -> None:
     """API/migration parallelism stays inside its current budget and quality artifact."""
     workflow = yaml.load(WORKFLOW_PATH.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
-    steps = workflow["jobs"]["nightly"]["steps"]
+    steps = workflow["jobs"]["nightly-api-migrations"]["steps"]
     api_migrations = next(
         step for step in steps if step.get("name") == "Run API And Migration Tests"
     )
@@ -312,8 +312,22 @@ def test_nightly_api_migrations_keep_bounded_xdist_and_junit_contract() -> None:
     assert "--no-migrations" not in run
     assert "--dist=loadfile" not in run
 
-    quality_upload = next(step for step in steps if step.get("name") == "Upload Quality Report")
+    quality_upload = next(
+        step
+        for step in workflow["jobs"]["nightly"]["steps"]
+        if step.get("name") == "Upload Quality Report"
+    )
     assert quality_upload["with"]["path"] == "reports/quality/"
+    shard_upload = next(
+        step for step in steps if step.get("name") == "Upload shard measurements for this run"
+    )
+    assert "reports/quality/nightly-api-migrations.xml" in shard_upload["with"]["path"].splitlines()
+    shard_download = next(
+        step
+        for step in workflow["jobs"]["nightly"]["steps"]
+        if step.get("name") == "Download api-migrations shard measurements from this run"
+    )
+    assert shard_download["with"]["path"] == "reports/quality"
 
 
 def test_data02_closure_step_uses_an_isolated_loopback_database_and_required_junit() -> None:
@@ -369,7 +383,7 @@ def test_data02_closure_step_uses_an_isolated_loopback_database_and_required_jun
 def test_owner_live_server_files_execute_on_isolated_postgres_with_junit() -> None:
     """Route the browser journeys to one isolated native job and require their receipts."""
     jobs = yaml.load(WORKFLOW_PATH.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)["jobs"]
-    main = next(s for s in jobs["nightly"]["steps"] if s.get("id") == "integration")
+    main = next(s for s in jobs["nightly-suites"]["steps"] if s.get("id") == "integration")
     steps = {s.get("name"): s for s in jobs["critical-postgres"]["steps"]}
     browser = steps["Run owner order and fee browser journeys on PostgreSQL"]
     assert browser["env"]["DJANGO_SETTINGS_MODULE"] == "core.settings.critical_postgres_test"

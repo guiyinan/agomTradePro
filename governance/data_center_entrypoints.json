@@ -27,16 +27,16 @@
       "sdk": 57,
       "terminal_tui": 32,
       "test_evidence": 172,
-      "workflow_step": 15
+      "workflow_step": 18
     },
     "by_status": {
-      "active_public": 963,
+      "active_public": 966,
       "adjacent_operational": 351,
       "candidate-review": 91,
       "compatibility": 139,
       "retired_blocked": 0
     },
-    "total": 1544
+    "total": 1547
   },
   "entries": [
     {
@@ -15424,6 +15424,36 @@
       "evidence": "CI-owned database setup or PostgreSQL migration/backup/restore verification step",
       "id": "workflow_step:.github/workflows/nightly-tests.yml:django:migrate:semantic:django:migrate:occurrence:5",
       "locator": "semantic:django:migrate:occurrence:5",
+      "path": ".github/workflows/nightly-tests.yml",
+      "status": "active_public",
+      "symbol": "django:migrate",
+      "target": "django:migrate"
+    },
+    {
+      "category": "workflow_step",
+      "evidence": "CI-owned database setup or PostgreSQL migration/backup/restore verification step",
+      "id": "workflow_step:.github/workflows/nightly-tests.yml:django:migrate:semantic:django:migrate:occurrence:6",
+      "locator": "semantic:django:migrate:occurrence:6",
+      "path": ".github/workflows/nightly-tests.yml",
+      "status": "active_public",
+      "symbol": "django:migrate",
+      "target": "django:migrate"
+    },
+    {
+      "category": "workflow_step",
+      "evidence": "CI-owned database setup or PostgreSQL migration/backup/restore verification step",
+      "id": "workflow_step:.github/workflows/nightly-tests.yml:django:migrate:semantic:django:migrate:occurrence:7",
+      "locator": "semantic:django:migrate:occurrence:7",
+      "path": ".github/workflows/nightly-tests.yml",
+      "status": "active_public",
+      "symbol": "django:migrate",
+      "target": "django:migrate"
+    },
+    {
+      "category": "workflow_step",
+      "evidence": "CI-owned database setup or PostgreSQL migration/backup/restore verification step",
+      "id": "workflow_step:.github/workflows/nightly-tests.yml:django:migrate:semantic:django:migrate:occurrence:8",
+      "locator": "semantic:django:migrate:occurrence:8",
       "path": ".github/workflows/nightly-tests.yml",
       "status": "active_public",
       "symbol": "django:migrate",

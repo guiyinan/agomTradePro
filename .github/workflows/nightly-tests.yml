@@ -339,8 +339,290 @@ jobs:
             reports/quality/nightly-fullunit-lifecycle.jsonl
             reports/quality/nightly-finalization-stack.log
 
+  nightly-component:
+    name: Component tests (SQLite)
+    if: ${{ github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || (inputs.suite != 'unit-only' && inputs.suite != 'critical-pg-only') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    outputs:
+      component: ${{ steps.component.outcome }}
+    steps:
+      - *nightly_checkout
+      - *nightly_temp
+      - *nightly_python
+      - *nightly_node
+      - *nightly_install
+      - name: Prepare database
+        run: python manage.py migrate --noinput
+
+      - name: Run Component Tests
+        id: component
+        timeout-minutes: 60
+        env:
+          PYTHONFAULTHANDLER: "1"
+        run: |
+          python -m pytest tests/component/ -vv -ra \
+              --ignore=tests/component/data_center/test_institutional_calendar_browser.py \
+              --ignore=tests/component/data_center/test_formal_exchange_calendar_publication_history_pg.py \
+              --ignore=tests/component/data_center/test_calendar_catalog_admin_pg.py \
+              --ignore=tests/component/data_center/test_generic_calendar_catalog_pg.py \
+              --ignore=tests/component/data_center/test_financial_numeric_catalog_postgres.py \
+              --ignore=tests/component/data_center/test_financial_availability_governance_pg.py \
+              --ignore=tests/component/data_center/test_financial_statutory_numeric_capture_pg.py \
+              --ignore=tests/component/data_center/test_statutory_source_append_clock_pg.py \
+              --ignore=tests/component/data_center/test_financial_numeric_origin_snapshot_pg.py \
+              --ignore=tests/component/data_center/test_financial_v3_current_uow_postgres.py \
+              --ignore=tests/component/data_center/test_financial_v3_e1_repository_postgres.py \
+              --ignore=tests/component/data_center/test_financial_native_capacity_postgres.py \
+              --ignore=tests/component/data_center/test_first_financial_batch_postgres.py \
+              --ignore=tests/component/data_center/test_first_financial_batch_retained_postgres.py \
+              -n 2 \
+              --dist=load \
+              --max-worker-restart=0 \
+              -p no:cacheprovider \
+            -o faulthandler_timeout=0 \
+            --timeout=300 \
+            --timeout-method=thread \
+            --durations=20 \
+            --cov \
+            --cov-config=.coveragerc \
+            --cov-append \
+            --cov-report= \
+            --junitxml=reports/quality/nightly-component.xml
+
+      - name: Preserve shard coverage for this run
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p reports/quality
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -s .coverage
+          cp -- .coverage reports/quality/nightly-component.coverage
+
+      - name: Upload shard measurements for this run
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: nightly-component-${{ github.run_id }}-${{ github.sha }}
+          path: |
+            reports/quality/nightly-component.coverage
+            reports/quality/nightly-component.xml
+          if-no-files-found: error
+
+  nightly-api-migrations:
+    name: API and migration tests (SQLite)
+    if: ${{ github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || (inputs.suite != 'unit-only' && inputs.suite != 'critical-pg-only') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    permissions:
+      contents: read
+    outputs:
+      api_migrations: ${{ steps.api_migrations.outcome }}
+    steps:
+      - *nightly_checkout
+      - *nightly_temp
+      - *nightly_python
+      - *nightly_node
+      - *nightly_install
+      - name: Prepare database
+        run: python manage.py migrate --noinput
+
+      - name: Run API And Migration Tests
+        id: api_migrations
+        timeout-minutes: 35
+        env:
+          PYTHONFAULTHANDLER: "1"
+        run: |
+          python -m pytest -p django \
+            -p tests.support.api_migrations_xdist \
+            tests/api/ tests/migrations/ -v -ra \
+            -n 2 \
+            --dist=load \
+            --max-worker-restart=0 \
+            -p no:cacheprovider \
+            -o faulthandler_timeout=180 \
+            --timeout=300 \
+            --timeout-method=thread \
+            --durations=20 \
+            --cov \
+            --cov-config=.coveragerc \
+            --cov-append \
+            --cov-report= \
+            --junitxml=reports/quality/nightly-api-migrations.xml
+
+      - name: Preserve shard coverage for this run
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p reports/quality
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -s .coverage
+          cp -- .coverage reports/quality/nightly-api-migrations.coverage
+
+      - name: Upload shard measurements for this run
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: nightly-api-migrations-${{ github.run_id }}-${{ github.sha }}
+          path: |
+            reports/quality/nightly-api-migrations.coverage
+            reports/quality/nightly-api-migrations.xml
+          if-no-files-found: error
+
+  nightly-suites:
+    name: Integration, E2E and guardrail suites (SQLite)
+    if: ${{ github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || (inputs.suite != 'unit-only' && inputs.suite != 'critical-pg-only') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    permissions:
+      contents: read
+    outputs:
+      critical_sqlite: ${{ steps.critical_sqlite.outcome }}
+      integration: ${{ steps.integration.outcome }}
+      app_local: ${{ steps.app_local.outcome }}
+      sdk: ${{ steps.sdk.outcome }}
+      mcp: ${{ steps.mcp.outcome }}
+      e2e: ${{ steps.e2e.outcome }}
+      guardrails: ${{ steps.guardrails.outcome }}
+    steps:
+      - *nightly_checkout
+      - *nightly_temp
+      - *nightly_python
+      - *nightly_node
+      - *nightly_install
+      - name: Prepare database
+        run: python manage.py migrate --noinput
+
+      - name: Run Critical Reliability (SQLite + Fake Agent)
+        id: critical_sqlite
+        timeout-minutes: 15
+        env:
+          PYTHONFAULTHANDLER: "1"
+        run: |
+          python -m pytest tests/critical/ -v -ra \
+            --timeout=300 \
+            --timeout-method=thread \
+            --durations=20 \
+            --cov \
+            --cov-config=.coveragerc \
+            --cov-append \
+            --cov-report=
+
+      - name: Run Integration Tests (core)
+        id: integration
+        timeout-minutes: 45
+        env:
+          PYTHONFAULTHANDLER: "1"
+        run: |
+          python -m pytest tests/integration/ -v -ra \
+            --ignore=tests/integration/simulated_trading/test_fee_correction_confirmation_browser.py \
+            --ignore=tests/integration/simulated_trading/test_owner_order_matching_browser.py \
+            --ignore=tests/integration/simulated_trading/test_owner_order_operations_browser.py \
+            -m "not live_required and not optional_runtime and not diagnostic" \
+            -o faulthandler_timeout=900 \
+            --timeout=600 \
+            --timeout-method=thread \
+            --durations=30 \
+            --cov \
+            --cov-config=.coveragerc \
+            --cov-append \
+            --cov-report=xml:coverage-integration.xml
+
+      - name: Run App-Local Module Tests
+        id: app_local
+        timeout-minutes: 25
+        run: |
+          python -m pytest apps/*/tests -v -ra \
+            --cov \
+            --cov-config=.coveragerc \
+            --cov-append \
+            --cov-report=
+
+      - name: Run SDK client tests
+        id: sdk
+        timeout-minutes: 10
+        run: |
+          python -m pytest sdk/tests/test_sdk/ -v -ra \
+            -n auto \
+            --dist=load \
+            --timeout=180 \
+            --timeout-method=thread \
+            --cov \
+            --cov-config=.coveragerc \
+            --cov-append \
+            --cov-report=
+
+      - name: Run MCP contract tests
+        id: mcp
+        timeout-minutes: 45
+        run: |
+          python -m pytest sdk/tests/test_mcp/ -v -ra \
+            -n 8 \
+            --dist=load \
+            --timeout=180 \
+            --timeout-method=thread \
+            --cov \
+            --cov-config=.coveragerc \
+            --cov-append \
+            --cov-report=
+
+      - name: Run Django E2E tests
+        id: e2e
+        timeout-minutes: 20
+        run: |
+          python -m pytest tests/e2e/ -v -ra \
+            -m "not live_required and not optional_runtime and not diagnostic" \
+            --timeout=600 \
+            --timeout-method=thread \
+            --cov \
+            --cov-config=.coveragerc \
+            --cov-append \
+            --cov-report=
+
+      - name: Run Guardrail Tests
+        id: guardrails
+        # Guardrails exercise database-backed API paths and can exceed 15 minutes
+        # on a cold shared runner when coverage from earlier suites is appended.
+        timeout-minutes: 30
+        run: |
+          python -m pytest tests/guardrails/ -v -ra \
+            --cov \
+            --cov-config=.coveragerc \
+            --cov-append \
+            --cov-report=xml:coverage-guardrail.xml
+
+      - name: Preserve shard coverage for this run
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p reports/quality
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -s .coverage
+          cp -- .coverage reports/quality/nightly-suites.coverage
+          cp -- coverage-integration.xml reports/quality/shard-coverage-integration.xml
+          cp -- coverage-guardrail.xml reports/quality/shard-coverage-guardrail.xml
+
+      - name: Upload shard measurements for this run
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: nightly-suites-${{ github.run_id }}-${{ github.sha }}
+          path: |
+            reports/quality/nightly-suites.coverage
+            reports/quality/shard-coverage-integration.xml
+            reports/quality/shard-coverage-guardrail.xml
+          if-no-files-found: error
+
   nightly:
-    needs: [critical-postgres, sqlite-contracts, nightly-unit]
+    needs:
+      - critical-postgres
+      - sqlite-contracts
+      - nightly-unit
+      - nightly-component
+      - nightly-api-migrations
+      - nightly-suites
     if: ${{ !cancelled() && (needs.critical-postgres.result == 'success' || needs.critical-postgres.result == 'skipped') && (github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'critical-pg-only') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 180
@@ -410,170 +692,96 @@ jobs:
         if: ${{ github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'unit-only' }}
         run: python scripts/test_tier_inventory.py --check
 
-      - name: Run Component Tests
-        if: ${{ github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'unit-only' }}
+      - name: Verify component test result
+        if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'unit-only') }}
         id: component
-        timeout-minutes: 60
         env:
-          PYTHONFAULTHANDLER: "1"
-        run: |
-          python -m pytest tests/component/ -vv -ra \
-              --ignore=tests/component/data_center/test_institutional_calendar_browser.py \
-              --ignore=tests/component/data_center/test_formal_exchange_calendar_publication_history_pg.py \
-              --ignore=tests/component/data_center/test_calendar_catalog_admin_pg.py \
-              --ignore=tests/component/data_center/test_generic_calendar_catalog_pg.py \
-              --ignore=tests/component/data_center/test_financial_numeric_catalog_postgres.py \
-              --ignore=tests/component/data_center/test_financial_availability_governance_pg.py \
-              --ignore=tests/component/data_center/test_financial_statutory_numeric_capture_pg.py \
-              --ignore=tests/component/data_center/test_statutory_source_append_clock_pg.py \
-              --ignore=tests/component/data_center/test_financial_numeric_origin_snapshot_pg.py \
-              --ignore=tests/component/data_center/test_financial_v3_current_uow_postgres.py \
-              --ignore=tests/component/data_center/test_financial_v3_e1_repository_postgres.py \
-              --ignore=tests/component/data_center/test_financial_native_capacity_postgres.py \
-              --ignore=tests/component/data_center/test_first_financial_batch_postgres.py \
-              --ignore=tests/component/data_center/test_first_financial_batch_retained_postgres.py \
-              -n 2 \
-              --dist=load \
-              --max-worker-restart=0 \
-              -p no:cacheprovider \
-            -o faulthandler_timeout=0 \
-            --timeout=300 \
-            --timeout-method=thread \
-            --durations=20 \
-            --cov \
-            --cov-config=.coveragerc \
-            --cov-append \
-            --cov-report= \
-            --junitxml=reports/quality/nightly-component.xml
+          SUITE_OUTCOME: ${{ needs.nightly-component.outputs.component }}
+        run: test "$SUITE_OUTCOME" = success
 
-      - name: Run API And Migration Tests
-        if: ${{ github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'unit-only' }}
+      - name: Verify API and migration test result
+        if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'unit-only') }}
         id: api_migrations
-        timeout-minutes: 35
         env:
-          PYTHONFAULTHANDLER: "1"
-        run: |
-          python -m pytest -p django \
-            -p tests.support.api_migrations_xdist \
-            tests/api/ tests/migrations/ -v -ra \
-            -n 2 \
-            --dist=load \
-            --max-worker-restart=0 \
-            -p no:cacheprovider \
-            -o faulthandler_timeout=180 \
-            --timeout=300 \
-            --timeout-method=thread \
-            --durations=20 \
-            --cov \
-            --cov-config=.coveragerc \
-            --cov-append \
-            --cov-report= \
-            --junitxml=reports/quality/nightly-api-migrations.xml
+          SUITE_OUTCOME: ${{ needs.nightly-api-migrations.outputs.api_migrations }}
+        run: test "$SUITE_OUTCOME" = success
 
-      - name: Run Critical Reliability (SQLite + Fake Agent)
-        if: ${{ github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'unit-only' }}
+      - name: Verify critical reliability test result
+        if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'unit-only') }}
         id: critical_sqlite
-        timeout-minutes: 15
         env:
-          PYTHONFAULTHANDLER: "1"
-        run: |
-          python -m pytest tests/critical/ -v -ra \
-            --timeout=300 \
-            --timeout-method=thread \
-            --durations=20 \
-            --cov \
-            --cov-config=.coveragerc \
-            --cov-append \
-            --cov-report=
+          SUITE_OUTCOME: ${{ needs.nightly-suites.outputs.critical_sqlite }}
+        run: test "$SUITE_OUTCOME" = success
 
-      - name: Run Integration Tests (core)
-        if: ${{ github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'unit-only' }}
+      - name: Verify integration test result
+        if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'unit-only') }}
         id: integration
-        timeout-minutes: 45
         env:
-          PYTHONFAULTHANDLER: "1"
-        run: |
-          python -m pytest tests/integration/ -v -ra \
-            --ignore=tests/integration/simulated_trading/test_fee_correction_confirmation_browser.py \
-            --ignore=tests/integration/simulated_trading/test_owner_order_matching_browser.py \
-            --ignore=tests/integration/simulated_trading/test_owner_order_operations_browser.py \
-            -m "not live_required and not optional_runtime and not diagnostic" \
-            -o faulthandler_timeout=900 \
-            --timeout=600 \
-            --timeout-method=thread \
-            --durations=30 \
-            --cov \
-            --cov-config=.coveragerc \
-            --cov-append \
-            --cov-report=xml:coverage-integration.xml
+          SUITE_OUTCOME: ${{ needs.nightly-suites.outputs.integration }}
+        run: test "$SUITE_OUTCOME" = success
 
-      - name: Run App-Local Module Tests
-        if: ${{ github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'unit-only' }}
+      - name: Verify app-local module test result
+        if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'unit-only') }}
         id: app_local
-        timeout-minutes: 25
-        run: |
-          python -m pytest apps/*/tests -v -ra \
-            --cov \
-            --cov-config=.coveragerc \
-            --cov-append \
-            --cov-report=
+        env:
+          SUITE_OUTCOME: ${{ needs.nightly-suites.outputs.app_local }}
+        run: test "$SUITE_OUTCOME" = success
 
-      - name: Run SDK client tests
-        if: ${{ github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'unit-only' }}
+      - name: Verify SDK client test result
+        if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'unit-only') }}
         id: sdk
-        timeout-minutes: 10
-        run: |
-          python -m pytest sdk/tests/test_sdk/ -v -ra \
-            -n auto \
-            --dist=load \
-            --timeout=180 \
-            --timeout-method=thread \
-            --cov \
-            --cov-config=.coveragerc \
-            --cov-append \
-            --cov-report=
+        env:
+          SUITE_OUTCOME: ${{ needs.nightly-suites.outputs.sdk }}
+        run: test "$SUITE_OUTCOME" = success
 
-      - name: Run MCP contract tests
-        if: ${{ github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'unit-only' }}
+      - name: Verify MCP contract test result
+        if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'unit-only') }}
         id: mcp
-        timeout-minutes: 45
-        run: |
-          python -m pytest sdk/tests/test_mcp/ -v -ra \
-            -n 8 \
-            --dist=load \
-            --timeout=180 \
-            --timeout-method=thread \
-            --cov \
-            --cov-config=.coveragerc \
-            --cov-append \
-            --cov-report=
+        env:
+          SUITE_OUTCOME: ${{ needs.nightly-suites.outputs.mcp }}
+        run: test "$SUITE_OUTCOME" = success
 
-      - name: Run Django E2E tests
-        if: ${{ github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'unit-only' }}
+      - name: Verify Django E2E test result
+        if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'unit-only') }}
         id: e2e
-        timeout-minutes: 20
-        run: |
-          python -m pytest tests/e2e/ -v -ra \
-            -m "not live_required and not optional_runtime and not diagnostic" \
-            --timeout=600 \
-            --timeout-method=thread \
-            --cov \
-            --cov-config=.coveragerc \
-            --cov-append \
-            --cov-report=
+        env:
+          SUITE_OUTCOME: ${{ needs.nightly-suites.outputs.e2e }}
+        run: test "$SUITE_OUTCOME" = success
 
-      - name: Run Guardrail Tests
-        if: ${{ github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'unit-only' }}
+      - name: Verify guardrail test result
+        if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'unit-only') }}
         id: guardrails
-        # Guardrails exercise database-backed API paths and can exceed 15 minutes
-        # on a cold shared runner when coverage from earlier suites is appended.
-        timeout-minutes: 30
+        env:
+          SUITE_OUTCOME: ${{ needs.nightly-suites.outputs.guardrails }}
+        run: test "$SUITE_OUTCOME" = success
+
+      - name: Download component shard measurements from this run
+        if: ${{ github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'unit-only' }}
+        uses: actions/download-artifact@v7
+        with:
+          name: nightly-component-${{ github.run_id }}-${{ github.sha }}
+          path: reports/quality
+
+      - name: Download api-migrations shard measurements from this run
+        if: ${{ github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'unit-only' }}
+        uses: actions/download-artifact@v7
+        with:
+          name: nightly-api-migrations-${{ github.run_id }}-${{ github.sha }}
+          path: reports/quality
+
+      - name: Download suites shard measurements from this run
+        if: ${{ github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'unit-only' }}
+        uses: actions/download-artifact@v7
+        with:
+          name: nightly-suites-${{ github.run_id }}-${{ github.sha }}
+          path: reports/quality
+
+      - name: Restore shard coverage reports
+        if: ${{ github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'unit-only' }}
         run: |
-          python -m pytest tests/guardrails/ -v -ra \
-            --cov \
-            --cov-config=.coveragerc \
-            --cov-append \
-            --cov-report=xml:coverage-guardrail.xml
+          set -euo pipefail
+          cp -- reports/quality/shard-coverage-integration.xml coverage-integration.xml
+          cp -- reports/quality/shard-coverage-guardrail.xml coverage-guardrail.xml
 
       - name: Download PostgreSQL coverage from this run
         if: ${{ github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'unit-only' }}
@@ -591,8 +799,14 @@ jobs:
           test -s .coverage
           native="$RUNNER_TEMP/postgres-coverage/nightly-postgres.coverage"
           test -s "$native"
-          sha256sum .coverage "$native" > reports/quality/coverage-inputs.sha256
-          python -m coverage combine --append --keep "$native"
+          shards=(
+            reports/quality/nightly-component.coverage
+            reports/quality/nightly-api-migrations.coverage
+            reports/quality/nightly-suites.coverage
+          )
+          for shard in "${shards[@]}"; do test -s "$shard"; done
+          sha256sum .coverage "$native" "${shards[@]}" > reports/quality/coverage-inputs.sha256
+          python -m coverage combine --append --keep "$native" "${shards[@]}"
           python -m coverage report
           python scripts/generate_coverage_reports.py --check
 
