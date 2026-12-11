@@ -793,8 +793,8 @@ Owner 授权启动 CAL-04。本单元以 registry `execution_focus.parallel_prep
 
 **剩余（按顺序）。**
 1. 回溯预注册：冻结观察池、`stabilization_pattern` 的量价条件定义和 CAL-04 评价规格。未冻结前该字段不实现。
-2. 原件适配：SSE 日终份额查询、日线成交额、基金份额持有人年报/半年报的表格感知解析与对账，保留哈希、收讫时间和发布时间精度。
-3. Application 端口与只读用例、Infrastructure 事实存储、迁移和数据字典投影。
+2. 数据统一走 Data Center（2026-12-11 Owner 要求，不重复造轮子）：成交额读 Data Center 日线 `amount`，观察池成员读 Data Center PIT 资产组成员，交易日读精确交易所日历快照。Data Center 尚无标准化 ETF 总份额与滞后规模数据集，需在 Data Center 内按其 provider 协议补齐（现有 Tushare `etf_share_size` 可作首个 provider，SSE 份额查询作备用源并做 1% 一致性校验）；补齐前份额与覆盖保持 unknown，池级结果只能 partial。持有人年报表格解析同样落在 Data Center 并写入资产组成员。
+3. 已交付 Application 只读用例 `ObserveEtfPoolActivity` 与 `apps/research/infrastructure/etf_activity_sources.py`（Data Center 读取适配，来源冲突超 1% 记 unknown，可得时间取收盘与 Data Center 抓取时间的较晚者）。此前在 research 新建的份额/成员表与 SSE 解析器与 Data Center 职责重复，已 revert（`350f860d0`、`27bcebe69`），未推送。剩余为组合根装配与只读入口。
 4. 仅成交额与历史波动基准的增量评价和报告。
 5. 真实正例、来源冲突、部分覆盖、零分母负例及隔离 PostgreSQL 验收。
 
