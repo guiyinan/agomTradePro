@@ -29,6 +29,7 @@ def build_report(
     identity_report: Path,
     candidate_ci_runs: Path,
     output_dir: Path,
+    now: datetime | None = None,
 ) -> Path:
     """Copy actual native readback and deployment proofs into one portable, bounded graph."""
     source = read_first_batch_json(trial.parent, trial.name, trial_sha256)
@@ -81,7 +82,7 @@ def build_report(
                 raise ValueError("FIRST_BATCH_TRIAL_CHANGED")
             report[kind] = {"path": f"{kind}/{path.name}", "sha256": digest}
         validate_first_batch_report(
-            report, output_dir, now=datetime.now(UTC), max_age=timedelta(hours=24)
+            report, output_dir, now=now or datetime.now(UTC), max_age=timedelta(hours=24)
         )
         target = output_dir / "first-financial-batch.json"
         with target.open("xb") as stream:

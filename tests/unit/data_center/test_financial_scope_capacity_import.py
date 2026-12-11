@@ -206,7 +206,7 @@ def _reviews(
     report_sha256 = canonical_sha256(report)
     generated_at = datetime.fromisoformat(cast(str, candidate["generated_at"]))
     approved_at = generated_at + timedelta(minutes=10)
-    end = expiry or (_NOW + timedelta(days=30))
+    end = expiry or (approved_at + timedelta(days=30))
     reviews = tuple(
         FinancialScopeManifestReview(
             candidate_sha=_CANDIDATE,
