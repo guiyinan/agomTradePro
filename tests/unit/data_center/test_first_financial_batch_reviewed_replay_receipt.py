@@ -178,6 +178,23 @@ def test_verify_accepts_current_qualification_identities(reviewed):
         check((receipt, current, binding))
 
 
+def test_historical_provider_identity_requires_a_signed_scope(reviewed):
+    """Only an Owner-signed historical provider hash can satisfy the new stable identity."""
+
+    receipt, inputs, binding = reviewed
+    historical = "f" * 64
+    binding = dict(binding, provider_identity_sha256="b" * 64)
+    receipt["binding"] = dict(receipt["binding"], provider_identity_sha256=historical)
+    signed = replace(inputs, historical_provider_identity_sha256=(historical,))
+    receipt["scope_sha256"] = signed.scope_sha256()
+
+    assert sum(map(len, check((receipt, signed, binding)))) == 79
+
+    receipt["scope_sha256"] = inputs.scope_sha256()
+    with pytest.raises(DataValidationError):
+        check((receipt, inputs, binding))
+
+
 @pytest.fixture
 def successor(reviewed):
     receipt, inputs, binding = reviewed

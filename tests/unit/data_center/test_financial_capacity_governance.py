@@ -32,6 +32,7 @@ from apps.data_center.infrastructure.financial_capacity_governance import (
 )
 from apps.data_center.infrastructure.financial_publication_capacity_runtime import (
     DjangoFinancialCapacityBindingSource,
+    _stable_provider_extra_config,
 )
 from apps.data_center.infrastructure.models import (
     FinancialCapacityGovernanceRecordModel,
@@ -217,6 +218,32 @@ def test_binding_source_rejects_candidate_that_differs_from_runtime_build(
 
     with pytest.raises(FinancialCapacityWorkflowError, match="runtime build identity"):
         source.snapshot(environment="isolated", candidate_sha="a" * 40)
+
+
+def test_provider_identity_ignores_only_volatile_health_observations() -> None:
+    """Health observations cannot invalidate an otherwise identical sealed route."""
+
+    stable = {
+        "managed_by": "config-center",
+        "financial_e1_capture_v2": {"main": "enabled", "balance": "enabled"},
+    }
+    volatile = {
+        "health_metrics": {"financial": {"success_count": 10}},
+        "health_metrics_by_dataset": {"equity.financial.fact": {"success_count": 10}},
+        "provider_last_success_at": "2026-12-11T05:00:00+00:00",
+        "provider_last_probe_at": "2026-12-11T05:00:00+00:00",
+        "provider_last_status": "healthy",
+        "provider_last_error": "",
+        "provider_avg_latency_ms": 100.0,
+        "provider_success_count": 10,
+    }
+    changed = dict(volatile, provider_success_count=11, provider_last_status="degraded")
+
+    assert _stable_provider_extra_config(stable | volatile) == stable
+    assert _stable_provider_extra_config(stable | changed) == stable
+    assert _stable_provider_extra_config(stable | volatile) != _stable_provider_extra_config(
+        stable | changed | {"financial_e1_capture_v2": {"main": "disabled"}}
+    )
 
 
 @pytest.mark.django_db

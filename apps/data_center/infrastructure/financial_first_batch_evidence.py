@@ -18,6 +18,7 @@ from apps.data_center.application.financial_capacity_models import (
 )
 from apps.data_center.domain.publication_lanes import FINANCIAL_BATCH_SECURITIES
 from apps.data_center.infrastructure.financial_first_batch_reviewed_replay import (
+    _accepts_historical_provider_identity,
     _count_is,
     _valid_digest,
     _valid_uuid,
@@ -208,8 +209,11 @@ def verify_trial(
         or not _valid_digest(identity.get("isolation_attestation_sha256"))
         or not _valid_digest(receipt.get("owner_event_sha256"))
         or not _valid_digest(receipt.get("evidence_ledger_sha256"))
-        or {**identity, "environment": "production", "isolation_attestation_sha256": ""}
-        != dict(binding)
+        or not _accepts_historical_provider_identity(
+            {**identity, "environment": "production", "isolation_attestation_sha256": ""},
+            dict(binding),
+            inputs.historical_provider_identity_sha256 if replay else (),
+        )
         or not isinstance(slices, list)
         or len(slices) != len(inputs.members)
         or receipt.get("securities_written") != len(inputs.members)

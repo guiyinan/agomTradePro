@@ -163,6 +163,7 @@ class NativeBatchInputs:
     operator: str
     required_metrics: frozenset[str]
     members: tuple[NativeBatchMember, ...]
+    historical_provider_identity_sha256: tuple[str, ...] = ()
 
     def scope_sha256(self) -> str:
         """Identify the ten-security publication contract before the import UUID is allocated."""
@@ -181,6 +182,15 @@ class NativeBatchInputs:
             "manifest_sha256": self.manifest_sha256,
             "operator": self.operator,
             "required_metrics": sorted(self.required_metrics),
+            **(
+                {
+                    "historical_provider_identity_sha256": list(
+                        self.historical_provider_identity_sha256
+                    )
+                }
+                if self.historical_provider_identity_sha256
+                else {}
+            ),
             "members": [
                 {
                     "asset_code": m.item.asset_code,
@@ -223,6 +233,12 @@ class NativeBatchInputs:
                 "operator",
                 "required_metrics",
                 "slices",
+                *(
+                    ("historical_provider_identity_sha256",)
+                    if isinstance(payload, dict)
+                    and "historical_provider_identity_sha256" in payload
+                    else ()
+                ),
             },
         )
         if data["schema"] != "financial.native-batch.v1":
@@ -243,6 +259,12 @@ class NativeBatchInputs:
         if len(metrics) != len(required) or not isinstance(items, list) or not items:
             raise ValueError("The financial metric or slice selection is invalid.")
         members = tuple(_member(item, path.parent, metrics) for item in items)
+        historical = data.get("historical_provider_identity_sha256", [])
+        if not isinstance(historical, list) or not 0 <= len(historical) <= 4:
+            raise ValueError("Historical provider identities must be a bounded list.")
+        historical_identities = tuple(_digest(value) for value in historical)
+        if len(set(historical_identities)) != len(historical_identities):
+            raise ValueError("Historical provider identities must be unique.")
         if (
             len({m.item.asset_code for m in members}) != len(members)
             or len({m.plan.simulated_account_id for m in members}) != 1
@@ -257,6 +279,7 @@ class NativeBatchInputs:
             _text(data["operator"]),
             metrics,
             members,
+            historical_identities,
         )
 
 

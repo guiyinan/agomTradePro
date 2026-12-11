@@ -363,6 +363,15 @@ def sealed_reviewed_replay(
     written = child.next_slice_index
     acquired = written if complete else written + 1
     reason = SCOPE_COMPLETE if complete else READBACK_FAILED if continued else ISSUER_MISMATCH
+    historical_binding = child.binding
+    if (
+        child.binding.provider_identity_sha256 != binding.provider_identity_sha256
+        and child.binding.provider_identity_sha256 in new.historical_provider_identity_sha256
+    ):
+        historical_binding = replace(
+            child.binding,
+            provider_identity_sha256=binding.provider_identity_sha256,
+        )
     if (
         child.run_id != str(source)
         or old.candidate_sha != child.binding.candidate_sha
@@ -372,7 +381,7 @@ def sealed_reviewed_replay(
         or child.binding.environment != "isolated"
         or child.binding.isolation_attestation_sha256 == binding.isolation_attestation_sha256
         or replace(
-            child.binding,
+            historical_binding,
             candidate_sha=binding.candidate_sha,
             isolation_attestation_sha256=binding.isolation_attestation_sha256,
         )

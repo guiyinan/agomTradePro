@@ -32,6 +32,25 @@ def _count_is(value: object, expected: int) -> bool:
     return type(value) is int and value == expected
 
 
+def _accepts_historical_provider_identity(
+    identity: Mapping[str, object],
+    binding: Mapping[str, object],
+    historical_provider_identity_sha256: tuple[str, ...],
+) -> bool:
+    """Allow only an Owner-signed provider hash substitution without other drift."""
+
+    actual = identity.get("provider_identity_sha256")
+    expected = binding.get("provider_identity_sha256")
+    if actual == expected:
+        return True
+    return (
+        isinstance(actual, str)
+        and actual in historical_provider_identity_sha256
+        and isinstance(expected, str)
+        and {**identity, "provider_identity_sha256": expected} == dict(binding)
+    )
+
+
 def _verify_recovery_pair(source_originals: object, slice_originals: object) -> None:
     """Match both retained references to the first slice using their native endpoint keys."""
     if (
@@ -268,7 +287,10 @@ def verify_reviewed_replay(
             raise DataValidationError("Invalid retained prefix for the financial successor.")
     elif len(pairs) != corrected_prefix:
         raise DataValidationError("Invalid retained prefix for the reviewed financial replay.")
-    historical = restore_previous_qualifications(inputs, source.get("previous_members"))
+    historical = replace(
+        restore_previous_qualifications(inputs, source.get("previous_members")),
+        historical_provider_identity_sha256=(),
+    )
     prior = _previous_inputs(
         historical, changed, source["previous_plan_sha256"], source["previous_fields"]
     )

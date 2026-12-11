@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import time
+from collections.abc import Mapping
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Literal
@@ -94,6 +95,28 @@ _FINANCIAL_CAPACITY_MANIFEST_CHUNK_SIZE = 1_000
 _FINANCIAL_CAPACITY_MAX_TYPED_ROWS_PER_ASSET = 20_000
 _FINANCIAL_CAPACITY_MAX_TYPED_CANDIDATES_PER_ASSET = 100
 _FINANCIAL_CAPACITY_MAX_TYPED_ROWS_GLOBAL = 600_000
+_PROVIDER_HEALTH_OBSERVATION_KEYS = frozenset(
+    {
+        "health_metrics",
+        "health_metrics_by_dataset",
+        "provider_avg_latency_ms",
+        "provider_last_error",
+        "provider_last_probe_at",
+        "provider_last_status",
+        "provider_last_success_at",
+        "provider_success_count",
+    }
+)
+
+
+def _stable_provider_extra_config(extra_config: Mapping[str, object]) -> dict[str, object]:
+    """Exclude mutable health observations while retaining stable route configuration."""
+
+    return {
+        key: value
+        for key, value in extra_config.items()
+        if key not in _PROVIDER_HEALTH_OBSERVATION_KEYS
+    }
 
 
 def _canonical_sha256(payload: object) -> str:
@@ -163,7 +186,7 @@ class DjangoFinancialCapacityBindingSource(FinancialCapacityBindingSource):
             "priority": provider.priority,
             "api_endpoint": provider.api_endpoint,
             "http_url": provider.http_url,
-            "extra_config": provider.extra_config,
+            "extra_config": _stable_provider_extra_config(provider.extra_config),
             "credential_ref": provider.credential_ref,
         }
         parser_identity = {
