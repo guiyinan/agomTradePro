@@ -4171,7 +4171,7 @@
           "imports": 3
         },
         "research": {
-          "imports": 10
+          "imports": 17
         },
         "risk_center": {
           "imports": 17
@@ -9030,7 +9030,7 @@
     "research": {
       "depends_on": {
         "data_center": {
-          "imports": 10,
+          "imports": 17,
           "target_layers": [
             "application",
             "domain",
@@ -9900,7 +9900,7 @@
       "layers": {
         "application": 75,
         "domain": 68,
-        "infrastructure": 112,
+        "infrastructure": 113,
         "interface": 6,
         "management": 1,
         "root": 36

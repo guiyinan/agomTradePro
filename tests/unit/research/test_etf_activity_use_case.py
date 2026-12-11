@@ -31,7 +31,7 @@ class Fake:
         self.flat_shares = flat_shares
         self.share_calls: list[tuple[date, date]] = []
 
-    def read_membership(self, pool_id: str) -> Sequence[MembershipEvidence]:
+    def read_membership(self, pool_id: str, known_at: datetime) -> Sequence[MembershipEvidence]:
         return [MembershipEvidence(e, date(2025, 12, 31), EARLY, "H", True, True) for e in self.ids]
 
     def read_sessions(self, through: date) -> Sequence[date]:
@@ -48,7 +48,7 @@ class Fake:
         ]
 
     def read_shares(
-        self, etf_ids: Sequence[str], start: date, end: date
+        self, etf_ids: Sequence[str], start: date, end: date, known_at: datetime
     ) -> Sequence[ShareObservation]:
         self.share_calls.append((start, end))
         out = []

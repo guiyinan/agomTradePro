@@ -31,8 +31,8 @@ from apps.research.domain.etf_activity import (
 class MembershipReader(Protocol):
     """Read formally disclosed pool membership evidence."""
 
-    def read_membership(self, pool_id: str) -> Sequence[MembershipEvidence]:
-        """Return all disclosures; availability is filtered by the use case."""
+    def read_membership(self, pool_id: str, known_at: datetime) -> Sequence[MembershipEvidence]:
+        """Return disclosures knowable at ``known_at``; the use case re-checks the clock."""
         ...
 
 
@@ -58,9 +58,9 @@ class ShareReader(Protocol):
     """Read exact ETF total-share versions."""
 
     def read_shares(
-        self, etf_ids: Sequence[str], start: date, end: date
+        self, etf_ids: Sequence[str], start: date, end: date, known_at: datetime
     ) -> Sequence[ShareObservation]:
-        """Return versions for the closed session range."""
+        """Return, per ETF and session, the latest version available at ``known_at``."""
         ...
 
 
@@ -110,7 +110,7 @@ class ObserveEtfPoolActivity:
         """
         if not pool_id.strip():
             raise EtfActivityError("POOL_ID_MISSING")
-        standings = members_as_of(self.memberships.read_membership(pool_id), known_at)
+        standings = members_as_of(self.memberships.read_membership(pool_id, known_at), known_at)
         if not standings:
             return self._blocked(pool_id, target_session, known_at, "POOL_MEMBERS_UNAVAILABLE")
         sessions = list(self.sessions.read_sessions(target_session))
@@ -147,7 +147,7 @@ class ObserveEtfPoolActivity:
         if index == 0:
             return None
         previous = sessions[index - 1]
-        rows = self.shares.read_shares(etf_ids, previous, target)
+        rows = self.shares.read_shares(etf_ids, previous, target, known_at)
         prev = {r.etf_id: r for r in rows if r.session_on == previous}
         cur = {r.etf_id: r for r in rows if r.session_on == target}
         return assess_share_quality(etf_ids, prev, cur, known_at, self.config)
