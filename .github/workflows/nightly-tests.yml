@@ -615,6 +615,101 @@ jobs:
             reports/quality/shard-coverage-guardrail.xml
           if-no-files-found: error
 
+  nightly-checks:
+    name: Static and browser checks (SQLite)
+    if: ${{ github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || (inputs.suite != 'unit-only' && inputs.suite != 'critical-pg-only') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    outputs:
+      mypy_debt: ${{ steps.mypy_debt.outcome }}
+      frontend: ${{ steps.frontend.outcome }}
+      playwright_smoke: ${{ steps.playwright_smoke.outcome }}
+      full_lint: ${{ steps.full_lint.outcome }}
+    steps:
+      - *nightly_checkout
+      - *nightly_temp
+      - *nightly_python
+      - *nightly_node
+      - *nightly_install
+      - name: Prepare database
+        run: python manage.py migrate --noinput
+
+      - name: Enforce full-production mypy debt ceiling
+        id: mypy_debt
+        run: python scripts/check_mypy_debt_ceiling.py
+
+      - name: Run frontend Node contract tests
+        id: frontend
+        run: |
+          mkdir -p reports/quality
+          npm run test:tui-js:ci
+
+      - name: Run Playwright Smoke Tests
+        id: playwright_smoke
+        timeout-minutes: 15
+        env:
+          AGOM_PLAYWRIGHT_DB_PATH: ${{ runner.temp }}/agomtradepro-nightly-playwright.sqlite3
+          DJANGO_SETTINGS_MODULE: core.settings.playwright
+          PYTEST_PLAYWRIGHT_DRIVER: chromium
+        run: |
+          rm -f "${AGOM_PLAYWRIGHT_DB_PATH}"
+          python manage.py migrate --noinput --settings=core.settings.playwright
+          python scripts/run_live_server_pytest.py \
+            --suite-name nightly-playwright-smoke \
+            --host 127.0.0.1 \
+            --port 8000 \
+            --base-url http://127.0.0.1:8000 \
+            --settings-module core.settings.playwright \
+            --health-timeout 180 \
+            --min-tests 10 \
+            --junitxml reports/quality/nightly-playwright-smoke.xml \
+            --server-log reports/quality/nightly-playwright-smoke.server.log \
+            --pytest-log reports/quality/nightly-playwright-smoke.pytest.log \
+            -- \
+            tests/playwright/tests/smoke/ -v \
+            --reuse-db \
+            --screenshot=only-on-failure \
+            --video=retain-on-failure
+
+      - name: Full lint fallback (non-blocking)
+        id: full_lint
+        continue-on-error: true
+        run: |
+          STATUS=0
+          python -m ruff check apps/ core/ shared/ || STATUS=1
+          python -m black --check apps/ core/ shared/ || STATUS=1
+          python -m isort --check-only apps/ core/ shared/ || STATUS=1
+          if [ "${STATUS}" -ne 0 ]; then
+            echo "::warning::Full lint fallback detected style issues (ruff/black/isort); observe-only, not blocking the pipeline."
+            exit 1
+          fi
+
+      - name: Upload check reports for this run
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: nightly-checks-${{ github.run_id }}-${{ github.sha }}
+          path: |
+            reports/quality/frontend-node-tests.xml
+            reports/quality/nightly-playwright-smoke.xml
+            reports/quality/nightly-playwright-smoke.server.log
+            reports/quality/nightly-playwright-smoke.pytest.log
+          if-no-files-found: warn
+
+      - name: Upload Playwright Artifacts
+        uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: playwright-artifacts
+          path: |
+            tests/playwright/test-results/
+            tests/playwright/screenshots/
+            reports/quality/nightly-playwright-smoke.xml
+            reports/quality/nightly-playwright-smoke.server.log
+            reports/quality/nightly-playwright-smoke.pytest.log
+
   nightly:
     needs:
       - critical-postgres
@@ -623,6 +718,7 @@ jobs:
       - nightly-component
       - nightly-api-migrations
       - nightly-suites
+      - nightly-checks
     if: ${{ !cancelled() && (needs.critical-postgres.result == 'success' || needs.critical-postgres.result == 'skipped') && (github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'critical-pg-only') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 180
@@ -636,9 +732,6 @@ jobs:
       - *nightly_python
       - *nightly_node
       - *nightly_install
-      - name: Prepare database
-        run: python manage.py migrate --noinput
-
       - name: Verify registered current-data contract result
         if: ${{ github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'unit-only' }}
         id: current_data
@@ -653,16 +746,40 @@ jobs:
           CONTRACT_OUTCOME: ${{ needs.sqlite-contracts.outputs.celery }}
         run: test "$CONTRACT_OUTCOME" = success
 
-      - name: Enforce full-production mypy debt ceiling
-        if: ${{ github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'unit-only' }}
-        run: python scripts/check_mypy_debt_ceiling.py
+      - name: Verify mypy debt ceiling result
+        if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'unit-only') }}
+        env:
+          CHECK_OUTCOME: ${{ needs.nightly-checks.outputs.mypy_debt }}
+        run: test "$CHECK_OUTCOME" = success
 
-      - name: Run frontend Node contract tests
-        if: ${{ github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'unit-only' }}
+      - name: Verify frontend Node contract result
+        if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'unit-only') }}
         id: frontend
-        run: |
-          mkdir -p reports/quality
-          npm run test:tui-js:ci
+        env:
+          CHECK_OUTCOME: ${{ needs.nightly-checks.outputs.frontend }}
+        run: test "$CHECK_OUTCOME" = success
+
+      - name: Verify Playwright smoke result
+        if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'unit-only') }}
+        id: playwright_smoke
+        env:
+          CHECK_OUTCOME: ${{ needs.nightly-checks.outputs.playwright_smoke }}
+        run: test "$CHECK_OUTCOME" = success
+
+      - name: Record full lint observation (non-blocking)
+        if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'unit-only') }}
+        id: full_lint
+        continue-on-error: true
+        env:
+          CHECK_OUTCOME: ${{ needs.nightly-checks.outputs.full_lint }}
+        run: test "$CHECK_OUTCOME" = success
+
+      - name: Download check reports from this run
+        if: ${{ github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'unit-only' }}
+        uses: actions/download-artifact@v7
+        with:
+          name: nightly-checks-${{ github.run_id }}-${{ github.sha }}
+          path: reports/quality
 
       - name: Verify full unit test result
         id: unit
@@ -820,48 +937,6 @@ jobs:
             --write-report reports/architecture/nightly-architecture-audit.json \
             --write-ledger reports/architecture/nightly-module-ledger.md
 
-      - name: Run Playwright Smoke Tests
-        if: ${{ github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'unit-only' }}
-        id: playwright_smoke
-        timeout-minutes: 15
-        env:
-          AGOM_PLAYWRIGHT_DB_PATH: ${{ runner.temp }}/agomtradepro-nightly-playwright.sqlite3
-          DJANGO_SETTINGS_MODULE: core.settings.playwright
-          PYTEST_PLAYWRIGHT_DRIVER: chromium
-        run: |
-          rm -f "${AGOM_PLAYWRIGHT_DB_PATH}"
-          python manage.py migrate --noinput --settings=core.settings.playwright
-          python scripts/run_live_server_pytest.py \
-            --suite-name nightly-playwright-smoke \
-            --host 127.0.0.1 \
-            --port 8000 \
-            --base-url http://127.0.0.1:8000 \
-            --settings-module core.settings.playwright \
-            --health-timeout 180 \
-            --min-tests 10 \
-            --junitxml reports/quality/nightly-playwright-smoke.xml \
-            --server-log reports/quality/nightly-playwright-smoke.server.log \
-            --pytest-log reports/quality/nightly-playwright-smoke.pytest.log \
-            -- \
-            tests/playwright/tests/smoke/ -v \
-            --reuse-db \
-            --screenshot=only-on-failure \
-            --video=retain-on-failure
-
-      - name: Full lint fallback (non-blocking)
-        if: ${{ github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'unit-only' }}
-        id: full_lint
-        continue-on-error: true
-        run: |
-          STATUS=0
-          python -m ruff check apps/ core/ shared/ || STATUS=1
-          python -m black --check apps/ core/ shared/ || STATUS=1
-          python -m isort --check-only apps/ core/ shared/ || STATUS=1
-          if [ "${STATUS}" -ne 0 ]; then
-            echo "::warning::Full lint fallback detected style issues (ruff/black/isort); observe-only, not blocking the pipeline."
-            exit 1
-          fi
-
       - name: Generate Quality Report
         if: always()
         env:
@@ -896,18 +971,6 @@ jobs:
         with:
           name: architecture-audit-report
           path: reports/architecture/
-
-      - name: Upload Playwright Artifacts
-        uses: actions/upload-artifact@v6
-        if: always()
-        with:
-          name: playwright-artifacts
-          path: |
-            tests/playwright/test-results/
-            tests/playwright/screenshots/
-            reports/quality/nightly-playwright-smoke.xml
-            reports/quality/nightly-playwright-smoke.server.log
-            reports/quality/nightly-playwright-smoke.pytest.log
 
       - name: Create or update failure issue
         if: failure() && github.workflow == 'Nightly Tests' && (github.event_name != 'workflow_dispatch' || inputs.suite != 'unit-only')

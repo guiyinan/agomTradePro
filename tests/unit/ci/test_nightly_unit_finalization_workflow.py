@@ -14,8 +14,7 @@ FULL_ONLY_IF = "${{ github.event_name != 'workflow_dispatch' || github.workflow 
 FULL_ONLY_STEPS = {
     "Verify registered current-data contract result",
     "Verify registered Celery task contract result",
-    "Enforce full-production mypy debt ceiling",
-    "Run frontend Node contract tests",
+    "Download check reports from this run",
     "Verify test-tier inventory",
     "Download component shard measurements from this run",
     "Download api-migrations shard measurements from this run",
@@ -24,8 +23,6 @@ FULL_ONLY_STEPS = {
     "Download PostgreSQL coverage from this run",
     "Build final coverage report and enforce ratchet",
     "Generate Architecture Audit Report",
-    "Run Playwright Smoke Tests",
-    "Full lint fallback (non-blocking)",
 }
 SHARD_IF = (
     "${{ github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' "
@@ -67,15 +64,44 @@ SHARD_SUITES = (
     ("e2e", "nightly-suites", "Run Django E2E tests", "Verify Django E2E test result"),
     ("guardrails", "nightly-suites", "Run Guardrail Tests", "Verify guardrail test result"),
 )
-SHARD_JOBS = ("nightly-component", "nightly-api-migrations", "nightly-suites")
-SHARD_VERIFY_STEPS = {verify for *_, verify in SHARD_SUITES}
+COVERAGE_SHARD_JOBS = ("nightly-component", "nightly-api-migrations", "nightly-suites")
+SHARD_JOBS = (*COVERAGE_SHARD_JOBS, "nightly-checks")
+# (check step id, check step name, aggregator verification step name, aggregator id)
+CHECK_STEPS = (
+    (
+        "mypy_debt",
+        "Enforce full-production mypy debt ceiling",
+        "Verify mypy debt ceiling result",
+        None,
+    ),
+    (
+        "frontend",
+        "Run frontend Node contract tests",
+        "Verify frontend Node contract result",
+        "frontend",
+    ),
+    (
+        "playwright_smoke",
+        "Run Playwright Smoke Tests",
+        "Verify Playwright smoke result",
+        "playwright_smoke",
+    ),
+    (
+        "full_lint",
+        "Full lint fallback (non-blocking)",
+        "Record full lint observation (non-blocking)",
+        "full_lint",
+    ),
+)
+SHARD_VERIFY_STEPS = {verify for *_, verify in SHARD_SUITES} | {
+    verify for _, _, verify, _ in CHECK_STEPS
+}
 UNIT_DIAGNOSTIC_ALLOWED_STEPS = {
     "Checkout",
     "Prepare pytest temp parent",
     "Setup Python",
     "Setup Node",
     "Install dependencies",
-    "Prepare database",
     "Verify full unit test result",
     "Download unit measurements from this run",
     "Restore unit coverage and render reports",
@@ -83,7 +109,6 @@ UNIT_DIAGNOSTIC_ALLOWED_STEPS = {
     "Upload Coverage Reports",
     "Upload Quality Report",
     "Upload Architecture Audit Report",
-    "Upload Playwright Artifacts",
     "Create or update failure issue",
 }
 
@@ -381,7 +406,7 @@ def test_full_coverage_requires_both_inputs_from_the_same_run_and_commit() -> No
     assert 'coverage combine --append --keep "$native" "${shards[@]}"' in gate
     assert '"$native" "${shards[@]}" > reports/quality/coverage-inputs.sha256' in gate
     step_names = list(main)
-    for shard in SHARD_JOBS:
+    for shard in COVERAGE_SHARD_JOBS:
         name = shard.removeprefix("nightly-")
         coverage_file = f"reports/quality/{shard}.coverage"
         assert coverage_file in gate
@@ -505,14 +530,17 @@ def test_sqlite_contract_results_reach_main_quality_report() -> None:
     assert runner["runs-on"] == jobs["nightly"]["runs-on"]
     steps = _steps_by_name(runner)
     main = _steps_by_name(jobs["nightly"])
-    for name in (
-        "Checkout",
-        "Setup Python",
-        "Setup Node",
-        "Install dependencies",
-        "Prepare database",
-    ):
-        assert steps[name] == main[name]
+    for shard in SHARD_JOBS:
+        shard_steps = _steps_by_name(jobs[shard])
+        for name in (
+            "Checkout",
+            "Setup Python",
+            "Setup Node",
+            "Install dependencies",
+            "Prepare database",
+        ):
+            assert steps[name] == shard_steps[name], (shard, name)
+    assert "Prepare database" not in main
     for label, key in (("current-data", "current_data"), ("Celery task", "celery")):
         producer = steps[f"Run registered {label} contract nodeids"]
         gate = main[f"Verify registered {label} contract result"]
@@ -572,3 +600,38 @@ def test_main_suites_defer_cumulative_reports_and_keep_required_xml() -> None:
         assert [arg for arg in args if arg.startswith("--cov-report=")] == [
             "--cov-report=" + xml_reports.get(key, "")
         ]
+
+
+def test_static_and_browser_checks_run_in_parallel_and_gate_the_aggregator() -> None:
+    """Checks keep their commands and ids while the aggregator requires their outcomes."""
+    jobs = _load_workflow()["jobs"]
+    checks = _steps_by_name(jobs["nightly-checks"])
+    main = _steps_by_name(jobs["nightly"])
+    for key, check_name, verify_name, verify_id in CHECK_STEPS:
+        check = checks[check_name]
+        assert check["id"] == key and "if" not in check
+        assert jobs["nightly-checks"]["outputs"][key] == "${{ steps." + key + ".outcome }}"
+        verify = main[verify_name]
+        assert verify["if"] == VERIFY_IF
+        assert verify.get("id") == verify_id
+        assert verify["env"]["CHECK_OUTCOME"] == ("${{ needs.nightly-checks.outputs." + key + " }}")
+        assert verify["run"] == 'test "$CHECK_OUTCOME" = success'
+    assert (
+        "python scripts/check_mypy_debt_ceiling.py"
+        in checks["Enforce full-production mypy debt ceiling"]["run"]
+    )
+    assert checks["Full lint fallback (non-blocking)"]["continue-on-error"] == "true"
+    assert main["Record full lint observation (non-blocking)"]["continue-on-error"] == "true"
+    for name in ("Verify mypy debt ceiling result", "Verify Playwright smoke result"):
+        assert "continue-on-error" not in main[name]
+    upload = checks["Upload check reports for this run"]
+    download = main["Download check reports from this run"]["with"]
+    assert upload["if"] == "always()"
+    assert (
+        upload["with"]["name"]
+        == download["name"]
+        == "nightly-checks-${{ github.run_id }}-${{ github.sha }}"
+    )
+    assert "reports/quality/frontend-node-tests.xml" in upload["with"]["path"].splitlines()
+    assert download["path"] == "reports/quality"
+    assert checks["Upload Playwright Artifacts"]["if"] == "always()"
