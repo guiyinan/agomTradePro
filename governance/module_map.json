@@ -9124,6 +9124,15 @@
         "application/data_center_evidence_adapter.py": [
           "build_quote_legacy_evidence_summary"
         ],
+        "application/etf_activity.py": [
+          "EtfPoolActivityReport",
+          "MembershipReader",
+          "ObserveEtfPoolActivity",
+          "ScaleReader",
+          "SessionReader",
+          "ShareReader",
+          "TurnoverReader"
+        ],
         "application/event_study_control.py": [
           "EventStudyControl"
         ],
@@ -9889,8 +9898,8 @@
         ]
       },
       "layers": {
-        "application": 74,
-        "domain": 67,
+        "application": 75,
+        "domain": 68,
         "infrastructure": 112,
         "interface": 6,
         "management": 1,
