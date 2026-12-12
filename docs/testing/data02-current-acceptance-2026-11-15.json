@@ -12612,6 +12612,45 @@
               "audit_receipt_id": "audit-delivery:1e6ee8aef7645cfdafbc916b8a4979b3b3f4098b51d181b6bbdc903c4f8266d4",
               "audit_delivered_at": "2026-11-26T01:29:05.872372+00:00"
             }
+          },
+          "persistent_calendar_permission_resolution": {
+            "recorded_at_utc": "2026-11-25T14:12:57.450948+00:00",
+            "status": "resolved_permission_and_formal_refresh",
+            "user_id": 1,
+            "permission": {
+              "id": 2345,
+              "app": "data_center",
+              "codename": "publish_exchange_calendar",
+              "direct_grant_before": false,
+              "direct_grant_after": true,
+              "independent_session_readback": true
+            },
+            "calendar": {
+              "exchange": "SZSE",
+              "coverage_start": "2026-10-27",
+              "coverage_end": "2026-10-30",
+              "grant_preexisting_at_refresh": true,
+              "prepare_http": 201,
+              "confirm_http": 200,
+              "independent_get_http": 200,
+              "published_at": "2026-11-25T14:11:29.817100Z",
+              "response_expires_at": "2026-11-25T15:11:28.581212Z",
+              "calendar_day_count": 4,
+              "final_direct_grant": true
+            },
+            "automatic_calendar_renewal_changed_or_proven": false,
+            "financial_e1_requests": 0,
+            "financial_e1_writes": 0,
+            "remaining": "Run fresh second-E1 preflight before its authorized governed execution; calendar expiry still requires normal refresh.",
+            "receipts": [
+              {
+                "path": ".tmp/data02-e1-admission-20261125/persistent-calendar-permission.json",
+                "note": "Final read-only verification after refresh; the preceding execute receipt used the same path and was superseded by this verification."
+              },
+              {
+                "path": ".tmp/data02-e1-admission-20261125/calendar-admin-20261125T141153.json"
+              }
+            ]
           }
         },
         "charged_transport_attempts": 4,
