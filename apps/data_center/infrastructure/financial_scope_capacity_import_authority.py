@@ -34,6 +34,7 @@ from apps.data_center.infrastructure.financial_scope_capacity_import_runtime imp
     _lock_authority_rows,
     _production_ceiling_event_identity,
     _require_production_database,
+    review_policy_approval_id,
 )
 from apps.data_center.infrastructure.financial_scope_discovery_governance import (
     DjangoFinancialScopeManifestReviewSource,
@@ -82,6 +83,7 @@ class DjangoFinancialScopeCapacityImportAuthoritySource:
                 owner_approval_id=row.owner_approval_id,
                 reviewer_approval_id=row.reviewer_approval_id,
                 ceiling_approval_id=row.production_ceiling_approval_id,
+                policy_approval_id=review_policy_approval_id(row.record_payload),
             )
             FinancialScopeManifestCurrentPointerModel._default_manager.select_for_update().filter(
                 environment="production"
@@ -292,6 +294,7 @@ class DjangoFinancialScopeCapacityImportAuthoritySource:
             owner_approval_id=row.owner_approval_id,
             reviewer_approval_id=row.reviewer_approval_id,
             ceiling_approval_id=ceiling.approval_id,
+            policy_approval_id=review_policy_approval_id(row.record_payload),
         )
         if (
             _load_production_ceiling(
@@ -442,6 +445,8 @@ class DjangoFinancialScopeCapacityImportAuthoritySource:
             or reviewed.owner_event_id != row.owner_event_id
             or reviewed.reviewer_approval_id != row.reviewer_approval_id
             or reviewed.reviewer_event_id != row.reviewer_event_id
+            or _imported_review_mode(row.record_payload)
+            != (reviewed.review_mode, reviewed.single_owner_policy_approval_id)
         ):
             return "financial_capacity_scope_import_review_or_pointer_drift"
 
@@ -519,6 +524,17 @@ class DjangoFinancialScopeCapacityImportAuthoritySource:
         ):
             return "financial_capacity_scope_import_consumption_drift"
         return None
+
+
+def _imported_review_mode(record: object) -> tuple[str, str | None]:
+    """Read the sealed review mode; absent means a legacy dual-control import."""
+
+    review = record.get("review") if isinstance(record, Mapping) else None
+    if not isinstance(review, Mapping):
+        return ("", None)
+    mode = review.get("review_mode", "dual_control")
+    policy = review.get("single_owner_policy_approval_id")
+    return (mode if type(mode) is str else "", policy if type(policy) is str else None)
 
 
 def _record_matches_indexes(row: FinancialScopeCapacityImportModel) -> bool:

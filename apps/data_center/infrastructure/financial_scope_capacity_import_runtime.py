@@ -134,6 +134,7 @@ def import_financial_scope_capacity_bundle(
                 owner_approval_id=_review_field(initial_record, "owner_approval_id"),
                 reviewer_approval_id=_review_field(initial_record, "reviewer_approval_id"),
                 ceiling_approval_id=production_ceiling.approval_id,
+                policy_approval_id=review_policy_approval_id(initial_record),
             )
             second_snapshot = _read_bundle_snapshot(bundle_dir)
             if not _same_snapshot(first_snapshot, second_snapshot):
@@ -516,10 +517,28 @@ def _production_ceiling_event_identity(
         ) from None
 
 
+def review_policy_approval_id(record: Mapping[str, object]) -> str | None:
+    """Return the single-owner policy a sealed import relied on, or ``None`` for dual control."""
+
+    review = record.get("review")
+    if not isinstance(review, Mapping):
+        return None
+    value = review.get("single_owner_policy_approval_id")
+    return value if type(value) is str and value else None
+
+
 def _lock_authority_rows(
-    *, owner_approval_id: str, reviewer_approval_id: str, ceiling_approval_id: str
+    *,
+    owner_approval_id: str,
+    reviewer_approval_id: str,
+    ceiling_approval_id: str,
+    policy_approval_id: str | None = None,
 ) -> None:
-    approval_ids = (owner_approval_id, reviewer_approval_id, ceiling_approval_id)
+    approval_ids = (
+        (owner_approval_id, reviewer_approval_id, ceiling_approval_id)
+        if policy_approval_id is None
+        else (owner_approval_id, reviewer_approval_id, ceiling_approval_id, policy_approval_id)
+    )
     rows = tuple(
         FinancialCapacityGovernanceRecordModel._default_manager.select_for_update(of=("self",))
         .filter(approval_id__in=approval_ids, revocation__isnull=True)

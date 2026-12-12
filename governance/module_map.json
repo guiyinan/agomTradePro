@@ -4861,8 +4861,10 @@
           "validate_financial_scope_capacity_receipt"
         ],
         "application/financial_scope_discovery_governance.py": [
+          "FinancialScopeSingleOwnerPolicySource",
           "parse_financial_scope_discovery_authorization",
-          "parse_financial_scope_manifest_review"
+          "parse_financial_scope_manifest_review",
+          "parse_financial_scope_single_owner_policy"
         ],
         "application/financial_scope_manifest_bootstrap.py": [
           "FinancialScopeAssetResult",

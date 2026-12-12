@@ -29,13 +29,18 @@ from apps.data_center.application.financial_capacity_governance import (
 from apps.data_center.application.financial_scope_discovery_governance import (
     parse_financial_scope_discovery_authorization,
     parse_financial_scope_manifest_review,
+    parse_financial_scope_single_owner_policy,
 )
 from apps.data_center.domain.financial_scope_discovery import (
     FinancialScopeDiscoveryAuthorization,
     FinancialScopeManifestReview,
+    FinancialScopeSingleOwnerPolicy,
 )
 from apps.data_center.infrastructure.financial_capacity_build_identity import (
     FileFinancialCapacityBuildIdentitySource,
+)
+from apps.data_center.infrastructure.financial_scope_discovery_governance import (
+    self_approval_allowed,
 )
 from apps.data_center.infrastructure.models import (
     FinancialCapacityGovernanceRecordModel,
@@ -49,6 +54,7 @@ _STAGES = (
     "production",
     "scope_discovery",
     "scope_manifest_review",
+    "single_owner_approval_policy",
 )
 
 
@@ -112,6 +118,7 @@ class Command(BaseCommand):
                 parsed: (
                     FinancialScopeDiscoveryAuthorization
                     | FinancialScopeManifestReview
+                    | FinancialScopeSingleOwnerPolicy
                     | GovernedFinancialQualificationCeiling
                     | GovernedFinancialCapacityRehearsalCeiling
                     | GovernedFinancialProductionCeiling
@@ -121,6 +128,8 @@ class Command(BaseCommand):
                         parsed = parse_financial_scope_discovery_authorization(raw_record)
                     elif row.stage == "scope_manifest_review":
                         parsed = parse_financial_scope_manifest_review(raw_record)
+                    elif row.stage == "single_owner_approval_policy":
+                        parsed = parse_financial_scope_single_owner_policy(raw_record)
                     elif row.stage in {"qualification", "capacity_rehearsal", "production"}:
                         parsed = parse_financial_capacity_governance_record(
                             stage=cast(
@@ -141,7 +150,9 @@ class Command(BaseCommand):
                     raise CommandError(
                         "authenticated owner does not match the approved_by identity"
                     )
-                if parsed.approved_by.casefold() == row.created_by.casefold():
+                if parsed.approved_by.casefold() == row.created_by.casefold() and (
+                    not self_approval_allowed(parsed, now=timezone.now())
+                ):
                     raise CommandError(
                         "capacity approval recorder and owner must be different users"
                     )
@@ -151,12 +162,16 @@ class Command(BaseCommand):
                     raise CommandError("financial capacity approval already has an owner event")
 
                 candidate_sha = (
-                    parsed.candidate_sha
-                    if isinstance(
-                        parsed,
-                        (FinancialScopeDiscoveryAuthorization, FinancialScopeManifestReview),
+                    None
+                    if isinstance(parsed, FinancialScopeSingleOwnerPolicy)
+                    else (
+                        parsed.candidate_sha
+                        if isinstance(
+                            parsed,
+                            (FinancialScopeDiscoveryAuthorization, FinancialScopeManifestReview),
+                        )
+                        else parsed.binding.candidate_sha
                     )
-                    else parsed.binding.candidate_sha
                 )
                 try:
                     source_commit = FileFinancialCapacityBuildIdentitySource(
@@ -166,13 +181,15 @@ class Command(BaseCommand):
                     raise CommandError(
                         "financial capacity runtime build identity is unavailable"
                     ) from exc
-                if candidate_sha != source_commit:
+                if candidate_sha is not None and candidate_sha != source_commit:
                     raise CommandError(
                         "approval candidate does not match the running build identity"
                     )
 
                 now = timezone.now()
-                if parsed.approved_at > now or parsed.expires_at <= now:
+                if parsed.approved_at > now or (
+                    parsed.expires_at is not None and parsed.expires_at <= now
+                ):
                     raise CommandError(
                         "capacity owner approval time is future or ceiling is expired"
                     )
@@ -204,6 +221,7 @@ def _approval_receipt_sha256(
     parsed: (
         FinancialScopeDiscoveryAuthorization
         | FinancialScopeManifestReview
+        | FinancialScopeSingleOwnerPolicy
         | GovernedFinancialCapacityRehearsalCeiling
         | GovernedFinancialProductionCeiling
         | GovernedFinancialQualificationCeiling
@@ -211,7 +229,14 @@ def _approval_receipt_sha256(
 ) -> str:
     """Return the canonical receipt digest field across supported governance stages."""
 
-    if isinstance(parsed, (FinancialScopeDiscoveryAuthorization, FinancialScopeManifestReview)):
+    if isinstance(
+        parsed,
+        (
+            FinancialScopeDiscoveryAuthorization,
+            FinancialScopeManifestReview,
+            FinancialScopeSingleOwnerPolicy,
+        ),
+    ):
         return parsed.receipt_sha256
     return parsed.approval_receipt_sha256
 
@@ -220,6 +245,7 @@ def _approval_event_id(
     parsed: (
         FinancialScopeDiscoveryAuthorization
         | FinancialScopeManifestReview
+        | FinancialScopeSingleOwnerPolicy
         | GovernedFinancialCapacityRehearsalCeiling
         | GovernedFinancialProductionCeiling
         | GovernedFinancialQualificationCeiling
@@ -227,6 +253,13 @@ def _approval_event_id(
 ) -> str:
     """Bind scope-stage owner events to the payload's predeclared event identity."""
 
-    if isinstance(parsed, (FinancialScopeDiscoveryAuthorization, FinancialScopeManifestReview)):
+    if isinstance(
+        parsed,
+        (
+            FinancialScopeDiscoveryAuthorization,
+            FinancialScopeManifestReview,
+            FinancialScopeSingleOwnerPolicy,
+        ),
+    ):
         return parsed.event_id
     return f"financial-capacity-owner:{uuid4()}"

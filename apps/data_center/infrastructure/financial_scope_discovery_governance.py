@@ -10,12 +10,19 @@ from typing import Literal
 
 from django.db import DatabaseError
 
+from apps.data_center.application.financial_capacity_contracts import (
+    GovernedFinancialCapacityRehearsalCeiling,
+    GovernedFinancialProductionCeiling,
+    GovernedFinancialQualificationCeiling,
+)
 from apps.data_center.application.financial_scope_capacity_input import (
     FinancialScopeCapacityInputError,
 )
 from apps.data_center.application.financial_scope_discovery_governance import (
+    FinancialScopeSingleOwnerPolicySource,
     parse_financial_scope_discovery_authorization,
     parse_financial_scope_manifest_review,
+    parse_financial_scope_single_owner_policy,
 )
 from apps.data_center.domain.financial_scope_discovery import (
     FinancialScopeDiscoveryAuthorization,
@@ -23,6 +30,7 @@ from apps.data_center.domain.financial_scope_discovery import (
     FinancialScopeDiscoveryCandidate,
     FinancialScopeDiscoveryError,
     FinancialScopeManifestReview,
+    FinancialScopeSingleOwnerPolicy,
 )
 from apps.data_center.infrastructure.models import (
     AssetMasterModel,
@@ -69,8 +77,63 @@ class DjangoFinancialScopeDiscoveryAuthorizationSource:
         return matches[0] if len(matches) == 1 else None
 
 
+class DjangoFinancialScopeSingleOwnerPolicySource:
+    """Read the unique active, owner-approved, unrevoked single-owner policy record."""
+
+    def get_active(
+        self,
+        *,
+        environment: Literal["isolated", "production"],
+        now: datetime,
+    ) -> FinancialScopeSingleOwnerPolicy | None:
+        """Return ``None`` (dual control) unless exactly one policy is currently valid."""
+
+        matches: list[FinancialScopeSingleOwnerPolicy] = []
+        rows = (
+            FinancialCapacityGovernanceRecordModel._default_manager.filter(
+                stage=FinancialCapacityGovernanceRecordModel.SINGLE_OWNER_APPROVAL_POLICY,
+                revocation__isnull=True,
+            )
+            .select_related("owner_approval_event")
+            .iterator(chunk_size=100)
+        )
+        for row in rows:
+            if not isinstance(row.record, Mapping):
+                continue
+            try:
+                policy = parse_financial_scope_single_owner_policy(row.record)
+            except (FinancialScopeDiscoveryError, TypeError, ValueError):
+                continue
+            event = _owner_event(row)
+            if (
+                policy.environment == environment
+                and policy.approved_at <= now
+                and (policy.expires_at is None or now < policy.expires_at)
+                and row.approval_id == policy.approval_id
+                and row.created_by == policy.recorded_by
+                and event is not None
+                and event.event_id == policy.event_id
+                and event.approved_by == policy.approved_by
+                and event.approved_at == policy.approved_at
+                and event.approval_receipt_sha256 == policy.receipt_sha256
+                and event.record_sha256 == _record_sha256(row.record)
+            ):
+                matches.append(policy)
+        return matches[0] if len(matches) == 1 else None
+
+
 class DjangoFinancialScopeManifestReviewSource:
-    """Return one authenticated owner review and one independent reviewer event."""
+    """Return one authenticated owner review and one reviewer event under the active mode.
+
+    Without an active single-owner policy only dual-control reviews are returned.
+    """
+
+    def __init__(self, policy_source: FinancialScopeSingleOwnerPolicySource | None = None) -> None:
+        """Inject the policy port; the Django reader is the default."""
+
+        self._policy_source: FinancialScopeSingleOwnerPolicySource = (
+            policy_source or DjangoFinancialScopeSingleOwnerPolicySource()
+        )
 
     def get(
         self,
@@ -87,6 +150,7 @@ class DjangoFinancialScopeManifestReviewSource:
             "independent_reviewer": [],
         }
         try:
+            policy = self._policy_source.get_active(environment=environment, now=now)
             rows = (
                 FinancialCapacityGovernanceRecordModel._default_manager.filter(
                     stage=FinancialCapacityGovernanceRecordModel.SCOPE_MANIFEST_REVIEW,
@@ -107,6 +171,10 @@ class DjangoFinancialScopeManifestReviewSource:
                         now=now,
                     )
                 except (FinancialScopeDiscoveryError, TypeError, ValueError):
+                    continue
+                if review.review_mode == "single_owner" and (
+                    policy is None or not policy.permits(review, now=now)
+                ):
                     continue
                 if (
                     row.approval_id == review.approval_id
@@ -141,6 +209,42 @@ class DjangoFinancialScopeDiscoveryUniverseSource:
         if any(type(code) is not str for code in raw_codes):
             raise FinancialScopeDiscoveryError("FINANCIAL_SCOPE_DISCOVERY_UNIVERSE_INVALID")
         return raw_codes
+
+
+def self_approval_allowed(
+    parsed: (
+        FinancialScopeDiscoveryAuthorization
+        | FinancialScopeManifestReview
+        | FinancialScopeSingleOwnerPolicy
+        | GovernedFinancialQualificationCeiling
+        | GovernedFinancialCapacityRehearsalCeiling
+        | GovernedFinancialProductionCeiling
+    ),
+    *,
+    now: datetime,
+    policy_source: FinancialScopeSingleOwnerPolicySource | None = None,
+) -> bool:
+    """Return whether the approver may also be the recorder of this governance record.
+
+    Dual control (the default) never allows it. The single-owner policy itself is the Owner's own
+    decision. Reviews and ceilings qualify only while an active policy of the same Owner exists.
+    """
+
+    if isinstance(parsed, FinancialScopeSingleOwnerPolicy):
+        return True
+    if isinstance(parsed, FinancialScopeDiscoveryAuthorization):
+        return False
+    source = policy_source or DjangoFinancialScopeSingleOwnerPolicySource()
+    if isinstance(parsed, FinancialScopeManifestReview):
+        policy = source.get_active(environment=parsed.environment, now=now)
+        return policy is not None and policy.permits(parsed, now=now)
+    environment = parsed.binding.environment
+    if environment not in {"isolated", "production"}:
+        return False
+    policy = source.get_active(
+        environment="production" if environment == "production" else "isolated", now=now
+    )
+    return policy is not None and policy.approved_by == parsed.approved_by
 
 
 def _has_matching_owner_event(
@@ -209,5 +313,7 @@ def _record_sha256(record: object) -> str:
 __all__ = [
     "DjangoFinancialScopeDiscoveryAuthorizationSource",
     "DjangoFinancialScopeManifestReviewSource",
+    "DjangoFinancialScopeSingleOwnerPolicySource",
+    "self_approval_allowed",
     "DjangoFinancialScopeDiscoveryUniverseSource",
 ]

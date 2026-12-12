@@ -248,6 +248,12 @@ def prepare_financial_scope_capacity_import_record(
             "owner_event_id": reviewed.owner_event_id,
             "reviewer_approval_id": reviewed.reviewer_approval_id,
             "reviewer_event_id": reviewed.reviewer_event_id,
+            "review_mode": reviewed.review_mode,
+            **(
+                {"single_owner_policy_approval_id": reviewed.single_owner_policy_approval_id}
+                if reviewed.review_mode == "single_owner"
+                else {}
+            ),
         },
         "production_ceiling": {
             **(
@@ -458,15 +464,27 @@ def _require_batch_reviews(
     owner: FinancialScopeManifestReview,
     reviewer: FinancialScopeManifestReview,
 ) -> None:
-    """Require both authenticated people to endorse the same batch as the production owner."""
+    """Require both authenticated people to endorse the same batch as the production owner.
+
+    Under an active single-owner policy the one Owner fills both roles through two events; the
+    cross-recording and distinct-person checks apply to dual control only.
+    """
+    single_owner = owner.review_mode == "single_owner"
     if (
         not ceiling.batch_scope_sha256
         or owner.receipt_sha256 != ceiling.batch_scope_sha256
         or reviewer.receipt_sha256 != ceiling.batch_scope_sha256
         or ceiling.approved_by != owner.approved_by
-        or owner.recorded_by != reviewer.approved_by
-        or reviewer.recorded_by != owner.approved_by
-        or owner.approved_by.casefold() == reviewer.approved_by.casefold()
+        or owner.review_mode != reviewer.review_mode
+        or (
+            not single_owner
+            and (
+                owner.recorded_by != reviewer.approved_by
+                or reviewer.recorded_by != owner.approved_by
+                or owner.approved_by.casefold() == reviewer.approved_by.casefold()
+            )
+        )
+        or (single_owner and owner.approved_by != reviewer.approved_by)
     ):
         raise FinancialScopeCapacityImportError("FINANCIAL_SCOPE_IMPORT_BATCH_REVIEW_MISMATCH")
 

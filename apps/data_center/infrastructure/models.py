@@ -920,12 +920,14 @@ class FinancialCapacityGovernanceRecordModel(models.Model):
     PRODUCTION = "production"
     SCOPE_DISCOVERY = "scope_discovery"
     SCOPE_MANIFEST_REVIEW = "scope_manifest_review"
+    SINGLE_OWNER_APPROVAL_POLICY = "single_owner_approval_policy"
     STAGE_CHOICES = (
         (QUALIFICATION, "Isolated qualification"),
         (CAPACITY_REHEARSAL, "Isolated full-scope capacity rehearsal"),
         (PRODUCTION, "Formal production"),
         (SCOPE_DISCOVERY, "Isolated financial scope discovery"),
-        (SCOPE_MANIFEST_REVIEW, "Independent financial scope manifest review"),
+        (SCOPE_MANIFEST_REVIEW, "Financial scope manifest review"),
+        (SINGLE_OWNER_APPROVAL_POLICY, "Single-owner approval policy"),
     )
 
     approval_id = models.CharField(max_length=300, unique=True)

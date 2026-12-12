@@ -4,13 +4,15 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from datetime import datetime
-from typing import Literal
+from typing import Literal, Protocol
 
 from apps.data_center.domain.financial_scope_discovery import (
     FinancialScopeDiscoveryAuthorization,
     FinancialScopeDiscoveryBinding,
     FinancialScopeDiscoveryError,
     FinancialScopeManifestReview,
+    FinancialScopeSingleOwnerPolicy,
+    ReviewMode,
 )
 
 _AUTHORIZATION_SCHEMA = "data-center.financial-scope-discovery-authorization.v1"
@@ -50,6 +52,22 @@ _REVIEW_KEYS = frozenset(
         "report_sha256",
         "approved_at",
         "expires_at",
+    }
+)
+_REVIEW_MODE_KEY = "review_mode"
+_REVIEW_POLICY_KEY = "single_owner_policy_approval_id"
+_POLICY_SCHEMA = "data-center.financial-single-owner-approval-policy.v1"
+_POLICY_KEYS = frozenset(
+    {
+        "schema_version",
+        "approval_id",
+        "approved_by",
+        "recorded_by",
+        "event_id",
+        "approval_receipt_sha256",
+        "environment",
+        "approved_at",
+        "approved",
     }
 )
 _BINDING_KEYS = frozenset(
@@ -141,7 +159,26 @@ def parse_financial_scope_manifest_review(record: object) -> FinancialScopeManif
     """Narrow one independently approved manifest review event payload."""
 
     payload = _mapping(record)
-    if set(payload) != _REVIEW_KEYS or payload.get("schema_version") != _REVIEW_SCHEMA:
+    review_mode: ReviewMode = "dual_control"
+    policy_approval_id: str | None = None
+    keys = set(payload)
+    if _REVIEW_POLICY_KEY in payload and payload[_REVIEW_POLICY_KEY] is None:
+        keys.discard(_REVIEW_POLICY_KEY)  # dataclass-shaped dual-control payloads carry None
+    if _REVIEW_MODE_KEY in payload:
+        # review_mode is part of the hashed payload, so it cannot be swapped after the owner event.
+        if payload[_REVIEW_MODE_KEY] == "single_owner":
+            review_mode = "single_owner"
+            keys.discard(_REVIEW_POLICY_KEY)
+            raw_policy = payload.get(_REVIEW_POLICY_KEY)
+            policy_approval_id = raw_policy if type(raw_policy) is str else None
+        elif payload[_REVIEW_MODE_KEY] != "dual_control":
+            raise FinancialScopeDiscoveryError("FINANCIAL_SCOPE_DISCOVERY_APPROVAL_BINDING_INVALID")
+        keys.discard(_REVIEW_MODE_KEY)
+    if (
+        keys != _REVIEW_KEYS
+        or payload.get("schema_version") != _REVIEW_SCHEMA
+        or (review_mode == "single_owner" and policy_approval_id is None)
+    ):
         raise FinancialScopeDiscoveryError("FINANCIAL_SCOPE_DISCOVERY_APPROVAL_BINDING_INVALID")
     try:
         role_text = _text(payload, "role")
@@ -175,6 +212,8 @@ def parse_financial_scope_manifest_review(record: object) -> FinancialScopeManif
             report_sha256=_text(payload, "report_sha256"),
             approved_at=_datetime(payload, "approved_at"),
             expires_at=_datetime(payload, "expires_at"),
+            review_mode=review_mode,
+            single_owner_policy_approval_id=policy_approval_id,
         )
     except (KeyError, TypeError, ValueError) as exc:
         if isinstance(exc, FinancialScopeDiscoveryError):
@@ -182,6 +221,53 @@ def parse_financial_scope_manifest_review(record: object) -> FinancialScopeManif
         raise FinancialScopeDiscoveryError(
             "FINANCIAL_SCOPE_DISCOVERY_APPROVAL_BINDING_INVALID"
         ) from None
+
+
+def parse_financial_scope_single_owner_policy(record: object) -> FinancialScopeSingleOwnerPolicy:
+    """Narrow one Owner-recorded single-owner approval policy payload."""
+
+    payload = _mapping(record)
+    keys = set(payload)
+    has_expiry = "expires_at" in keys
+    keys.discard("expires_at")
+    if keys != _POLICY_KEYS or payload.get("schema_version") != _POLICY_SCHEMA:
+        raise FinancialScopeDiscoveryError("FINANCIAL_SCOPE_DISCOVERY_APPROVAL_BINDING_INVALID")
+    try:
+        if payload.get("approved") is not True:
+            raise ValueError("approved")
+        environment_text = _text(payload, "environment")
+        if environment_text == "isolated":
+            environment: Literal["isolated", "production"] = "isolated"
+        elif environment_text == "production":
+            environment = "production"
+        else:
+            raise ValueError("environment")
+        return FinancialScopeSingleOwnerPolicy(
+            approval_id=_text(payload, "approval_id"),
+            approved_by=_text(payload, "approved_by"),
+            recorded_by=_text(payload, "recorded_by"),
+            event_id=_text(payload, "event_id"),
+            receipt_sha256=_text(payload, "approval_receipt_sha256"),
+            environment=environment,
+            approved_at=_datetime(payload, "approved_at"),
+            expires_at=_datetime(payload, "expires_at") if has_expiry else None,
+        )
+    except (KeyError, TypeError, ValueError) as exc:
+        if isinstance(exc, FinancialScopeDiscoveryError):
+            raise
+        raise FinancialScopeDiscoveryError(
+            "FINANCIAL_SCOPE_DISCOVERY_APPROVAL_BINDING_INVALID"
+        ) from None
+
+
+class FinancialScopeSingleOwnerPolicySource(Protocol):
+    """Port returning the unique active single-owner policy, or ``None`` for dual control."""
+
+    def get_active(
+        self, *, environment: Literal["isolated", "production"], now: datetime
+    ) -> FinancialScopeSingleOwnerPolicy | None:
+        """Return the policy only when it is recorded, owner-approved, unrevoked and unexpired."""
+        ...
 
 
 def _mapping(value: object) -> Mapping[str, object]:
@@ -226,4 +312,6 @@ def _datetime(payload: Mapping[str, object], name: str) -> datetime:
 __all__ = [
     "parse_financial_scope_discovery_authorization",
     "parse_financial_scope_manifest_review",
+    "parse_financial_scope_single_owner_policy",
+    "FinancialScopeSingleOwnerPolicySource",
 ]

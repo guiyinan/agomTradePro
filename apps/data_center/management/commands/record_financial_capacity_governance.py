@@ -12,6 +12,7 @@ from django.conf import settings
 from django.contrib.auth import authenticate, get_user_model
 from django.core.management.base import BaseCommand, CommandError
 from django.db import IntegrityError, transaction
+from django.utils import timezone
 
 from apps.data_center.application.financial_capacity_contracts import (
     FinancialCapacityWorkflowError,
@@ -25,13 +26,18 @@ from apps.data_center.application.financial_capacity_governance import (
 from apps.data_center.application.financial_scope_discovery_governance import (
     parse_financial_scope_discovery_authorization,
     parse_financial_scope_manifest_review,
+    parse_financial_scope_single_owner_policy,
 )
 from apps.data_center.domain.financial_scope_discovery import (
     FinancialScopeDiscoveryAuthorization,
     FinancialScopeManifestReview,
+    FinancialScopeSingleOwnerPolicy,
 )
 from apps.data_center.infrastructure.financial_capacity_build_identity import (
     FileFinancialCapacityBuildIdentitySource,
+)
+from apps.data_center.infrastructure.financial_scope_discovery_governance import (
+    self_approval_allowed,
 )
 from apps.data_center.infrastructure.models import FinancialCapacityGovernanceRecordModel
 
@@ -42,6 +48,7 @@ _STAGES = (
     "production",
     "scope_discovery",
     "scope_manifest_review",
+    "single_owner_approval_policy",
 )
 
 
@@ -94,6 +101,7 @@ class Command(BaseCommand):
             parsed: (
                 FinancialScopeDiscoveryAuthorization
                 | FinancialScopeManifestReview
+                | FinancialScopeSingleOwnerPolicy
                 | GovernedFinancialQualificationCeiling
                 | GovernedFinancialCapacityRehearsalCeiling
                 | GovernedFinancialProductionCeiling
@@ -102,6 +110,8 @@ class Command(BaseCommand):
                 parsed = parse_financial_scope_discovery_authorization(payload)
             elif stage == "scope_manifest_review":
                 parsed = parse_financial_scope_manifest_review(payload)
+            elif stage == "single_owner_approval_policy":
+                parsed = parse_financial_scope_single_owner_policy(payload)
             else:
                 parsed = parse_financial_capacity_governance_record(
                     stage=cast(
@@ -127,6 +137,10 @@ class Command(BaseCommand):
             parsed, FinancialScopeManifestReview
         ):
             raise CommandError("financial scope manifest review has the wrong stage")
+        if stage == "single_owner_approval_policy" and not isinstance(
+            parsed, FinancialScopeSingleOwnerPolicy
+        ):
+            raise CommandError("financial single-owner approval policy has the wrong stage")
         if stage == "qualification" and not isinstance(
             parsed, GovernedFinancialQualificationCeiling
         ):
@@ -138,10 +152,16 @@ class Command(BaseCommand):
         if stage == "production" and not isinstance(parsed, GovernedFinancialProductionCeiling):
             raise CommandError("financial capacity record does not match production stage")
         recorder = actor_user.get_username()
-        if recorder.casefold() == parsed.approved_by.casefold():
+        if recorder.casefold() == parsed.approved_by.casefold() and not self_approval_allowed(
+            parsed, now=timezone.now()
+        ):
             raise CommandError(
                 "financial capacity approval recorder must differ from the approving owner"
             )
+        if isinstance(parsed, FinancialScopeSingleOwnerPolicy) and (
+            parsed.recorded_by != recorder or parsed.recorded_by != parsed.approved_by
+        ):
+            raise CommandError("single-owner approval policy must be recorded by its own Owner")
         try:
             source_commit = FileFinancialCapacityBuildIdentitySource(
                 Path(settings.AGOM_BUILD_IDENTITY_PATH)
@@ -149,14 +169,18 @@ class Command(BaseCommand):
         except FinancialCapacityWorkflowError as exc:
             raise CommandError("financial capacity runtime build identity is unavailable") from exc
         candidate_sha = (
-            parsed.candidate_sha
-            if isinstance(
-                parsed,
-                (FinancialScopeDiscoveryAuthorization, FinancialScopeManifestReview),
+            None
+            if isinstance(parsed, FinancialScopeSingleOwnerPolicy)
+            else (
+                parsed.candidate_sha
+                if isinstance(
+                    parsed,
+                    (FinancialScopeDiscoveryAuthorization, FinancialScopeManifestReview),
+                )
+                else parsed.binding.candidate_sha
             )
-            else parsed.binding.candidate_sha
         )
-        if candidate_sha != source_commit:
+        if candidate_sha is not None and candidate_sha != source_commit:
             raise CommandError(
                 "financial capacity approval candidate does not match the running build identity"
             )

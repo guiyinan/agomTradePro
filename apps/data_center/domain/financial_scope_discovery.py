@@ -21,6 +21,7 @@ _SOURCE_TIME_DATASET = "equity.financial.source-time"
 _REQUESTS_PER_ASSET = 2
 _MAX_PHYSICAL_ATTEMPTS_PER_REQUEST = 2
 _SOURCE_TIMEZONE = "Asia/Shanghai"
+ReviewMode = Literal["dual_control", "single_owner"]
 
 
 class FinancialScopeDiscoveryError(ValueError):
@@ -563,12 +564,17 @@ class FinancialScopeDiscoveryCandidate:
                 report_sha256=report_sha256,
                 now=now,
             )
+        same_person = owner.approved_by.casefold() == reviewer.approved_by.casefold()
         if (
             owner.role != "data_owner"
             or reviewer.role != "independent_reviewer"
-            or owner.approved_by.casefold() == reviewer.approved_by.casefold()
+            or owner.review_mode != reviewer.review_mode
+            or owner.single_owner_policy_approval_id != reviewer.single_owner_policy_approval_id
             or owner.event_id == reviewer.event_id
             or owner.approval_id == reviewer.approval_id
+            # Only single-owner mode (policy checked by the review source) may share a person,
+            # and it then requires it: a "single_owner" label on two people would misstate review.
+            or same_person != (owner.review_mode == "single_owner")
         ):
             raise FinancialScopeDiscoveryError("FINANCIAL_SCOPE_DISCOVERY_APPROVAL_BINDING_INVALID")
         return FinancialScopeReviewedManifest(
@@ -580,6 +586,8 @@ class FinancialScopeDiscoveryCandidate:
             environment=environment,
             report_sha256=report_sha256,
             reviewed_at=now,
+            review_mode=owner.review_mode,
+            single_owner_policy_approval_id=owner.single_owner_policy_approval_id,
         )
 
 
@@ -603,9 +611,11 @@ class FinancialScopeManifestReview:
     report_sha256: str
     approved_at: datetime
     expires_at: datetime
+    review_mode: ReviewMode = "dual_control"
+    single_owner_policy_approval_id: str | None = None
 
     def __post_init__(self) -> None:
-        """Require distinct authenticated recorder and approver identities."""
+        """Require distinct recorder/approver identities unless a single-owner policy is cited."""
 
         for value in (
             self.manifest_sha256,
@@ -637,7 +647,18 @@ class FinancialScopeManifestReview:
             "production",
         }:
             raise FinancialScopeDiscoveryError("FINANCIAL_SCOPE_DISCOVERY_APPROVAL_BINDING_INVALID")
-        if self.approved_by.casefold() == self.recorded_by.casefold():
+        if self.review_mode == "single_owner":
+            if self.single_owner_policy_approval_id is None or not _valid_token(
+                self.single_owner_policy_approval_id
+            ):
+                raise FinancialScopeDiscoveryError(
+                    "FINANCIAL_SCOPE_DISCOVERY_APPROVAL_BINDING_INVALID"
+                )
+        elif (
+            self.review_mode != "dual_control"
+            or self.single_owner_policy_approval_id is not None
+            or self.approved_by.casefold() == self.recorded_by.casefold()
+        ):
             raise FinancialScopeDiscoveryError("FINANCIAL_SCOPE_DISCOVERY_APPROVAL_BINDING_INVALID")
         _validate_aware(self.approved_at)
         _validate_aware(self.expires_at)
@@ -671,6 +692,52 @@ class FinancialScopeManifestReview:
 
 
 @dataclass(frozen=True, slots=True)
+class FinancialScopeSingleOwnerPolicy:
+    """Owner-recorded policy letting one person fill both manifest review roles."""
+
+    approval_id: str
+    approved_by: str
+    recorded_by: str
+    event_id: str
+    receipt_sha256: str
+    environment: Literal["isolated", "production"]
+    approved_at: datetime
+    expires_at: datetime | None = None
+
+    def __post_init__(self) -> None:
+        """Validate token shape and time awareness."""
+
+        for value in (self.approval_id, self.approved_by, self.recorded_by, self.event_id):
+            if not _valid_token(value):
+                raise FinancialScopeDiscoveryError(
+                    "FINANCIAL_SCOPE_DISCOVERY_APPROVAL_BINDING_INVALID"
+                )
+        if _SHA256.fullmatch(self.receipt_sha256) is None:
+            raise FinancialScopeDiscoveryError("FINANCIAL_SCOPE_DISCOVERY_APPROVAL_BINDING_INVALID")
+        if self.environment not in {"isolated", "production"}:
+            raise FinancialScopeDiscoveryError("FINANCIAL_SCOPE_DISCOVERY_APPROVAL_BINDING_INVALID")
+        _validate_aware(self.approved_at)
+        if self.expires_at is not None:
+            _validate_aware(self.expires_at)
+            if self.expires_at <= self.approved_at:
+                raise FinancialScopeDiscoveryError(
+                    "FINANCIAL_SCOPE_DISCOVERY_APPROVAL_BINDING_INVALID"
+                )
+
+    def permits(self, review: FinancialScopeManifestReview, *, now: datetime) -> bool:
+        """Return whether this unrevoked policy covers one single-owner review at ``now``."""
+
+        return (
+            review.review_mode == "single_owner"
+            and review.single_owner_policy_approval_id == self.approval_id
+            and review.environment == self.environment
+            and review.approved_by == self.approved_by
+            and self.approved_at <= now
+            and (self.expires_at is None or now < self.expires_at)
+        )
+
+
+@dataclass(frozen=True, slots=True)
 class FinancialScopeReviewedManifest:
     """Candidate manifest plus independent owner and reviewer event identities."""
 
@@ -682,6 +749,8 @@ class FinancialScopeReviewedManifest:
     environment: Literal["isolated", "production"]
     report_sha256: str
     reviewed_at: datetime
+    review_mode: ReviewMode = "dual_control"
+    single_owner_policy_approval_id: str | None = None
 
     @property
     def review_status(self) -> Literal["approved"]:
@@ -898,6 +967,8 @@ __all__ = [
     "FinancialScopeDiscoveryCandidate",
     "FinancialScopeManifestReview",
     "FinancialScopeReviewedManifest",
+    "FinancialScopeSingleOwnerPolicy",
+    "ReviewMode",
     "build_asset_item",
     "latest_source_time",
     "make_candidate",
