@@ -150,7 +150,9 @@ class DjangoFinancialScopeManifestReviewSource:
             "independent_reviewer": [],
         }
         try:
-            policy = self._policy_source.get_active(environment=environment, now=now)
+            # Read the policy only after the stream ends and only when a single-owner review
+            # exists, so the default dual-control path issues no extra query.
+            pending_single_owner: list[FinancialScopeManifestReview] = []
             rows = (
                 FinancialCapacityGovernanceRecordModel._default_manager.filter(
                     stage=FinancialCapacityGovernanceRecordModel.SCOPE_MANIFEST_REVIEW,
@@ -172,16 +174,20 @@ class DjangoFinancialScopeManifestReviewSource:
                     )
                 except (FinancialScopeDiscoveryError, TypeError, ValueError):
                     continue
-                if review.review_mode == "single_owner" and (
-                    policy is None or not policy.permits(review, now=now)
-                ):
-                    continue
                 if (
                     row.approval_id == review.approval_id
                     and row.created_by == review.recorded_by
                     and _has_matching_review_event(row, review)
                 ):
-                    by_role[review.role].append(review)
+                    if review.review_mode == "single_owner":
+                        pending_single_owner.append(review)
+                    else:
+                        by_role[review.role].append(review)
+            if pending_single_owner:
+                policy = self._policy_source.get_active(environment=environment, now=now)
+                for review in pending_single_owner:
+                    if policy is not None and policy.permits(review, now=now):
+                        by_role[review.role].append(review)
         except DatabaseError:
             raise FinancialScopeCapacityInputError(
                 "FINANCIAL_CAPACITY_SCOPE_APPROVAL_REQUIRED"
