@@ -8,7 +8,7 @@ ORM, network or clock access. Results are research references and are always mar
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Protocol
 
@@ -26,6 +26,16 @@ from apps.research.domain.etf_activity import (
     member_activity,
     members_as_of,
 )
+from apps.research.domain.etf_stabilization import (
+    BenchmarkCloseObservation,
+    StabilizationAssessment,
+    evaluate_stabilization_pattern,
+)
+
+
+def _missing_stabilization() -> StabilizationAssessment:
+    """Supply the backward-compatible result when callers provide no close input."""
+    return StabilizationAssessment("insufficient_evidence", "BENCHMARK_CLOSES_MISSING")
 
 
 class MembershipReader(Protocol):
@@ -87,6 +97,7 @@ class EtfPoolActivityReport:
     share: ShareAssessment | None
     blocked_reasons: tuple[str, ...]
     must_not_use_for_decision: bool = True
+    stabilization: StabilizationAssessment = field(default_factory=_missing_stabilization)
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,11 +112,17 @@ class ObserveEtfPoolActivity:
     config: ActivityConfig
 
     def execute(
-        self, pool_id: str, target_session: date, known_at: datetime
+        self,
+        pool_id: str,
+        target_session: date,
+        known_at: datetime,
+        benchmark_closes: Sequence[BenchmarkCloseObservation] | None = None,
     ) -> EtfPoolActivityReport:
         """Observe the pool at ``known_at``; unavailable inputs stay unknown.
 
-        Raises ``EtfActivityError`` for an empty pool-id or when the target is not a
+        Optional benchmark closes enable the CAL-04 stabilization assessment without
+        adding a source dependency. Existing three-argument calls remain valid. Raises
+        ``EtfActivityError`` for an empty pool-id or when the target is not a
         comparable session.
         """
         if not pool_id.strip():
@@ -129,6 +146,15 @@ class ObserveEtfPoolActivity:
         pool = evaluate_pool_activity(standings, activities, scale, self.config)
         share = self._share(etf_ids, sessions, target_session, known_at)
         reasons = pool.blocked_reasons + (share.reasons if share else ())
+        stabilization = evaluate_stabilization_pattern(
+            pool,
+            target_session,
+            sessions,
+            benchmark_closes,
+            known_at,
+            expected_benchmark_id=self.config.benchmark_id,
+            expected_close_time=self.config.benchmark_close_time,
+        )
         return EtfPoolActivityReport(
             pool_id=pool_id,
             target_session=target_session,
@@ -138,6 +164,7 @@ class ObserveEtfPoolActivity:
             members=tuple(activities[e] for e in etf_ids),
             share=share,
             blocked_reasons=reasons,
+            stabilization=stabilization,
         )
 
     def _share(
@@ -171,5 +198,15 @@ class ObserveEtfPoolActivity:
             blocked_reasons=(reason,),
         )
         return EtfPoolActivityReport(
-            pool_id, target, known_at, self.config.version, pool, (), None, (reason,)
+            pool_id,
+            target,
+            known_at,
+            self.config.version,
+            pool,
+            (),
+            None,
+            (reason,),
+            stabilization=StabilizationAssessment(
+                "insufficient_evidence", "POOL_ACTIVITY_INCOMPLETE"
+            ),
         )

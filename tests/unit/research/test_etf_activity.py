@@ -123,6 +123,23 @@ def _pool(targets: dict[str, float], required: set[str] | None = None):
     return members, acts
 
 
+def test_incomplete_disclosure_preserves_the_subset_without_claiming_pool_coverage() -> None:
+    evidence = [
+        MembershipEvidence("A", date(2025, 6, 30), KNOWN, "H", True, True),
+        MembershipEvidence("B", date(2025, 6, 30), KNOWN, "H", False, True),
+        MembershipEvidence("A", date(2025, 12, 31), KNOWN + timedelta(days=1), "H", False, True),
+    ]
+    _, activities = _pool({"A": 400.0, "B": 400.0})
+    scales = {"A": 1.0, "B": 1.0}
+    result = evaluate_pool_activity(members_as_of(evidence, KNOWN), activities, scales, CFG)
+    assert result.status == "partial" and result.activity == "unknown"
+    assert result.ratio is None and result.partial_subset_ratio == 4.0
+    assert result.scale_coverage is None and result.valid_member_share is None
+    assert "MEMBERSHIP_DISCLOSURE_INCOMPLETE" in result.blocked_reasons
+    visible = members_as_of([evidence[0], evidence[2]], KNOWN)
+    assert evaluate_pool_activity(visible, activities, scales, CFG).status == "complete"
+
+
 def test_complete_pool_reports_contribution_and_leave_one_out() -> None:
     members, acts = _pool({"A": 100.0, "B": 100.0, "C": 1000.0})
     scale = {"A": 10.0, "B": 10.0, "C": 10.0}

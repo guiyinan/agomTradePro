@@ -11,7 +11,7 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, time
 from typing import Final, Literal
 
 MarketActivity = Literal["normal", "elevated", "extreme", "unknown"]
@@ -50,6 +50,8 @@ class ActivityConfig:
     min_valid_member_share: float = 0.9
     min_scale_coverage: float = 0.9
     share_unchanged_threshold: float = 0.7
+    benchmark_id: str | None = None
+    benchmark_close_time: time | None = None
 
     def __post_init__(self) -> None:
         """Reject unversioned, non-finite or inconsistent thresholds."""
@@ -189,6 +191,7 @@ class MemberStanding:
     latest_report_period_end: date
     required: bool
     current_holding: Literal["unknown"] = "unknown"
+    has_incomplete_disclosure: bool = False
 
 
 def members_as_of(
@@ -210,6 +213,7 @@ def members_as_of(
             first_available_at=min(i.available_at for i in items),
             latest_report_period_end=max(i.report_period_end for i in items),
             required=any(i.required for i in items),
+            has_incomplete_disclosure=any(not i.covers_complete_report for i in items),
         )
         for etf_id, items in sorted(grouped.items())
     )
@@ -285,6 +289,10 @@ def evaluate_pool_activity(
         coverage = got / total
 
     reasons: list[str] = []
+    # The observed member list cannot establish its own denominator.
+    incomplete = any(member.has_incomplete_disclosure for member in members)
+    if incomplete:
+        reasons.append("MEMBERSHIP_DISCLOSURE_INCOMPLETE")
     if missing_required:
         reasons.append("REQUIRED_MEMBER_MISSING")
     if valid_share < config.min_valid_member_share:
@@ -303,8 +311,8 @@ def evaluate_pool_activity(
             expected_members=len(expected),
             valid_members=len(valid),
             missing_required=missing_required,
-            valid_member_share=valid_share,
-            scale_coverage=coverage,
+            valid_member_share=None if incomplete else valid_share,
+            scale_coverage=None if incomplete else coverage,
             partial_subset_ratio=subset_ratio,
             max_member_contribution=None,
             leave_one_out=(),
