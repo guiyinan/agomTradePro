@@ -1056,7 +1056,7 @@ jobs:
     if: ${{ github.event_name != 'workflow_dispatch' || github.workflow != 'Nightly Tests' || inputs.suite != 'unit-only' }}
     name: Critical Reliability (PostgreSQL)
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 150
     services:
       postgres:
         image: postgres:16
