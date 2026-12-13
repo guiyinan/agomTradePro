@@ -795,7 +795,7 @@ Owner 授权启动 CAL-04。本单元以 registry `execution_focus.parallel_prep
 1. 回溯预注册及首版量价条件见 §13.19。真实成员与输入清单仍须在研究运行前绑定。
 2. 数据统一走 Data Center（2026-12-11 Owner 要求，不重复造轮子）：成交额读 Data Center 日线 `amount`，观察池成员读 Data Center PIT 资产组成员，交易日读精确交易所日历快照。Data Center 尚无标准化 ETF 总份额与滞后规模数据集，需在 Data Center 内按其 provider 协议补齐（现有 Tushare `etf_share_size` 可作首个 provider，SSE 份额查询作备用源并做 1% 一致性校验）；补齐前份额与覆盖保持 unknown，池级结果只能 partial。持有人年报表格解析同样落在 Data Center 并写入资产组成员。
 3. 已交付 Application 只读用例 `ObserveEtfPoolActivity` 与 `apps/research/infrastructure/etf_activity_sources.py`（Data Center 读取适配，来源冲突超 1% 记 unknown，可得时间取收盘与 Data Center 抓取时间的较晚者）。此前在 research 新建的份额/成员表与 SSE 解析器与 Data Center 职责重复，已 revert（`350f860d0`、`27bcebe69`），未推送。剩余为组合根装配与只读入口。
-4. §13.19 已交付单折、单期限的配对评价。下一步用合格输入按冻结切分汇总各折结果，执行样本门、校正和报告。
+4. §13.19–20 已交付单折评价与多折开发验证。下一步在真实输入资格完备后，按同一冻结规格重放，保留最终留存集的独立领取流程。
 5. 真实正例、来源冲突、部分覆盖、零分母负例及隔离 PostgreSQL 验收。
 
 **回归范围。** 单元测试覆盖 Domain 全分支；后续阶段按需增加 Application 端口契约、PostgreSQL 唯一约束/不可变保护、来源边界和公开读取契约测试。生产 Python 改动运行 `check_mypy_regression.py` 与 `check_mypy_debt_ceiling.py`；ORM、模块结构或入口变化按 §10.2 重新生成投影。
@@ -816,3 +816,15 @@ Owner 授权启动 CAL-04。本单元以 registry `execution_focus.parallel_prep
 **开发交接。** `ObserveEtfPoolActivity.execute` 保留原三参数调用。传入可选的 `benchmark_closes` 时，使用 `ActivityConfig` 登记的基准标识与上海当地收盘时间，缺少配置或价格时返回证据不足。披露范围不完整时仅保留子集结果。离线调用 `evaluate_etf_activity_fold` 须提供已冻结的训练日、验证段、日历和对应的逐日价格版本，输入由上游完成来源资格核验。合成重放见 `tests/unit/research/test_etf_activity_replay.py`。回滚按本事项单个提交撤回，不涉及迁移或生产写入。
 
 **验收索引。** 基线 `1646b1100`，本机原件在 `.tmp/cal04-parallel-20261212/`。候选标识取本次 4 个生产文件、4 个测试及模块地图的 `git ls-files -s` 输出（LF 结尾）的 SHA-256 前 12 位。首轮 `11c395910ab0`（按类型修复前差异重建）检出可空行赋值，次轮 `680af2f34e16` 修正后复核又发现收盘时刻与价格版本缺少独立核对。最终 `5d0082051489` 通过 196 项回归，3 个相关 Domain 文件含分支覆盖率 93.6%。仅使用合成输入，未运行生产采集、真实留存集或 PostgreSQL 验收。
+
+### 13.20 CAL-04 多折离线验证（2026-12-13）
+
+调用 `apps.research.domain.etf_activity_validation.evaluate_etf_activity_walk_forward`，传入 `EtfActivityOfflineValidationInput`。本次按 §13.19 的单池、沪深 300 价格指数与 1、3、5 日三个期限执行开发验证。日历先划出最后 504 个可成熟预测起点，开发期只接收此前的精确价格版本和逐日观察。拒绝同日多版本、未解析的修订关系和落入留存区的输入。按最长标签和五日间隔保护边界，无法安全评分的末折整折排除，仍需至少五折。
+
+实际开发期价格需覆盖八年，合格样本至少 2,000 行。价格、每折训练和每折配对验证分别检查 98% 覆盖率。普通成交日参与预测和误差比较，异常事件按成交放大日去重。沿用 §13.5 的事件样本门，最终样本外事件数单列为待验。时间、版本及身份冲突拒绝输入，缺日保留原位置。验证条件不足返回 `insufficient_data`，满足开发条件返回 `development_only`，最终留存集均保持 `sealed_not_evaluated`。
+
+各期限分开汇总每个有效预测日的配对平方误差差值，保留折内缺口和原交易日距离。改善量为全训练集均值模型的平方误差减去同组均值模型的平方误差。正值表示分组预测在该样本误差较低。开发验证沿用已有研究模块的 Bartlett 核 HAC 推断，带宽 10 个交易日，报告双侧 95% 区间。三个期限组成同一检验族。主检验用 Holm 校正，探索性 BH 的 q 值单列。任何期限样本不足或方差退化，整组暂不输出校正值。
+
+**验收索引。** 基线 `b3b942eee`，开发候选 `4a4d27ea4c32`（代码、测试、模块地图的 `git ls-files -s` 输出 SHA-256 前 12 位）。复核修正了留存集待验与开发状态混用、单折缺口被汇总掩盖、普通日计入异常事件数等问题。208 项回归通过，新模块含分支覆盖率 97.3%。合成日历 2,670 日，六折各 126 日，剔除六个缺失日后每期限 750 对。独立复算核对全部 2,250 对及三项推断，未使用真实留存集。可运行 `python -m pytest tests/unit/research/test_etf_activity_validation.py -q` 复核多折契约。本机命令、输入及失败原件见 `.tmp/cal04-parallel-20261213/acceptance.json`，独立复算摘要见同目录 `synthetic-validation.md`。
+
+真实研究还需冻结正式披露、成员和滞后规模、日线与日历版本、参数及运行环境，验证来源使用范围并完成隔离验收。撤回本次开发提交即可回滚，无数据库变更或生产操作。

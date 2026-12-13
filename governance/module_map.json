@@ -9903,7 +9903,7 @@
       },
       "layers": {
         "application": 75,
-        "domain": 70,
+        "domain": 71,
         "infrastructure": 113,
         "interface": 6,
         "management": 1,
