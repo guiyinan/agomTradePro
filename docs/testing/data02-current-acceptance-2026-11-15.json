@@ -14493,7 +14493,7 @@
     "remaining": "Qualify financial facts in bounded production batches, publish financial snapshots and reconcile coverage, lineage and numeric tolerances across the frozen production universe."
   },
   "current_first_ten_attempt2_handoff": {
-    "recorded_at_utc": "2026-12-13T12:00:00Z",
+    "recorded_at_utc": "2026-12-13T14:30:00Z",
     "status": "in_progress_handoff",
     "production_qualified": false,
     "data02_exit_met": false,
@@ -14537,15 +14537,25 @@
       "migration": "data_center.0120_financial_single_owner_policy_stage (choices only); production deploy must apply it, the 912 no-migration wrapper does not apply"
     },
     "isolated_chain": {
-      "database": "agom_release_rehearsal_first_ten_9e5_r9_20261213, oid 497473, fresh pre-write restore, 0120 applied, 79 new qualifications",
-      "trial": "running at handoff: ten durable checkpoint entries written, independent verify in progress",
-      "physical_requests": 0,
-      "remaining": [
-        "isolated receipt financial.first-ten-isolated-write.v4",
-        "release bundle, handoff, compatibility proof, primary/standby pair",
-        "VPS bundle staging with directories 755 and files 644 (approve container runs as uid 1000)"
+      "status": "complete",
+      "database": "agom_release_rehearsal_first_ten_9e5_r9_20261213, oid 497473, fresh pre-write restore; only data_center.0120 pending, applied, pending_after empty",
+      "isolated_receipt_sha256": "c82e53e2681662371d774fed29246a6f5f8a0113308699acdedcf2216f50b714",
+      "isolated_receipt": "financial.first-ten-isolated-write.v4, 10 securities, 79 fields, run 97b6db75-62eb-5d85-a508-074dfdca03b9, physical_requests 0 (prior 20)",
+      "bundle_manifest_sha256": "c073629ae0aa688a9f337a16a21da6e40cb56f656ad67b1437248933a43f2dc0",
+      "bundle_valid_until": "2026-12-14T03:56:49Z",
+      "validator_exit": 0,
+      "handoff_sha256": "c7a5b48da1687e741bdc361ceeb13e114448522e71492841dbbc84af28ca8c4d",
+      "compatibility_sha256": "11213ff6f0633d36a4d8b6c0fb78391f63feac109145ec7af1a747ed12849747",
+      "pair_sha256": "92bd5611ec771e20622e8e16a41796d0e424168760d2dd1ba645d8fe3f2a598f",
+      "stage_receipt_sha256": "6b0c4ce9df8b03419154b30bfee1bccaa6f4a2c88c84495f6de74b803438b481",
+      "remote_staged_bundle": "/opt/agomtradepro/rehearsals/data02-first-ten-9e5da874f-20261213/release-b3b942eee-f678/bundle (32 files, dirs 755, files 644, readable by appuser)",
+      "migration_report": "standard producer measurement (synthetic old checkpoint to candidate, 22 pending including 0120, pending_after empty); the r9 0120 apply is recorded separately",
+      "owner_accepted_out_of_flow_r9_changes": [
+        "re-ran the schema owner/privilege SQL that b0_migration.py runs before migrating",
+        "staged the sealed f678 standby manifest into the r9 root (hash matches its OCI record)"
       ],
-      "vps_cleanup": "Owner-approved: unused image 15d28f96d36b, rehearsals/test-venv and 72 unreferenced s6-* roots older than 7 days; per-root manifests retained locally"
+      "vps_cleanup": "Owner-approved: unused image 15d28f96d36b, rehearsals/test-venv and 72 unreferenced s6-* roots older than 7 days; per-root manifests retained locally",
+      "local_index": ".tmp/data02-first-ten-9e5da874f-20261213/DONE-5.md (not committed)"
     },
     "production_backup": {
       "file": "postgres-20261213T085839Z.dump",
@@ -14554,10 +14564,10 @@
     "deadlines_utc": {
       "candidate_publication_ci_evidence_stale": "2026-12-14T04:31Z (re-run the same run ids if missed)",
       "standby_f678_ci_evidence_stale": "about 2026-12-14T08Z",
-      "qualification_window_end": "2026-12-17T04:08:27Z"
+      "qualification_window_end": "2026-12-17T04:08:27Z",
+      "bundle_valid_until": "2026-12-14T03:56:49Z (deploy and approve must start before it; otherwise re-run the same candidate CI run ids)"
     },
     "next_steps": [
-      "finish the isolated chain and read its report or STOPPED notes",
       "rebind the 912 production wrappers to b3b942eee, scope 0206..., r9 and the new release; attempt-2 changes: approval slot ...:production-attempt-2:production, production_attempt=2 in approve/run options, publish/readback and calendar progress workflow ...:production-attempt-2, exactly four app services, GITHUB_TOKEN via SSH stdin for approve",
       "deploy b3b942eee with migrations, standby f678; verify four services on the new image and health",
       "revoke the 79 expired 912-window catalog entries, apply the 79 b3b entries, read back and precheck; install the 101 input files; confirm region demo-vps and calendar check-serving",
@@ -14571,10 +14581,10 @@
       "PostgreSQL component tests only in CI (Publication PostgreSQL contracts success); not run locally"
     ],
     "not_verified_or_risks": [
-      "production wrappers for attempt 2 are not written yet",
       "migration rehearsal on a fresh production clone (912 pending_before listed already-applied migrations)",
       "approve used the local gh token for the GitHub artifact download; prefer a fine-grained Actions read-only token",
-      "PRODUCTION-RUNBOOK for b3b942eee not written; detailed local handoff in .tmp/data02-first-ten-9e5da874f-20261213/HANDOFF.md (not committed)"
+      "PRODUCTION-RUNBOOK for b3b942eee not written; detailed local handoff in .tmp/data02-first-ten-9e5da874f-20261213/HANDOFF.md (not committed)",
+      "production wrappers for attempt 2 are not written yet (first next step)"
     ]
   }
 }
