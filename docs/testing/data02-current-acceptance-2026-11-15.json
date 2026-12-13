@@ -14493,8 +14493,8 @@
     "remaining": "Qualify financial facts in bounded production batches, publish financial snapshots and reconcile coverage, lineage and numeric tolerances across the frozen production universe."
   },
   "current_first_ten_attempt2_handoff": {
-    "recorded_at_utc": "2026-12-13T14:30:00Z",
-    "status": "in_progress_handoff",
+    "recorded_at_utc": "2026-12-13T13:25:54Z",
+    "status": "blocked_before_attempt_2_checkpoint",
     "production_qualified": false,
     "data02_exit_met": false,
     "data03_started": false,
@@ -14534,10 +14534,10 @@
       "scope_sha256": "0206259f659ecca12fb4844bdff244dd246a5391264b45c9fb7fe55483f5b12a",
       "qualification_window_until": "2026-12-17T04:08:27.193416Z",
       "standby": "f678b675187d5443b9a6402ed679765de63e2d3b, image 596cc47ccd1b, tag 20261209161412 (same seven CI run ids re-run for the 24 h evidence age)",
-      "migration": "data_center.0120_financial_single_owner_policy_stage (choices only); production deploy must apply it, the 912 no-migration wrapper does not apply"
+      "migration": "data_center.0120_financial_single_owner_policy_stage applied on production. Independent ledger check passed."
     },
     "isolated_chain": {
-      "status": "complete",
+      "status": "historical_bundle_only_synthetic_plan_not_deployed",
       "database": "agom_release_rehearsal_first_ten_9e5_r9_20261213, oid 497473, fresh pre-write restore; only data_center.0120 pending, applied, pending_after empty",
       "isolated_receipt_sha256": "c82e53e2681662371d774fed29246a6f5f8a0113308699acdedcf2216f50b714",
       "isolated_receipt": "financial.first-ten-isolated-write.v4, 10 securities, 79 fields, run 97b6db75-62eb-5d85-a508-074dfdca03b9, physical_requests 0 (prior 20)",
@@ -14568,23 +14568,154 @@
       "bundle_valid_until": "2026-12-14T03:56:49Z (deploy and approve must start before it; otherwise re-run the same candidate CI run ids)"
     },
     "next_steps": [
-      "rebind the 912 production wrappers to b3b942eee, scope 0206..., r9 and the new release; attempt-2 changes: approval slot ...:production-attempt-2:production, production_attempt=2 in approve/run options, publish/readback and calendar progress workflow ...:production-attempt-2, exactly four app services, GITHUB_TOKEN via SSH stdin for approve",
-      "deploy b3b942eee with migrations, standby f678; verify four services on the new image and health",
-      "revoke the 79 expired 912-window catalog entries, apply the 79 b3b entries, read back and precheck; install the 101 input files; confirm region demo-vps and calendar check-serving",
-      "recheck the System Audit lease (required, valid until 2026-12-26)",
-      "approve attempt 2, then supervised run (10 securities, at most 20 requests), publish (79 published, 21 missing, market current unchanged), independent readback on a different backend",
-      "record evidence here and in the registry"
+      "Retain the 39 unpublished predecessor rows and both attempts’ originals. Do not retry b3b or bypass the occupied-key gate.",
+      "Resolve append-only handling of the authenticated failed predecessor and an approval slot blocked before checkpoint creation. Rehearse with all 39 predecessor facts present and reject all unrelated or published conflicts.",
+      "Require a new pinned release and approval before another production run. Then verify separate batch Publication, independent readback, delivered audit and unchanged market current before considering any expansion."
     ],
     "verified": [
       "unit: provider identity/E1 tests 47 passed; first-batch attempt and related tests 135 passed",
       "mypy regression 0, full debt ceiling 0, ruff/black/isort clean, module map and Data Center governance projections OK",
-      "PostgreSQL component tests only in CI (Publication PostgreSQL contracts success); not run locally"
+      "PostgreSQL component tests only in CI (Publication PostgreSQL contracts success); not run locally",
+      "Pinned b3b942eee production-attempt unit tests 17 passed (one warning). Live deployment exit 0, migration ledger and canonical schema, TLS, pyqlib 0.9.7, two worker pings and four exact image identities verified.",
+      "Host approval and blocked run receipts match local originals. No publish intent or receipt. A separate read-only repeatable-read conflict diagnosis found only the failed predecessor checkpoint."
     ],
     "not_verified_or_risks": [
-      "migration rehearsal on a fresh production clone (912 pending_before listed already-applied migrations)",
-      "approve used the local gh token for the GitHub artifact download; prefer a fine-grained Actions read-only token",
-      "PRODUCTION-RUNBOOK for b3b942eee not written; detailed local handoff in .tmp/data02-first-ten-9e5da874f-20261213/HANDOFF.md (not committed)",
-      "production wrappers for attempt 2 are not written yet (first next step)"
-    ]
+      "No successful ten-security production run, batch Publication, independent published snapshot or delivery verification. The calendar and approval events are real writes.",
+      "No automatic retry. Attempt 2 has an immutable approval but no terminal checkpoint. The existing attempt 3 predecessor gate cannot admit it. A new candidate needs its own evidence and approval path.",
+      "The 100-security capacity release, complete full-market acceptance and DATA-03 remain outstanding."
+    ],
+    "release_r9": {
+      "basis": "The first bundle used a synthetic 22-migration baseline. Rebuilt from the actual r9 migrator result and post-apply plan, with fresh environment and primary/standby checks. Same isolated v4 trial and CI run IDs.",
+      "migration_apply_sha256": "ad7cdb61862b34cfd38bd6d0b840e3bb52a54d60e6d6d914f6d4c77af6d393aa",
+      "applied": [
+        "data_center.0120_financial_single_owner_policy_stage"
+      ],
+      "pending_after": [],
+      "bundle_manifest_sha256": "5ab6c10f92a086caada0ef891003ebbf2209224fdabb4e4ca37a89497e1d50f3",
+      "valid_until": "2026-12-14T03:56:49+00:00",
+      "validator_exit": 0,
+      "handoff_sha256": "9a8651dfbbc85daf481214ba6cd89bec3a96013993dd11b2cd7f14fb45b62c7a",
+      "compatibility_sha256": "8e655dfe27de14d485870ca24863b0e3c16cd2a30cf2e4b60d6645f88a25e9a3",
+      "pair_sha256": "1398ba4f41490b39f9b20af328761ce991bff301822e03b50f5b5832a874dfcc",
+      "stage_receipt_sha256": "d9a930a2e859619d5237ec0658c34619d82f29945bf54120ff53c7713f81760d",
+      "remote_staged_bundle": "/opt/agomtradepro/rehearsals/data02-first-ten-9e5da874f-20261213/release-b3b942eee-f678-r9/bundle",
+      "appuser_read_files": 32,
+      "directory_mode": "0755",
+      "file_mode": "0644"
+    },
+    "production_attempt_2": {
+      "deployment": {
+        "report": "remote-build-report-20261213040612-678da18ea0e217c6542c5816ff2ffa2a.json",
+        "report_sha256": "d39231db4b65f2cf5ae7b8892aac5cc94a4a40fdc76543bbd4f90330aa024772",
+        "source": "b3b942eee5224840f5e10ae6cafc17448d02b240",
+        "mode": "prebuilt PostgreSQL upgrade, preserved catalog and volumes, f678 compatible rollback",
+        "tui_tests_passed": 241,
+        "services": [
+          "web",
+          "celery_worker",
+          "celery_qlib_worker",
+          "celery_beat"
+        ],
+        "terminal_agent_worker_present": false,
+        "https_health": 200,
+        "temporary_502_during_switch": true,
+        "region": "demo-vps",
+        "region_action": "Reapplied the Web-only override and verified check-serving after the upgrade.",
+        "audit_outbox_schedule": "enabled",
+        "beat_memory_warning_percent": 81.3,
+        "final_check_utc": "2026-12-13T13:25:16.853857+00:00",
+        "beat_memory_recheck": "81.29%"
+      },
+      "backups": {
+        "before_upgrade": "postgres-20261213T121431Z.dump",
+        "sha256": "632078e658813c15a0b32a00c6860981252fec08c66bf6b894a4233b0dbb0969",
+        "deployment_backup": "postgres-20261213-133052.dump",
+        "deployment_backup_sha256": "503831e0f2b0181a74f7d2f18dd11c5d122360e760950cf9f29262e100491bf1",
+        "retention_incident": "The standard predeploy script rotated the 08:58 and 12:14 UTC remote dumps without separate deletion approval. Restored both at their original paths from the verified local copy and still-open file, respectively. Both original digests matched. All three passed pg_restore --list. Restored file mtimes use the UTC snapshot names.",
+        "local_copy": "backups/vps-postgres/first-ten-b3b-verified/reconciled-postgres-20261213T121431Z.dump",
+        "local_copy_bytes": 290044083,
+        "local_check": "SHA-256 and length verified after reconstructing the UTC 12:14 dump from matching local blocks and changed ranges fetched over SFTP. Stopped the two redundant partial downloads after verification. No database restore.",
+        "other_retention_risk": "The prior deployment referenced postgres-20261212-101832.dump. Its manifest survives, but no matching dump was found in the inspected backup, rehearsal or diagnostics locations. No full pre-upgrade listing establishes its removal time."
+      },
+      "catalog": {
+        "revoked_expired": 79,
+        "applied": 79,
+        "readback": 79,
+        "previous_unrevoked": 0,
+        "files_installed": 101,
+        "batch_index_sha256": "a78ca951327b932ed7383de2a8daeed8aa1d39faacd6142753e48d56c7045b17",
+        "precheck_sha256": "a7aff9444ded83a38dc060ea36d7666e3f7ee52fa9f2a637b0439e7889dbe409",
+        "receipt_sha256": {
+          "first-ten-deployed-inputs-b3b942eee522.json": "a361cc2b832cd2c46603d2c0cb0035d2bc4cf8fdf8c5681ec19663a89a613a16",
+          "first-ten-production-catalog-revoke-20261213T125307Z.json": "2f93d097fb81139b29d5e2d5dfecfe89b7a1ebfd7f59ff827bb37bb6b2419493",
+          "first-ten-production-catalog-apply-20261213T125431Z.json": "14ffc8ffa74b999c3bdbbc0750d4d0e93b9f9a03832fe8fbe60e2d83a623ff3f",
+          "first-ten-production-catalog-readback-20261213T125516Z.json": "4cf2b333ccaddc88ae9c45b1e7d9884b62fc5d6f9e3c46ccf0947d4d5e6a1623"
+        }
+      },
+      "system_audit": {
+        "mode": "required",
+        "valid_until": "2026-12-26T10:16:36.904049+00:00",
+        "preflight_ok": true
+      },
+      "approval": {
+        "id": "data02-first-financial-batch:production-attempt-2:production",
+        "owner_event_id": "2",
+        "owner_event_record_sha256": "5e8463b4e779121b54618eafa1a30567b67f87d6fa45c8e19ee5a6d1f6d99a67",
+        "expires_at": "2026-12-13T18:59:22.955868+00:00",
+        "maximum_physical_attempts": 20,
+        "superseded_run_id": "3edd6242-cae9-4de5-823d-5d2af6c918ae",
+        "host_receipt_sha256": "d8ef996bf17ea1c00c65f6d97a5ea48f60c95ded409ae412d876ee80bb026a17"
+      },
+      "calendar": {
+        "publication_id": "3795ddd0-6018-4d6b-b1ab-7daa479e2e65",
+        "activation_id": "b88b3705-ba1e-4415-a44f-61e747f1b3e9",
+        "receipt_sha256": "8bf5c5bb06b45676a3c24fbd5ad1470aa71308d9b008aae8c51e2fcfead12fb8"
+      },
+      "run": {
+        "started_at": "2026-12-13T13:02:53.339627+00:00",
+        "ended_at": "2026-12-13T13:05:30.199527+00:00",
+        "ok": false,
+        "cause": "financial_native_batch_key_occupied",
+        "run_id": null,
+        "checkpoint_created": false,
+        "new_financial_provider_requests": 0,
+        "new_financial_fact_writes": 0,
+        "host_intent_sha256": "2bca133dfe9a10351c6a508b24a4f331926e64a8bc43520a30b5794e3344f90e",
+        "host_receipt_sha256": "9e494973c1d11ba199c2b2dc289788cd6bad7cf1f1bf5fdd864d008d35f64328",
+        "local_result_sha256": "3479be80853d5f6983ab331cab735def398bb9e8853ebc099781e089800bd4c3"
+      },
+      "diagnostic_read_only_snapshot": {
+        "at": "2026-12-13T13:07:51.585349+00:00",
+        "db_oid": 43995,
+        "backend_pid": 406874,
+        "isolation": "repeatable read",
+        "sha256": "8b57a11eb7ac76b5988fb82974b6d6a2a280a1a8428a663667e2fc20aa3ffcc6",
+        "approved_keys": 79,
+        "occupied_by_attempt_1": 39,
+        "other_occupied_keys": 0,
+        "occupied_by_ordinal": [
+          8,
+          8,
+          8,
+          8,
+          7,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "revisions": [
+          1
+        ],
+        "attempt_1_publications": 0,
+        "batch_publications": 0,
+        "financial_market_current_pointer_present": false
+      },
+      "publication_performed": false,
+      "independent_publication_readback_performed": false,
+      "blocker": "The new attempt separates approval and workflow IDs only. FirstFinancialBatch.run_batch calls preflight_manifest before creating the checkpoint. DjangoNativeFinancialCapacity._require_unoccupied rejects the predecessor facts on asset, period end, provider and metric. The same check runs again before capture. The r9 pre-write restore did not exercise a partially written production predecessor.",
+      "local_evidence": ".tmp/data02-first-ten-9e5da874f-20261213/production/ and .tmp/data02-s6-20261207/first-ten-production-b3b942eee522/"
+    }
   }
 }
