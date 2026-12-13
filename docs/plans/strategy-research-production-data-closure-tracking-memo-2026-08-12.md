@@ -621,3 +621,11 @@ Owner 在本次对话批准用现有公开历史值做一次探索性对照，�
 | R8 | 待绑定正式组合范围、形成截止及权威政策来源。R3/R4/R5 的有效 Promotion、真实券商反馈与对账属于后续运行门槛。 |
 
 隔离轻量入口契约 34 项通过。另有 2 项 R4 写前拦截与测试写入回读在独立 SQLite 跳过迁移的测试库中通过。 该验证只覆盖现有程序契约。七项中本轮形成完整真实登记预演为 0，正式登记写入为 0。DATA-02 窗口使用为 0。原件索引 `.tmp/strat01-seven-preflight-20261130/review.json`（SHA-256 `e05d75d19146d254a042aae55c2eaae9c505574d915ec43237c852d3ee6ebd75`）。
+
+### STRAT-01 批准材料预检（2026-12-13）
+
+从开发仓库运行 `python scripts/preflight_strat_01_approved_inputs.py`。脚本以 `APPROVE-STRAT-20260915-01` 的已知摘要为锚，逐份对照工作树、Git 和校验文件，核对授权附件及 R1–R8 的定义、政策、日历、范围、样本窗口和资格字段。Windows 换行可规范化为 LF，原始字节摘要另列。输入被替换、缺失或身份重复时拒绝。退出码 0 表示完成材料核验，登记条件见输出的逐项缺口和 `registration_ready`。
+
+本次八份均匹配且处于原批准时窗。回执未包含签署文件摘要，未将文件散列当作数字签名。旧回执中的第二阶段 `DEFER` 是历史记录，后续两阶段授权沿用 [Owner F1 决议](../reviews/owner-scope-freeze-2026-10-18/decision-f-strategy-registration.md)。本次未重开 R2 研究。八项仍缺具体成员快照摘要与规范化业务摘要。登记前还须对同一候选核实真实账户及授权范围、台账最新有效版本和重叠情况，完成规范化试跑。历史库存仅作回放，未登记、未启动 STRAT-02。
+
+**验收索引。** `dev/next-development` 基线 `d6d64caee`，三组代码、测试与模块地图合批候选 `95ed19a091e6`（上述文件的 git ls-files -s 输出 SHA-256 前 12 位），333 项回归通过。本机索引 `.tmp/parallel-strat-evid-cal-20261213/acceptance.json`，核验结果见 `logs/approved2.log`。回滚时撤回本事项代码并按保留的变更重新生成受影响投影，无生产或迁移操作。
