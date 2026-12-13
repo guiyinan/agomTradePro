@@ -13,15 +13,15 @@ from django.db import DatabaseError
 
 from apps.data_center.domain.exchange_calendar import ExchangeCalendarSnapshotReference
 from apps.research.domain.etf_activity import EtfActivityError
-from apps.research.infrastructure.etf_activity_sources import MembershipRosterMismatchError
-from core.exceptions import DataFetchError
-from core.integration.etf_activity import (
+from apps.research.etf_activity_composition import (
     CAL04_CONFIG_VERSION,
     EtfActivityObservationRequest,
     build_observe_etf_pool_activity,
     data_center_read_only_transaction,
     request_binding_payload,
 )
+from apps.research.infrastructure.etf_activity_sources import MembershipRosterMismatchError
+from core.exceptions import DataFetchError
 
 _REQUEST_FIELDS = frozenset(
     {

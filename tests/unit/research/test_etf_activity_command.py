@@ -22,8 +22,8 @@ from apps.data_center.domain.exchange_calendar import ExchangeCalendarSnapshotRe
 from apps.data_center.domain.pit import KnowledgeScope, PITFactVersion, PITQuality
 from apps.data_center.domain.protocols import PriceBarRepositoryProtocol
 from apps.data_center.domain.research_data_foundation import ASSET_GROUP_MEMBERSHIP_DATASET
+from apps.research import etf_activity_composition as composition
 from apps.research.management.commands import observe_etf_pool_activity as command_module
-from core.integration import etf_activity as composition
 
 TARGET = date(2026, 12, 11)
 KNOWN = datetime(2026, 12, 11, 10, tzinfo=UTC)

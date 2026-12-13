@@ -1462,6 +1462,16 @@
     {
       "category": "application_consumer",
       "evidence": "canonical Data Center Application Public Port import",
+      "id": "application_consumer:apps/research/etf_activity_composition.py:get_price_bar_repository_port:semantic:get_price_bar_repository_port",
+      "locator": "semantic:get_price_bar_repository_port",
+      "path": "apps/research/etf_activity_composition.py",
+      "status": "active_public",
+      "symbol": "get_price_bar_repository_port",
+      "target": ""
+    },
+    {
+      "category": "application_consumer",
+      "evidence": "canonical Data Center Application Public Port import",
       "id": "application_consumer:apps/risk_center/infrastructure/scenario_market_data_provider.py:get_published_price_bar_series:semantic:get_published_price_bar_series",
       "locator": "semantic:get_published_price_bar_series",
       "path": "apps/risk_center/infrastructure/scenario_market_data_provider.py",
@@ -1717,16 +1727,6 @@
       "path": "core/health_checks.py",
       "status": "active_public",
       "symbol": "get_decision_provider_capability_health_payload",
-      "target": ""
-    },
-    {
-      "category": "application_consumer",
-      "evidence": "canonical Data Center Application Public Port import",
-      "id": "application_consumer:core/integration/etf_activity.py:get_price_bar_repository_port:semantic:get_price_bar_repository_port",
-      "locator": "semantic:get_price_bar_repository_port",
-      "path": "core/integration/etf_activity.py",
-      "status": "active_public",
-      "symbol": "get_price_bar_repository_port",
       "target": ""
     },
     {

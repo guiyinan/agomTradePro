@@ -838,3 +838,5 @@ Data Center 只读工厂装配精确日历查询。成员同时核对系统入�
 真实研究尚缺正式持有人披露完整性、标准化份额、滞后规模及基准收盘来源绑定。生产来源使用资格与最终留存集保持原边界。未修改现有 Data Center 采集、发布、任务和数据库结构。
 
 **验收索引。** `dev/next-development` 基线 `d6d64caee`，三组代码、测试与模块地图合批候选 `95ed19a091e6`（上述文件的 git ls-files -s 输出 SHA-256 前 12 位），333 项回归通过。本机索引 `.tmp/parallel-strat-evid-cal-20261213/acceptance.json`，命令输入与结果见 `cal2/`、`logs/final1smoke-*.log`。回滚时撤回本事项代码并按保留的变更重新生成受影响投影，无生产或迁移操作。
+
+**组合边界复核。** 首次远端一致性检查在 `2bd9b0799` 检出 Core 依赖 Research 基础设施。观察装配移至 `apps/research/etf_activity_composition.py`，日历沿用 Data Center 的公开只读工厂。入口清单仅变更一个读取方路径，治理基线保持原值。修正候选 `814056a53628` 采用上文同一标识算法，完整治理检查、回归与命令复验见同一索引的 `qa3`、`qa4` 和 `smoke3`。

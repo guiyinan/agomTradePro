@@ -25,7 +25,7 @@ from apps.data_center.domain.pit import KnowledgeScope, PITFactVersion, PITQuali
 from apps.data_center.domain.protocols import PriceBarRepositoryProtocol
 from apps.data_center.domain.research_data_foundation import ASSET_GROUP_MEMBERSHIP_DATASET
 from apps.research.domain.etf_activity import EtfActivityError
-from core.integration.etf_activity import (
+from apps.research.etf_activity_composition import (
     CAL04_CONFIG_VERSION,
     EtfActivityObservationRequest,
     build_observe_etf_pool_activity,

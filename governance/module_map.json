@@ -4171,7 +4171,7 @@
           "imports": 3
         },
         "research": {
-          "imports": 19
+          "imports": 27
         },
         "risk_center": {
           "imports": 17
@@ -9034,10 +9034,11 @@
     "research": {
       "depends_on": {
         "data_center": {
-          "imports": 19,
+          "imports": 27,
           "target_layers": [
             "application",
             "domain",
+            "exchange_calendar_read_composition",
             "market_structure_composition"
           ]
         },
@@ -9911,7 +9912,7 @@
         "infrastructure": 113,
         "interface": 6,
         "management": 2,
-        "root": 36
+        "root": 37
       },
       "orm_models": {
         "infrastructure/models.py": [
