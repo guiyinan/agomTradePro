@@ -9,6 +9,32 @@ RECOVERY_WORKFLOW = FIRST_BATCH_WORKFLOW + ":retained"
 REVIEWED_REPLAY_WORKFLOW = FIRST_BATCH_WORKFLOW + ":reviewed-replay"
 CONTINUED_REPLAY_WORKFLOW = REVIEWED_REPLAY_WORKFLOW + ":continued"
 COMPLETED_REPLAY_WORKFLOW = REVIEWED_REPLAY_WORKFLOW + ":completed"
+_PRODUCTION_ATTEMPT_PREFIX = FIRST_BATCH_WORKFLOW + ":production-attempt-"
+MAX_PRODUCTION_ATTEMPTS = 9
+
+
+def production_attempt_workflow(attempt: int) -> str:
+    """Name the production checkpoint of one Owner-approved first-ten attempt.
+
+    Attempt 1 keeps the original workflow identity. A later attempt gets its
+    own durable ledger so a terminally failed production run stays history.
+    """
+    if type(attempt) is not int or not 1 <= attempt <= MAX_PRODUCTION_ATTEMPTS:
+        raise ValueError("production first-ten attempt is outside its bound")
+    return FIRST_BATCH_WORKFLOW if attempt == 1 else f"{_PRODUCTION_ATTEMPT_PREFIX}{attempt}"
+
+
+def production_attempt_of(workflow: str) -> int | None:
+    """Return the attempt number of a production first-ten checkpoint, or None."""
+    if workflow == FIRST_BATCH_WORKFLOW:
+        return 1
+    if not workflow.startswith(_PRODUCTION_ATTEMPT_PREFIX):
+        return None
+    suffix = workflow.removeprefix(_PRODUCTION_ATTEMPT_PREFIX)
+    if not suffix.isdigit() or suffix != str(int(suffix)):
+        return None
+    attempt = int(suffix)
+    return attempt if 2 <= attempt <= MAX_PRODUCTION_ATTEMPTS else None
 
 
 def recovery_run_id(source: UUID) -> UUID:

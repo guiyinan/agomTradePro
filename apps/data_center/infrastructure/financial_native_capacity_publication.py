@@ -87,10 +87,9 @@ class NativeFinancialPublicationSelection:
     ) -> NativeFinancialPublicationSelection:
         """Reject partial, mixed, substituted or duplicate scope before staging or activation."""
         inputs = native.inputs()
-        checkpoint = native.checkpoints.get(inputs.workflow_id)
-        sealed = (
-            native.checkpoints.stream_evidence(inputs.workflow_id) if checkpoint is not None else ()
-        )
+        workflow = native.checkpoint_id()
+        checkpoint = native.checkpoints.get(workflow)
+        sealed = native.checkpoints.stream_evidence(workflow) if checkpoint is not None else ()
         if evidence is not None and sealed != evidence:
             raise _incomplete()
         evidence = sealed

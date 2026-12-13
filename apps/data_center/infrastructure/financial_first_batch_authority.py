@@ -19,6 +19,9 @@ from apps.data_center.application.financial_capacity_models import (
     FinancialCapacityBinding,
     _canonical_sha256,
 )
+from apps.data_center.application.financial_first_batch_identity import (
+    production_attempt_workflow,
+)
 from apps.data_center.application.financial_scope_capacity_import import (
     _manifest_provider_identities,
     _manifest_release_asset_codes,
@@ -32,6 +35,9 @@ from apps.data_center.composition import get_provider_config_repository
 from apps.data_center.financial_scope_discovery_composition import (
     TargetDateFinancialScopeDiscoveryUniverseSource,
     build_financial_scope_discovery_binding,
+)
+from apps.data_center.infrastructure.financial_capacity_checkpoint_repository import (
+    DjangoFinancialCapacityCheckpointRepository,
 )
 from apps.data_center.infrastructure.financial_e1_governed_execution import (
     preflight_django_financial_e1_actor_simulated_account,
@@ -71,13 +77,27 @@ from apps.data_center.infrastructure.models import (
     FinancialCapacityGovernanceRecordModel,
     FinancialCapacityOwnerApprovalEventModel,
 )
+from apps.data_center.infrastructure.publication_models import CanonicalPublicationModel
 from core.exceptions import DataValidationError
 from shared.release_rehearsal_file_io import read_regular_file
 
 
 def _approval_id(
-    environment: str, retained_source_run: UUID | None = None, *, reviewed_replay: bool = False
+    environment: str,
+    retained_source_run: UUID | None = None,
+    *,
+    reviewed_replay: bool = False,
+    production_attempt: int = 1,
 ) -> str:
+    if production_attempt != 1:
+        if environment != "production" or retained_source_run is not None or reviewed_replay:
+            raise DataValidationError(
+                "A later first-ten attempt is a fresh production run without retained sources."
+            )
+        try:
+            return f"{production_attempt_workflow(production_attempt)}:production"
+        except ValueError as error:
+            raise DataValidationError(str(error)) from error
     if environment not in {"production", "isolated"}:
         raise DataValidationError("Unknown financial batch environment.")
     if reviewed_replay:
@@ -225,10 +245,16 @@ def approve_first_batch(
     retained_source_run: UUID | None = None,
     reviewed_replay: bool = False,
     previous_inputs_path: Path | None = None,
+    production_attempt: int = 1,
 ) -> str:
     """Append a single real Owner event bound to the batch, candidate, receipt and 20 attempts."""
     scope = first_batch_scope(inputs)
-    slot = _approval_id(binding.environment, retained_source_run, reviewed_replay=reviewed_replay)
+    slot = _approval_id(
+        binding.environment,
+        retained_source_run,
+        reviewed_replay=reviewed_replay,
+        production_attempt=production_attempt,
+    )
     if reviewed_replay != (previous_inputs_path is not None):
         raise DataValidationError("Reviewed replay approval requires the original signed index.")
     now = timezone.now()
@@ -337,6 +363,8 @@ def approve_first_batch(
             pair = sealed_first_pair(retained_source_run, inputs, binding, prior, prior_digest)
             record["retained_source"] = pair.source
             record["maximum_physical_attempts"] = 2 * (len(inputs.members) - 1)
+        if production_attempt != 1:
+            record.update(_superseded_production_attempt(production_attempt))
         digest = _canonical_sha256(record)
         row, added = FinancialCapacityGovernanceRecordModel.objects.get_or_create(
             approval_id=slot,
@@ -360,12 +388,55 @@ def approve_first_batch(
             lock=True,
             retained_source_run=retained_source_run,
             reviewed_replay=reviewed_replay,
+            production_attempt=production_attempt,
         )
         if checked != digest or current != record:
             raise DataValidationError(
                 "A different first-batch approval already owns this database slot."
             )
     return digest
+
+
+def _superseded_production_attempt(attempt: int) -> dict[str, object]:
+    """Seal the terminally failed predecessor that a later production attempt replaces.
+
+    Only a predecessor whose own Owner approval is intact, whose checkpoint is
+    terminally ``failed`` and which never published may be superseded. The
+    predecessor's stored facts stay unpublished history.
+    """
+    previous = attempt - 1
+    workflow = production_attempt_workflow(previous)
+    prior, prior_digest = first_batch_authority(
+        "production", lock=True, historical=True, production_attempt=previous
+    )
+    checkpoint = DjangoFinancialCapacityCheckpointRepository().get(workflow)
+    if (
+        checkpoint is None
+        or checkpoint.workflow_id != workflow
+        or checkpoint.status != "failed"
+        or checkpoint.finished_at is None
+        or not checkpoint.run_id
+        or checkpoint.binding.environment != "production"
+        or checkpoint.source_revision_sha256 != prior_digest
+        or checkpoint.total_provider_request_budget != prior.get("maximum_physical_attempts")
+        or CanonicalPublicationModel.objects.filter(run_id=checkpoint.run_id).exists()
+    ):
+        raise DataValidationError(
+            "Only a terminally failed, unpublished production attempt can be superseded."
+        )
+    return {
+        "production_attempt": attempt,
+        "superseded_attempt": {
+            "attempt": previous,
+            "workflow_id": workflow,
+            "run_id": checkpoint.run_id,
+            "status": checkpoint.status,
+            "blocked_reason": checkpoint.blocked_reason,
+            "evidence_count": checkpoint.evidence_count,
+            "observed_provider_requests": checkpoint.observed_provider_requests,
+            "owner_record_sha256": prior_digest,
+        },
+    }
 
 
 def first_batch_authority(
@@ -375,10 +446,16 @@ def first_batch_authority(
     historical: bool = False,
     retained_source_run: UUID | None = None,
     reviewed_replay: bool = False,
+    production_attempt: int = 1,
 ) -> tuple[Mapping[str, object], str]:
     """Reopen the original append-only event and check its actor, digest and revocation."""
     rows = FinancialCapacityGovernanceRecordModel.objects.filter(
-        approval_id=_approval_id(environment, retained_source_run, reviewed_replay=reviewed_replay),
+        approval_id=_approval_id(
+            environment,
+            retained_source_run,
+            reviewed_replay=reviewed_replay,
+            production_attempt=production_attempt,
+        ),
         stage=FinancialCapacityGovernanceRecordModel.SCOPE_MANIFEST_REVIEW,
         revocation__isnull=True,
     )
@@ -405,6 +482,7 @@ def first_batch_authority(
         raise DataValidationError("Another sealed run owns the isolated recovery approval.")
     if (
         data.get("schema") != "financial.first-ten-owner.v1"
+        or data.get("production_attempt", 1) != production_attempt
         or type(owner_id) is not int
         or data.get("owner_name") != saved.created_by
         or event.approved_by != saved.created_by

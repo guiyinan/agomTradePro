@@ -64,6 +64,12 @@ class Command(BaseCommand):
             type=Path,
             help="Signed index of the specified source run, supplied when approving a reviewed replay.",
         )
+        parser.add_argument(
+            "--production-attempt",
+            type=int,
+            default=1,
+            help="Owner-approved production attempt; a later attempt supersedes a terminally failed one.",
+        )
 
     def handle(self, *args: object, **options: object) -> str:
         """Return actual observed counters, with standalone verification for isolated writes."""
@@ -73,6 +79,13 @@ class Command(BaseCommand):
         reviewed = options.get("replay_reviewed_from") is not None
         source = options.get("replay_reviewed_from") if reviewed else options.get("recover_from")
         previous = options.get("previous_inputs")
+        attempt = options.get("production_attempt", 1)
+        if type(attempt) is not int or attempt < 1:
+            raise CommandError("The production attempt must be a positive integer.")
+        if attempt != 1 and (environment != "production" or source is not None):
+            raise CommandError(
+                "A later first-ten attempt is a fresh production run without retained sources."
+            )
         if previous is not None and (not reviewed or action != "approve"):
             raise CommandError("The original signed index is accepted at reviewed replay approval.")
         if source is not None and (not isinstance(source, UUID) or environment != "isolated"):
@@ -146,6 +159,7 @@ class Command(BaseCommand):
                     retained_source_run=source,
                     reviewed_replay=reviewed,
                     previous_inputs_path=previous if isinstance(previous, Path) else None,
+                    production_attempt=attempt,
                 )
                 return json.dumps(
                     {"owner_event_record_sha256": digest, "scope_sha256": inputs.scope_sha256()}
@@ -164,7 +178,10 @@ class Command(BaseCommand):
                         "The financial batch requires its restricted PostgreSQL business login."
                     )
             runtime = FirstFinancialBatch(
-                binding, retained_source_run=source, reviewed_replay=reviewed
+                binding,
+                retained_source_run=source,
+                reviewed_replay=reviewed,
+                production_attempt=attempt,
             )
             if action == "verify":
                 return json.dumps(runtime.trial_receipt(), ensure_ascii=False, allow_nan=False)

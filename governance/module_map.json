@@ -4780,6 +4780,8 @@
           "FinancialNativeCapturePair"
         ],
         "application/financial_first_batch_identity.py": [
+          "production_attempt_of",
+          "production_attempt_workflow",
           "recovery_run_id",
           "retained_prefix_length",
           "retained_run_matches",

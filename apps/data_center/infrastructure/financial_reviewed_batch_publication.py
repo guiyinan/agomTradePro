@@ -10,6 +10,7 @@ from django.utils import timezone
 from apps.data_center.application.financial_capacity_models import (
     FinancialCapacityPublicationIndeterminateError,
 )
+from apps.data_center.application.financial_first_batch_identity import production_attempt_of
 from apps.data_center.application.publication_utils import (
     current_publication_id_for_hash,
     member_reference,
@@ -63,18 +64,22 @@ def reviewed_financial_batch_publication(
         scope_capacity_import_authority_source=authority
     )
     native: DjangoNativeFinancialCapacity
-    if workflow_id == FIRST_BATCH_WORKFLOW:
+    attempt = production_attempt_of(workflow_id)
+    if attempt is not None:
         _require_production_database()
-        native = FirstFinancialBatch(first_batch_binding("production", candidate_sha))
+        native = FirstFinancialBatch(
+            first_batch_binding("production", candidate_sha), production_attempt=attempt
+        )
     else:
         native = DjangoNativeFinancialCapacity(checkpoints=checkpoints, authority=authority)
     checkpoint = checkpoints.get(workflow_id)
     inputs = native.inputs()
     if (
         checkpoint is None
+        or native.checkpoint_id() != workflow_id
         or checkpoint.run_id != str(run_id)
         or checkpoint.binding.candidate_sha != candidate_sha
-        or inputs.workflow_id != workflow_id
+        or inputs.workflow_id != (FIRST_BATCH_WORKFLOW if attempt is not None else workflow_id)
         or inputs.scope_sha256() != scope_sha256
     ):
         raise DataValidationError("The financial run differs from the signed batch.")
@@ -134,11 +139,11 @@ def reviewed_financial_batch_publication(
                     **identity, publication_id__isnull=False
                 ).exists():
                     raise
-    return _read_publication(selection, key)
+    return _read_publication(selection, key, workflow_id)
 
 
 def _read_publication(
-    selection: NativeFinancialPublicationSelection, key: str
+    selection: NativeFinancialPublicationSelection, key: str, workflow_id: str
 ) -> dict[str, object]:
     """Read the selected pointer, sealed header and members, both originals and the per-field results."""
     inputs, run_id = selection.inputs, selection.run_id
@@ -246,6 +251,7 @@ def _read_publication(
         "field_coverage": "partial" if missing else "complete",
         "candidate_sha": inputs.candidate_sha,
         "workflow_id": inputs.workflow_id,
+        "checkpoint_workflow_id": workflow_id,
         "run_id": str(run_id),
         "publication_key": key,
         "publication_id": header.publication_id,

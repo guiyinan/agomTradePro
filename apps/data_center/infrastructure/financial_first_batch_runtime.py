@@ -24,6 +24,7 @@ from apps.data_center.application.financial_e1_discovery_runner import (
     FinancialE1ExecutionAuthorityPort,
 )
 from apps.data_center.application.financial_first_batch_identity import (
+    production_attempt_workflow,
     reviewed_replay_run_id,
 )
 from apps.data_center.domain.entities import FinancialFact
@@ -38,7 +39,6 @@ from apps.data_center.infrastructure.financial_first_batch_authority import (
     first_batch_authority,
 )
 from apps.data_center.infrastructure.financial_first_batch_evidence import (
-    FIRST_BATCH_WORKFLOW,
     first_batch_scope,
     trial_comparison,
     verify_trial,
@@ -101,6 +101,7 @@ class FirstFinancialBatch(DjangoNativeFinancialCapacity):
         *,
         retained_source_run: UUID | None = None,
         reviewed_replay: bool = False,
+        production_attempt: int = 1,
     ) -> None:
         """Require an existing identity-checked Owner approval on this connected database."""
         super().__init__(
@@ -110,11 +111,13 @@ class FirstFinancialBatch(DjangoNativeFinancialCapacity):
         self.binding = binding
         self.retained_source_run = retained_source_run
         self._reviewed_replay = reviewed_replay
+        self._production_attempt = production_attempt
         self._reviewed: ReviewedReplay | None = None
         record, self.approval_digest = first_batch_authority(
             binding.environment,
             retained_source_run=retained_source_run,
             reviewed_replay=reviewed_replay,
+            production_attempt=production_attempt,
         )
         self.record = record
         self._first_inputs = NativeBatchInputs.load(
@@ -183,7 +186,9 @@ class FirstFinancialBatch(DjangoNativeFinancialCapacity):
         """Keep a separate durable checkpoint for each isolated recovery mode."""
         if self._reviewed_replay and self.retained_source_run is not None:
             return reviewed_workflow_for(self.retained_source_run)
-        return RECOVERY_WORKFLOW if self.retained_source_run is not None else FIRST_BATCH_WORKFLOW
+        if self.retained_source_run is not None:
+            return RECOVERY_WORKFLOW
+        return production_attempt_workflow(self._production_attempt)
 
     def retained_first_pair(
         self, checkpoint: FinancialCapacityCheckpoint
@@ -212,6 +217,7 @@ class FirstFinancialBatch(DjangoNativeFinancialCapacity):
             lock=connection.in_atomic_block,
             retained_source_run=self.retained_source_run,
             reviewed_replay=self._reviewed_replay,
+            production_attempt=self._production_attempt,
         )
         if (
             digest != self.approval_digest
