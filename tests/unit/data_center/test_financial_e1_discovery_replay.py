@@ -846,6 +846,31 @@ def test_e1_projector_rechecks_persisted_provider_and_route_before_either_send()
         projector.project(plan.balance_request)
     assert absent.value.code == "FINANCIAL_E1_EGRESS_ROUTE_BLOCKED"
     rule_query.update(enabled=True)
+    # Ordinary production traffic on the same provider records health observations into
+    # extra_config. They are not configuration and must not abort an in-flight run.
+    provider.extra_config = {
+        **provider.extra_config,
+        "health_metrics": {"financial": {"success_count": 3}},
+        "health_metrics_by_dataset": {"equity.financial.fact": {"success_count": 3}},
+        "provider_last_success_at": "2026-12-12T13:38:07+00:00",
+        "provider_last_probe_at": "2026-12-12T13:38:07+00:00",
+        "provider_last_status": "healthy",
+        "provider_last_error": "",
+        "provider_avg_latency_ms": 120.5,
+        "provider_success_count": 3,
+    }
+    provider.save(update_fields=["extra_config"])
+    assert runtime._provider_config_sha256(provider) == prepared.provider_config_sha256
+    assert projector.project(plan.main_request).context.target_url == urls[0]
+    provider.extra_config = {**provider.extra_config, "managed_by": "operator-change"}
+    provider.save(update_fields=["extra_config"])
+    with pytest.raises(runtime.FinancialE1PreflightError) as configured:
+        projector.project(plan.main_request)
+    assert configured.value.code == "FINANCIAL_E1_PROVIDER_CONFIG_CHANGED"
+    provider.extra_config = {
+        key: value for key, value in provider.extra_config.items() if key != "managed_by"
+    }
+    provider.save(update_fields=["extra_config"])
     provider.name = "changed-e1-provider"
     provider.save(update_fields=["name"])
     with pytest.raises(runtime.FinancialE1PreflightError) as changed:

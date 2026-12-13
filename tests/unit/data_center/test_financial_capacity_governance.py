@@ -32,12 +32,14 @@ from apps.data_center.infrastructure.financial_capacity_governance import (
 )
 from apps.data_center.infrastructure.financial_publication_capacity_runtime import (
     DjangoFinancialCapacityBindingSource,
-    _stable_provider_extra_config,
 )
 from apps.data_center.infrastructure.models import (
     FinancialCapacityGovernanceRecordModel,
     FinancialCapacityGovernanceRevocationModel,
     FinancialCapacityOwnerApprovalEventModel,
+)
+from apps.data_center.infrastructure.provider_config_identity import (
+    stable_provider_extra_config as _stable_provider_extra_config,
 )
 from apps.data_center.interface.admin import (
     FinancialCapacityGovernanceRecordAdmin,

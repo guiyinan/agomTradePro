@@ -75,6 +75,9 @@ from apps.data_center.infrastructure.financial_source_body_runtime import (
     build_statutory_source_body_store,
 )
 from apps.data_center.infrastructure.models import ProviderConfigModel
+from apps.data_center.infrastructure.provider_config_identity import (
+    stable_provider_extra_config,
+)
 from core.exceptions import DataValidationError
 
 _MAIN_REPORT_TYPE = "RPT_F10_FINANCE_MAINFINADATA"
@@ -645,11 +648,21 @@ def _active_provider(provider_id: int, *, expected_source_type: str) -> Provider
 
 
 def _provider_config_sha256(provider: ProviderConfigModel) -> str:
-    """Hash the actual persisted provider identity and complete extra-config JSON."""
+    """Hash the persisted provider identity and its stable extra-config JSON.
 
+    Runtime health observations that every provider call writes into
+    ``extra_config`` are excluded; they are not configuration and change
+    under ordinary production traffic while a bounded run is in flight.
+    """
+
+    extra_config = provider.extra_config
     encoded = json.dumps(
         {
-            "extra_config": provider.extra_config,
+            "extra_config": (
+                stable_provider_extra_config(extra_config)
+                if isinstance(extra_config, Mapping)
+                else extra_config
+            ),
             "id": provider.pk,
             "is_active": provider.is_active,
             "name": provider.name,
