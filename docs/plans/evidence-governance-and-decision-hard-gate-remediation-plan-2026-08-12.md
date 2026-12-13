@@ -6178,3 +6178,11 @@ fail-closed corrective-profile activation 路径；不得原地改写 v14、回�
 隔离样本不含真实审批。EVID-01 仍需实际候选上的用户、租户、Owner、账户授权和撤销验收及独立复核、签收。EVID-02 仍需把真实审核决定、审批链头和并发回滚证据绑定到该候选与范围。未写生产、未恢复 EVID-03。
 
 **验收索引。** `dev/next-development` 基线 `d6d64caee`，三组代码、测试与模块地图合批候选 `95ed19a091e6`（上述文件的 git ls-files -s 输出 SHA-256 前 12 位），333 项回归通过。本机索引 `.tmp/parallel-strat-evid-cal-20261213/acceptance.json`，复核原件见 `scope1/`、`pg2/` 和 `final1head/`。回滚时撤回本事项代码并按保留的变更重新生成受影响投影，无生产或迁移操作。
+
+## 2026-12-13 EVID-01/02 审批回执与激活账本并发复核
+
+在单独的空 PostgreSQL 测试库运行 `tests/component/research/test_evidence_operator_spec_lifecycle_postgres.py`。两条独立数据库连接在同一链头读取后同步进入写入。完全相同的请求返回同一个结果，不同审批争首条和同一前驱的两项接续都只留下一个胜者。外层事务回滚保留原链头，四例均核对审批与激活成对，无孤立回执。
+
+仅供临时库显式启用，沿用 `tests.settings_evidence_scope_source_v1_postgres`、原 PostgreSQL 测试开关和专用 URL，单独执行时使用 `--confcutdir=tests/component/research`。测试核对数据库身份及两表初始状态。审批和用户均为合成样本，原作用域三例报告保持独立。真实身份、实际审核决定与独立签收仍待绑定，未恢复 EVID-03。
+
+**验收索引。** 开发基线 `f27d21bda`，在 DATA-02 交接提交 `0b89ea44f` 上整合。三组代码、测试和生成投影的合批候选 `a79d2ce4ecbd`（`git ls-files -s` 输出 SHA-256 前 12 位）。485 项合批回归通过，另有 PostgreSQL 16.14 四例通过，容器已移除。原件见 `suitepg/result.xml`。本机验收索引 `.tmp/parallel2-20261213/acceptance.json`。回滚时撤回本事项提交并重新生成受影响的投影。
