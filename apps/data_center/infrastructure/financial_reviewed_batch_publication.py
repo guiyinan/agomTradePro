@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from uuid import NAMESPACE_URL, UUID, uuid5
 
-from django.db import transaction
+from django.db import connection, transaction
 from django.utils import timezone
 
 from apps.data_center.application.financial_capacity_models import (
@@ -17,7 +17,11 @@ from apps.data_center.application.publication_utils import (
     publication_hash,
     publication_member_manifest_hash,
 )
-from apps.data_center.domain.control_plane import CanonicalPublication, PublicationState
+from apps.data_center.domain.control_plane import (
+    CanonicalPublication,
+    PublicationMember,
+    PublicationState,
+)
 from apps.data_center.infrastructure.financial_capacity_checkpoint_repository import (
     DjangoFinancialCapacityCheckpointRepository,
 )
@@ -39,6 +43,9 @@ from apps.data_center.infrastructure.financial_scope_capacity_import_authority i
 )
 from apps.data_center.infrastructure.financial_scope_capacity_import_runtime import (
     _require_production_database,
+)
+from apps.data_center.infrastructure.publication_member_store import (
+    publication_fact_content_hashes_and_ingested_runs,
 )
 from apps.data_center.infrastructure.publication_models import (
     CanonicalPublicationModel,
@@ -104,7 +111,7 @@ def reviewed_financial_batch_publication(
             or publication.publication_key != key
             or publication.run_id != str(run_id)
             or native.inputs() != inputs
-            or publication.member_count != checkpoint.stored
+            or publication.member_count != sum(item.stored for item in selection.evidence.values())
             or publication.coverage.requested_count
             != len(inputs.members) * len(inputs.required_metrics)
             or publication.coverage.missing_count
@@ -131,7 +138,7 @@ def reviewed_financial_batch_publication(
                     binding=checkpoint.binding,
                     intent=intent,
                     asset_codes=codes,
-                    manifest_sha256=checkpoint.manifest_sha256,
+                    manifest_sha256=inputs.manifest_sha256,
                 )
                 publisher.activate(binding=checkpoint.binding, plan=plan)
             except (FinancialCapacityPublicationIndeterminateError, DataFetchError):
@@ -139,11 +146,17 @@ def reviewed_financial_batch_publication(
                     **identity, publication_id__isnull=False
                 ).exists():
                     raise
-    return _read_publication(selection, key, workflow_id)
+    return _read_publication(
+        selection, key, workflow_id, independent=not publish and bool(selection.reused)
+    )
 
 
 def _read_publication(
-    selection: NativeFinancialPublicationSelection, key: str, workflow_id: str
+    selection: NativeFinancialPublicationSelection,
+    key: str,
+    workflow_id: str,
+    *,
+    independent: bool = False,
 ) -> dict[str, object]:
     """Read the selected pointer, sealed header and members, both originals and the per-field results."""
     inputs, run_id = selection.inputs, selection.run_id
@@ -160,9 +173,26 @@ def _read_publication(
     results = reconcile_native_batch(
         run_id=run_id,
         operator=inputs.operator,
-        slices=slices,
+        slices=slices[len(selection.reused) :],
         required_metrics=inputs.required_metrics,
     )
+    if selection.reused:
+        for result in results:
+            result["writer_run_id"] = str(run_id)
+        retained_results: list[dict[str, object]] = [
+            {
+                "asset_code": s.evidence.asset_code,
+                "writer_run_id": str(s.run_id),
+                "writer_outcome": "partial",
+                "originals": s.originals,
+                "plan_sha256": s.evidence.plan_sha256,
+                "forecast_sha256": s.evidence.forecast_sha256,
+                "fields": s.rows,
+                "missing_metrics": list(s.evidence.missing_metrics),
+            }
+            for s in selection.reused
+        ]
+        results = retained_results + results
     as_of = timezone.now()
     context = preflight_data_reliability_audit_runtime(
         environment="production", using="default", as_of=as_of
@@ -246,7 +276,13 @@ def _read_publication(
             raise DataValidationError(
                 "The financial publication audit differs from its independent readback."
             )
+    snapshot = (
+        _independent_snapshot(header, members, selection, pointer.activation_id)
+        if independent
+        else {}
+    )
     return {
+        **snapshot,
         "outcome": "success",
         "field_coverage": "partial" if missing else "complete",
         "candidate_sha": inputs.candidate_sha,
@@ -268,4 +304,68 @@ def _read_publication(
         "published_fields": len(refs),
         "missing_fields": missing,
         "slices": results,
+    }
+
+
+def _independent_snapshot(
+    header: CanonicalPublication,
+    members: tuple[PublicationMember, ...],
+    selection: NativeFinancialPublicationSelection,
+    activation: str,
+) -> dict[str, object]:
+    """Recheck the entire scoped publication on another backend in one read-only snapshot."""
+    if connection.in_atomic_block or not connection.get_autocommit():
+        raise DataValidationError("Independent readback requires a separate connection.")
+    identity = "SELECT pg_backend_pid(),current_database(),current_user,session_user,(SELECT oid FROM pg_database WHERE datname=current_database())"
+    with connection.cursor() as cursor:
+        cursor.execute(identity)
+        before = cursor.fetchone()
+    connection.close()
+    with transaction.atomic(durable=True):
+        with connection.cursor() as cursor:
+            cursor.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            cursor.execute(identity)
+            after = cursor.fetchone()
+            cursor.execute("SHOW transaction_read_only")
+            if cursor.fetchone() != ("on",) or before[0] == after[0] or before[1:] != after[1:]:
+                raise DataValidationError("The financial snapshot reader identity is invalid.")
+        pointer = CanonicalPublicationPointerModel.objects.get(
+            dataset_key=header.dataset_key, publication_key=header.publication_key
+        )
+        if pointer.publication_id is None:
+            raise DataValidationError("The scoped financial pointer was cleared.")
+        stored = CanonicalPublicationModel.objects.get(pk=pointer.publication_id)
+        reopened = tuple(
+            m.to_domain()
+            for m in PublicationMemberModel.objects.filter(publication_id=stored.pk).order_by(
+                "natural_key"
+            )
+        )
+        if (
+            stored.to_domain() != header
+            or pointer.activation_id != activation
+            or pointer.publication_hash != header.publication_hash
+            or stored.members_sealed_at is None
+            or reopened != members
+            or stored.member_manifest_hash
+            != publication_member_manifest_hash(reopened, policy_identity=header.policy_version)
+            or CanonicalPublicationPointerModel.objects.filter(
+                dataset_key=header.dataset_key, publication_key="current", publication_id=stored.pk
+            ).exists()
+        ):
+            raise DataValidationError("The publication changed before independent readback.")
+        hashes, writers = publication_fact_content_hashes_and_ingested_runs(reopened)
+        prior = {str(row["fact_pk"]): str(s.run_id) for s in selection.reused for row in s.rows}
+        if not prior.keys() <= {m.fact_pk for m in reopened} or any(
+            hashes.get((m.fact_table, m.fact_pk)) != m.fact_content_hash
+            or writers.get((m.fact_table, m.fact_pk)) != prior.get(m.fact_pk, str(selection.run_id))
+            for m in reopened
+        ):
+            raise DataValidationError("The financial snapshot changed writer or fact content.")
+    return {
+        "snapshot_reader_pid": after[0],
+        "locked_reader_pid": before[0],
+        "snapshot_read_only": True,
+        "reused_fields": len(prior),
+        "new_fields": len(members) - len(prior),
     }

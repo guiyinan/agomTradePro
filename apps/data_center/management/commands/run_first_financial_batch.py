@@ -200,6 +200,14 @@ class Command(BaseCommand):
                     else result.observed_provider_requests
                 ),
             }
+            if runtime.reused:
+                summary.update(
+                    reused_securities=len(runtime.reused),
+                    reused_fields=sum(s.evidence.stored for s in runtime.reused),
+                    reconciled_securities=result.evidence_count + len(runtime.reused),
+                    cumulative_confirmed_attempts=2 * len(runtime.reused)
+                    + result.observed_provider_requests,
+                )
             if source is not None:
                 previous_attempts = 2 * result.manifest_count - result.total_provider_request_budget
                 summary.update(

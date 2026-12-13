@@ -37,6 +37,11 @@ from apps.data_center.infrastructure.financial_capacity_checkpoint_repository im
 from apps.data_center.infrastructure.financial_first_batch_authority import (
     _historical_approval,
     first_batch_authority,
+    historical_production_approval,
+)
+from apps.data_center.infrastructure.financial_first_batch_continuation import (
+    pending_inputs,
+    verify_continuation,
 )
 from apps.data_center.infrastructure.financial_first_batch_evidence import (
     first_batch_scope,
@@ -178,6 +183,34 @@ class FirstFinancialBatch(DjangoNativeFinancialCapacity):
                 for m, rows in zip(self._first_inputs.members, values, strict=True)
             }
 
+            if production_attempt > 1:
+                with transaction.atomic():
+                    cp = self.checkpoints.get(self.checkpoint_id())
+                    chain, self.reused = verify_continuation(
+                        production_attempt,
+                        self._first_inputs,
+                        binding,
+                        record,
+                        historical_production_approval,
+                        publication_run=(
+                            UUID(cp.run_id)
+                            if cp
+                            and cp.run_id
+                            and cp.blocked_reason == "financial_native_batch_scope_complete"
+                            else None
+                        ),
+                    )
+                    if record.get("continuation") != chain or record[
+                        "maximum_physical_attempts"
+                    ] != 2 * len(self.execution_inputs().members):
+                        raise DataValidationError(
+                            "The approved production continuation differs from its original ledger."
+                        )
+
+    def execution_inputs(self) -> NativeBatchInputs:
+        """Schedule only members not already sealed in the predecessor's ledger."""
+        return pending_inputs(self.inputs(), self.reused)
+
     def inputs(self) -> NativeBatchInputs:
         """Return only the index identified by the actual immutable Owner event."""
         return self._first_inputs
@@ -212,6 +245,20 @@ class FirstFinancialBatch(DjangoNativeFinancialCapacity):
 
     def check_authority(self, checkpoint: FinancialCapacityCheckpoint) -> None:
         """Revalidate the approved snapshot on every claim and publication transaction."""
+        if self._production_attempt > 1:
+            chain = self.record.get("continuation")
+            history = chain.get("history") if isinstance(chain, dict) else None
+            if not isinstance(history, list) or len(history) != self._production_attempt - 1:
+                raise DataValidationError("Missing production continuation history.")
+            for number, entry in enumerate(history, 1):
+                _, original = first_batch_authority(
+                    "production",
+                    lock=connection.in_atomic_block,
+                    historical=True,
+                    production_attempt=number,
+                )
+                if not isinstance(entry, dict) or entry.get("owner_record_sha256") != original:
+                    raise DataValidationError("The predecessor Owner approval changed.")
         _, digest = first_batch_authority(
             self.binding.environment,
             lock=connection.in_atomic_block,
@@ -225,8 +272,8 @@ class FirstFinancialBatch(DjangoNativeFinancialCapacity):
             or checkpoint.workflow_id != self.checkpoint_id()
             or checkpoint.stage != "reviewed_batch"
             or checkpoint.binding != self.binding
-            or checkpoint.manifest_sha256 != self.inputs().manifest_sha256
-            or checkpoint.manifest_count != len(self.inputs().members)
+            or checkpoint.manifest_sha256 != self.execution_inputs().manifest_sha256
+            or checkpoint.manifest_count != len(self.execution_inputs().members)
             or checkpoint.total_provider_request_budget != self.record["maximum_physical_attempts"]
             or (
                 self.retained_source_run is not None
@@ -237,7 +284,7 @@ class FirstFinancialBatch(DjangoNativeFinancialCapacity):
 
     def _check_scope(self, checkpoint: FinancialCapacityCheckpoint) -> NativeBatchInputs:
         self.check_authority(checkpoint)
-        return self.inputs()
+        return self.execution_inputs()
 
     def check_batch_publication(self, checkpoint: FinancialCapacityCheckpoint, scope: str) -> None:
         """Only production can publish the exact first batch fixed in its Owner event."""
@@ -303,7 +350,7 @@ class FirstFinancialBatch(DjangoNativeFinancialCapacity):
 
     def run_batch(self) -> FinancialCapacityCheckpoint:
         """Reserve one physical pair per ordinal and never re-send an indeterminate pair."""
-        data = self.inputs()
+        data = self.execution_inputs()
         cp = self.checkpoints.get(self.checkpoint_id())
         if cp is None:
             manifest = tuple(m.item for m in data.members)

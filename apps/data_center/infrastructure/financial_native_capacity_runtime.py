@@ -122,6 +122,16 @@ class NativeCapacityClaim:
             )
 
 
+@dataclass(frozen=True)
+class ReusedFinancialSlice:
+    """One immutable predecessor slice, retaining its own run and fact identities."""
+
+    run_id: UUID
+    evidence: NativeFinancialCapacityEvidence
+    rows: list[dict[str, object]]
+    originals: dict[str, dict[str, object]]
+
+
 class DjangoNativeFinancialCapacity:
     """Bind each approved issuer to its original manifest ordinal and actual run."""
 
@@ -137,6 +147,12 @@ class DjangoNativeFinancialCapacity:
         self._pin: tuple[Path, str] | None = None
         self._inputs: NativeBatchInputs | None = None
         self._ordinals: dict[FinancialPublicationSlice, int] = {}
+
+    reused: tuple[ReusedFinancialSlice, ...] = ()
+
+    def execution_inputs(self) -> NativeBatchInputs:
+        """Only the first-ten workflow can supply a verified, previously written prefix."""
+        return self.inputs()
 
     def inputs(self) -> NativeBatchInputs:
         """Pin one Config Center selection for this operation and detect replacement."""
@@ -288,7 +304,7 @@ class DjangoNativeFinancialCapacity:
         evidence: NativeFinancialCapacityEvidence | None = None
         error = ""
         try:
-            inputs = self.inputs()
+            inputs = self.execution_inputs()
             checkpoint = self.checkpoints.get(self.checkpoint_id())
             if (
                 checkpoint is None

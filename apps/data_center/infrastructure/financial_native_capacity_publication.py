@@ -43,9 +43,13 @@ from apps.data_center.infrastructure.financial_native_batch_inputs import (
     NativeBatchInputs,
     NativeBatchMember,
 )
-from apps.data_center.infrastructure.financial_native_batch_readback import read_native_slice
+from apps.data_center.infrastructure.financial_native_batch_readback import (
+    read_native_slice,
+    verify_native_keys,
+)
 from apps.data_center.infrastructure.financial_native_capacity_runtime import (
     DjangoNativeFinancialCapacity,
+    ReusedFinancialSlice,
 )
 from apps.data_center.infrastructure.financial_native_fact_runtime import (
     FinancialNativeFactRuntime,
@@ -74,6 +78,7 @@ class NativeFinancialPublicationSelection:
     evidence: dict[str, NativeFinancialCapacityEvidence]
     main_audit: RawAudit
     batch_scope_sha256: str | None = None
+    reused: tuple[ReusedFinancialSlice, ...] = ()
 
     @classmethod
     def verify(
@@ -86,7 +91,11 @@ class NativeFinancialPublicationSelection:
         batch_scope_sha256: str | None = None,
     ) -> NativeFinancialPublicationSelection:
         """Reject partial, mixed, substituted or duplicate scope before staging or activation."""
-        inputs = native.inputs()
+        approved = native.inputs()
+        reused = native.reused
+        inputs = native.execution_inputs() if reused else approved
+        if reused and batch_scope_sha256 is None:
+            raise _incomplete()
         workflow = native.checkpoint_id()
         checkpoint = native.checkpoints.get(workflow)
         sealed = native.checkpoints.stream_evidence(workflow) if checkpoint is not None else ()
@@ -124,8 +133,8 @@ class NativeFinancialPublicationSelection:
                 raise _incomplete()
             native.check_batch_publication(checkpoint, batch_scope_sha256)
             if (
-                len(evidence) != FINANCIAL_BATCH_SECURITIES
-                or inputs.scope_sha256() != batch_scope_sha256
+                len(evidence) + len(reused) != FINANCIAL_BATCH_SECURITIES
+                or approved.scope_sha256() != batch_scope_sha256
                 or checkpoint.status != "partial"
                 or checkpoint.blocked_reason != "financial_native_batch_scope_complete"
                 or run.requested != len(evidence)
@@ -174,31 +183,15 @@ class NativeFinancialPublicationSelection:
             ):
                 raise _incomplete()
             if scoped:
-                batch_id = uuid5(run_id, f"financial-native:{len(output)}")
-                cursor = SyncCheckpointRepository().latest_for_batch(str(batch_id))
-                batch = SyncBatchRepository().get_by_idempotency_key(
-                    f"native-financial-capture:{batch_id}"
-                )
-                if (
-                    cursor is None
-                    or cursor.run_id != str(run_id)
-                    or cursor.checkpoint_id != str(uuid5(batch_id, "prewrite-forecast"))
-                    or cursor.cursor_name != "native-financial-prewrite"
-                    or cursor.cursor_value != item.forecast_sha256
-                    or cursor.processed != item.stored
-                    or batch is None
-                    or batch.run_id != str(run_id)
-                    or batch.state.value != "succeeded"
-                    or batch.stored != item.stored
-                    or batch.fetched != 2
-                    or batch.failed
-                ):
-                    raise _incomplete()
+                verify_native_cursor(run_id, len(output), item)
             last_main = _native_audits(item, member, binding, run_id)
             output[item.asset_code] = item
         if last_main is None or sum(item.stored for item in output.values()) != run.stored:
             raise _incomplete()
-        return cls(inputs, run_id, output, last_main, batch_scope_sha256)
+        combined = {**{s.evidence.asset_code: s.evidence for s in reused}, **output}
+        if tuple(combined) != tuple(m.item.asset_code for m in approved.members):
+            raise _incomplete()
+        return cls(approved, run_id, combined, last_main, batch_scope_sha256, reused)
 
     def list_current_publication_candidates(
         self, asset_codes: tuple[str, ...]
@@ -217,15 +210,18 @@ class NativeFinancialPublicationSelection:
         runtime = FinancialNativeFactRuntime()
         loader = build_financial_e1_preflight_loader(capture_repository=runtime.captures)
         with transaction.atomic(durable=True):
+            retained = {s.evidence.asset_code: s for s in self.reused}
             for member in self.inputs.members:
                 guard.assert_current()
                 item = self.evidence[member.item.asset_code]
                 selection, repository = pinned_source_repository(runtime, loader, member.plan)
                 member.check_qualifications(selection.qualifications)
+                previous = retained.get(item.asset_code)
+                writer = previous.run_id if previous else self.run_id
                 readback = read_native_slice(
                     asset_code=item.asset_code,
                     period_end=member.plan.discovery_plan.period_end,
-                    run_id=self.run_id,
+                    run_id=writer,
                     qualifications=selection.qualifications,
                     forecast_sha256=item.forecast_sha256,
                     repository=repository,
@@ -235,6 +231,16 @@ class NativeFinancialPublicationSelection:
                         (item.asset_code,), verification_request=request
                     )
                 else:
+                    if self.reused:
+                        verify_native_keys(
+                            member,
+                            readback,
+                            writer,
+                            publication_run=self.run_id,
+                            scope=self.batch_scope_sha256,
+                        )
+                        if previous and previous.rows != readback:
+                            raise _incomplete()
                     fact_pks = tuple(str(row["fact_pk"]) for row in readback)
                     facts = tuple(
                         repository.get_facts(
@@ -304,3 +310,25 @@ def _native_audits(
     if main is None:
         raise _incomplete()
     return main
+
+
+def verify_native_cursor(run_id: UUID, ordinal: int, item: NativeFinancialCapacityEvidence) -> None:
+    """Link one writer ordinal to its succeeded batch and original prewrite forecast."""
+    batch_id = uuid5(run_id, f"financial-native:{ordinal}")
+    cursor = SyncCheckpointRepository().latest_for_batch(str(batch_id))
+    batch = SyncBatchRepository().get_by_idempotency_key(f"native-financial-capture:{batch_id}")
+    if (
+        cursor is None
+        or cursor.run_id != str(run_id)
+        or cursor.checkpoint_id != str(uuid5(batch_id, "prewrite-forecast"))
+        or cursor.cursor_name != "native-financial-prewrite"
+        or cursor.cursor_value != item.forecast_sha256
+        or cursor.processed != item.stored
+        or batch is None
+        or batch.run_id != str(run_id)
+        or batch.state.value != "succeeded"
+        or batch.stored != item.stored
+        or batch.fetched != 2
+        or batch.failed
+    ):
+        raise _incomplete()

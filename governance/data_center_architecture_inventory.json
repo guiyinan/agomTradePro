@@ -39,7 +39,7 @@
   "counts": {
     "approved_non_data_http_imports": 5,
     "cross_app_orm_imports": 47,
-    "current_surface_references": 7888,
+    "current_surface_references": 7896,
     "data_write_task_decorators": 66,
     "direct_data_center_imports_outside_data_center": 0,
     "external_http_imports_for_review": 0,
@@ -13539,6 +13539,30 @@
       "text": "raise DataValidationError(\"The production release and current source universe differ.\")"
     },
     {
+      "path": "apps/data_center/infrastructure/financial_first_batch_continuation.py",
+      "text": "check_disclosures(verify_trial_fields(member, rows, endpoints), prior, current)"
+    },
+    {
+      "path": "apps/data_center/infrastructure/financial_first_batch_continuation.py",
+      "text": "current: tuple[dict[str, str], ...],"
+    },
+    {
+      "path": "apps/data_center/infrastructure/financial_first_batch_continuation.py",
+      "text": "current: tuple[dict[str, str], ...],"
+    },
+    {
+      "path": "apps/data_center/infrastructure/financial_first_batch_continuation.py",
+      "text": "for row, old, new in zip(actual, prior, current, strict=True)"
+    },
+    {
+      "path": "apps/data_center/infrastructure/financial_first_batch_continuation.py",
+      "text": "len(actual) != len(current)"
+    },
+    {
+      "path": "apps/data_center/infrastructure/financial_first_batch_continuation.py",
+      "text": "or len(prior) != len(current)"
+    },
+    {
       "path": "apps/data_center/infrastructure/financial_first_batch_recovery.py",
       "text": "current = ("
     },
@@ -13833,6 +13857,10 @@
     {
       "path": "apps/data_center/infrastructure/financial_response_capture.py",
       "text": "\"\"\"Return the system's current aware UTC time for completion evidence.\"\"\""
+    },
+    {
+      "path": "apps/data_center/infrastructure/financial_reviewed_batch_publication.py",
+      "text": "dataset_key=header.dataset_key, publication_key=\"current\", publication_id=stored.pk"
     },
     {
       "path": "apps/data_center/infrastructure/financial_scope_capacity_import_authority.py",
@@ -15489,6 +15517,10 @@
     {
       "path": "apps/data_center/management/commands/run_first_financial_batch.py",
       "text": "summary = {"
+    },
+    {
+      "path": "apps/data_center/management/commands/run_first_financial_batch.py",
+      "text": "summary.update("
     },
     {
       "path": "apps/data_center/management/commands/run_first_financial_batch.py",

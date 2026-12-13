@@ -379,7 +379,7 @@ def batch_runtime_role(transactional_db, tmp_path):
         yield role
 
 
-def _ten_native_operations(monkeypatch):
+def _ten_native_operations(monkeypatch, *, split=False):
     shared_run = None
     members = []
     operations = {}
@@ -387,14 +387,34 @@ def _ten_native_operations(monkeypatch):
     for number in range(10):
         code = f"{number + 1:06}.SZ"
         monkeypatch.setattr(witness, "ASSET", code)
+        if split and number == 5:
+            first_run = shared_run
+            shared_run = None
         case = _build_setup(
-            batch_size=10,
+            batch_size=5 if split and number >= 5 else 10,
             issuer_sha256="d" * 64,
             batch_run=shared_run,
             metric_code="synthetic.income",
         )
         shared_run = case.run
         row, qualification = case.candidate.row, case.candidate.qualification
+        candidates = [case.candidate]
+        if split:
+            for index in range(1, 7 if number == 4 else 8):
+                contract = replace(qualification.contract, metric_code=f"synthetic.m{index}")
+                candidates.append(
+                    replace(
+                        case.candidate,
+                        qualification=replace(qualification, contract=contract),
+                        observation=replace(
+                            case.candidate.observation,
+                            contract=contract,
+                            contract_hash=contract.content_hash,
+                            contract_identity=contract.identity,
+                        ),
+                    )
+                )
+        qualifications = tuple(c.qualification for c in candidates)
         assert row.asset_code == code
         item = FinancialPublicationSlice(code, row.notice_date)
         endpoint_scope = {"request_asset_code": code, "request_period_end": row.period_end}
@@ -404,7 +424,7 @@ def _ten_native_operations(monkeypatch):
             period_end=row.period_end,
             provider_id=77,
             exchange="SZSE",
-            qualification_identities=(qualification.identity,),
+            qualification_identities=tuple(sorted(q.identity for q in qualifications)),
             main_request=replace(original.main_request, **endpoint_scope),
             balance_request=replace(original.balance_request, **endpoint_scope),
         )
@@ -419,12 +439,13 @@ def _ten_native_operations(monkeypatch):
             pin,
             "d" * 64,
             {
-                "synthetic.income": IssuerFieldValue(
-                    qualification.identity,
-                    qualification.contract.canonical_unit,
+                q.contract.metric_code: IssuerFieldValue(
+                    q.identity,
+                    q.contract.canonical_unit,
                     Decimal("1.25"),
                     "exact",
                 )
+                for q in qualifications
             },
         )
         members.append(member)
@@ -440,7 +461,7 @@ def _ten_native_operations(monkeypatch):
                     (plan.balance_request, case.balance_audit),
                 )
             ),
-            (case.candidate,),
+            tuple(candidates),
         )
         collector = Mock()
         collector.capture_capacity_pair.return_value = pair
@@ -448,8 +469,10 @@ def _ten_native_operations(monkeypatch):
             collector,
             case.writer,
             FinancialFactRepository(v3_evidence_verifier=_AcceptSyntheticV3()),
-            SimpleNamespace(qualifications=(qualification,)),
+            SimpleNamespace(qualifications=qualifications),
         )
+    if split:
+        return first_run, shared_run, members, operations
     return shared_run, members, operations
 
 
@@ -671,3 +694,221 @@ def test_ten_partial_disclosures_publish_and_replay_only_the_reviewed_batch(
         dataset_key="equity.financial.fact", publication_key="current", publication_id__isnull=False
     ).exists()
     assert sum(op.collector.capture_capacity_pair.call_count for op in operations.values()) == 10
+
+
+@pytest.mark.django_db(transaction=True)
+def test_failed_first_ten_resumes_only_five_and_publishes_both_writers(
+    monkeypatch, batch_runtime_role
+):
+    """Real PostgreSQL commits, ledgers and publication with synthetic source and authority ports."""
+    from django.db import transaction
+
+    from apps.data_center.application.financial_first_batch_identity import (
+        production_attempt_workflow,
+    )
+    from apps.data_center.infrastructure.financial_first_batch_continuation import (
+        _verify_failed_run,
+        pending_inputs,
+    )
+    from apps.data_center.infrastructure.financial_first_batch_runtime import FirstFinancialBatch
+
+    assert batch_runtime_role["runtime_acl_verified"]
+    old, new, members, ops = _ten_native_operations(monkeypatch, split=True)
+    _install_native_test_sources(monkeypatch, ops)
+    initial, *_ = _start_formal_replay_workflow(
+        workflow_id="scope-test",
+        checkpoint_repository=InMemoryFinancialCapacityCheckpointRepository(),
+        publisher=_Publisher(),
+    )
+    template = initial.get_checkpoint("scope-test")
+    policies = PublicationPolicyRepository()
+    policy = policies.get_active("equity.financial.fact") or policies.save(
+        _financial_capacity_pg_policy()
+    )
+    binding = replace(
+        template.binding,
+        provider_id=77,
+        provider_name="akshare",
+        publication_policy_sha256=policy.content_hash,
+    )
+    manifest = tuple(m.item for m in members)
+    inputs = NativeBatchInputs(
+        old.config_snapshot_hash,
+        production_attempt_workflow(1),
+        binding.candidate_sha,
+        None,
+        _manifest_sha256(manifest),
+        "django-user:test",
+        frozenset(members[0].fields) | {"missing1", "missing2"},
+        tuple(members),
+    )
+    scope = inputs.scope_sha256()
+    ledger = DjangoFinancialCapacityCheckpointRepository()
+
+    class FixtureRuntime(FirstFinancialBatch):
+        def __init__(self, attempt, run, prefix):
+            runtime.DjangoNativeFinancialCapacity.__init__(
+                self, checkpoints=ledger, authority=Mock()
+            )
+            self._first_inputs = inputs
+            self._retained = self._reviewed = self.retained_source_run = None
+            self._reviewed_replay = False
+            self._production_attempt = attempt
+            self.reused = prefix
+            self.binding = binding
+            self.approval_digest = "d" * 64
+            self.record = {"scope_sha256": scope}
+            data = pending_inputs(inputs, prefix)
+            state = replace(
+                template,
+                stage="reviewed_batch",
+                workflow_id=self.checkpoint_id(),
+                binding=binding,
+                started_at=run.started_at,
+                run_id=run.run_id,
+                manifest=tuple(m.item for m in data.members),
+                manifest_count=len(data.members),
+                manifest_sha256=data.manifest_sha256,
+                governed_ceiling=None,
+                scope_capacity_import_id=None,
+                scope_capacity_import_record_sha256=None,
+                source_revision_sha256=self.approval_digest,
+                total_provider_request_budget=2 * len(data.members),
+            )
+            self.preflight_manifest(state)
+            ledger.create(state)
+
+        def check_authority(self, checkpoint):
+            assert checkpoint.workflow_id == self.checkpoint_id() and checkpoint.binding == binding
+            assert checkpoint.source_revision_sha256 == self.approval_digest
+
+        check_forecast = runtime.DjangoNativeFinancialCapacity.check_forecast
+
+    sixth = ops[manifest[5].asset_code].collector
+    original = sixth.capture_capacity_pair.return_value
+    plan = members[5].plan.discovery_plan
+    sixth.capture_capacity_pair.return_value = runtime.FinancialE1DiscoveryRunResult(
+        "blocked",
+        8,
+        0,
+        8,
+        0,
+        plan.selection_sha256,
+        plan.qualification_identities,
+        (),
+        "synthetic_preflight",
+        0,
+    )
+    first = FixtureRuntime(1, old, ())
+    failed = first.run_batch()
+    assert (
+        failed.status,
+        failed.evidence_count,
+        failed.stored,
+        failed.observed_provider_requests,
+    ) == ("failed", 5, 39, 10), failed.error_codes
+    sixth.capture_capacity_pair.return_value = original
+    before = list(
+        FinancialFactModel.objects.filter(ingested_run_id=old.run_id).order_by("pk").values()
+    )
+    prefix = []
+    with transaction.atomic():
+        old_id = _verify_failed_run(failed, inputs, first.approval_digest, binding)
+        for member, item in zip(
+            members[:5], ledger.stream_evidence(first.checkpoint_id()), strict=True
+        ):
+            op = ops[item.asset_code]
+            rows = readback.read_native_slice(
+                asset_code=item.asset_code,
+                period_end=member.plan.discovery_plan.period_end,
+                run_id=old_id,
+                qualifications=op.selection.qualifications,
+                forecast_sha256=item.forecast_sha256,
+                repository=op.repository,
+            )
+            readback.verify_native_keys(member, rows, old_id)
+            prefix.append(runtime.ReusedFinancialSlice(old_id, item, rows, {}))
+    assert ledger.get(production_attempt_workflow(2)) is None
+    second = FixtureRuntime(3, new, tuple(prefix))
+    save = ledger.save
+
+    def stop_after_commit(cp, *, expected_revision):
+        durable = save(cp, expected_revision=expected_revision)
+        if durable.next_slice_index == 2 and durable.in_flight_slice_index is None:
+            assert not connection.in_atomic_block
+            raise InterruptedError("between committed issuers")
+        return durable
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ledger, "save", stop_after_commit)
+        with pytest.raises(InterruptedError, match="between committed issuers"):
+            second.run_batch()
+    interrupted = ledger.get(second.checkpoint_id())
+    assert interrupted.stored == 16 and interrupted.observed_provider_requests == 4
+    assert FinancialFactModel.objects.filter(ingested_run_id=new.run_id).count() == 16
+    done = second.run_batch()
+    assert (done.status, done.stored, done.evidence_count, done.observed_provider_requests) == (
+        "partial",
+        40,
+        5,
+        10,
+    ), done.error_codes
+    assert second.run_batch() == done
+    assert (
+        list(FinancialFactModel.objects.filter(ingested_run_id=old.run_id).order_by("pk").values())
+        == before
+    )
+    assert all(
+        ops[m.item.asset_code].collector.capture_capacity_pair.call_count == 1 for m in members[:5]
+    )
+    run_id = UUID(new.run_id)
+    audit = _patch_financial_capacity_activation_runtime(monkeypatch)
+    monkeypatch.setattr(
+        batch_publication,
+        "preflight_data_reliability_audit_runtime",
+        audit.preflight_data_reliability_audit_runtime,
+    )
+
+    def lock(header):
+        assert (
+            connection.in_atomic_block
+            and header.member_count == 79
+            and header.publication_key == f"batch-{scope}"
+        )
+        second.check_batch_publication(done, scope)
+
+    pub = AtomicFinancialPolicyV3Publisher(
+        native_capacity=second, batch_scope_sha256=scope, batch_authority=lock
+    )
+    selection = publication.NativeFinancialPublicationSelection.verify(
+        second, binding, run_id, batch_scope_sha256=scope
+    )
+    intent = pub.begin_activation(
+        binding=binding, run_id=run_id, evidence=ledger.stream_evidence(second.checkpoint_id())
+    )
+    staged = pub.stage(
+        binding=binding,
+        intent=intent,
+        asset_codes=tuple(selection.evidence),
+        manifest_sha256=inputs.manifest_sha256,
+    )
+    pub.activate(binding=binding, plan=staged)
+    with transaction.atomic():
+        with pytest.raises(DataValidationError, match="another publication"):
+            readback.verify_native_keys(members[0], prefix[0].rows, old_id)
+    selection = publication.NativeFinancialPublicationSelection.verify(
+        second, binding, run_id, batch_scope_sha256=scope
+    )
+    receipt = batch_publication._read_publication(
+        selection, f"batch-{scope}", second.checkpoint_id(), independent=True
+    )
+    assert receipt["snapshot_reader_pid"] != receipt["locked_reader_pid"]
+    assert (
+        receipt["published_fields"],
+        receipt["missing_fields"],
+        receipt["new_fields"],
+        receipt["reused_fields"],
+    ) == (79, 21, 40, 39)
+    assert not CanonicalPublicationPointerModel.objects.filter(
+        dataset_key="equity.financial.fact", publication_key="current", publication_id__isnull=False
+    ).exists()

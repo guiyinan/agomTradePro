@@ -784,16 +784,29 @@ class AtomicFinancialPolicyV3Publisher(FinancialCapacityPublisher):
                 code="financial_capacity_publication_policy_drift",
             )
 
-    @staticmethod
     def _validate_member_ingestion_lineage(
+        self,
         members: tuple[PublicationMember, ...],
         run_id: UUID,
     ) -> None:
-        """Require every candidate fact to originate in the exact capacity workflow run."""
+        """Require the physical writer or the exact PK and issuer sealed in its continuation."""
 
         _hashes, ingested_run_ids = publication_fact_content_hashes_and_ingested_runs(members)
+        retained: dict[str, tuple[str, str]] = {}
+        if self._batch_scope is not None and self._native_capacity is not None:
+            for prior in self._native_capacity.reused:
+                for row in prior.rows:
+                    retained[str(row["fact_pk"])] = (prior.evidence.asset_code, str(prior.run_id))
+        if not retained.keys() <= {member.fact_pk for member in members}:
+            raise DataFetchError(
+                "Missing predecessor financial facts.",
+                code="financial_capacity_fact_lineage_invalid",
+            )
         for member in members:
-            if ingested_run_ids.get((member.fact_table, member.fact_pk)) != str(run_id):
+            asset = member.natural_key.split(":", 1)[0]
+            if (asset, ingested_run_ids.get((member.fact_table, member.fact_pk))) != retained.get(
+                member.fact_pk, (asset, str(run_id))
+            ):
                 raise DataFetchError(
                     "financial capacity candidate contains a foreign ingestion run",
                     code="financial_capacity_fact_lineage_invalid",

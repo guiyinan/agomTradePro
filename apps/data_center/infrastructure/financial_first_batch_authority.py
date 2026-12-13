@@ -20,6 +20,7 @@ from apps.data_center.application.financial_capacity_models import (
     _canonical_sha256,
 )
 from apps.data_center.application.financial_first_batch_identity import (
+    MAX_PRODUCTION_ATTEMPTS,
     production_attempt_workflow,
 )
 from apps.data_center.application.financial_scope_capacity_import import (
@@ -42,6 +43,10 @@ from apps.data_center.infrastructure.financial_capacity_checkpoint_repository im
 from apps.data_center.infrastructure.financial_e1_governed_execution import (
     preflight_django_financial_e1_actor_simulated_account,
 )
+from apps.data_center.infrastructure.financial_first_batch_continuation import (
+    pending_inputs,
+    verify_continuation,
+)
 from apps.data_center.infrastructure.financial_first_batch_evidence import (
     FIRST_BATCH_WORKFLOW,
     first_batch_scope,
@@ -63,6 +68,9 @@ from apps.data_center.infrastructure.financial_first_batch_replay import (
     sealed_reviewed_replay,
 )
 from apps.data_center.infrastructure.financial_native_batch_inputs import NativeBatchInputs
+from apps.data_center.infrastructure.financial_native_capacity_runtime import (
+    DjangoNativeFinancialCapacity,
+)
 from apps.data_center.infrastructure.financial_publication_capacity_runtime import (
     DjangoFinancialCapacityBindingSource,
 )
@@ -364,7 +372,26 @@ def approve_first_batch(
             record["retained_source"] = pair.source
             record["maximum_physical_attempts"] = 2 * (len(inputs.members) - 1)
         if production_attempt != 1:
-            record.update(_superseded_production_attempt(production_attempt))
+            chain, prefix = verify_continuation(
+                production_attempt, inputs, binding, record, historical_production_approval
+            )
+            previous = production_attempt - 1
+            if (
+                DjangoFinancialCapacityCheckpointRepository().get(
+                    production_attempt_workflow(previous)
+                )
+                is None
+            ):
+                previous -= 1
+            record.update(_superseded_production_attempt(previous + 1))
+            remaining = pending_inputs(inputs, prefix)
+            record.update(
+                production_attempt=production_attempt,
+                continuation=chain,
+                maximum_physical_attempts=2 * len(remaining.members),
+            )
+            for member in remaining.members:
+                DjangoNativeFinancialCapacity._require_unoccupied(member)
         digest = _canonical_sha256(record)
         row, added = FinancialCapacityGovernanceRecordModel.objects.get_or_create(
             approval_id=slot,
@@ -495,7 +522,23 @@ def first_batch_authority(
         .exists()
     ):
         raise DataValidationError("The approved first-batch identity, time or digest is invalid.")
+    if (
+        environment == "production"
+        and not historical
+        and production_attempt < MAX_PRODUCTION_ATTEMPTS
+        and FinancialCapacityGovernanceRecordModel.objects.filter(
+            approval_id=_approval_id("production", production_attempt=production_attempt + 1)
+        ).exists()
+    ):
+        raise DataValidationError("A later Owner approval has superseded this production attempt.")
     return data, digest
+
+
+def historical_production_approval(attempt: int) -> tuple[Mapping[str, object], str]:
+    """Serialize successor admission with predecessor checkpoint creation."""
+    return first_batch_authority(
+        "production", lock=True, historical=True, production_attempt=attempt
+    )
 
 
 def _historical_approval(source: UUID | None, reviewed: bool) -> tuple[Mapping[str, object], str]:

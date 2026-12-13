@@ -32,6 +32,7 @@ from apps.data_center.infrastructure.financial_e1_governed_execution import (
 )
 from apps.data_center.infrastructure.financial_e1_recovery_binding import forecast_digest
 from apps.data_center.infrastructure.financial_fact_repository import FinancialFactRepository
+from apps.data_center.infrastructure.financial_native_batch_inputs import NativeBatchMember
 from apps.data_center.infrastructure.financial_native_fact_runtime import (
     FinancialNativeFactRuntime,
     pinned_source_repository,
@@ -44,6 +45,10 @@ from apps.data_center.infrastructure.financial_v3_current_uow import (
 )
 from apps.data_center.infrastructure.models import FinancialFactModel, SyncRunModel
 from apps.data_center.infrastructure.provider_state_repositories import RawAuditRepository
+from apps.data_center.infrastructure.publication_models import (
+    CanonicalPublicationModel,
+    PublicationMemberModel,
+)
 from core.exceptions import DataValidationError
 
 
@@ -249,3 +254,56 @@ def _read_field(
         "raw_sha256": reference.body_sha256,
         "qualification": qualification.identity,
     }
+
+
+def check_keys(
+    rows: list[tuple[str, int, UUID | None, int]], expected: dict[str, int], run_id: UUID
+) -> None:
+    """Require exactly one original revision per approved metric and writer."""
+    if (
+        len(rows) != len(expected)
+        or not expected
+        or {metric: pk for metric, pk, _, _ in rows} != expected
+        or any(owner != run_id or revision != 1 for _, _, owner, revision in rows)
+    ):
+        raise DataValidationError(
+            "The financial target keys have foreign, missing or revised facts."
+        )
+
+
+def verify_native_keys(
+    member: NativeBatchMember,
+    rows: list[dict[str, object]],
+    run_id: UUID,
+    *,
+    publication_run: UUID | None = None,
+    scope: str | None = None,
+) -> None:
+    """Reject foreign ingestion and membership, including second revisions outside this run."""
+    plan = member.plan.discovery_plan
+    occupied = list(
+        FinancialFactModel.objects.select_for_update()
+        .filter(
+            asset_code=plan.asset_code,
+            period_end=plan.period_end,
+            source=plan.provider_name,
+            metric_code__in=member.fields,
+        )
+        .values_list("metric_code", "pk", "ingested_run_id", "revision_number")[
+            : len(member.fields) + 1
+        ]
+    )
+    expected = {str(row["metric_code"]): int(str(row["fact_pk"])) for row in rows}
+    check_keys(occupied, expected, run_id)
+    memberships = PublicationMemberModel.objects.filter(
+        dataset_key=FINANCIAL_FACT_DATASET_KEY, fact_pk__in=[str(pk) for pk in expected.values()]
+    )
+    if publication_run is not None and scope is not None:
+        own = CanonicalPublicationModel.objects.filter(
+            dataset_key=FINANCIAL_FACT_DATASET_KEY,
+            publication_key=f"batch-{scope}",
+            run_id=publication_run,
+        )
+        memberships = memberships.exclude(publication_id__in=own.values("pk"))
+    if memberships.exists():
+        raise DataValidationError("An approved financial fact belongs to another publication.")
