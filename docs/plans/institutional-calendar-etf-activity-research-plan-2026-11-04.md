@@ -840,3 +840,11 @@ Data Center 只读工厂装配精确日历查询。成员同时核对系统入�
 **验收索引。** `dev/next-development` 基线 `d6d64caee`，三组代码、测试与模块地图合批候选 `95ed19a091e6`（上述文件的 git ls-files -s 输出 SHA-256 前 12 位），333 项回归通过。本机索引 `.tmp/parallel-strat-evid-cal-20261213/acceptance.json`，命令输入与结果见 `cal2/`、`logs/final1smoke-*.log`。回滚时撤回本事项代码并按保留的变更重新生成受影响投影，无生产或迁移操作。
 
 **组合边界复核。** 首次远端一致性检查在 `2bd9b0799` 检出 Core 依赖 Research 基础设施。观察装配移至 `apps/research/etf_activity_composition.py`，日历沿用 Data Center 的公开只读工厂。入口清单仅变更一个读取方路径，治理基线保持原值。修正候选 `814056a53628` 采用上文同一标识算法，完整治理检查、回归与命令复验见同一索引的 `qa3`、`qa4` 和 `smoke3`。
+
+### 13.22 CAL-04 成交额完整性复核（2026-12-13）
+
+`observe_etf_pool_activity` 继续按 §13.21 使用本地只读数据。按每只资产的原有行数上限多读一条，用于识别被截断的窗口。拒绝资产别名错配、越界日期、重复来源日线和收盘前抓取的日额。仅使用未复权日线，缺记录仍保留原分母，来源不一致或成交额无效时留缺。20 日比较窗口和 18 时截止不变。
+
+在同一组 SQLite 合成样本中，旧实现对第 117 条隐藏冲突、别名错配都给出 2.5 倍。复验分别返回 `TURNOVER_SOURCE_TRUNCATED`、`TURNOVER_ASSET_ID_MISMATCH`。正常样本仍为 2.5 倍，晚到 1 秒的目标日留缺，文件摘要不变。现有普通日线读取不能证明沪深 300 正式价格指数的指定历史版本，基准保持未绑定。持有人披露完整性、份额和滞后规模未补齐，禁止用于决策，未动用样本外留存集。
+
+**验收索引。** 开发基线 `f27d21bda`，在 DATA-02 交接提交 `0b89ea44f` 上整合。三组代码、测试和生成投影的合批候选 `a79d2ce4ecbd`（`git ls-files -s` 输出 SHA-256 前 12 位）。485 项合批回归通过。复现与复验见 `logs/before-*.log`、`logs/suiteedge-*.log` 及 `logs/suitesmoke-*.log`。本机验收索引 `.tmp/parallel2-20261213/acceptance.json`。回滚时撤回本事项提交并重新生成受影响的投影。

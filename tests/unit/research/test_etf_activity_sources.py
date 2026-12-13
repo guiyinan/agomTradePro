@@ -9,6 +9,7 @@ from typing import Any, cast
 import pytest
 
 from apps.data_center.domain.entities import PriceBar
+from apps.data_center.domain.enums import PriceAdjustment
 from apps.data_center.domain.market_time import cn_market_session_close_utc
 from apps.data_center.domain.pit import KnowledgeScope, PITFactVersion, PITQuality
 from apps.research.domain.etf_activity import EtfActivityError
@@ -21,30 +22,44 @@ from apps.research.infrastructure.etf_activity_sources import (
 )
 
 DAY = date(2024, 4, 30)
-FETCH = datetime(2024, 4, 30, 3, tzinfo=UTC)  # before the 07:00 UTC close
+FETCH = datetime(2024, 4, 30, 8, tzinfo=UTC)  # after the 07:00 UTC close
 
 
 def _bar(
-    amount: float | None, source: str, fetched: datetime = FETCH, freq: str = "1d"
+    amount: float | None,
+    source: str,
+    fetched: datetime | None = None,
+    freq: str = "1d",
+    *,
+    day: date = DAY,
+    asset: str = "510300.SH",
+    adjustment: PriceAdjustment = PriceAdjustment.NONE,
 ) -> PriceBar:
+    fetched_at = fetched or cn_market_session_close_utc(day) + timedelta(hours=1)
     return PriceBar(
-        asset_code="510300.SH",
-        bar_date=DAY,
+        asset_code=asset,
+        bar_date=day,
         open=1.0,
         high=1.0,
         low=1.0,
         close=1.0,
         freq=freq,
+        adjustment=adjustment,
         amount=amount,
         source=source,
-        fetched_at=fetched,
+        fetched_at=fetched_at,
     )
 
 
 class Bars:
-    def __init__(self, bars: list[PriceBar]) -> None:
+    def __init__(
+        self,
+        bars: list[PriceBar],
+        response: Mapping[str, tuple[PriceBar, ...]] | None = None,
+    ) -> None:
         self.bars = bars
-        self.calls: list[tuple[Sequence[str], date | None, date | None]] = []
+        self.response = response
+        self.calls: list[tuple[Sequence[str], date | None, date | None, int]] = []
 
     def get_bars_for_assets(
         self,
@@ -53,22 +68,36 @@ class Bars:
         end: date | None = None,
         limit: int = 5000,
     ) -> Mapping[str, tuple[PriceBar, ...]]:
-        self.calls.append((asset_codes, start, end))
-        return {"510300.SH": tuple(self.bars)}
+        self.calls.append((asset_codes, start, end, limit))
+        if self.response is not None:
+            return self.response
+        return {"510300.SH": tuple(self.bars[:limit])}
 
 
-def _read(bars: list[PriceBar]):
-    reader = DataCenterTurnoverReader(cast(Any, Bars(bars)))
-    return reader.read_turnover(["510300.SH"], DAY, DAY)
+def _read(
+    bars: list[PriceBar],
+    *,
+    start: date = DAY,
+    end: date = DAY,
+    response: Mapping[str, tuple[PriceBar, ...]] | None = None,
+):
+    reader = DataCenterTurnoverReader(cast(Any, Bars(bars, response)))
+    return reader.read_turnover(["510300.SH"], start, end)
 
 
 def test_turnover_available_after_close_and_fetch() -> None:
     [obs] = _read([_bar(1000.0, "tushare")])
     assert obs.turnover == 1000.0
-    assert obs.available_at == cn_market_session_close_utc(DAY)  # fetch was before close
+    assert obs.available_at == FETCH
     late = FETCH + timedelta(days=1)
     [obs] = _read([_bar(1000.0, "tushare", late)])
     assert obs.available_at == late
+
+
+def test_turnover_fetched_before_session_close_is_rejected() -> None:
+    before_close = cn_market_session_close_utc(DAY) - timedelta(minutes=1)
+    with pytest.raises(EtfActivityError, match="TURNOVER_FETCH_PRECEDES_SESSION_CLOSE"):
+        _read([_bar(1000.0, "tushare", before_close)])
 
 
 def test_consistent_sources_use_first_seen_and_conflict_is_unknown() -> None:
@@ -81,8 +110,78 @@ def test_consistent_sources_use_first_seen_and_conflict_is_unknown() -> None:
     assert missing.turnover is None
 
 
+def test_only_unadjusted_daily_bars_are_used() -> None:
+    [observation] = _read(
+        [
+            _bar(1000.0, "raw"),
+            _bar(2000.0, "adjusted", adjustment=PriceAdjustment.FORWARD),
+        ]
+    )
+    assert observation.turnover == 1000.0
+
+
+def test_duplicate_source_natural_key_is_rejected() -> None:
+    with pytest.raises(EtfActivityError, match="TURNOVER_DUPLICATE_SOURCE_ROW"):
+        _read([_bar(1000.0, "a"), _bar(1000.0, "a")])
+
+
 def test_non_daily_bars_are_ignored() -> None:
     assert _read([_bar(1.0, "a", freq="5m")]) == []
+
+
+def test_missing_asset_keeps_an_unknown_gap_and_extra_asset_is_rejected() -> None:
+    assert _read([], response={}) == []
+    with pytest.raises(EtfActivityError, match="TURNOVER_ASSET_SCOPE_MISMATCH"):
+        _read([], response={"510300.SH": (), "510050.SH": ()})
+
+
+def test_alias_result_cannot_be_used_for_a_different_requested_asset() -> None:
+    with pytest.raises(EtfActivityError, match="TURNOVER_ASSET_ID_MISMATCH"):
+        _read(
+            [],
+            response={
+                "510300.SH": (_bar(1000.0, "tushare", asset="510999.SH"),),
+            },
+        )
+
+
+def test_bounded_read_requests_one_extra_row_and_blocks_truncation() -> None:
+    start = date(2024, 11, 2)
+    end = date(2024, 11, 30)
+    limit = (end - start).days * 4 + 4
+    bars: list[PriceBar] = []
+    for index in range(limit):
+        day = end - timedelta(days=index // 4)
+        bars.append(
+            _bar(
+                100.0,
+                f"source-{index}",
+                cn_market_session_close_utc(day) + timedelta(minutes=1),
+                day=day,
+            )
+        )
+    bars.append(
+        _bar(
+            199.0,
+            "hidden-oldest-day-conflict",
+            cn_market_session_close_utc(start) + timedelta(minutes=1),
+            day=start,
+        )
+    )
+    port = Bars(bars)
+    reader = DataCenterTurnoverReader(cast(Any, port))
+
+    with pytest.raises(EtfActivityError, match="TURNOVER_SOURCE_TRUNCATED"):
+        reader.read_turnover(["510300.SH"], start, end)
+
+    assert port.calls[-1] == (["510300.SH"], start, end, limit + 1)
+
+
+def test_missing_historical_dates_are_not_filled_or_rejected_as_a_window() -> None:
+    start = date(2024, 11, 2)
+    end = date(2024, 11, 30)
+    observations = _read([_bar(100.0, "tushare", day=end)], start=start, end=end)
+    assert [(item.session_on, item.turnover) for item in observations] == [(end, 100.0)]
 
 
 def test_naive_bar_fetch_clock_is_rejected() -> None:
@@ -231,3 +330,8 @@ def test_missing_datasets_stay_unknown() -> None:
     known = datetime(2024, 5, 1, tzinfo=UTC)
     assert UnavailableShareReader().read_shares(["A"], DAY, DAY, known) == ()
     assert UnavailableScaleReader().read_lagged_scale(["A", "B"], known) == {"A": None, "B": None}
+
+
+def test_turnover_rejects_timestamp_in_place_of_session_date() -> None:
+    with pytest.raises(EtfActivityError, match="TURNOVER_DATE_SCOPE_MISMATCH"):
+        _read([_bar(1000.0, "a", day=FETCH)])

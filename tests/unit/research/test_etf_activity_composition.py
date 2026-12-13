@@ -124,7 +124,7 @@ class _PriceBars(PriceBarRepositoryProtocol):
                     close=1.0,
                     amount=300.0 if day == TARGET else 100.0,
                     source="synthetic",
-                    fetched_at=cn_market_session_close_utc(day) - timedelta(minutes=1),
+                    fetched_at=cn_market_session_close_utc(day) + timedelta(minutes=1),
                 )
                 for day in self.sessions
                 if start is not None and end is not None and start <= day <= end

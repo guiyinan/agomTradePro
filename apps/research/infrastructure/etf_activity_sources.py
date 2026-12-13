@@ -15,6 +15,7 @@ from datetime import date, datetime
 from apps.data_center.application.exchange_calendar import ReadExchangeCalendarSnapshotUseCase
 from apps.data_center.application.research_data_foundation import ResearchDataFoundationFacade
 from apps.data_center.domain.entities import PriceBar
+from apps.data_center.domain.enums import PriceAdjustment
 from apps.data_center.domain.exchange_calendar import ExchangeCalendarSnapshotReference
 from apps.data_center.domain.market_time import cn_market_session_close_utc
 from apps.data_center.domain.pit import KnowledgeScope, PITQuality
@@ -32,6 +33,7 @@ SOURCE_TOLERANCE = 0.01
 """Project default consistency tolerance between Data Center sources (1%)."""
 
 _DAILY = "1d"
+_PRICE_BAR_LIMIT_PER_CALENDAR_DAY = 4
 
 
 def _parse_aware(value: object) -> datetime | None:
@@ -48,10 +50,9 @@ def _parse_aware(value: object) -> datetime | None:
 class DataCenterTurnoverReader:
     """Read full-day turnover (CNY ``amount``) from Data Center daily bars.
 
-    A bar's availability is the later of the session close and its Data Center fetch
-    time, so a bar is never usable before both the market and this system knew it.
-    Bars of one date from several sources must agree within ``SOURCE_TOLERANCE``;
-    disagreement or a missing amount leaves that day unknown instead of picking one.
+    Reject early fetches, mismatched asset identifiers and truncated windows.
+    Missing or conflicting amounts leave a day unknown. Multiple sources must
+    agree within ``SOURCE_TOLERANCE``.
     """
 
     price_bars: PriceBarRepositoryProtocol
@@ -60,16 +61,58 @@ class DataCenterTurnoverReader:
         self, etf_ids: Sequence[str], start: date, end: date
     ) -> Sequence[TurnoverObservation]:
         """Return one observation per ETF and session in the closed range."""
+        if any(
+            type(etf_id) is not str or not etf_id or etf_id != etf_id.strip() for etf_id in etf_ids
+        ) or len(set(etf_ids)) != len(etf_ids):
+            raise EtfActivityError("TURNOVER_ASSET_REQUEST_INVALID")
         span = (end - start).days + 1
+        limit = max(span, 1) * _PRICE_BAR_LIMIT_PER_CALENDAR_DAY
         bars = self.price_bars.get_bars_for_assets(
-            list(etf_ids), start=start, end=end, limit=max(span, 1) * 4
+            list(etf_ids), start=start, end=end, limit=limit + 1
         )
+        if not isinstance(bars, Mapping):
+            raise EtfActivityError("TURNOVER_SOURCE_MAPPING_INVALID")
+        requested = set(etf_ids)
+        if any(type(asset_id) is not str or asset_id not in requested for asset_id in bars):
+            raise EtfActivityError("TURNOVER_ASSET_SCOPE_MISMATCH")
+
         out: list[TurnoverObservation] = []
         for etf_id in etf_ids:
             by_day: dict[date, list[PriceBar]] = {}
-            for bar in bars.get(etf_id, ()):
-                if bar.freq == _DAILY and start <= bar.bar_date <= end:
-                    by_day.setdefault(bar.bar_date, []).append(bar)
+            if etf_id not in bars:
+                continue
+            asset_bars = bars[etf_id]
+            if not isinstance(asset_bars, tuple):
+                raise EtfActivityError("TURNOVER_SOURCE_ROWS_INVALID")
+            if len(asset_bars) > limit:
+                raise EtfActivityError("TURNOVER_SOURCE_TRUNCATED")
+            seen_source_rows: set[tuple[str, date, str, PriceAdjustment, str]] = set()
+            for bar in asset_bars:
+                if not isinstance(bar, PriceBar):
+                    raise EtfActivityError("TURNOVER_SOURCE_ROWS_INVALID")
+                if bar.asset_code != etf_id:
+                    raise EtfActivityError("TURNOVER_ASSET_ID_MISMATCH")
+                if type(bar.bar_date) is not date or not start <= bar.bar_date <= end:
+                    raise EtfActivityError("TURNOVER_DATE_SCOPE_MISMATCH")
+                if bar.freq != _DAILY or bar.adjustment is not PriceAdjustment.NONE:
+                    continue
+                if (
+                    type(bar.source) is not str
+                    or not bar.source
+                    or bar.source != bar.source.strip()
+                ):
+                    raise EtfActivityError("TURNOVER_SOURCE_IDENTITY_INVALID")
+                source_row = (
+                    bar.asset_code,
+                    bar.bar_date,
+                    bar.freq,
+                    bar.adjustment,
+                    bar.source,
+                )
+                if source_row in seen_source_rows:
+                    raise EtfActivityError("TURNOVER_DUPLICATE_SOURCE_ROW")
+                seen_source_rows.add(source_row)
+                by_day.setdefault(bar.bar_date, []).append(bar)
             for day, day_bars in sorted(by_day.items()):
                 out.append(self._observation(etf_id, day, day_bars))
         return out
@@ -77,16 +120,23 @@ class DataCenterTurnoverReader:
     @staticmethod
     def _observation(etf_id: str, day: date, bars: Sequence[PriceBar]) -> TurnoverObservation:
         close_at = cn_market_session_close_utc(day)
-        if any(bar.fetched_at.tzinfo is None or bar.fetched_at.utcoffset() is None for bar in bars):
+        if any(
+            not isinstance(bar.fetched_at, datetime)
+            or bar.fetched_at.tzinfo is None
+            or bar.fetched_at.utcoffset() is None
+            for bar in bars
+        ):
             raise EtfActivityError("TURNOVER_CLOCK_INVALID")
-        first = min(bars, key=lambda b: b.fetched_at)
+        if any(bar.fetched_at < close_at for bar in bars):
+            raise EtfActivityError("TURNOVER_FETCH_PRECEDES_SESSION_CLOSE")
+        first = min(bars, key=lambda b: (b.fetched_at, b.source))
         available_at = max(close_at, max(b.fetched_at for b in bars))
         amounts = [safe_float(b.amount) for b in bars]
         values = [a for a in amounts if a is not None]
         turnover: float | None = None
-        if values and len(values) == len(amounts):
+        if values and len(values) == len(amounts) and all(value > 0 for value in values):
             low, high = min(values), max(values)
-            if high <= 0 or (high - low) / high <= SOURCE_TOLERANCE:
+            if (high - low) / high <= SOURCE_TOLERANCE:
                 turnover = safe_float(first.amount)
         return TurnoverObservation(etf_id, day, turnover, available_at)
 
