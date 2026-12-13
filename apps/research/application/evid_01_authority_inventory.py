@@ -17,6 +17,11 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Final, cast
 
+from apps.research.application.evid_snapshot_json import (
+    DuplicateJsonKeyError,
+    loads_evid_json,
+)
+
 EVID_01_INVENTORY_INPUT_FORMAT_V1: Final[str] = "evid-01-authority-inventory-snapshot.v1"
 EVID_01_INVENTORY_INPUT_FORMAT_V2_PRE_0055: Final[str] = (
     "evid-01-authority-inventory-snapshot.v2-pre-0055"
@@ -442,9 +447,11 @@ def parse_evid_01_authority_inventory_snapshot(payload: bytes) -> Evid01Authorit
     if type(payload) is not bytes or not payload or len(payload) > _MAX_PAYLOAD_BYTES:
         raise Evid01AuthorityInventoryError("snapshot payload size is invalid")
     try:
-        decoded = json.loads(payload.decode("utf-8"))
+        decoded = loads_evid_json(payload.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise Evid01AuthorityInventoryError("snapshot is not valid UTF-8 JSON") from exc
+    except DuplicateJsonKeyError as exc:
+        raise Evid01AuthorityInventoryError("snapshot contains duplicate JSON keys") from exc
     _reject_forbidden_keys(decoded)
     raw = _mapping(decoded, "snapshot")
     _require_keys(

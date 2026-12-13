@@ -23,6 +23,10 @@ from apps.research.application.evid_02_postgres_evidence import (
     parse_evid_02_run_payload,
     serialize_evid_02_report,
 )
+from scripts.evid_content_addressed_writer import (
+    ContentAddressedArtifactError,
+    append_content_addressed_pair,
+)
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -51,24 +55,15 @@ def _parser() -> argparse.ArgumentParser:
 def _write_append_only(root: Path, digest: str, payload: bytes) -> tuple[Path, bool]:
     """Write one content-addressed artifact without overwriting existing bytes."""
 
-    resolved_root = root.resolve()
-    artifact_dir = (resolved_root / "evid-02-postgres" / digest[:2]).resolve()
-    if resolved_root not in artifact_dir.parents:
-        raise Evid02EvidenceError("output path escapes output root")
-    artifact_path = artifact_dir / f"{digest}.json"
-    digest_path = artifact_dir / f"{digest}.sha256"
-    if artifact_path.exists():
-        if artifact_path.read_bytes() != payload:
-            raise Evid02EvidenceError("content-addressed artifact collision")
-        if digest_path.exists() and digest_path.read_text(encoding="ascii") != f"{digest}\n":
-            raise Evid02EvidenceError("content-addressed digest sidecar collision")
-        return artifact_path, False
-    artifact_dir.mkdir(parents=True, exist_ok=True)
-    with artifact_path.open("xb") as artifact_file:
-        artifact_file.write(payload)
-    with digest_path.open("xb") as digest_file:
-        digest_file.write(f"{digest}\n".encode("ascii"))
-    return artifact_path, True
+    try:
+        return append_content_addressed_pair(
+            root,
+            namespace="evid-02-postgres",
+            digest=digest,
+            payload=payload,
+        )
+    except ContentAddressedArtifactError as error:
+        raise Evid02EvidenceError(str(error)) from error
 
 
 def main() -> int:

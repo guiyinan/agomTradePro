@@ -9182,6 +9182,10 @@
           "parse_evid_02_run_payload",
           "serialize_evid_02_report"
         ],
+        "application/evid_snapshot_json.py": [
+          "DuplicateJsonKeyError",
+          "loads_evid_json"
+        ],
         "application/evidence_operator_spec_approval_adapter.py": [
           "ExternalOperatorSpecApprovalProjection",
           "project_operator_spec_owner_approval"
@@ -9902,7 +9906,7 @@
         ]
       },
       "layers": {
-        "application": 75,
+        "application": 76,
         "domain": 71,
         "infrastructure": 113,
         "interface": 6,

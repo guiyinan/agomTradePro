@@ -19,6 +19,11 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Final
 
+from apps.research.application.evid_snapshot_json import (
+    DuplicateJsonKeyError,
+    loads_evid_json,
+)
+
 EVID_02_REPORT_FORMAT: Final[str] = "evid-02-postgres-concurrency-evidence.v1"
 EVID_02_INPUT_FORMAT: Final[str] = "evid-02-postgres-concurrency-run.v1"
 EVID_02_LEDGER_IDENTITY: Final[str] = "research.evidence_scope_source_v1"
@@ -386,9 +391,11 @@ def parse_evid_02_run_payload(payload: bytes, *, source_kind: str) -> Evid02Post
         raise Evid02EvidenceError("raw harness payload exceeds 2 MiB")
     _require_token(source_kind, "source_kind")
     try:
-        decoded = json.loads(payload.decode("utf-8"))
+        decoded = loads_evid_json(payload.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as error:
         raise Evid02EvidenceError("raw harness payload is not valid UTF-8 JSON") from error
+    except DuplicateJsonKeyError as error:
+        raise Evid02EvidenceError("raw harness payload contains duplicate JSON keys") from error
     _reject_forbidden_keys(decoded)
     root = _mapping(decoded, "raw harness payload")
     _exact_keys(

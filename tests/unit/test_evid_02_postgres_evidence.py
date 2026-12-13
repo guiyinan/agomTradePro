@@ -14,6 +14,9 @@ import pytest
 from apps.research.application.evid_02_postgres_evidence import (
     EVID_02_HARNESS_SUITE,
     EVID_02_INPUT_FORMAT,
+    EVID_02_REQUIRED_CASES,
+    Evid02CaseResult,
+    Evid02CaseStatus,
     Evid02EvidenceError,
     evid_02_artifact_sha256,
     parse_evid_02_run_payload,
@@ -108,6 +111,27 @@ def test_valid_harness_payload_is_non_production_and_content_addressed() -> None
     assert decoded["human_approval"]["status"] == "not_collected"
     assert canonical == serialize_evid_02_report(report)
     assert evid_02_artifact_sha256(canonical) == hashlib.sha256(canonical).hexdigest()
+
+
+def test_offline_harness_scope_excludes_current_approval_and_revocation() -> None:
+    """A passed local race package cannot stand in for approval or revocation evidence."""
+
+    report = parse_evid_02_run_payload(_payload_bytes(), source_kind="local_postgresql_harness")
+    assert report.collection_status.value == "passed"
+    assert report.head_audit.status == "not_collected"
+    assert report.human_approval.status == "not_collected"
+    assert "revoked_or_expired_head_no_fallback" not in EVID_02_REQUIRED_CASES
+    assert report.production_ready is False
+
+    with pytest.raises(Evid02EvidenceError, match="unknown EVID-02 harness case"):
+        Evid02CaseResult(
+            case_id="revoked_or_expired_head_no_fallback",
+            status=Evid02CaseStatus.PASSED,
+            winner_count=0,
+            conflict_count=0,
+            row_count=0,
+            duration_seconds=1.0,
+        )
 
 
 @pytest.mark.parametrize(
@@ -209,6 +233,22 @@ def test_timestamp_and_payload_shape_are_strict() -> None:
         parse_evid_02_run_payload(_payload_bytes(payload), source_kind="local_postgresql_harness")
 
 
+@pytest.mark.parametrize("section", ["human_approval", "head_audit"])
+def test_duplicate_approval_and_head_keys_are_rejected(section: str) -> None:
+    """Duplicate status keys cannot turn an unavailable fact into a claimed one."""
+
+    raw = _payload_bytes().decode("utf-8")
+    section_marker = f'"{section}":{{'
+    section_start = raw.index(section_marker) + len(section_marker)
+    status_marker = '"status":"not_collected"'
+    status_start = raw.index(status_marker, section_start)
+    status_end = status_start + len(status_marker)
+    duplicate = raw[:status_end] + ',"status":"approved"' + raw[status_end:]
+
+    with pytest.raises(Evid02EvidenceError, match="duplicate JSON keys"):
+        parse_evid_02_run_payload(duplicate.encode("utf-8"), source_kind="local_postgresql_harness")
+
+
 def test_recorder_module_has_no_database_or_network_imports() -> None:
     """Offline collector code cannot silently become a production client."""
 
@@ -240,7 +280,24 @@ def test_content_addressed_writer_is_idempotent_and_rejects_collision(tmp_path: 
     same_path, created_again = _write_append_only(tmp_path, digest, payload)
     assert same_path == path
     assert created_again is False
-    with pytest.raises(Evid02EvidenceError, match="collision"):
+
+    sidecar_path = path.with_suffix(".sha256")
+    sidecar_path.unlink()
+    with pytest.raises(Evid02EvidenceError, match="incomplete"):
+        _write_append_only(tmp_path, digest, payload)
+    assert not sidecar_path.exists()
+
+    sidecar_path.write_bytes(f"{digest}\n".encode("ascii"))
+    path.unlink()
+    with pytest.raises(Evid02EvidenceError, match="incomplete"):
+        _write_append_only(tmp_path, digest, payload)
+    assert not path.exists()
+
+    path.write_bytes(payload)
+    sidecar_path.write_bytes(b"0" * 64 + b"\n")
+    with pytest.raises(Evid02EvidenceError, match="digest sidecar collision"):
+        _write_append_only(tmp_path, digest, payload)
+    with pytest.raises(Evid02EvidenceError, match="content address"):
         _write_append_only(tmp_path, digest, b"different-bytes")
 
 

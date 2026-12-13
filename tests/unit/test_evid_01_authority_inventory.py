@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import subprocess
 import sys
@@ -25,6 +26,7 @@ from apps.research.application.evid_01_authority_inventory import (
     parse_evid_01_authority_inventory_snapshot,
     serialize_evid_01_authority_inventory_report,
 )
+from scripts.record_evid_01_authority_inventory import _append as _append_evid_01
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "record_evid_01_authority_inventory.py"
@@ -270,6 +272,25 @@ def test_forbidden_secret_key_and_unknown_top_level_key_are_rejected() -> None:
         parse_evid_01_authority_inventory_snapshot(json.dumps(unknown).encode())
 
 
+@pytest.mark.parametrize(
+    ("key", "encoded_value"),
+    [
+        ("version", '"evid-01-authority-inventory-snapshot.v1"'),
+        ("source_commit", '"0ad5df129fbc5d0d6c3030287a0a88c83b6ae871"'),
+        (EVID_01_INVENTORY_TABLES[0], "0"),
+    ],
+)
+def test_duplicate_json_keys_are_rejected_at_every_depth(key: str, encoded_value: str) -> None:
+    """Duplicate identity and authority-count keys cannot be last-value-wins."""
+
+    payload = _payload().decode("utf-8")
+    marker = f'"{key}": {encoded_value},'
+    assert marker in payload
+    duplicate = payload.replace(marker, f'{marker}\n  "{key}": {encoded_value},', 1)
+    with pytest.raises(Evid01AuthorityInventoryError, match="duplicate JSON keys"):
+        parse_evid_01_authority_inventory_snapshot(duplicate.encode("utf-8"))
+
+
 def test_duplicate_or_missing_table_set_is_rejected() -> None:
     """The fixed twelve-table inventory cannot be shortened or expanded."""
 
@@ -327,6 +348,34 @@ def test_cli_dry_run_and_content_addressed_write_are_idempotent(tmp_path: Path) 
     assert second_result["written"] is False
     assert first_result["artifact_sha256"] == second_result["artifact_sha256"]
     assert Path(first_result["path"]).read_bytes()
+
+
+def test_append_requires_a_complete_matching_artifact_sidecar_pair(tmp_path: Path) -> None:
+    """Orphan artifacts, orphan sidecars, and mismatched bytes fail closed."""
+
+    payload = b"synthetic-evid-01-report"
+    digest = hashlib.sha256(payload).hexdigest()
+    artifact_path, created = _append_evid_01(tmp_path, digest, payload)
+    sidecar_path = artifact_path.with_suffix(".sha256")
+    assert created is True
+
+    sidecar_path.unlink()
+    with pytest.raises(Evid01AuthorityInventoryError, match="incomplete"):
+        _append_evid_01(tmp_path, digest, payload)
+    assert not sidecar_path.exists()
+
+    sidecar_path.write_bytes(f"{digest}\n".encode("ascii"))
+    artifact_path.unlink()
+    with pytest.raises(Evid01AuthorityInventoryError, match="incomplete"):
+        _append_evid_01(tmp_path, digest, payload)
+    assert not artifact_path.exists()
+
+    artifact_path.write_bytes(payload)
+    sidecar_path.write_bytes(b"0" * 64 + b"\n")
+    with pytest.raises(Evid01AuthorityInventoryError, match="digest sidecar collision"):
+        _append_evid_01(tmp_path, digest, payload)
+    with pytest.raises(Evid01AuthorityInventoryError, match="content address"):
+        _append_evid_01(tmp_path, digest, b"different synthetic bytes")
 
 
 def test_application_contract_has_no_orm_or_network_boundary() -> None:

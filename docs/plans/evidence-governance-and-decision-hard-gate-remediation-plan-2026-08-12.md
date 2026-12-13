@@ -6168,3 +6168,13 @@ EVID-09 释放 repository lock 后，机器治理将新发现的 Config Center f
 hash-scope 缺陷登记为唯一 repository 单元 `AUD-05`。该单元只负责失败优先的合同修复与
 fail-closed corrective-profile activation 路径；不得原地改写 v14、回退到已 supersede 的 v13，
 也不得把仓库完成等同于生产 profile 激活、Audit recovery 或 DATA-02 回填授权。
+
+## 2026-12-13 EVID-01/02 本地身份、撤销与并发复核
+
+三个离线入口 `record_evid_01_authority_inventory.py`、`record_evid_02_head_audit.py` 和 `record_evid_02_postgres_evidence.py` 拒绝嵌套重复字段。追加前复算内容摘要，重放须同时匹配原件与校验文件。单边缺失或字节冲突会报错，禁止事后补齐并认作通过。历史身份和链头样本回放保持原摘要，未升级为当前授权。
+
+在独立空库 PostgreSQL 16.14 上运行六例。测试用户通过 V5 和 V3 取得受限读取，替换用户或租户均被拒绝，撤销后原读取失效。作用域账本的首条竞争、同前驱接续竞争和事务回滚三例沿用原报告格式。另以 `tests/component/research/test_evidence_scope_source_v1_postgres_head.py` 复用同一隔离前置，验证撤销生效或到达过期边界时不回退至仍在有效期内的旧版本。两个补充用例独立留证，未扩写原三例报告。
+
+隔离样本不含真实审批。EVID-01 仍需实际候选上的用户、租户、Owner、账户授权和撤销验收及独立复核、签收。EVID-02 仍需把真实审核决定、审批链头和并发回滚证据绑定到该候选与范围。未写生产、未恢复 EVID-03。
+
+**验收索引。** `dev/next-development` 基线 `d6d64caee`，三组代码、测试与模块地图合批候选 `95ed19a091e6`（上述文件的 git ls-files -s 输出 SHA-256 前 12 位），333 项回归通过。本机索引 `.tmp/parallel-strat-evid-cal-20261213/acceptance.json`，复核原件见 `scope1/`、`pg2/` 和 `final1head/`。回滚时撤回本事项代码并按保留的变更重新生成受影响投影，无生产或迁移操作。

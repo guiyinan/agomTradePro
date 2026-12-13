@@ -18,6 +18,11 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Final
 
+from apps.research.application.evid_snapshot_json import (
+    DuplicateJsonKeyError,
+    loads_evid_json,
+)
+
 EVID_02_HEAD_AUDIT_INPUT_FORMAT: Final[str] = "evid-02-head-audit-snapshot.v1"
 EVID_02_HEAD_AUDIT_REPORT_FORMAT: Final[str] = "evid-02-head-audit-report.v1"
 EVID_02_HEAD_AUDIT_SOURCE_KIND: Final[str] = "readonly_ledger_snapshot"
@@ -368,9 +373,11 @@ def normalize_evid_02_select_only_snapshot(payload: bytes) -> Evid02SelectOnlySn
         raise Evid02HeadAuditError("select-only payload must be bounded non-empty bytes")
     source_payload_sha256 = hashlib.sha256(payload).hexdigest()
     try:
-        decoded = json.loads(payload.decode("utf-8"))
+        decoded = loads_evid_json(payload.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise Evid02HeadAuditError("select-only payload is not UTF-8 JSON") from exc
+    except DuplicateJsonKeyError as exc:
+        raise Evid02HeadAuditError("select-only payload contains duplicate JSON keys") from exc
     _reject_forbidden(decoded)
     root = _mapping(decoded, "select-only snapshot")
     _exact_keys(
@@ -504,9 +511,11 @@ def parse_evid_02_head_audit_snapshot(payload: bytes) -> Evid02HeadAuditReport:
         raise Evid02HeadAuditError("snapshot payload must be bounded non-empty bytes")
     source_payload_sha256 = hashlib.sha256(payload).hexdigest()
     try:
-        decoded = json.loads(payload.decode("utf-8"))
+        decoded = loads_evid_json(payload.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise Evid02HeadAuditError("snapshot is not UTF-8 JSON") from exc
+    except DuplicateJsonKeyError as exc:
+        raise Evid02HeadAuditError("snapshot contains duplicate JSON keys") from exc
     _reject_forbidden(decoded)
     root = _mapping(decoded, "snapshot")
     _exact_keys(

@@ -29,6 +29,10 @@ from apps.research.application.evid_02_head_audit import (
     parse_evid_02_head_audit_snapshot,
     serialize_evid_02_head_audit_report,
 )
+from scripts.evid_content_addressed_writer import (
+    ContentAddressedArtifactError,
+    append_content_addressed_pair,
+)
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -70,24 +74,15 @@ def _load_snapshot(path: Path, input_format: str) -> tuple[bytes, Evid02SelectOn
 def _append(root: Path, digest: str, payload: bytes) -> tuple[Path, bool]:
     """Append one report without overwriting an existing content address."""
 
-    resolved_root = root.resolve()
-    artifact_dir = (resolved_root / "evid-02-head-audit" / digest[:2]).resolve()
-    if resolved_root not in artifact_dir.parents:
-        raise Evid02HeadAuditError("output path escapes output root")
-    artifact_path = artifact_dir / f"{digest}.json"
-    sidecar_path = artifact_dir / f"{digest}.sha256"
-    if artifact_path.exists():
-        if artifact_path.read_bytes() != payload:
-            raise Evid02HeadAuditError("content-addressed artifact collision")
-        if sidecar_path.exists() and sidecar_path.read_text(encoding="ascii") != f"{digest}\n":
-            raise Evid02HeadAuditError("digest sidecar collision")
-        return artifact_path, False
-    artifact_dir.mkdir(parents=True, exist_ok=True)
-    with artifact_path.open("xb") as handle:
-        handle.write(payload)
-    with sidecar_path.open("xb") as handle:
-        handle.write(f"{digest}\n".encode("ascii"))
-    return artifact_path, True
+    try:
+        return append_content_addressed_pair(
+            root,
+            namespace="evid-02-head-audit",
+            digest=digest,
+            payload=payload,
+        )
+    except ContentAddressedArtifactError as exc:
+        raise Evid02HeadAuditError(str(exc)) from exc
 
 
 def main() -> int:
