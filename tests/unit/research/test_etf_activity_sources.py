@@ -6,12 +6,16 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, cast
 
+import pytest
+
 from apps.data_center.domain.entities import PriceBar
 from apps.data_center.domain.market_time import cn_market_session_close_utc
 from apps.data_center.domain.pit import KnowledgeScope, PITFactVersion, PITQuality
+from apps.research.domain.etf_activity import EtfActivityError
 from apps.research.infrastructure.etf_activity_sources import (
     DataCenterMembershipReader,
     DataCenterTurnoverReader,
+    MembershipRosterMismatchError,
     UnavailableScaleReader,
     UnavailableShareReader,
 )
@@ -81,25 +85,39 @@ def test_non_daily_bars_are_ignored() -> None:
     assert _read([_bar(1.0, "a", freq="5m")]) == []
 
 
+def test_naive_bar_fetch_clock_is_rejected() -> None:
+    with pytest.raises(EtfActivityError, match="TURNOVER_CLOCK_INVALID"):
+        _read([_bar(1000.0, "a", datetime(2024, 4, 30, 3))])
+
+
 def _version(
-    asset: str, available: datetime | None, payload_avail: str | None = None
+    asset: str,
+    available: datetime | None,
+    payload_avail: str | None = None,
+    *,
+    ingested: datetime = FETCH,
+    quality: PITQuality = PITQuality.VERIFIED,
 ) -> PITFactVersion:
-    payload: dict[str, object] = {"asset_code": asset}
+    payload: dict[str, object] = {
+        "asset_code": asset,
+        "group_code": "HUIJIN_DISCLOSED",
+        "group_revision": 1,
+    }
     if payload_avail:
         payload["available_at"] = payload_avail
     return PITFactVersion(
         version_id=1,
-        dataset="asset_group_membership",
-        business_key=f"p:r1:{asset}",
+        dataset="research.asset_group_membership.v1",
+        business_key=f"HUIJIN_DISCLOSED|r1|{asset}",
         effective_at=datetime(2023, 12, 31, tzinfo=UTC),
         effective_to=None,
         available_at=available,
-        ingested_at=FETCH,
+        ingested_at=ingested,
         superseded_at=None,
         revision_number=0,
         source_record_id="annual-report-2023",
-        content_hash="x" * 64,
-        pit_quality=PITQuality.VERIFIED,
+        content_hash="a" * 64,
+        pit_quality=quality,
         payload=payload,
     )
 
@@ -124,18 +142,89 @@ def test_membership_maps_pit_versions_and_uses_known_at() -> None:
             _version("510500.SH", None, "not-a-date"),
         ]
     )
-    reader = DataCenterMembershipReader(cast(Any, facade), 1, frozenset({"510300.SH"}))
+    reader = DataCenterMembershipReader(cast(Any, facade), 1, frozenset({"510300.SH", "510050.SH"}))
     known = datetime(2024, 5, 1, tzinfo=UTC)
     got = reader.read_membership("HUIJIN_DISCLOSED", known)
     assert facade.kwargs == {
         "group_code": "HUIJIN_DISCLOSED",
         "group_revision": 1,
         "as_of_time": known,
-        "knowledge_scope": KnowledgeScope.PUBLIC,
+        "knowledge_scope": KnowledgeScope.SYSTEM,
     }
-    assert [(m.etf_id, m.required) for m in got] == [("510300.SH", True), ("510050.SH", False)]
+    assert [(m.etf_id, m.required) for m in got] == [("510300.SH", True), ("510050.SH", True)]
     assert got[0].report_period_end == date(2023, 12, 31)
     assert got[0].holder_entity_id == "HUIJIN_DISCLOSED"
+
+
+def test_membership_rejects_missing_or_unexpected_denominator_members() -> None:
+    avail = datetime(2024, 3, 30, tzinfo=UTC)
+    known = datetime(2024, 5, 1, tzinfo=UTC)
+    reader = DataCenterMembershipReader(
+        cast(Any, Facade([_version("510300.SH", avail)])),
+        1,
+        frozenset({"510300.SH", "510050.SH"}),
+    )
+    with pytest.raises(MembershipRosterMismatchError) as error:
+        reader.read_membership("HUIJIN_DISCLOSED", known)
+    assert error.value.missing_member_ids == ("510050.SH",)
+    assert error.value.unexpected_member_ids == ()
+
+    unexpected = DataCenterMembershipReader(
+        cast(Any, Facade([_version("510500.SH", avail)])),
+        1,
+        frozenset({"510300.SH"}),
+    )
+    with pytest.raises(MembershipRosterMismatchError) as error:
+        unexpected.read_membership("HUIJIN_DISCLOSED", known)
+    assert error.value.missing_member_ids == ("510300.SH",)
+    assert error.value.unexpected_member_ids == ("510500.SH",)
+
+
+def test_system_known_and_verified_membership_are_required() -> None:
+    avail = datetime(2024, 3, 30, tzinfo=UTC)
+    known = datetime(2024, 5, 1, tzinfo=UTC)
+    late = DataCenterMembershipReader(
+        cast(Any, Facade([_version("510300.SH", avail, ingested=known + timedelta(seconds=1))])),
+        1,
+        frozenset({"510300.SH"}),
+    )
+    with pytest.raises(MembershipRosterMismatchError):
+        late.read_membership("HUIJIN_DISCLOSED", known)
+
+    unverified = DataCenterMembershipReader(
+        cast(Any, Facade([_version("510300.SH", avail, quality=PITQuality.UNKNOWN)])),
+        1,
+        frozenset({"510300.SH"}),
+    )
+    with pytest.raises(MembershipRosterMismatchError):
+        unverified.read_membership("HUIJIN_DISCLOSED", known)
+
+    not_public_yet = DataCenterMembershipReader(
+        cast(Any, Facade([_version("510300.SH", known + timedelta(seconds=1))])),
+        1,
+        frozenset({"510300.SH"}),
+    )
+    with pytest.raises(MembershipRosterMismatchError):
+        not_public_yet.read_membership("HUIJIN_DISCLOSED", known)
+
+    with pytest.raises(EtfActivityError, match="MEMBERSHIP_SCOPE_MUST_BE_SYSTEM_KNOWN"):
+        DataCenterMembershipReader(
+            cast(Any, Facade([])),
+            1,
+            frozenset({"510300.SH"}),
+            KnowledgeScope.PUBLIC,
+        )
+
+
+def test_duplicate_membership_versions_are_rejected() -> None:
+    avail = datetime(2024, 3, 30, tzinfo=UTC)
+    reader = DataCenterMembershipReader(
+        cast(Any, Facade([_version("510300.SH", avail), _version("510300.SH", avail)])),
+        1,
+        frozenset({"510300.SH"}),
+    )
+    with pytest.raises(EtfActivityError, match="MEMBERSHIP_DUPLICATE_VERSION"):
+        reader.read_membership("HUIJIN_DISCLOSED", datetime(2024, 5, 1, tzinfo=UTC))
 
 
 def test_missing_datasets_stay_unknown() -> None:

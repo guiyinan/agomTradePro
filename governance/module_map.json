@@ -4171,7 +4171,7 @@
           "imports": 3
         },
         "research": {
-          "imports": 17
+          "imports": 19
         },
         "risk_center": {
           "imports": 17
@@ -5938,7 +5938,7 @@
         "infrastructure": 318,
         "interface": 36,
         "management": 53,
-        "root": 55
+        "root": 56
       },
       "orm_models": {
         "infrastructure/models.py": [
@@ -9034,7 +9034,7 @@
     "research": {
       "depends_on": {
         "data_center": {
-          "imports": 17,
+          "imports": 19,
           "target_layers": [
             "application",
             "domain",
@@ -9910,7 +9910,7 @@
         "domain": 71,
         "infrastructure": 113,
         "interface": 6,
-        "management": 1,
+        "management": 2,
         "root": 36
       },
       "orm_models": {

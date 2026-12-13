@@ -3,7 +3,7 @@
     "by_category": {
       "admin_surface": 16,
       "agent_skill": 3,
-      "application_consumer": 164,
+      "application_consumer": 165,
       "beat_schedule": 61,
       "capability_runtime": 25,
       "celery_dispatch_edge": 18,
@@ -11,7 +11,7 @@
       "compatibility_facade": 95,
       "current_data_surface": 124,
       "dynamic_import_edge": 15,
-      "management_command": 61,
+      "management_command": 62,
       "management_command_edge": 67,
       "mcp_tool": 40,
       "migration_evidence": 14,
@@ -30,13 +30,13 @@
       "workflow_step": 18
     },
     "by_status": {
-      "active_public": 966,
+      "active_public": 967,
       "adjacent_operational": 351,
       "candidate-review": 92,
-      "compatibility": 139,
+      "compatibility": 140,
       "retired_blocked": 0
     },
-    "total": 1548
+    "total": 1550
   },
   "entries": [
     {
@@ -1717,6 +1717,16 @@
       "path": "core/health_checks.py",
       "status": "active_public",
       "symbol": "get_decision_provider_capability_health_payload",
+      "target": ""
+    },
+    {
+      "category": "application_consumer",
+      "evidence": "canonical Data Center Application Public Port import",
+      "id": "application_consumer:core/integration/etf_activity.py:get_price_bar_repository_port:semantic:get_price_bar_repository_port",
+      "locator": "semantic:get_price_bar_repository_port",
+      "path": "core/integration/etf_activity.py",
+      "status": "active_public",
+      "symbol": "get_price_bar_repository_port",
       "target": ""
     },
     {
@@ -7137,6 +7147,16 @@
       "path": "apps/operational_readiness/management/commands/inspect_personal_readiness_evidence.py",
       "status": "compatibility",
       "symbol": "inspect_personal_readiness_evidence",
+      "target": ""
+    },
+    {
+      "category": "management_command",
+      "evidence": "cross-app command consumer of Data Center",
+      "id": "management_command:apps/research/management/commands/observe_etf_pool_activity.py:observe_etf_pool_activity:",
+      "locator": "",
+      "path": "apps/research/management/commands/observe_etf_pool_activity.py",
+      "status": "compatibility",
+      "symbol": "observe_etf_pool_activity",
       "target": ""
     },
     {

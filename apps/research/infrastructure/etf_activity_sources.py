@@ -17,9 +17,11 @@ from apps.data_center.application.research_data_foundation import ResearchDataFo
 from apps.data_center.domain.entities import PriceBar
 from apps.data_center.domain.exchange_calendar import ExchangeCalendarSnapshotReference
 from apps.data_center.domain.market_time import cn_market_session_close_utc
-from apps.data_center.domain.pit import KnowledgeScope
+from apps.data_center.domain.pit import KnowledgeScope, PITQuality
 from apps.data_center.domain.protocols import PriceBarRepositoryProtocol
+from apps.data_center.domain.research_data_foundation import ASSET_GROUP_MEMBERSHIP_DATASET
 from apps.research.domain.etf_activity import (
+    EtfActivityError,
     MembershipEvidence,
     ShareObservation,
     TurnoverObservation,
@@ -75,6 +77,8 @@ class DataCenterTurnoverReader:
     @staticmethod
     def _observation(etf_id: str, day: date, bars: Sequence[PriceBar]) -> TurnoverObservation:
         close_at = cn_market_session_close_utc(day)
+        if any(bar.fetched_at.tzinfo is None or bar.fetched_at.utcoffset() is None for bar in bars):
+            raise EtfActivityError("TURNOVER_CLOCK_INVALID")
         first = min(bars, key=lambda b: b.fetched_at)
         available_at = max(close_at, max(b.fetched_at for b in bars))
         amounts = [safe_float(b.amount) for b in bars]
@@ -99,10 +103,30 @@ class DataCenterMembershipReader:
     facade: ResearchDataFoundationFacade
     group_revision: int
     required: frozenset[str]
-    knowledge_scope: KnowledgeScope = KnowledgeScope.PUBLIC
+    knowledge_scope: KnowledgeScope = KnowledgeScope.SYSTEM
+
+    def __post_init__(self) -> None:
+        """Require one explicit revision and a non-empty frozen member roster."""
+        if type(self.group_revision) is not int or self.group_revision < 1:
+            raise EtfActivityError("MEMBERSHIP_REVISION_INVALID")
+        if not self.required or any(
+            not member.strip()
+            or member != member.strip()
+            or len(member) > 40
+            or any(character.isspace() for character in member)
+            for member in self.required
+        ):
+            raise EtfActivityError("MEMBERSHIP_ROSTER_REQUIRED")
+        if self.knowledge_scope is not KnowledgeScope.SYSTEM:
+            raise EtfActivityError("MEMBERSHIP_SCOPE_MUST_BE_SYSTEM_KNOWN")
 
     def read_membership(self, pool_id: str, known_at: datetime) -> Sequence[MembershipEvidence]:
-        """Return members knowable at ``known_at``; malformed versions are skipped."""
+        """Return verified, public-by-cutoff members from system-known history.
+
+        The frozen required roster must match the resulting membership set exactly.
+        A missing or unexpected member is a blocked observation, never a smaller
+        denominator or an inferred holding.
+        """
         versions = self.facade.list_asset_group_memberships(
             group_code=pool_id,
             group_revision=self.group_revision,
@@ -110,10 +134,45 @@ class DataCenterMembershipReader:
             knowledge_scope=self.knowledge_scope,
         )
         out: list[MembershipEvidence] = []
+        seen_business_keys: set[str] = set()
         for version in versions:
+            if version.business_key in seen_business_keys:
+                raise EtfActivityError("MEMBERSHIP_DUPLICATE_VERSION")
+            seen_business_keys.add(version.business_key)
+            clocks: tuple[datetime, ...] = (version.effective_at, version.ingested_at)
+            if version.effective_to is not None:
+                clocks = (*clocks, version.effective_to)
+            if any(clock.tzinfo is None or clock.utcoffset() is None for clock in clocks):
+                continue
+            if (
+                version.dataset != ASSET_GROUP_MEMBERSHIP_DATASET
+                or version.pit_quality is not PITQuality.VERIFIED
+                or version.ingested_at > known_at
+                or version.effective_at > known_at
+                or (version.effective_to is not None and version.effective_to <= known_at)
+            ):
+                continue
+            if not version.source_record_id.strip():
+                continue
             asset = version.payload.get("asset_code")
             available_at = version.available_at or _parse_aware(version.payload.get("available_at"))
-            if not isinstance(asset, str) or not asset or available_at is None:
+            group_code = version.payload.get("group_code")
+            group_revision = version.payload.get("group_revision")
+            if (
+                not isinstance(asset, str)
+                or not asset
+                or asset != asset.strip()
+                or len(asset) > 40
+                or any(character.isspace() for character in asset)
+                or group_code != pool_id
+                or type(group_revision) is not int
+                or group_revision != self.group_revision
+                or version.business_key != f"{pool_id}|r{self.group_revision}|{asset}"
+                or available_at is None
+                or available_at.tzinfo is None
+                or available_at.utcoffset() is None
+                or available_at > known_at
+            ):
                 continue
             out.append(
                 MembershipEvidence(
@@ -125,7 +184,24 @@ class DataCenterMembershipReader:
                     required=asset in self.required,
                 )
             )
+        observed = {item.etf_id for item in out}
+        missing = tuple(sorted(self.required - observed))
+        unexpected = tuple(sorted(observed - self.required))
+        if missing or unexpected:
+            raise MembershipRosterMismatchError(missing, unexpected)
         return out
+
+
+class MembershipRosterMismatchError(EtfActivityError):
+    """Expose roster gaps without silently changing the observation denominator."""
+
+    def __init__(
+        self, missing_member_ids: tuple[str, ...], unexpected_member_ids: tuple[str, ...]
+    ) -> None:
+        """Store the explicit missing and unexpected member identifiers."""
+        self.missing_member_ids = missing_member_ids
+        self.unexpected_member_ids = unexpected_member_ids
+        super().__init__("MEMBERSHIP_ROSTER_MISMATCH")
 
 
 @dataclass(frozen=True, slots=True)

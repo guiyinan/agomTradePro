@@ -794,7 +794,7 @@ Owner 授权启动 CAL-04。本单元以 registry `execution_focus.parallel_prep
 **实施顺序与后续交接。**
 1. 回溯预注册及首版量价条件见 §13.19。真实成员与输入清单仍须在研究运行前绑定。
 2. 数据统一走 Data Center（2026-12-11 Owner 要求，不重复造轮子）：成交额读 Data Center 日线 `amount`，观察池成员读 Data Center PIT 资产组成员，交易日读精确交易所日历快照。Data Center 尚无标准化 ETF 总份额与滞后规模数据集，需在 Data Center 内按其 provider 协议补齐（现有 Tushare `etf_share_size` 可作首个 provider，SSE 份额查询作备用源并做 1% 一致性校验）；补齐前份额与覆盖保持 unknown，池级结果只能 partial。持有人年报表格解析同样落在 Data Center 并写入资产组成员。
-3. 已交付 Application 只读用例 `ObserveEtfPoolActivity` 与 `apps/research/infrastructure/etf_activity_sources.py`（Data Center 读取适配，来源冲突超 1% 记 unknown，可得时间取收盘与 Data Center 抓取时间的较晚者）。此前在 research 新建的份额/成员表与 SSE 解析器与 Data Center 职责重复，已 revert（`350f860d0`、`27bcebe69`），未推送。剩余为组合根装配与只读入口。
+3. 已交付 Application 只读用例 `ObserveEtfPoolActivity` 与 `apps/research/infrastructure/etf_activity_sources.py`（Data Center 读取适配，来源冲突超 1% 记 unknown，可得时间取收盘与 Data Center 抓取时间的较晚者）。此前在 research 新建的份额/成员表与 SSE 解析器与 Data Center 职责重复，已 revert（`350f860d0`、`27bcebe69`），未推送。本地组合根与只读入口见 §13.21。
 4. §13.19–20 已交付单折评价与多折开发验证。下一步在真实输入资格完备后，按同一冻结规格重放，保留最终留存集的独立领取流程。
 5. 真实正例、来源冲突、部分覆盖、零分母负例及隔离 PostgreSQL 验收。
 
@@ -828,3 +828,13 @@ Owner 授权启动 CAL-04。本单元以 registry `execution_focus.parallel_prep
 **验收索引。** 基线 `b3b942eee`，开发候选 `4a4d27ea4c32`（代码、测试、模块地图的 `git ls-files -s` 输出 SHA-256 前 12 位）。复核修正了留存集待验与开发状态混用、单折缺口被汇总掩盖、普通日计入异常事件数等问题。208 项回归通过，新模块含分支覆盖率 97.3%。合成日历 2,670 日，六折各 126 日，剔除六个缺失日后每期限 750 对。独立复算核对全部 2,250 对及三项推断，未使用真实留存集。可运行 `python -m pytest tests/unit/research/test_etf_activity_validation.py -q` 复核多折契约。本机命令、输入及失败原件见 `.tmp/cal04-parallel-20261213/acceptance.json`，独立复算摘要见同目录 `synthetic-validation.md`。
 
 真实研究还需冻结正式披露、成员和滞后规模、日线与日历版本、参数及运行环境，验证来源使用范围并完成隔离验收。撤回本次开发提交即可回滚，无数据库变更或生产操作。
+
+### 13.21 CAL-04 本地只读观察入口（2026-12-13）
+
+运行 `python manage.py observe_etf_pool_activity --settings=core.settings.development_sqlite --input <清单路径>`，指向已有本地数据。清单是一个 JSON 对象，`schema_version` 为 1，`pool_id` 和正整数 `group_revision` 标识冻结的成员版本，`required_member_ids` 列出全部必需成员。按 §13.19 指定 `config_version`、`target_session`（YYYY-MM-DD）及对应上海 18 时的 UTC `known_at`。`calendar_reference` 使用已保存的 SSE 快照 `reference().to_payload()` 全部九个字段，包含快照、原始响应和覆盖区间。命令输出 JSON，不触发采集。
+
+Data Center 只读工厂装配精确日历查询。成员同时核对系统入库和公开可得时间，拒绝缺少或多出成员的清单。成交额取已有日线，超时或冲突不回填。仅使用本机 SQLite 查询模式或本机 PostgreSQL 只读事务。合成库 20 个历史交易日均值 100，目标日 250，单只成交倍数 2.5。全池 `partial`、活动 `unknown`，明确禁止用于决策。缺员、替换日历摘要和错时输入均被拦截，SQLite 文件摘要不变。
+
+真实研究尚缺正式持有人披露完整性、标准化份额、滞后规模及基准收盘来源绑定。生产来源使用资格与最终留存集保持原边界。未修改现有 Data Center 采集、发布、任务和数据库结构。
+
+**验收索引。** `dev/next-development` 基线 `d6d64caee`，三组代码、测试与模块地图合批候选 `95ed19a091e6`（上述文件的 git ls-files -s 输出 SHA-256 前 12 位），333 项回归通过。本机索引 `.tmp/parallel-strat-evid-cal-20261213/acceptance.json`，命令输入与结果见 `cal2/`、`logs/final1smoke-*.log`。回滚时撤回本事项代码并按保留的变更重新生成受影响投影，无生产或迁移操作。
