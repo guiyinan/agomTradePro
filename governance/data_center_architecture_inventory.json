@@ -39,7 +39,7 @@
   "counts": {
     "approved_non_data_http_imports": 5,
     "cross_app_orm_imports": 47,
-    "current_surface_references": 7886,
+    "current_surface_references": 7888,
     "data_write_task_decorators": 66,
     "direct_data_center_imports_outside_data_center": 0,
     "external_http_imports_for_review": 0,
@@ -21461,6 +21461,14 @@
     {
       "path": "apps/research/domain/etf_activity.py",
       "text": "current: Mapping[str, ShareObservation],"
+    },
+    {
+      "path": "apps/research/domain/etf_activity_evaluation.py",
+      "text": "for previous, current in zip(ordered, ordered[1:], strict=False):"
+    },
+    {
+      "path": "apps/research/domain/etf_activity_evaluation.py",
+      "text": "if previous.prediction_cutoff >= current.prediction_cutoff:"
     },
     {
       "path": "apps/research/domain/institutional_event_study.py",
