@@ -14491,5 +14491,90 @@
     "production_batch_executed": false,
     "data02_exit_met": false,
     "remaining": "Qualify financial facts in bounded production batches, publish financial snapshots and reconcile coverage, lineage and numeric tolerances across the frozen production universe."
+  },
+  "current_first_ten_attempt2_handoff": {
+    "recorded_at_utc": "2026-12-13T12:00:00Z",
+    "status": "in_progress_handoff",
+    "production_qualified": false,
+    "data02_exit_met": false,
+    "data03_started": false,
+    "attempt_1": {
+      "candidate": "912f3de4c7e3f7267f41d3cfae2007e7e06da79f",
+      "scope_sha256": "d158f430c8df3b2219d9c7d31dc89ccd7d9e22b532cdabc3c34a1d29008b1d0a",
+      "approval": "data02-first-financial-batch:production, owner event 1, expired 2026-12-12T16:32:10Z",
+      "run_id": "3edd6242-cae9-4de5-823d-5d2af6c918ae",
+      "outcome": "failed",
+      "blocked_reason": "FINANCIAL_E1_PREFLIGHT_STATE_CHANGED",
+      "reconciled_securities": 5,
+      "stored_fields_unpublished": 39,
+      "physical_requests": "10 of 20; none sent for slice 5",
+      "market_current_changed": false,
+      "root_cause": "provider health recording writes runtime metrics into ProviderConfigModel.extra_config on every call; the E1 preflight hashed the full extra_config, so ordinary production traffic on AKShare Public (provider 3) changed it mid-run"
+    },
+    "code": {
+      "6c2fb6148": "E1 provider config digest excludes health observations via apps/data_center/infrastructure/provider_config_identity.py; drift test pins recorder keys",
+      "9e5da874f": "run_first_financial_batch --production-attempt N: attempt 1 keeps all identities; attempt N>1 owns checkpoint data02-first-financial-batch:production-attempt-N and approval slot ...:production-attempt-N:production, approvable only when attempt N-1 has an intact Owner record, a terminally failed checkpoint and no publication; the record seals the superseded run",
+      "b3b942eee": "regenerated governance/data_center_architecture_inventory.json (9e5da874f failed Consistency Check and CI Fast Feedback on the stale projection)",
+      "1646b1100": "Nightly critical-postgres timeout 90 -> 150 minutes (green run took 88.3 minutes)"
+    },
+    "candidate": {
+      "sha": "b3b942eee5224840f5e10ae6cafc17448d02b240",
+      "note": "later branch commits belong to other sessions; deploy by pinned sha or tag only",
+      "ci_runs_all_success": {
+        "Architecture Layer Guard": 49063961964,
+        "Security Scan": 49063961979,
+        "Quote Metric PostgreSQL contracts": 49064106199,
+        "Publication PostgreSQL contracts": 49064100970,
+        "Consistency Check": 49063961972,
+        "CI Fast Feedback": 49063961940,
+        "Nightly Tests": 49063987798
+      },
+      "image_id": "sha256:4044e23f7ddc6a0e89a069c344207868a1d2e5b75254c50d927d28346514e920",
+      "image_tag": "agomtradepro-web:20261213040612",
+      "scope_sha256": "0206259f659ecca12fb4844bdff244dd246a5391264b45c9fb7fe55483f5b12a",
+      "qualification_window_until": "2026-12-17T04:08:27.193416Z",
+      "standby": "f678b675187d5443b9a6402ed679765de63e2d3b, image 596cc47ccd1b, tag 20261209161412 (same seven CI run ids re-run for the 24 h evidence age)",
+      "migration": "data_center.0120_financial_single_owner_policy_stage (choices only); production deploy must apply it, the 912 no-migration wrapper does not apply"
+    },
+    "isolated_chain": {
+      "database": "agom_release_rehearsal_first_ten_9e5_r9_20261213, oid 497473, fresh pre-write restore, 0120 applied, 79 new qualifications",
+      "trial": "running at handoff: ten durable checkpoint entries written, independent verify in progress",
+      "physical_requests": 0,
+      "remaining": [
+        "isolated receipt financial.first-ten-isolated-write.v4",
+        "release bundle, handoff, compatibility proof, primary/standby pair",
+        "VPS bundle staging with directories 755 and files 644 (approve container runs as uid 1000)"
+      ],
+      "vps_cleanup": "Owner-approved: unused image 15d28f96d36b, rehearsals/test-venv and 72 unreferenced s6-* roots older than 7 days; per-root manifests retained locally"
+    },
+    "production_backup": {
+      "file": "postgres-20261213T085839Z.dump",
+      "sha256": "43c7ee31d9752237c0ea2d0d22f09ac7ac32d3151b64e85213f3e3b80eec0bc4"
+    },
+    "deadlines_utc": {
+      "candidate_publication_ci_evidence_stale": "2026-12-14T04:31Z (re-run the same run ids if missed)",
+      "standby_f678_ci_evidence_stale": "about 2026-12-14T08Z",
+      "qualification_window_end": "2026-12-17T04:08:27Z"
+    },
+    "next_steps": [
+      "finish the isolated chain and read its report or STOPPED notes",
+      "rebind the 912 production wrappers to b3b942eee, scope 0206..., r9 and the new release; attempt-2 changes: approval slot ...:production-attempt-2:production, production_attempt=2 in approve/run options, publish/readback and calendar progress workflow ...:production-attempt-2, exactly four app services, GITHUB_TOKEN via SSH stdin for approve",
+      "deploy b3b942eee with migrations, standby f678; verify four services on the new image and health",
+      "revoke the 79 expired 912-window catalog entries, apply the 79 b3b entries, read back and precheck; install the 101 input files; confirm region demo-vps and calendar check-serving",
+      "recheck the System Audit lease (required, valid until 2026-12-26)",
+      "approve attempt 2, then supervised run (10 securities, at most 20 requests), publish (79 published, 21 missing, market current unchanged), independent readback on a different backend",
+      "record evidence here and in the registry"
+    ],
+    "verified": [
+      "unit: provider identity/E1 tests 47 passed; first-batch attempt and related tests 135 passed",
+      "mypy regression 0, full debt ceiling 0, ruff/black/isort clean, module map and Data Center governance projections OK",
+      "PostgreSQL component tests only in CI (Publication PostgreSQL contracts success); not run locally"
+    ],
+    "not_verified_or_risks": [
+      "production wrappers for attempt 2 are not written yet",
+      "migration rehearsal on a fresh production clone (912 pending_before listed already-applied migrations)",
+      "approve used the local gh token for the GitHub artifact download; prefer a fine-grained Actions read-only token",
+      "PRODUCTION-RUNBOOK for b3b942eee not written; detailed local handoff in .tmp/data02-first-ten-9e5da874f-20261213/HANDOFF.md (not committed)"
+    ]
   }
 }
