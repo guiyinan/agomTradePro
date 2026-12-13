@@ -14717,5 +14717,134 @@
       "blocker": "The new attempt separates approval and workflow IDs only. FirstFinancialBatch.run_batch calls preflight_manifest before creating the checkpoint. DjangoNativeFinancialCapacity._require_unoccupied rejects the predecessor facts on asset, period end, provider and metric. The same check runs again before capture. The r9 pre-write restore did not exercise a partially written production predecessor.",
       "local_evidence": ".tmp/data02-first-ten-9e5da874f-20261213/production/ and .tmp/data02-s6-20261207/first-ten-production-b3b942eee522/"
     }
+  },
+  "current_first_ten_continuation": {
+    "recorded_at_utc": "2026-12-13T16:26:48+00:00",
+    "status": "blocked_before_isolated_image_import",
+    "production_qualified": false,
+    "data02_exit_met": false,
+    "data03_started": false,
+    "candidate_sha": "edc21898fa23fbe1047aebaf4113966961b079e4",
+    "candidate_input_index_sha256": "c61cf74271b0d4059ca75fa580a33d7171f3d8e7b45dc7c3df4338f8149f2881",
+    "candidate_scope_sha256": "0038ea5aff54af751e3b49a987a8dde903bee72e0a583f5e8e15041dc1538049",
+    "candidate_source_bundle_sha256": "95dbf7179273545d1a18bdbc0c3795a760181d7fd6ce04a2ddbe40175e2cba9e",
+    "verified_git_blobs": 11635,
+    "ci": {
+      "Nightly Tests": {
+        "run_id": 49123687869,
+        "state": "success"
+      },
+      "CI Fast Feedback": {
+        "run_id": 49123574697,
+        "state": "success"
+      },
+      "Consistency Check": {
+        "run_id": 49123574787,
+        "state": "success"
+      },
+      "Security Scan": {
+        "run_id": 49123574771,
+        "state": "success"
+      },
+      "Architecture Layer Guard": {
+        "run_id": 49123574668,
+        "state": "success"
+      },
+      "Quote Metric PostgreSQL contracts": {
+        "run_id": 49123574715,
+        "state": "success"
+      },
+      "Publication PostgreSQL contracts": {
+        "run_id": 49123574661,
+        "state": "success"
+      }
+    },
+    "production_unchanged": {
+      "serving_sha": "b3b942eee5224840f5e10ae6cafc17448d02b240",
+      "backup": {
+        "name": "postgres-20261213T141037Z.dump",
+        "bytes": 290737891,
+        "sha256": "164707b10a8493f4e9e60d8111c5189c2cedd49f41cae5f5b62ddcefca8638bf"
+      },
+      "prior_run_id": "3edd6242-cae9-4de5-823d-5d2af6c918ae",
+      "predecessor_unpublished_fields": 39,
+      "attempt_2_checkpoint": false,
+      "new_financial_requests": 0,
+      "new_approval": false
+    },
+    "isolated_restore": {
+      "oid": 559109,
+      "source_dump_sha256": "164707b10a8493f4e9e60d8111c5189c2cedd49f41cae5f5b62ddcefca8638bf",
+      "scope": "Candidate verifier modules over the restored production state and prior signed inputs. No candidate release receipt.",
+      "calendar": "Initial current-calendar failure, followed by genuine isolated four-day SZSE capture, publication and audited readback.",
+      "verified_issuers": 5,
+      "verified_fields": 39,
+      "pending_issuers": 5,
+      "pending_fields": 40,
+      "conflict_checks_blocked": 439,
+      "repeat_chain_sha256": "c4a30aea19f7044c7641a0191166b6793069e7603a3abcdc178ffc593c8c5bbf",
+      "fact_membership_sha256": "430e57733fcaba92c52ba06dfe8913ce5460ea63f341cc61740145a11a01cf9c",
+      "evidence": ".tmp/data02-resume-20261213/negative-pinned.log"
+    },
+    "postgres_component": {
+      "scope": "Synthetic financial sources and authority ports, restricted native PostgreSQL writes, interrupted after 16 new facts, resumed, repeated, published and independently reread on another backend.",
+      "reused": 39,
+      "inserted": 40,
+      "published": 79,
+      "declared_gaps": 21,
+      "market_pointer_changed": false,
+      "tests_passed": 2
+    },
+    "local_checks": "248 focused tests, 2 PostgreSQL component tests, incremental mypy (9 production files), full debt ceiling, Black, isort, Ruff, current data contracts, module map and Data Center inventory.",
+    "candidate_image": {
+      "image_id": "sha256:3fc23d5a2f2a1e8045ce5c7d4b4d179142b571714771cf5073bd92c2819fd224",
+      "release_tag": "20261213152411",
+      "archive_sha256": "afb08557030b68547071c80da5051335a7809a9b4978b845d2fc360016e08f6e",
+      "archive_bytes": 669492292,
+      "build_report_sha256": "71d923f2727a916a067e1f865be732ab9393c30a9d0a5c0a1444edc843808e0e"
+    },
+    "isolated_prewrite_restore": {
+      "oid": 601431,
+      "counts": {
+        "egress": 11737,
+        "financial": 487634,
+        "migrations": 599,
+        "pointers": 4,
+        "raw_audit": 86557
+      },
+      "provider_requests": 0,
+      "source_dump_sha256": "4c47f3e4071c2b3e3721a8ecb195bc5bff220bd1ac2d5a62c8cfb8ee81509530",
+      "baseline_dump_sha256": "f13a68fc3fc909c765b84d2fcffadbf8a2fe9c068cfa02c705a27ef311d610b1",
+      "candidate_trial_completed": false
+    },
+    "capacity_recovery": {
+      "build_disk_gib": [
+        32,
+        48
+      ],
+      "verified_original_disk_sha256": "234bae7165b558bd3eb6923116e13cf8b1110a295d68b9d8ece7ef10af7ea852",
+      "retired_isolated_clones": [
+        {
+          "database_oid": 280223,
+          "dump_sha256": "31c96d28aa49a1be7393db5b58aa1292c54146e5f678c18709828b6f02594b07"
+        },
+        {
+          "database_oid": 327254,
+          "dump_sha256": "b3f6cbe31e0446bcb544f19eefa599e796784103833a7e0d432982f621cca096"
+        },
+        {
+          "database_oid": 388893,
+          "dump_sha256": "7ad050e3b70bcda2a110ea5253aac616fd1f2deeaefd862252542ca29fbf5ad9"
+        }
+      ]
+    },
+    "blocked": {
+      "check": "VPS image staging capacity",
+      "free_bytes": 19474780160,
+      "required_bytes": 20176068812,
+      "shortfall_bytes": 701288652,
+      "local_notes": ".tmp/data02-resume-20261213/HANDOFF.md"
+    },
+    "next": "Preserve both earlier approvals and all original facts. Recheck VPS capacity before image import. Complete fresh isolated release trial and all release gates. Verify the current qualification window, standby, backup, calendar and audit lease before approving production attempt 3. Confirm ten physical attempts for the five remaining issuers, then scoped publication and independent readback of all ten issuers. No market-current activation."
   }
 }
