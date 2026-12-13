@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 from collections.abc import Iterator
 from contextlib import contextmanager
 from copy import deepcopy
@@ -31,12 +33,18 @@ from apps.research.domain.r2_market_structure_trial_monitoring import (
 from apps.research.domain.r2_market_structure_trial_policy_registry import (
     PersistedR2MarketStructureTrialPolicy,
 )
+from apps.research.infrastructure.r2_market_structure_trial_monitoring_codec import (
+    encode_r2_trial_policy,
+)
 from apps.research.infrastructure.r2_market_structure_trial_policy_codec import (
     R2TrialPolicyRegistryCodecError,
     decode_r2_trial_policy_record,
     encode_r2_trial_policy_record,
 )
-from apps.research.r2_market_structure_trial_policy_composition import R2RehearsalRelease
+from apps.research.r2_market_structure_trial_policy_composition import (
+    R2RehearsalRelease,
+    _RehearsalDefinitionReader,
+)
 from tests.unit.research.r2_market_structure_trial_monitoring_factories import (
     NOW,
     build_r2_scenario,
@@ -44,43 +52,190 @@ from tests.unit.research.r2_market_structure_trial_monitoring_factories import (
 
 LEDGER_TIME = NOW - timedelta(days=30, hours=12)
 CUTOFF = NOW - timedelta(days=30, hours=18)
+P2_POLICY_IDENTITY = f"p2:r2:{'a' * 64}"
 
 
-@pytest.mark.parametrize("invalid", ["", "missing series", "other asset", "other release"])
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        "",
+        "missing series",
+        "other asset",
+        "other release",
+        "missing group",
+        "missing member",
+        "duplicate member",
+        "cross scope",
+        "wrong revision",
+        "noncanonical revision",
+        "unicode revision",
+        "wrong source",
+        "missing availability",
+        "future availability",
+        "missing fetched at",
+        "future fetched at",
+        "future source publication",
+        "future other role clock",
+        "missing as-of",
+        "legacy publication",
+    ],
+)
 def test_rehearsal_requires_one_complete_candidate(tmp_path: Path, invalid: str) -> None:
     dataset = "research.market_structure_rehearsal.v1"
-    facts = {
-        "asset_group:group": "data_center_asset_group_revision",
-        "member:asset": "data_center_pit_fact_version",
-        "actor:actor": "data_center_investor_actor_definition",
-        "flow:flow": "data_center_investor_flow_definition",
-        "series:series": "data_center_market_structure_series",
-        "observation:asset": "data_center_pit_fact_version",
-        "calendar:calendar": "data_center_market_structure_period_calendar",
-    }
-    if invalid == "missing series":
-        del facts["series:series"]
-    if invalid == "other asset":
-        facts["observation:another"] = facts.pop("observation:asset")
-    members = [
-        PublicationMember(key, "release", dataset, key, "source", key, table, str(i), NOW, "a" * 64)
-        for i, (key, table) in enumerate(sorted(facts.items()))
+    available = NOW - timedelta(seconds=1)
+    facts: list[tuple[str, str, str, datetime | None]] = [
+        (
+            "asset_group:equity",
+            "data_center_asset_group_revision",
+            "group-source",
+            available,
+        ),
+        (
+            "member:equity|r1|asset",
+            "data_center_pit_fact_version",
+            "group-source",
+            available,
+        ),
+        ("actor:actor", "data_center_investor_actor_definition", "source", available),
+        ("flow:flow", "data_center_investor_flow_definition", "source", available),
+        ("series:series", "data_center_market_structure_series", "source", available),
+        ("observation:asset", "data_center_pit_fact_version", "source", available),
+        (
+            "calendar:calendar",
+            "data_center_market_structure_period_calendar",
+            "source",
+            available,
+        ),
     ]
+    if invalid == "missing series":
+        facts = [row for row in facts if row[0] != "series:series"]
+    if invalid == "other asset":
+        facts.append(("observation:another", "data_center_pit_fact_version", "source", available))
+    if invalid == "missing group":
+        facts = [row for row in facts if not row[0].startswith("asset_group:")]
+    if invalid == "missing member":
+        facts = [row for row in facts if not row[0].startswith("member:")]
+    if invalid == "duplicate member":
+        facts.append(
+            (
+                "member:equity|r1|asset",
+                "data_center_pit_fact_version",
+                "group-source",
+                available,
+            )
+        )
+    if invalid == "cross scope":
+        facts = [
+            (
+                "member:another_group|r1|asset" if row[0].startswith("member:") else row[0],
+                row[1],
+                row[2],
+                row[3],
+            )
+            for row in facts
+        ]
+    if invalid == "wrong revision":
+        facts.extend(
+            (
+                (
+                    "member:equity|r2|another",
+                    "data_center_pit_fact_version",
+                    "group-source",
+                    available,
+                ),
+                ("observation:another", "data_center_pit_fact_version", "source", available),
+            )
+        )
+    if invalid in {"noncanonical revision", "unicode revision"}:
+        revision = "r01" if invalid == "noncanonical revision" else "r１"
+        facts = [
+            (
+                f"member:equity|{revision}|asset" if row[0].startswith("member:") else row[0],
+                row[1],
+                row[2],
+                row[3],
+            )
+            for row in facts
+        ]
+    if invalid == "wrong source":
+        facts = [
+            (row[0], row[1], "other-source" if row[0].startswith("member:") else row[2], row[3])
+            for row in facts
+        ]
+    if invalid == "missing availability":
+        facts = [
+            (row[0], row[1], row[2], None if row[0].startswith("member:") else row[3])
+            for row in facts
+        ]
+    if invalid == "future availability":
+        facts = [
+            (
+                row[0],
+                row[1],
+                row[2],
+                NOW + timedelta(seconds=1) if row[0].startswith("member:") else row[3],
+            )
+            for row in facts
+        ]
+    members = [
+        PublicationMember(
+            member_id=f"member-{i}",
+            publication_id="release",
+            dataset_key=dataset,
+            natural_key=key,
+            source=source,
+            source_record_id=key,
+            fact_table=table,
+            fact_pk=str(i),
+            observed_at=NOW,
+            available_at=available_at,
+            fetched_at=available_at,
+            source_published_at=available_at,
+            raw_payload_hash="a" * 64,
+            fact_content_hash="b" * 64,
+        )
+        for i, (key, table, source, available_at) in enumerate(sorted(facts))
+    ]
+    if invalid in {"missing fetched at", "future fetched at", "future source publication"}:
+        member_index = next(
+            i for i, row in enumerate(members) if row.natural_key.startswith("member:")
+        )
+        if invalid == "missing fetched at":
+            members[member_index] = replace(members[member_index], fetched_at=None)
+        elif invalid == "future fetched at":
+            members[member_index] = replace(
+                members[member_index], fetched_at=NOW + timedelta(seconds=1)
+            )
+        else:
+            members[member_index] = replace(
+                members[member_index], source_published_at=NOW + timedelta(seconds=1)
+            )
+    if invalid == "future other role clock":
+        actor_index = next(i for i, row in enumerate(members) if row.natural_key == "actor:actor")
+        members[actor_index] = replace(members[actor_index], fetched_at=NOW + timedelta(seconds=1))
     if invalid == "other release":
         members[-1] = replace(members[-1], publication_id="another")
-    digest = publication_hash([member_reference(row) for row in members])
+    policy_identity = (
+        "legacy-publication" if invalid == "legacy publication" else P2_POLICY_IDENTITY
+    )
+    references = [member_reference(row) for row in members]
+    digest = (
+        publication_hash(references)
+        if invalid == "legacy publication"
+        else publication_hash(references, policy_identity=policy_identity)
+    )
     count = len(members)
     root = CanonicalPublication(
         "release",
         dataset,
         "key",
-        "revision",
+        policy_identity,
         PublicationState.CANDIDATE,
         "owner",
         digest,
         CoverageSnapshot("coverage", "release", count, count, count),
         count,
-        as_of=NOW,
+        as_of=None if invalid == "missing as-of" else NOW,
         must_not_use_for_decision=True,
     )
     repository = create_autospec(CanonicalPublicationRepositoryPort, instance=True)
@@ -97,7 +252,7 @@ def test_rehearsal_requires_one_complete_candidate(tmp_path: Path, invalid: str)
         )
 
     if invalid:
-        with pytest.raises(R2TrialPolicyRegistryUnavailable, match="member"):
+        with pytest.raises(R2TrialPolicyRegistryUnavailable, match="R2"):
             read()
     else:
         release = read()
@@ -105,6 +260,95 @@ def test_rehearsal_requires_one_complete_candidate(tmp_path: Path, invalid: str)
         assert release.calendar.reference.publication_hash == digest
         assert release.calendar.projection_hash != release.taxonomy.projection_hash
         assert release.calendar.reference.publication_version == root.policy_version
+        assert release.selection_as_of == NOW
+
+
+def test_rehearsal_owner_policy_must_match_group_snapshot_as_of(tmp_path: Path) -> None:
+    policy = build_r2_scenario().policy
+    taxonomy = policy.taxonomy_projection_seal
+    calendar_ref = replace(
+        policy.calendar_publication_ref,
+        owner=taxonomy.reference.owner,
+        publication_version=taxonomy.reference.publication_version,
+        publication_id=taxonomy.reference.publication_id,
+        publication_hash=taxonomy.reference.publication_hash,
+    )
+    calendar = replace(policy.calendar_projection_seal, reference=calendar_ref)
+    policy = replace(
+        policy,
+        calendar_publication_ref=calendar_ref,
+        calendar_projection_seal=calendar,
+    )
+    raw = json.dumps(encode_r2_trial_policy(policy), sort_keys=True).encode("utf-8")
+    definition_path = tmp_path / "policy.json"
+    definition_path.write_bytes(raw)
+    exact = R2RehearsalRelease(
+        definition_path,
+        hashlib.sha256(raw).hexdigest(),
+        taxonomy,
+        calendar,
+        selection_as_of=policy.selection_as_of,
+    )
+    reader = _RehearsalDefinitionReader(exact, "unit:r2")
+    assert (
+        reader.get_exact(
+            policy_id=policy.policy_id,
+            policy_version=policy.policy_version,
+            as_of=policy.selection_as_of,
+        )
+        == policy
+    )
+
+    wrong_as_of = replace(exact, selection_as_of=policy.selection_as_of + timedelta(seconds=1))
+    with pytest.raises(R2TrialPolicyRegistryUnavailable, match="selection as-of"):
+        _RehearsalDefinitionReader(wrong_as_of, "unit:r2").get_exact(
+            policy_id=policy.policy_id,
+            policy_version=policy.policy_version,
+            as_of=policy.selection_as_of,
+        )
+    assert (
+        reader.get_exact(
+            policy_id=policy.policy_id,
+            policy_version="wrong-version",
+            as_of=policy.selection_as_of,
+        )
+        is None
+    )
+
+
+def test_versioned_publication_hash_binds_pit_clocks_and_origin() -> None:
+    member = PublicationMember(
+        member_id="member-1",
+        publication_id="release",
+        dataset_key="research.market_structure_rehearsal.v1",
+        natural_key="member:equity|r1|asset",
+        source="group-source",
+        source_record_id="source-row-1",
+        fact_table="data_center_pit_fact_version",
+        fact_pk="fact-1",
+        observed_at=NOW,
+        available_at=NOW - timedelta(hours=2),
+        fetched_at=NOW - timedelta(hours=1),
+        source_published_at=NOW - timedelta(days=1),
+        raw_payload_hash="a" * 64,
+        fact_content_hash="b" * 64,
+    )
+    legacy_hash = publication_hash([member_reference(member)])
+    p2_hash = publication_hash([member_reference(member)], policy_identity=P2_POLICY_IDENTITY)
+
+    for field, value in (
+        ("available_at", NOW - timedelta(hours=3)),
+        ("fetched_at", NOW - timedelta(minutes=30)),
+        ("source_published_at", NOW - timedelta(days=2)),
+        ("source_record_id", "different-source-row"),
+        ("fact_content_hash", "c" * 64),
+    ):
+        mutated = replace(member, **{field: value})
+        assert publication_hash([member_reference(mutated)]) == legacy_hash
+        assert (
+            publication_hash([member_reference(mutated)], policy_identity=P2_POLICY_IDENTITY)
+            != p2_hash
+        )
 
 
 class _Clock:

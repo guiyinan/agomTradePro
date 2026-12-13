@@ -12,7 +12,10 @@ from django.db import transaction
 
 from apps.data_center.application.control_plane import CanonicalPublicationRepositoryPort
 from apps.data_center.application.publication_utils import member_reference, publication_hash
-from apps.data_center.domain.control_plane import PublicationFactReference, PublicationState
+from apps.data_center.domain.control_plane import (
+    PublicationFactReference,
+    PublicationState,
+)
 from apps.research.application.r2_market_structure_trial_policy_registry import (
     ExactR2TrialPolicyDefinitionProvider,
     R2TrialPolicyRegistryClock,
@@ -72,6 +75,7 @@ class R2RehearsalRelease:
     definition_sha256: str
     taxonomy: R2PublicationProjectionSeal
     calendar: R2PublicationProjectionSeal
+    selection_as_of: datetime | None = None
 
     @classmethod
     def from_candidate(
@@ -106,8 +110,10 @@ class R2RehearsalRelease:
             or coverage.missing_count
             or coverage.conflict_count
             or root.conflict_count
+            or root.scope_blocks
         ):
             raise R2TrialPolicyRegistryUnavailable("R2 rehearsal candidate coverage differs")
+        selection_as_of = root.as_of
         roles = {
             "asset_group": "data_center_asset_group_revision",
             "member": "data_center_pit_fact_version",
@@ -118,22 +124,50 @@ class R2RehearsalRelease:
             "calendar": "data_center_market_structure_period_calendar",
         }
         by_role: dict[str, set[str]] = {role: set() for role in roles}
+        group_code: str | None = None
+        group_source: str | None = None
+        member_groups: set[tuple[str, int, str]] = set()
         references: list[PublicationFactReference] = []
         calendar: list[PublicationFactReference] = []
         taxonomy: list[PublicationFactReference] = []
         for member in sorted(members, key=lambda row: row.natural_key):
-            role, _, code = member.natural_key.partition(":")
+            role, separator, identity = member.natural_key.partition(":")
             if (
                 member.publication_id != publication_id
                 or member.dataset_key != root.dataset_key
                 or roles.get(role) != member.fact_table
-                or not code
-                or code in by_role[role]
+                or not separator
+                or not identity
+                or identity != identity.strip()
                 or member.quality_status != "accepted"
                 or member.observed_at is None
-                or member.observed_at > root.as_of
+                or member.observed_at > selection_as_of
             ):
                 raise R2TrialPolicyRegistryUnavailable("R2 rehearsal member identity differs")
+            if any(
+                clock is not None and clock > selection_as_of
+                for clock in (
+                    member.available_at,
+                    member.fetched_at,
+                    member.source_published_at,
+                )
+            ):
+                raise R2TrialPolicyRegistryUnavailable(
+                    "R2 rehearsal member clocks are after selection as-of"
+                )
+            if role in {"asset_group", "member"} and (
+                member.available_at is None or member.fetched_at is None
+            ):
+                raise R2TrialPolicyRegistryUnavailable("R2 group snapshot clocks are missing")
+            code = identity
+            if role == "asset_group":
+                group_code = code
+                group_source = member.source
+            elif role == "member":
+                member_group, revision, code = _r2_group_member_identity(identity)
+                member_groups.add((member_group, revision, member.source))
+            if code in by_role[role]:
+                raise R2TrialPolicyRegistryUnavailable("R2 rehearsal member identity is duplicated")
             by_role[role].add(code)
             reference = member_reference(member)
             references.append(reference)
@@ -141,19 +175,43 @@ class R2RehearsalRelease:
         if (
             not all(by_role.values())
             or len(by_role["asset_group"]) != 1
+            or group_code is None
+            or group_source is None
             or len(calendar) != 1
             or by_role["member"] != by_role["observation"]
-            or publication_hash(references) != expected_hash
         ):
             raise R2TrialPolicyRegistryUnavailable("R2 rehearsal member snapshot differs")
-        version, as_of = root.policy_version, root.as_of
+        if len(member_groups) != 1 or any(
+            name != group_code or source != group_source for name, _, source in member_groups
+        ):
+            raise R2TrialPolicyRegistryUnavailable(
+                "R2 membership crosses the selected group, revision or source"
+            )
+        try:
+            # R2 cutoff metadata must be included in the existing policy-bound P2 seal.
+            digest = publication_hash(references, policy_identity=root.policy_version)
+        except ValueError as error:
+            raise R2TrialPolicyRegistryUnavailable(
+                "R2 rehearsal requires a policy-bound P2 publication"
+            ) from error
+        if digest != expected_hash:
+            raise R2TrialPolicyRegistryUnavailable("R2 rehearsal member snapshot hash differs")
+        version, as_of = root.policy_version, selection_as_of
 
         def seal(items: list[PublicationFactReference]) -> R2PublicationProjectionSeal:
-            digest = publication_hash(items)
-            ref = R2PublicationRef("data_center", publication_id, version, expected_hash, digest)
-            return R2PublicationProjectionSeal(ref, digest, as_of, as_of)
+            projection_digest = publication_hash(items, policy_identity=version)
+            ref = R2PublicationRef(
+                "data_center", publication_id, version, expected_hash, projection_digest
+            )
+            return R2PublicationProjectionSeal(ref, projection_digest, as_of, as_of)
 
-        return cls(definition_path, definition_sha256, seal(taxonomy), seal(calendar))
+        return cls(
+            definition_path,
+            definition_sha256,
+            seal(taxonomy),
+            seal(calendar),
+            selection_as_of=selection_as_of,
+        )
 
     def __post_init__(self) -> None:
         taxonomy = self.taxonomy.reference
@@ -198,6 +256,13 @@ class _RehearsalDefinitionReader:
         if policy.registered_at > as_of:
             return None
         if (
+            self.release.selection_as_of is None
+            or policy.selection_as_of != self.release.selection_as_of
+        ):
+            raise R2TrialPolicyRegistryUnavailable(
+                "R2 policy selection as-of differs from the exact group snapshot"
+            )
+        if (
             policy.taxonomy_projection_seal != self.release.taxonomy
             or policy.calendar_projection_seal != self.release.calendar
         ):
@@ -205,6 +270,29 @@ class _RehearsalDefinitionReader:
                 "R2 owner policy projection differs from release"
             )
         return policy
+
+
+def _r2_group_member_identity(identity: str) -> tuple[str, int, str]:
+    """Parse the existing Data Center PIT key: group, group revision, then asset."""
+
+    group, _, rest = identity.partition("|r")
+    revision, _, asset = rest.partition("|")
+    if (
+        not group
+        or group != group.strip()
+        or "|" in group
+        or not revision.isascii()
+        or not revision.isdigit()
+        or revision.startswith("0")
+        or not asset
+        or asset != asset.strip()
+        or "|" in asset
+    ):
+        raise R2TrialPolicyRegistryUnavailable("R2 group member asset key is invalid")
+    try:
+        return group, int(revision), asset
+    except ValueError as error:
+        raise R2TrialPolicyRegistryUnavailable("R2 group revision is invalid") from error
 
 
 @dataclass(frozen=True, slots=True)

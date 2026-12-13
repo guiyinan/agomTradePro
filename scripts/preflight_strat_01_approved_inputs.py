@@ -424,38 +424,61 @@ def _verify_capability(
     if canonical_hash is None:
         pending.append("canonical dry-run content hash is not present")
 
-    return (
-        {
-            "capability_id": capability_id,
-            "capability_name": name,
-            "owner_decision": "APPROVE",
-            "approval_window_active": valid_from <= now <= valid_until,
-            "definition": {
-                "id": definition_id,
-                "version": version,
-                "sha256": definition_hash,
-                "file": proof.as_payload(),
-            },
-            "policy": {"id": policy_id, "version": policy_version, "sha256_matches_document": True},
-            "calendar": {
-                "id": _text(calendar.get("id"), f"{capability_id}.calendar.id"),
-                "version": version,
-            },
-            "scope": {
-                "id": _text(scope.get("id"), f"{capability_id}.scope.id"),
-                "version": version,
-                "universe_sha256": universe_hash,
-            },
-            "sample_window_fields_present": True,
-            "qualification": {
-                "id": _text(qualification.get("id"), f"{capability_id}.qualification.id"),
-                "version": version,
-                "sha256_matches_document": True,
-                "falsification_conditions_present": True,
-            },
-            "canonical_content_hash_after_dry_run": canonical_hash,
-            "pending_registration_bindings": pending,
+    capability_report: dict[str, object] = {
+        "capability_id": capability_id,
+        "capability_name": name,
+        "owner_decision": "APPROVE",
+        "approval_window_active": valid_from <= now <= valid_until,
+        "definition": {
+            "id": definition_id,
+            "version": version,
+            "sha256": definition_hash,
+            "file": proof.as_payload(),
         },
+        "policy": {"id": policy_id, "version": policy_version, "sha256_matches_document": True},
+        "calendar": {
+            "id": _text(calendar.get("id"), f"{capability_id}.calendar.id"),
+            "version": version,
+        },
+        "scope": {
+            "id": _text(scope.get("id"), f"{capability_id}.scope.id"),
+            "version": version,
+            "universe_sha256": universe_hash,
+        },
+        "sample_window_fields_present": True,
+        "qualification": {
+            "id": _text(qualification.get("id"), f"{capability_id}.qualification.id"),
+            "version": version,
+            "sha256_matches_document": True,
+            "falsification_conditions_present": True,
+        },
+        "canonical_content_hash_after_dry_run": canonical_hash,
+        "pending_registration_bindings": pending,
+    }
+    if capability_id == "R2":
+        blockers = [
+            "no selected group code/revision/source and selection as-of",
+            "no concrete PIT member snapshot",
+        ]
+        capability_report["group_membership_rehearsal"] = {
+            "checked": False,
+            "outcome": "blocked_missing_trusted_snapshot",
+            "scope_id": _text(scope.get("id"), "R2.scope.id"),
+            "scope_version": version,
+            "universe_sha256": universe_hash,
+            "group_code": None,
+            "group_revision": None,
+            "source": None,
+            "selection_as_of": None,
+            "member_count": None,
+            "canonical_scope_hash": None,
+            "canonical_policy_hash": None,
+            "blockers": [*pending, *blockers],
+        }
+        pending.extend(blockers)
+
+    return (
+        capability_report,
         proof,
         (authority_path, authority_hash),
     )

@@ -106,6 +106,22 @@ def test_approved_packet_and_windows_line_endings_are_verified(tmp_path: Path) -
         assert proof["worktree_raw_sha256"] != proof["worktree_lf_sha256"]
         assert row["scope"]["universe_sha256"] is None
         assert row["canonical_content_hash_after_dry_run"] is None
+    r2 = capabilities[1]
+    group_binding = r2["group_membership_rehearsal"]
+    assert isinstance(group_binding, dict)
+    assert group_binding["checked"] is False
+    assert group_binding["outcome"] == "blocked_missing_trusted_snapshot"
+    assert group_binding["scope_id"] == "strat.r2.cn-a-share-investor-structure"
+    assert group_binding["universe_sha256"] is None
+    assert group_binding["group_code"] is None
+    assert group_binding["group_revision"] is None
+    assert group_binding["source"] is None
+    assert group_binding["selection_as_of"] is None
+    assert group_binding["member_count"] is None
+    assert group_binding["canonical_scope_hash"] is None
+    assert group_binding["canonical_policy_hash"] is None
+    assert any("no concrete PIT member snapshot" in item for item in group_binding["blockers"])
+    assert "no concrete PIT member snapshot" in r2["pending_registration_bindings"]
 
     approval = report["owner_approval"]
     candidate = report["receipt_candidate"]

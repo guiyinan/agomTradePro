@@ -629,3 +629,11 @@ Owner 在本次对话批准用现有公开历史值做一次探索性对照，�
 本次八份均匹配且处于原批准时窗。回执未包含签署文件摘要，未将文件散列当作数字签名。旧回执中的第二阶段 `DEFER` 是历史记录，后续两阶段授权沿用 [Owner F1 决议](../reviews/owner-scope-freeze-2026-10-18/decision-f-strategy-registration.md)。本次未重开 R2 研究。八项仍缺具体成员快照摘要与规范化业务摘要。登记前还须对同一候选核实真实账户及授权范围、台账最新有效版本和重叠情况，完成规范化试跑。历史库存仅作回放，未登记、未启动 STRAT-02。
 
 **验收索引。** `dev/next-development` 基线 `d6d64caee`，三组代码、测试与模块地图合批候选 `95ed19a091e6`（上述文件的 git ls-files -s 输出 SHA-256 前 12 位），333 项回归通过。本机索引 `.tmp/parallel-strat-evid-cal-20261213/acceptance.json`，核验结果见 `logs/approved2.log`。回滚时撤回本事项代码并按保留的变更重新生成受影响投影，无生产或迁移操作。
+
+### STRAT-01 R2 登记预演的时点与成员校验（2026-12-13）
+
+`R2RehearsalRelease.from_candidate` 校验同一次未发布的研究候选。分组沿用 `asset_group:<code>`，成员使用 Data Center 的 `member:<group>|r<revision>|<asset>` 业务键。要求同组、同来源、同一业务修订，成员与观察对象逐项一致。分组和成员的可得、抓取时刻必须齐全，各项已提供的时钟均不得晚于选择截止。按现有 P2 规则把来源与时点纳入候选和两份投影摘要，拒绝不能绑定这些字段的旧摘要。登记预演还要核对政策与候选的选择时刻。
+
+运行 `python scripts/preflight_strat_01_approved_inputs.py`。本次 8 份批准材料一致，R2 的 `group_membership_rehearsal` 为 `blocked_missing_trusted_snapshot`，仍缺正式选组、成员快照与规范化政策正文及摘要。组内一致性不能证明范围已获批准。未查询当前生产授权账本，未登记或启动 STRAT-02。
+
+**验收索引。** 开发基线 `f27d21bda`，在 DATA-02 交接提交 `0b89ea44f` 上整合。三组代码、测试和生成投影的合批候选 `a79d2ce4ecbd`（`git ls-files -s` 输出 SHA-256 前 12 位）。485 项合批回归通过，另有 7 项完整迁移后的 SQLite 组件测试通过，包括写入回滚。原件见 `logs/suiteapproved.log` 与 `suiter-r2.xml`。本机验收索引 `.tmp/parallel2-20261213/acceptance.json`。回滚时撤回本事项提交并重新生成受影响的投影。

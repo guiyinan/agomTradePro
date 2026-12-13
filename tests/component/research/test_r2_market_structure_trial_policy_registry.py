@@ -235,7 +235,13 @@ def test_public_rehearsal_reads_release_and_rolls_back(
     path = tmp_path / "definition.json"
     raw = json.dumps(encode_r2_trial_policy(policy)).encode()
     path.write_bytes(raw)
-    release = R2RehearsalRelease(path, hashlib.sha256(raw).hexdigest(), taxonomy, calendar)
+    release = R2RehearsalRelease(
+        path,
+        hashlib.sha256(raw).hexdigest(),
+        taxonomy,
+        calendar,
+        selection_as_of=policy.selection_as_of,
+    )
     monkeypatch.setattr(
         "apps.research.r2_market_structure_trial_policy_composition.DjangoR2TrialPolicyRegistryClock.now",
         lambda self: LEDGER_TIME,
