@@ -848,3 +848,13 @@ Data Center 只读工厂装配精确日历查询。成员同时核对系统入�
 在同一组 SQLite 合成样本中，旧实现对第 117 条隐藏冲突、别名错配都给出 2.5 倍。复验分别返回 `TURNOVER_SOURCE_TRUNCATED`、`TURNOVER_ASSET_ID_MISMATCH`。正常样本仍为 2.5 倍，晚到 1 秒的目标日留缺，文件摘要不变。现有普通日线读取不能证明沪深 300 正式价格指数的指定历史版本，基准保持未绑定。持有人披露完整性、份额和滞后规模未补齐，禁止用于决策，未动用样本外留存集。
 
 **验收索引。** 开发基线 `f27d21bda`，在 DATA-02 交接提交 `0b89ea44f` 上整合。三组代码、测试和生成投影的合批候选 `a79d2ce4ecbd`（`git ls-files -s` 输出 SHA-256 前 12 位）。485 项合批回归通过。复现与复验见 `logs/before-*.log`、`logs/suiteedge-*.log` 及 `logs/suitesmoke-*.log`。本机验收索引 `.tmp/parallel2-20261213/acceptance.json`。回滚时撤回本事项提交并重新生成受影响的投影。
+
+### 13.23 CAL-04 上交所年报与持有人观察池输入（2026-12-14）
+
+Data Center 的 `parse_sse_fund_annual_report` 只读解析留存的公告 JSONP 和 PDF。按代码、年度、公告日期、文件路径、基金主代码和报告送出日期核对，保留两份原件摘要、报告期末、份额和占上市份额百分比。当前仅支持能明确识别第 9.2 节完整十行的年报版式。另列的联接基金不纳入前十。缺行、重复名次、符号异常和基金代码错配均拒绝。
+
+上交所 510300 的 2024 年报第 72 页复验得到 10 行，中央汇金投资有限责任公司与中央汇金资产管理有限责任公司分别为 35,654,598,859.00 和 26,621,328,344.00 份，两者独立匹配。公告只给 2025-03-31 日期，本地研究采用 `sse_date_only_next_local_day_start_v1`，从上海时间 2025-04-01 00:00 起形成观察候选，保留日期精度。`build_sse_fund_holder_membership_candidates` 按持有人全名构造 PIT 成员候选。未列名不推断退出，前十名不代表全部持有人，披露比例不作滞后规模权重。
+
+基线 `3ab6a28ea`，本事项源码、测试和模块地图的 `git ls-files -s` 输出 SHA-256 前 16 位为 `34b2d6bc9a35d88f`。本机原件目录 `.tmp/cal01-feasibility-20261110/sources/`，使用 `sse-510300-202503-announcements.jsonp` 和 `sse-510300-2024-annual-report.pdf`。初验记录见 `.tmp/lanes-1214/cal/.tmp/qa/`。整合复验见 `.tmp/lanes-1214/merge/.tmp/qa/` 的 `calbefore.xml`、`calfull.xml`（108 项通过）、`calreal2.log` 与 `smoke.py`，包含原件摘要和十条成员映射核对。
+
+未写入正式成员、启用采集或使用留存集。完整观察池仍缺跨期披露、滞后规模和份额、合格的指数与日历版本及真实覆盖和离线评价。
