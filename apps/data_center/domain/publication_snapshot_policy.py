@@ -11,6 +11,7 @@ from .control_plane import (
     PublicationFactReference,
     PublicationMember,
 )
+from .financial_batch_dates import DATE_POLICY, FirstBatchDateContract
 from .market_time import cn_market_date_from_observation, cn_market_session_close_utc
 from .publication_lanes import FINANCIAL_BATCH_SECURITIES, is_financial_batch_key
 
@@ -52,6 +53,7 @@ def validate_publication_snapshot_policy(
     publication: CanonicalPublication,
     *,
     members: Sequence[PublicationMember] | None = None,
+    date_contract: FirstBatchDateContract | None = None,
 ) -> None:
     """Validate policy identity, coverage and selected-source metadata.
 
@@ -74,10 +76,19 @@ def validate_publication_snapshot_policy(
         raise ValueError("Publication policy identity mismatch")
     market_suspension_scope = is_policy_authorized_market_suspension_scope(policy, publication)
     batch = is_financial_batch_key(publication.dataset_key, publication.publication_key)
+    if date_contract is not None or policy.policy_version == DATE_POLICY.policy_version:
+        if (
+            not batch
+            or type(date_contract) is not FirstBatchDateContract
+            or members is None
+            or policy != DATE_POLICY
+        ):
+            raise ValueError("The financial date policy requires the exact reviewed batch")
+        date_contract.validate_snapshot(publication, members)
     if batch:
         coverage = publication.coverage
         if (
-            policy.policy_version != "3"
+            (date_contract is None and policy.policy_version != "3")
             or not publication.run_id
             or publication.scope_blocks
             or coverage.eligible_count != coverage.selected_count

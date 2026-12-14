@@ -166,3 +166,78 @@ def test_single_owner_stores_and_independently_reopens_exactly_ten_under_runtime
     assert not CanonicalPublicationPointerModel.objects.filter(
         dataset_key="equity.financial.fact"
     ).exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_date_publication_owner_event_is_separate_expiring_and_revocable(monkeypatch, request):
+    """Exercise real grant storage under the batch role with synthetic historical ports."""
+    from datetime import timedelta
+    from types import SimpleNamespace
+
+    from apps.data_center.infrastructure import financial_date_approval as grants
+    from tests.unit.data_center.test_financial_date_approval import _request
+
+    assert request.getfixturevalue("batch_runtime_role")["runtime_acl_verified"]
+    owner = get_user_model().objects.create_superuser(
+        username="date-grant-test", password=secrets.token_urlsafe(32)
+    )
+    candidate = _request("isolated")
+    source = replace(candidate.source, operator=f"django-user:{owner.pk}")
+    candidate = replace(
+        candidate, source=source, inputs=replace(candidate.inputs, operator=source.operator)
+    )
+    now = timezone.now()
+    old = {
+        "binding": candidate.binding.for_environment("production").to_dict(),
+        "owner_id": owner.pk,
+        "owner_name": owner.get_username(),
+        "expires_at": (now - timedelta(days=1)).isoformat(),
+    }
+    history = (
+        old,
+        SimpleNamespace(checkpoint={"run_id": str(candidate.run_id)}),
+        SimpleNamespace(started_at=now - timedelta(days=2), finished_at=now - timedelta(days=2)),
+    )
+    monkeypatch.setattr(grants, "_load_source_lineage", lambda *args, **kwargs: history)
+    monkeypatch.setattr(grants, "_actor_guard", lambda *args: Mock(spec=["assert_current"]))
+    expiry = now + timedelta(hours=1)
+    args = {
+        "authenticated_owner_id": owner.pk,
+        "owner_name": owner.get_username(),
+        "reason": "isolated zero-request test",
+        "expires_at": expiry,
+        "trial_path": None,
+        "trial_sha256": None,
+        "release_bundle": None,
+        "release_manifest_sha256": None,
+        "rehearsal_sha256": None,
+    }
+    digest = grants.approve_date_publication(candidate, **args)
+    record = grants.FinancialCapacityGovernanceRecordModel.objects.get(
+        approval_id=grants.date_publication_approval_id(candidate)
+    )
+    assert (
+        record.record["maximum_physical_attempts"] == 0
+        and record.record["publication_only"] is True
+    )
+    assert grants.verify_date_approval(candidate, lock=True) == digest
+    with pytest.raises(grants.DataValidationError):
+        grants.approve_date_publication(candidate, **{**args, "reason": "overwrite"})
+    for field in ("fact_sha256", "contract_sha256", "checkpoint_sha256", "source_owner_sha256"):
+        with pytest.raises(grants.DataValidationError):
+            grants.verify_date_approval(replace(candidate, **{field: "9" * 64}))
+    with monkeypatch.context() as clock:
+        clock.setattr(grants, "timezone", SimpleNamespace(now=lambda: expiry))
+        with pytest.raises(grants.DataValidationError):
+            grants.verify_date_approval(candidate)
+    grants.FinancialCapacityGovernanceRevocationModel.objects.create(
+        governance_record=record, revoked_by=owner.get_username()
+    )
+    with pytest.raises(grants.DataValidationError):
+        grants.verify_date_approval(candidate, lock=True)
+    assert (
+        grants.FinancialCapacityOwnerApprovalEventModel.objects.filter(
+            governance_record=record, record_sha256=digest
+        ).count()
+        == 1
+    )

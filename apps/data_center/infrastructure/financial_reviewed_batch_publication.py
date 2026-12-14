@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from django.db import connection, transaction
 from django.utils import timezone
 
 from apps.data_center.application.financial_capacity_models import (
+    FinancialCapacityCheckpoint,
     FinancialCapacityPublicationIndeterminateError,
 )
 from apps.data_center.application.financial_first_batch_identity import production_attempt_of
@@ -22,6 +24,9 @@ from apps.data_center.domain.control_plane import (
     PublicationMember,
     PublicationState,
 )
+from apps.data_center.domain.financial_batch_dates import FirstBatchDateContract
+from apps.data_center.domain.publication_evidence import validate_publication_evidence
+from apps.data_center.domain.publication_snapshot_policy import validate_publication_snapshot_policy
 from apps.data_center.infrastructure.financial_capacity_checkpoint_repository import (
     DjangoFinancialCapacityCheckpointRepository,
 )
@@ -51,6 +56,9 @@ from apps.data_center.infrastructure.publication_models import (
     CanonicalPublicationModel,
     CanonicalPublicationPointerModel,
     PublicationMemberModel,
+)
+from apps.data_center.infrastructure.publication_policy_repository import (
+    PublicationPolicyRepository,
 )
 from core.exceptions import DataFetchError, DataValidationError
 from core.integration.data_center_audit import (
@@ -93,9 +101,6 @@ def reviewed_financial_batch_publication(
     selection = NativeFinancialPublicationSelection.verify(
         native, checkpoint.binding, run_id, batch_scope_sha256=scope_sha256
     )
-    key = f"batch-{scope_sha256}"
-    codes = tuple(selection.evidence)
-    identity = {"dataset_key": "equity.financial.fact", "publication_key": key}
 
     def lock_approval() -> None:
         """Lock the actual Owner event or the original full-scope import at activation."""
@@ -103,6 +108,30 @@ def reviewed_financial_batch_publication(
             native.check_batch_publication(checkpoint, scope_sha256)
         else:
             authority.lock_batch_publication_authority(checkpoint, scope_sha256)
+
+    return publish_or_read_reviewed_batch(
+        native, checkpoint, selection, lock_approval, publish=publish
+    )
+
+
+def publish_or_read_reviewed_batch(
+    native: DjangoNativeFinancialCapacity,
+    checkpoint: FinancialCapacityCheckpoint,
+    selection: NativeFinancialPublicationSelection,
+    lock_approval: Callable[[], None],
+    *,
+    publish: bool,
+    date_contract: FirstBatchDateContract | None = None,
+) -> dict[str, object]:
+    """Reuse the same activation CAS, outbox and original-ledger readback for both precisions."""
+    inputs, run_id = selection.inputs, selection.run_id
+    workflow_id = checkpoint.workflow_id
+    scope_sha256 = inputs.scope_sha256()
+    if scope_sha256 != selection.batch_scope_sha256 or checkpoint.run_id != str(run_id):
+        raise DataValidationError("The selected financial scope changed.")
+    key = f"batch-{scope_sha256}"
+    codes = tuple(selection.evidence)
+    identity = {"dataset_key": "equity.financial.fact", "publication_key": key}
 
     def check_authority(publication: CanonicalPublication) -> None:
         """Fence the financial approvals and the exact sealed gap list at activation time."""
@@ -125,12 +154,15 @@ def reviewed_financial_batch_publication(
         with transaction.atomic():
             lock_approval()
         publisher = AtomicFinancialPolicyV3Publisher(
-            native_capacity=native, batch_scope_sha256=scope_sha256, batch_authority=check_authority
+            native_capacity=native,
+            batch_scope_sha256=scope_sha256,
+            batch_authority=check_authority,
+            date_contract=date_contract,
         )
         intent = publisher.begin_activation(
             binding=checkpoint.binding,
             run_id=run_id,
-            evidence=checkpoints.stream_evidence(workflow_id),
+            evidence=native.checkpoints.stream_evidence(workflow_id),
         )
         if intent.expected_current_publication_id is None:
             try:
@@ -147,7 +179,11 @@ def reviewed_financial_batch_publication(
                 ).exists():
                     raise
     return _read_publication(
-        selection, key, workflow_id, independent=not publish and bool(selection.reused)
+        selection,
+        key,
+        workflow_id,
+        independent=not publish and bool(selection.reused),
+        date_contract=date_contract,
     )
 
 
@@ -157,6 +193,7 @@ def _read_publication(
     workflow_id: str,
     *,
     independent: bool = False,
+    date_contract: FirstBatchDateContract | None = None,
 ) -> dict[str, object]:
     """Read the selected pointer, sealed header and members, both originals and the per-field results."""
     inputs, run_id = selection.inputs, selection.run_id
@@ -242,6 +279,8 @@ def _read_publication(
             raise DataValidationError(
                 "The published financial identity, members or coverage differs from independent readback."
             )
+        if date_contract is not None:
+            _require_date_snapshot(header, members, date_contract)
         audit = read_data_center_retained_system_audit_pair(
             event_id=publication_audit_event_id(
                 run_id=str(run_id),
@@ -277,7 +316,7 @@ def _read_publication(
                 "The financial publication audit differs from its independent readback."
             )
     snapshot = (
-        _independent_snapshot(header, members, selection, pointer.activation_id)
+        _independent_snapshot(header, members, selection, pointer.activation_id, date_contract)
         if independent
         else {}
     )
@@ -312,6 +351,7 @@ def _independent_snapshot(
     members: tuple[PublicationMember, ...],
     selection: NativeFinancialPublicationSelection,
     activation: str,
+    date_contract: FirstBatchDateContract | None = None,
 ) -> dict[str, object]:
     """Recheck the entire scoped publication on another backend in one read-only snapshot."""
     if connection.in_atomic_block or not connection.get_autocommit():
@@ -354,6 +394,8 @@ def _independent_snapshot(
             ).exists()
         ):
             raise DataValidationError("The publication changed before independent readback.")
+        if date_contract is not None:
+            _require_date_snapshot(stored.to_domain(), reopened, date_contract)
         hashes, writers = publication_fact_content_hashes_and_ingested_runs(reopened)
         prior = {str(row["fact_pk"]): str(s.run_id) for s in selection.reused for row in s.rows}
         if not prior.keys() <= {m.fact_pk for m in reopened} or any(
@@ -369,3 +411,16 @@ def _independent_snapshot(
         "reused_fields": len(prior),
         "new_fields": len(members) - len(prior),
     }
+
+
+def _require_date_snapshot(
+    header: CanonicalPublication,
+    members: tuple[PublicationMember, ...],
+    contract: FirstBatchDateContract,
+) -> None:
+    active = PublicationPolicyRepository().get_active(header.dataset_key)
+    if active is None or header.published_at is None:
+        raise DataValidationError("The reviewed financial policy or completion time disappeared.")
+    policy = contract.policy_for(active, header.publication_key, header.run_id, members)
+    validate_publication_snapshot_policy(policy, header, members=members, date_contract=contract)
+    validate_publication_evidence(policy, members, published_at=header.published_at)

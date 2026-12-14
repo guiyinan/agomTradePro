@@ -33,6 +33,7 @@ from apps.data_center.application.financial_scope_capacity_receipt import (
     validate_financial_scope_capacity_receipt,
 )
 from apps.data_center.composition import get_provider_config_repository
+from apps.data_center.domain.financial_batch_dates import REVIEWED_POLICY_SHA256
 from apps.data_center.domain.financial_source_evidence import FINANCIAL_FACT_DATASET_KEY
 from apps.data_center.financial_scope_discovery_composition import (
     TargetDateFinancialScopeDiscoveryUniverseSource,
@@ -41,6 +42,7 @@ from apps.data_center.financial_scope_discovery_composition import (
 from apps.data_center.infrastructure.financial_capacity_checkpoint_repository import (
     DjangoFinancialCapacityCheckpointRepository,
 )
+from apps.data_center.infrastructure.financial_date_scope import require_sealed_date_replay
 from apps.data_center.infrastructure.financial_e1_governed_execution import (
     preflight_django_financial_e1_actor_simulated_account,
 )
@@ -368,7 +370,15 @@ def approve_first_batch(
     }
     with transaction.atomic():
         guard.assert_current()
-        require_first_batch_publication_policy(binding)
+        date_replay = (
+            binding.environment == "isolated"
+            and reviewed_replay
+            and trial is not None
+            and binding.publication_policy_sha256 == REVIEWED_POLICY_SHA256
+        )
+        if not date_replay:
+            require_first_batch_publication_policy(binding)
+        retained_count = 0
         if reviewed_replay and previous_inputs_path is not None and retained_source_run is not None:
             replay = sealed_reviewed_replay(
                 retained_source_run,
@@ -381,6 +391,7 @@ def approve_first_batch(
                 completed_trial=trial,
                 completed_trial_sha256=trial_sha256,
             )
+            retained_count = len(replay.pairs)
             record.update(
                 retained_source_set=replay.record,
                 reviewed_source_run_id=str(retained_source_run),
@@ -396,6 +407,10 @@ def approve_first_batch(
             pair = sealed_first_pair(retained_source_run, inputs, binding, prior, prior_digest)
             record["retained_source"] = pair.source
             record["maximum_physical_attempts"] = 2 * (len(inputs.members) - 1)
+        if date_replay:
+            require_sealed_date_replay(
+                binding, inputs, retained_count, trial_sha256, record["maximum_physical_attempts"]
+            )
         if production_attempt != 1:
             chain, prefix = verify_continuation(
                 production_attempt, inputs, binding, record, historical_production_approval

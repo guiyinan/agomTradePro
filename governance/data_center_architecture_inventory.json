@@ -39,7 +39,7 @@
   "counts": {
     "approved_non_data_http_imports": 5,
     "cross_app_orm_imports": 47,
-    "current_surface_references": 7897,
+    "current_surface_references": 7901,
     "data_write_task_decorators": 66,
     "direct_data_center_imports_outside_data_center": 0,
     "external_http_imports_for_review": 0,
@@ -11991,6 +11991,10 @@
       "text": "the current active catalog row; ``queried_at`` does not make that lookup PIT."
     },
     {
+      "path": "apps/data_center/domain/financial_batch_dates.py",
+      "text": "\"\"\"Date precision for the one reviewed financial continuation, never market current.\"\"\""
+    },
+    {
       "path": "apps/data_center/domain/financial_next_session_availability.py",
       "text": "The formal calendar must be the exact current Publication at ``known_at``;"
     },
@@ -13261,6 +13265,14 @@
     {
       "path": "apps/data_center/infrastructure/financial_capacity_publisher_runtime.py",
       "text": "_PUBLICATION_KEY = \"current\""
+    },
+    {
+      "path": "apps/data_center/infrastructure/financial_date_approval.py",
+      "text": "\"\"\"Require the original signed Owner to remain active and within the current authority window.\"\"\""
+    },
+    {
+      "path": "apps/data_center/infrastructure/financial_date_publication.py",
+      "text": "CanonicalPublicationPointerModel.objects.filter(publication_key=\"current\")"
     },
     {
       "path": "apps/data_center/infrastructure/financial_e1_discovery_composition.py",
@@ -15477,6 +15489,10 @@
     {
       "path": "apps/data_center/management/commands/record_financial_scope_manifest_pointer.py",
       "text": "help=\"Current production pointer revision (0 for first selection)\","
+    },
+    {
+      "path": "apps/data_center/management/commands/recover_first_financial_publication.py",
+      "text": "raise CommandError(\"Market current changed during date publication recovery.\")"
     },
     {
       "path": "apps/data_center/management/commands/repair_active_a_share_current_facts.py",

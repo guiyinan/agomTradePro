@@ -31,6 +31,7 @@ from apps.data_center.domain.control_plane import (
     PublicationMember,
     PublicationState,
 )
+from apps.data_center.domain.financial_batch_dates import FirstBatchDateContract
 from apps.data_center.domain.publication_evidence import validate_publication_evidence
 from apps.data_center.domain.publication_lanes import is_financial_batch_key
 from apps.data_center.domain.publication_snapshot_policy import (
@@ -72,11 +73,17 @@ class DjangoPublicationActivationRepository:
         *,
         using: str = _DEFAULT_ALIAS,
         batch_authority: Callable[[CanonicalPublication], None] | None = None,
+        date_contract: FirstBatchDateContract | None = None,
     ) -> None:
         if using != _DEFAULT_ALIAS:
             raise ValueError("publication activation currently requires the default database alias")
         self._using = using
         self._batch_authority = batch_authority
+        self._date_contract = date_contract
+        if date_contract is not None and (
+            type(date_contract) is not FirstBatchDateContract or batch_authority is None
+        ):
+            raise ValueError("The date contract requires its signed batch authority")
 
     @property
     def database_alias(self) -> str:
@@ -394,7 +401,9 @@ class DjangoPublicationActivationRepository:
         ):
             raise PublicationActivationError("candidate member manifest drifted")
         self._validate_fact_snapshot(candidate.to_domain(), members)
-        self._validate_policy_snapshot(candidate.to_domain(), members, activation_at)
+        self._validate_policy_snapshot(
+            candidate.to_domain(), members, activation_at, self._date_contract
+        )
         if is_financial_batch_key(candidate.dataset_key, candidate.publication_key):
             if self._batch_authority is None or (
                 pointer.publication_id is not None and not same_current
@@ -667,14 +676,23 @@ class DjangoPublicationActivationRepository:
         publication: CanonicalPublication,
         members: tuple[PublicationMember, ...],
         activated_at: datetime,
+        date_contract: FirstBatchDateContract | None = None,
     ) -> None:
         """Revalidate current policy and evidence immediately before switching."""
 
         policy = PublicationPolicyRepository().get_locked_active(publication.dataset_key)
-        if policy is None or policy.identity != publication.policy_version:
+        if policy is None:
             raise PublicationActivationError("publication active policy changed")
         try:
-            validate_publication_snapshot_policy(policy, publication, members=members)
+            if date_contract is not None:
+                policy = date_contract.policy_for(
+                    policy, publication.publication_key, publication.run_id, members
+                )
+            if policy.identity != publication.policy_version:
+                raise PublicationActivationError("publication active policy changed")
+            validate_publication_snapshot_policy(
+                policy, publication, members=members, date_contract=date_contract
+            )
             validate_publication_evidence(policy, members, published_at=activated_at)
         except (TypeError, ValueError) as error:
             raise PublicationActivationError("publication policy or evidence drifted") from error

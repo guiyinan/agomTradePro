@@ -697,8 +697,9 @@ def test_ten_partial_disclosures_publish_and_replay_only_the_reviewed_batch(
 
 
 @pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("date_only", [False, True], ids=["ordinary", "date-only"])
 def test_failed_first_ten_resumes_only_five_and_publishes_both_writers(
-    monkeypatch, batch_runtime_role
+    monkeypatch, batch_runtime_role, date_only
 ):
     """Real PostgreSQL commits, ledgers and publication with synthetic source and authority ports."""
     from django.db import transaction
@@ -713,6 +714,11 @@ def test_failed_first_ten_resumes_only_five_and_publishes_both_writers(
     from apps.data_center.infrastructure.financial_first_batch_runtime import FirstFinancialBatch
 
     assert batch_runtime_role["runtime_acl_verified"]
+    from apps.data_center.domain.financial_batch_dates import FirstBatchDateContract, NoticeProof
+    from tests.unit.data_center.test_first_financial_batch_admission import (
+        _first_ten_production_policy,
+    )
+
     old, new, members, ops = _ten_native_operations(monkeypatch, split=True)
     _install_native_test_sources(monkeypatch, ops)
     initial, *_ = _start_formal_replay_workflow(
@@ -723,7 +729,7 @@ def test_failed_first_ten_resumes_only_five_and_publishes_both_writers(
     template = initial.get_checkpoint("scope-test")
     policies = PublicationPolicyRepository()
     policy = policies.get_active("equity.financial.fact") or policies.save(
-        _financial_capacity_pg_policy()
+        _first_ten_production_policy() if date_only else _financial_capacity_pg_policy()
     )
     binding = replace(
         template.binding,
@@ -886,12 +892,62 @@ def test_failed_first_ten_resumes_only_five_and_publishes_both_writers(
     intent = pub.begin_activation(
         binding=binding, run_id=run_id, evidence=ledger.stream_evidence(second.checkpoint_id())
     )
+    proof = None
+    if date_only:
+        assert policy == _first_ten_production_policy()
+        with pytest.raises(ValueError, match="published_at"):
+            pub.stage(
+                binding=binding,
+                intent=intent,
+                asset_codes=tuple(selection.evidence),
+                manifest_sha256=inputs.manifest_sha256,
+            )
+        assert not CanonicalPublicationModel.objects.filter(run_id=new.run_id).exists()
+        refs = selection.list_current_publication_candidates(tuple(selection.evidence))
+        writers = {
+            str(pk): writer
+            for pk, writer in FinancialFactModel.objects.filter(
+                ingested_run_id__in=(old_id, run_id)
+            ).values_list("pk", "ingested_run_id")
+        }
+        days = {m.item.asset_code: m.item.announcement_date for m in members}
+        proof = FirstBatchDateContract(
+            scope,
+            run_id,
+            old_id,
+            tuple(
+                NoticeProof(ref, days[ref.natural_key.split(":", 1)[0]], writers[ref.fact_pk])
+                for ref in refs
+            ),
+        )
+        pub = AtomicFinancialPolicyV3Publisher(
+            native_capacity=second,
+            batch_scope_sha256=scope,
+            batch_authority=lock,
+            date_contract=proof,
+        )
     staged = pub.stage(
         binding=binding,
         intent=intent,
         asset_codes=tuple(selection.evidence),
         manifest_sha256=inputs.manifest_sha256,
     )
+    if date_only:
+
+        def reject(header):
+            raise DataValidationError("revoked date authority")
+
+        denied = AtomicFinancialPolicyV3Publisher(
+            native_capacity=second,
+            batch_scope_sha256=scope,
+            batch_authority=reject,
+            date_contract=proof,
+        )
+        with pytest.raises(DataValidationError, match="revoked date authority"):
+            denied.activate(binding=binding, plan=staged)
+        assert not CanonicalPublicationPointerModel.objects.filter(
+            publication_key=f"batch-{scope}", publication_id__isnull=False
+        ).exists()
     pub.activate(binding=binding, plan=staged)
     with transaction.atomic():
         with pytest.raises(DataValidationError, match="another publication"):
@@ -900,7 +956,7 @@ def test_failed_first_ten_resumes_only_five_and_publishes_both_writers(
         second, binding, run_id, batch_scope_sha256=scope
     )
     receipt = batch_publication._read_publication(
-        selection, f"batch-{scope}", second.checkpoint_id(), independent=True
+        selection, f"batch-{scope}", second.checkpoint_id(), independent=True, date_contract=proof
     )
     assert receipt["snapshot_reader_pid"] != receipt["locked_reader_pid"]
     assert (
@@ -912,3 +968,23 @@ def test_failed_first_ten_resumes_only_five_and_publishes_both_writers(
     assert not CanonicalPublicationPointerModel.objects.filter(
         dataset_key="equity.financial.fact", publication_key="current", publication_id__isnull=False
     ).exists()
+
+    if date_only:
+        repeat = batch_publication.publish_or_read_reviewed_batch(
+            second,
+            done,
+            selection,
+            lambda: pytest.fail("duplicate activation"),
+            publish=True,
+            date_contract=proof,
+        )
+        assert repeat["publication_id"] == receipt["publication_id"]
+        assert policies.get_active("equity.financial.fact") == policy
+        assert ledger.get(second.checkpoint_id()) == done
+        assert (
+            FinancialFactModel.objects.filter(
+                ingested_run_id__in=[old_id, run_id], announced_at__isnull=True
+            ).count()
+            == 79
+        )
+        assert sum(op.collector.capture_capacity_pair.call_count for op in ops.values()) == 11

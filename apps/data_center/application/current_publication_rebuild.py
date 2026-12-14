@@ -13,6 +13,7 @@ from apps.data_center.domain.control_plane import (
     PublicationFactReference,
     PublicationState,
 )
+from apps.data_center.domain.financial_batch_dates import FirstBatchDateContract
 from apps.data_center.domain.market_time import (
     cn_market_date_from_observation,
     cn_market_session_close_utc,
@@ -173,6 +174,7 @@ class CurrentPublicationRebuildUseCase:
         scope_exclusions: Sequence[CurrentPublicationScopeExclusion] = (),
         required_observation_date: date | None = None,
         valuation_audit_sources: Mapping[str, str] | None = None,
+        date_contract: FirstBatchDateContract | None = None,
     ) -> CurrentPublicationCandidateSnapshot:
         """Build a validated CANDIDATE snapshot without reading or moving current."""
 
@@ -196,6 +198,10 @@ class CurrentPublicationRebuildUseCase:
         policy = self._policies.get_active(self.dataset.dataset_key)
         if policy is None:
             raise ValueError(f"No active publication policy for {self.dataset.dataset_key}")
+        if date_contract is not None:
+            policy = date_contract.policy_for(
+                policy, self.publication_key, run_id, selection.references
+            )
         suspension_scope_allowed = self._validate_quote_suspension_scope(
             selection=selection,
             exclusions=exclusions,

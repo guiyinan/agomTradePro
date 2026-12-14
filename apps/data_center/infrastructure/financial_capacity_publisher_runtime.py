@@ -38,6 +38,7 @@ from apps.data_center.domain.control_plane import (
     PublicationState,
 )
 from apps.data_center.domain.entities import RawAudit, raw_audit_content_hash
+from apps.data_center.domain.financial_batch_dates import FirstBatchDateContract
 from apps.data_center.infrastructure.catalog_runtime_repositories import (
     PublicationPolicyRepository,
 )
@@ -100,11 +101,19 @@ class AtomicFinancialPolicyV3Publisher(FinancialCapacityPublisher):
         native_capacity: DjangoNativeFinancialCapacity | None = None,
         batch_scope_sha256: str | None = None,
         batch_authority: Callable[[CanonicalPublication], None] | None = None,
+        date_contract: FirstBatchDateContract | None = None,
     ) -> None:
         """Bind the original formal runtime for each native issuer's current verification."""
         self._native_capacity = native_capacity
         self._batch_scope = batch_scope_sha256
         self._batch_authority = batch_authority
+        self._date_contract = date_contract
+        if date_contract is not None and (
+            type(date_contract) is not FirstBatchDateContract
+            or batch_authority is None
+            or date_contract.scope_sha256 != batch_scope_sha256
+        ):
+            raise ValueError("The date contract requires its signed batch authority")
         if batch_scope_sha256 is not None:
             if native_capacity is None or batch_authority is None:
                 raise FinancialCapacityWorkflowError(
@@ -374,6 +383,7 @@ class AtomicFinancialPolicyV3Publisher(FinancialCapacityPublisher):
             asset_codes=asset_codes,
             published_at=timezone.now(),
             run_id=str(intent.run_id),
+            date_contract=self._date_contract,
         )
         if self._batch_scope is not None and native is not None:
             missing = sum(len(item.missing_metrics) for item in native.evidence.values())
@@ -553,7 +563,9 @@ class AtomicFinancialPolicyV3Publisher(FinancialCapacityPublisher):
         try:
             activated = ActivateCanonicalPublicationUseCase(
                 DjangoPublicationActivationRepository(
-                    using=self._DATABASE_ALIAS, batch_authority=self._batch_authority
+                    using=self._DATABASE_ALIAS,
+                    batch_authority=self._batch_authority,
+                    date_contract=self._date_contract,
                 )
             ).execute(
                 request,
@@ -777,7 +789,14 @@ class AtomicFinancialPolicyV3Publisher(FinancialCapacityPublisher):
             policy is None
             or policy.policy_version != binding.publication_policy_version
             or policy.content_hash != binding.publication_policy_sha256
-            or publication.policy_version != policy.identity
+            or publication.policy_version
+            != (
+                policy
+                if self._date_contract is None
+                else self._date_contract.policy_for(
+                    policy, publication.publication_key, publication.run_id, members
+                )
+            ).identity
         ):
             raise DataFetchError(
                 "financial capacity publication policy differs from its runtime binding",

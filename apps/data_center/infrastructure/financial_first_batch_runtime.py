@@ -28,11 +28,18 @@ from apps.data_center.application.financial_first_batch_identity import (
     reviewed_replay_run_id,
 )
 from apps.data_center.domain.entities import FinancialFact
+from apps.data_center.domain.financial_batch_dates import REVIEWED_POLICY_SHA256
 from apps.data_center.domain.financial_numeric_source_qualification import (
     FinancialNumericSourceQualification,
 )
 from apps.data_center.infrastructure.financial_capacity_checkpoint_repository import (
     DjangoFinancialCapacityCheckpointRepository,
+)
+from apps.data_center.infrastructure.financial_date_scope import (
+    SOURCE_COMMIT,
+    SOURCE_RUN,
+    SOURCE_SCOPE,
+    require_sealed_date_replay,
 )
 from apps.data_center.infrastructure.financial_first_batch_authority import (
     _historical_approval,
@@ -101,6 +108,8 @@ class FirstBatchClaim:
 class FirstFinancialBatch(DjangoNativeFinancialCapacity):
     """Keep the pilot's isolated and production ledgers distinct from full-market capacity."""
 
+    _historical_source: bool = False
+
     def __init__(
         self,
         binding: FinancialCapacityBinding,
@@ -108,12 +117,22 @@ class FirstFinancialBatch(DjangoNativeFinancialCapacity):
         retained_source_run: UUID | None = None,
         reviewed_replay: bool = False,
         production_attempt: int = 1,
+        historical_source: bool = False,
     ) -> None:
         """Require an existing identity-checked Owner approval on this connected database."""
         super().__init__(
             checkpoints=DjangoFinancialCapacityCheckpointRepository(),
             authority=DjangoFinancialScopeCapacityImportAuthoritySource(),
         )
+        if historical_source and (
+            production_attempt != 3
+            or retained_source_run is not None
+            or reviewed_replay
+            or binding.environment != "production"
+            or binding.candidate_sha != SOURCE_COMMIT
+        ):
+            raise DataValidationError("Only the completed third attempt can supply date evidence.")
+        self._historical_source = historical_source
         self.binding = binding
         self.retained_source_run = retained_source_run
         self._reviewed_replay = reviewed_replay
@@ -124,7 +143,10 @@ class FirstFinancialBatch(DjangoNativeFinancialCapacity):
             retained_source_run=retained_source_run,
             reviewed_replay=reviewed_replay,
             production_attempt=production_attempt,
+            historical=historical_source,
         )
+        if historical_source and record.get("scope_sha256") != SOURCE_SCOPE:
+            raise DataValidationError("Unexpected date evidence scope.")
         self.record = record
         self._first_inputs = NativeBatchInputs.load(
             Path(str(record["inputs_path"])),
@@ -246,8 +268,26 @@ class FirstFinancialBatch(DjangoNativeFinancialCapacity):
 
     def check_authority(self, checkpoint: FinancialCapacityCheckpoint) -> None:
         """Revalidate the approved snapshot on every claim and publication transaction."""
+        if self._historical_source:
+            raise DataValidationError("A historical financial writer has no execution authority.")
         if checkpoint.status == "running":
-            require_first_batch_publication_policy(self.binding)
+            if (
+                self._reviewed is not None
+                and self.record.get("trial") is not None
+                and self.binding.publication_policy_sha256 == REVIEWED_POLICY_SHA256
+            ):
+                require_sealed_date_replay(
+                    self.binding,
+                    self.inputs(),
+                    self._retained_count(),
+                    self.record.get("isolated_receipt_sha256"),
+                    checkpoint.total_provider_request_budget,
+                )
+            else:
+                require_first_batch_publication_policy(self.binding)
+        self._check_ledger(checkpoint)
+
+    def _check_ledger(self, checkpoint: FinancialCapacityCheckpoint) -> None:
         if self._production_attempt > 1:
             chain = self.record.get("continuation")
             history = chain.get("history") if isinstance(chain, dict) else None
@@ -268,6 +308,7 @@ class FirstFinancialBatch(DjangoNativeFinancialCapacity):
             retained_source_run=self.retained_source_run,
             reviewed_replay=self._reviewed_replay,
             production_attempt=self._production_attempt,
+            historical=self._historical_source,
         )
         if (
             digest != self.approval_digest
@@ -293,12 +334,30 @@ class FirstFinancialBatch(DjangoNativeFinancialCapacity):
         """Only production can publish the exact first batch fixed in its Owner event."""
         if self.binding.environment != "production" or self.record["scope_sha256"] != scope:
             raise DataValidationError("This financial scope cannot publish a production batch.")
-        self.check_authority(checkpoint)
+        if self._historical_source:
+            if (
+                checkpoint.status != "partial"
+                or checkpoint.blocked_reason != "financial_native_batch_scope_complete"
+                or checkpoint.run_id != str(SOURCE_RUN)
+                or checkpoint.finished_at is None
+                or checkpoint.in_flight_slice_index is not None
+                or checkpoint.stored != 40
+                or checkpoint.next_slice_index != 5
+                or checkpoint.evidence_count != 5
+                or checkpoint.observed_provider_requests != 10
+                or checkpoint.reserved_provider_requests != 10
+            ):
+                raise DataValidationError("The historical writer did not complete its exact scope.")
+            self._check_ledger(checkpoint)
+        else:
+            self.check_authority(checkpoint)
 
     def claim_guard(
         self, checkpoint: FinancialCapacityCheckpoint, actor: FinancialE1ExecutionAuthorityPort
     ) -> FinancialE1ExecutionAuthorityPort:
         """Require an unexpired Owner grant, the real account and the current durable claim."""
+        if self._historical_source:
+            raise DataValidationError("Historical financial evidence cannot own a claim.")
         return FirstBatchClaim(self, checkpoint, actor)
 
     def check_forecast(
@@ -353,6 +412,8 @@ class FirstFinancialBatch(DjangoNativeFinancialCapacity):
 
     def run_batch(self) -> FinancialCapacityCheckpoint:
         """Reserve one physical pair per ordinal and never re-send an indeterminate pair."""
+        if self._historical_source:
+            raise DataValidationError("A historical financial writer cannot restart.")
         data = self.execution_inputs()
         cp = self.checkpoints.get(self.checkpoint_id())
         if cp is None:
