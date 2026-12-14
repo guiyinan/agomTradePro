@@ -17,6 +17,7 @@ from pypdf import PdfReader
 from pypdf.errors import PdfReadError
 
 from apps.data_center.domain.research_data_foundation import PITAssetGroupMembership
+from core.exceptions import DataFetchError
 
 SSE_DATE_ONLY_NEXT_LOCAL_DAY_START_V1 = "sse_date_only_next_local_day_start_v1"
 _SSE_LOCAL_TIMEZONE = ZoneInfo("Asia/Shanghai")
@@ -99,6 +100,18 @@ def parse_sse_fund_annual_report(
         raise ValueError("security_code must contain six digits")
     if isinstance(report_year, bool) or report_year < 1900:
         raise ValueError("report_year is invalid")
+    try:
+        return _parse_annual_report(announcement_response, report_pdf, security_code, report_year)
+    except (ValueError, PdfReadError, OSError) as error:
+        message = (
+            str(error) if isinstance(error, ValueError) else "annual-report PDF cannot be read"
+        )
+        raise DataFetchError(message, code="SSE_FUND_HOLDER_DISCLOSURE_INVALID") from error
+
+
+def _parse_annual_report(
+    announcement_response: bytes, report_pdf: bytes, security_code: str, report_year: int
+) -> SSEFundHolderDisclosure:
     if not announcement_response or not report_pdf:
         raise ValueError("announcement response and annual report bytes are required")
 
@@ -119,10 +132,7 @@ def parse_sse_fund_annual_report(
     )
     document_url = f"https://www.sse.com.cn{document_path}"
 
-    try:
-        reader = PdfReader(io.BytesIO(report_pdf))
-    except (PdfReadError, OSError, ValueError) as error:
-        raise ValueError("annual-report PDF cannot be read") from error
+    reader = PdfReader(io.BytesIO(report_pdf))
     if reader.is_encrypted:
         raise ValueError("encrypted annual-report PDFs are not supported")
 

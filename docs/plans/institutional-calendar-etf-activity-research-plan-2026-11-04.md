@@ -858,3 +858,5 @@ Data Center 的 `parse_sse_fund_annual_report` 只读解析留存的公告 JSONP
 基线 `3ab6a28ea`，本事项源码、测试和模块地图的 `git ls-files -s` 输出 SHA-256 前 16 位为 `34b2d6bc9a35d88f`。本机原件目录 `.tmp/cal01-feasibility-20261110/sources/`，使用 `sse-510300-202503-announcements.jsonp` 和 `sse-510300-2024-annual-report.pdf`。初验记录见 `.tmp/lanes-1214/cal/.tmp/qa/`。整合复验见 `.tmp/lanes-1214/merge/.tmp/qa/` 的 `calbefore.xml`、`calfull.xml`（108 项通过）、`calreal2.log` 与 `smoke.py`，包含原件摘要和十条成员映射核对。
 
 未写入正式成员、启用采集或使用留存集。完整观察池仍缺跨期披露、滞后规模和份额、合格的指数与日历版本及真实覆盖和离线评价。
+
+**同日原件错误处理。** 在 `791c3b247` 上，使用项目 Django 设置调用解析器。无法读取或无法匹配的来源统一返回 `DataFetchError`，错误码为 `SSE_FUND_HOLDER_DISCLOSURE_INVALID`，调用参数错误仍由入口校验。变更后的源码与测试 `git ls-files -s` 输出 SHA-256 前 16 位为 `8e2b7a56a748ef4b`。同一验收目录中，`calerrorred2.xml` 记录七项反例，`calfinal.xml` 记录 108 项回归通过，`smoke-final.py` 和 `calreal3.log` 核对上述两份真实原件及无效 PDF 和公告输入。

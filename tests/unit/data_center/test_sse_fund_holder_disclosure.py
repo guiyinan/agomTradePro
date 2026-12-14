@@ -14,6 +14,7 @@ from apps.data_center.infrastructure.sse_fund_holder_disclosure import (
     build_sse_fund_holder_membership_candidates,
     parse_sse_fund_annual_report,
 )
+from core.exceptions import DataFetchError
 
 
 def _announcement_response(publication_date: str = "2025-03-31") -> bytes:
@@ -148,7 +149,7 @@ def test_announcement_date_must_match_report_send_date() -> None:
         "apps.data_center.infrastructure.sse_fund_holder_disclosure.PdfReader",
         return_value=_fake_reader(cover, table),
     ):
-        with pytest.raises(ValueError, match="publication date"):
+        with pytest.raises(DataFetchError, match="publication date"):
             parse_sse_fund_annual_report(
                 _announcement_response("2025-04-01"),
                 b"local report bytes",
@@ -167,7 +168,7 @@ def test_malformed_holder_row_is_rejected() -> None:
         "apps.data_center.infrastructure.sse_fund_holder_disclosure.PdfReader",
         return_value=_fake_reader(cover, malformed),
     ):
-        with pytest.raises(ValueError, match="holder row"):
+        with pytest.raises(DataFetchError, match="holder row"):
             parse_sse_fund_annual_report(
                 _announcement_response(),
                 b"local report bytes",
@@ -196,7 +197,7 @@ def test_report_rejects_cross_fund_or_ambiguous_table(old: str, replacement: str
             "apps.data_center.infrastructure.sse_fund_holder_disclosure.PdfReader",
             return_value=_fake_reader(cover, table),
         ),
-        pytest.raises(ValueError),
+        pytest.raises(DataFetchError) as failure,
     ):
         parse_sse_fund_annual_report(
             _announcement_response(),
@@ -204,3 +205,4 @@ def test_report_rejects_cross_fund_or_ambiguous_table(old: str, replacement: str
             security_code="510300",
             report_year=2024,
         )
+    assert failure.value.code == "SSE_FUND_HOLDER_DISCLOSURE_INVALID"
