@@ -170,10 +170,12 @@ def local_http():
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             calls.append(self.path)
-            self.send_response(200)
-            self.send_header("Content-Length", str(len(BODY)))
+            failed = self.path.endswith("&fail=1")
+            body = b'{"error":"unavailable"}' if failed else BODY
+            self.send_response(503 if failed else 200)
+            self.send_header("Content-Length", str(len(body)))
             self.end_headers()
-            self.wfile.write(BODY)
+            self.wfile.write(body)
 
         def log_message(self, *args):
             pass
@@ -232,7 +234,8 @@ def test_unobservable_adapter_retries_are_rejected_before_network(local_http) ->
     assert calls == []
 
 
-def test_normalized_valuation_hash_must_match_observed_response(local_http) -> None:
+@pytest.mark.parametrize("origin", ["missing", "failed", "success"])
+def test_normalized_valuation_hash_must_match_observed_response(local_http, origin: str) -> None:
     from apps.data_center.domain.entities import ValuationFact
     from apps.data_center.infrastructure.market_rehearsal_runner import _probe
 
@@ -240,7 +243,14 @@ def test_normalized_valuation_hash_must_match_observed_response(local_http) -> N
     target = datetime.now(UTC).astimezone(ZoneInfo("Asia/Shanghai")).date()
 
     def fetch():
-        requests.get(url, timeout=5)
+        failed = requests.get(url + "&fail=1", timeout=5)
+        success = requests.get(url, timeout=5)
+        assert (failed.status_code, success.status_code) == (503, 200)
+        digests = {
+            "missing": "b" * 64,
+            "failed": hashlib.sha256(failed.content).hexdigest(),
+            "success": hashlib.sha256(success.content).hexdigest(),
+        }
         now = datetime.now(UTC)
         return [
             ValuationFact(
@@ -252,11 +262,11 @@ def test_normalized_valuation_hash_must_match_observed_response(local_http) -> N
                 fetched_at=now,
                 observed_at=now,
                 source_record_id="test-row",
-                raw_payload_hash="b" * 64,
+                raw_payload_hash=digests[origin],
             )
         ]
 
-    with RehearsalHttpCapture(max_dispatches=1, max_seconds=10) as capture:
+    with RehearsalHttpCapture(max_dispatches=2, max_seconds=10) as capture:
         report = _probe(
             dataset="equity.valuation.fact",
             fetch=fetch,
@@ -264,8 +274,13 @@ def test_normalized_valuation_hash_must_match_observed_response(local_http) -> N
             target_date=target,
             capture=capture,
         )
-    assert report["outcome"] == "blocked"
-    assert report["transport_error_code"] == "REHEARSAL_SOURCE_RESPONSE_MISMATCH"
+    assert report["receipt_indexes"] == [0, 1]
+    assert report["stored"] == 0
+    if origin == "success":
+        assert report["outcome"] == "success"
+    else:
+        assert report["outcome"] == "blocked"
+        assert report["transport_error_code"] == "REHEARSAL_SOURCE_RESPONSE_MISMATCH"
 
 
 @pytest.mark.parametrize("seconds", [True, float("nan"), float("inf"), 0, -1])

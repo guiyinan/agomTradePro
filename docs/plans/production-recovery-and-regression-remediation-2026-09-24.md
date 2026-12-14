@@ -4611,3 +4611,9 @@ decision runtime。
 一次全市场 `daily(trade_date=...)` 请求，再按冻结 universe 收窄并原子写入 fact/raw audit；每只资产仍保留独立成功或真实缺行证据，
 quote、valuation、current producer、financial 与 Publication 语义不变。该优化必须形成新的 exact SHA 并重新完成五组 CI、official artifact
 核验和全新隔离演练；旧候选及首批 `49/50` 的 partial 结果只保留为诊断证据，不得续跑或拼接。
+
+### 2026-12-14 DATA-18 估值预演的响应摘要校验
+
+在本机回环服务对同一次探测先返回 HTTP 503 再返回 200。旧逻辑会在整组响应中查找估值摘要，导致绑定 503 正文的事实也能获得成功结论。现只使用当前探测内状态 200、有正文且无传输错误的响应核对摘要。保留全部请求回执，原有传输失败和留存要求继续生效。
+
+基线 `3ab6a28ea`，本事项源码与测试的 `git ls-files -s` 输出 SHA-256 前 16 位为 `3658f9ea2011890b`。本机 `.tmp/lanes-1214/merge/.tmp/qa/` 的 `dbefore.xml` 记录旧实现误判，`dafter.xml` 记录回环、执行器和探测测试 46 项通过。S6 离线预检 126 项通过（`s6.log`），未发起真实请求。未使用 DATA-02 额度或变更其候选。DATA-18 的真实供应商预演、同一候选完整 S6 和生产对账仍待执行。

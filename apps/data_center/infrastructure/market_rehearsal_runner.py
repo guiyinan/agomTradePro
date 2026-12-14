@@ -241,10 +241,12 @@ def _probe(
     last_receipt = len(capture.receipts) if receipt_end is None else receipt_end
     receipts = capture.receipts[first_receipt:last_receipt]
     result["receipt_indexes"] = list(range(first_receipt, last_receipt))
-    if not any(
-        receipt.status_code == 200 and receipt.body_bytes > 0 and not receipt.error_code
+    successful_receipts = [
+        receipt
         for receipt in receipts
-    ):
+        if receipt.status_code == 200 and receipt.body_bytes > 0 and not receipt.error_code
+    ]
+    if not successful_receipts:
         result["outcome"] = "blocked"
         result["transport_error_code"] = "REHEARSAL_REAL_RESPONSE_MISSING"
     if any(receipt.error_code for receipt in receipts):
@@ -255,8 +257,10 @@ def _probe(
     ):
         result["outcome"] = "blocked"
         result["transport_error_code"] = "REHEARSAL_RETAINED_RESPONSE_MISSING"
-    response_hashes = {receipt.body_sha256 for receipt in receipts if receipt.body_sha256}
-    if any(
+    response_hashes = {
+        receipt.body_sha256 for receipt in successful_receipts if receipt.body_sha256
+    }
+    if successful_receipts and any(
         isinstance(fact, ValuationFact) and fact.raw_payload_hash not in response_hashes
         for fact in facts
     ):
