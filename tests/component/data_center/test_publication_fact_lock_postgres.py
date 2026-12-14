@@ -88,6 +88,36 @@ def publication_fact_lock_aliases(django_db_blocker) -> Iterator[tuple[str, str]
                 connections.databases.pop(alias, None)
 
 
+@pytest.mark.parametrize(
+    ("configured", "effective"),
+    (("0", "5s"), ("150ms", "150ms"), ("5s", "5s"), ("1min", "5s")),
+)
+def test_writer_bounds_lock_timeout_and_restores_caller(
+    publication_fact_lock_aliases: tuple[str, str], configured: str, effective: str
+) -> None:
+    """Respect stricter caller limits and restore them after success or savepoint rollback."""
+
+    alias, _ = publication_fact_lock_aliases
+    connection = connections[alias]
+    with transaction.atomic(using=alias), connection.cursor() as cursor:
+        cursor.execute("SELECT set_config('lock_timeout', %s, true)", [configured])
+        with publication_fact_write_lock(
+            QuoteSnapshotModel, natural_key_tokens=("budget",), using=alias
+        ):
+            cursor.execute("SHOW lock_timeout")
+            assert cursor.fetchone() == (effective,)
+        cursor.execute("SHOW lock_timeout")
+        assert cursor.fetchone() == (configured,)
+
+        with pytest.raises(DatabaseError), transaction.atomic(using=alias):
+            with publication_fact_write_lock(
+                QuoteSnapshotModel, natural_key_tokens=("budget",), using=alias
+            ):
+                cursor.execute("SELECT 1 / 0")
+        cursor.execute("SHOW lock_timeout")
+        assert cursor.fetchone() == (configured,)
+
+
 def _hold_writer(*, alias: str, token: str, acquired: Event, release: Event) -> None:
     """Hold one writer fence until the coordinating test releases it."""
 
