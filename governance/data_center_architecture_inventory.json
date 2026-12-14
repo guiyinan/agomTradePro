@@ -39,7 +39,7 @@
   "counts": {
     "approved_non_data_http_imports": 5,
     "cross_app_orm_imports": 47,
-    "current_surface_references": 7901,
+    "current_surface_references": 7900,
     "data_write_task_decorators": 66,
     "direct_data_center_imports_outside_data_center": 0,
     "external_http_imports_for_review": 0,
@@ -13265,10 +13265,6 @@
     {
       "path": "apps/data_center/infrastructure/financial_capacity_publisher_runtime.py",
       "text": "_PUBLICATION_KEY = \"current\""
-    },
-    {
-      "path": "apps/data_center/infrastructure/financial_date_approval.py",
-      "text": "\"\"\"Require the original signed Owner to remain active and within the current authority window.\"\"\""
     },
     {
       "path": "apps/data_center/infrastructure/financial_date_publication.py",

@@ -129,7 +129,9 @@ def approve_date_publication(
         raise DataValidationError("The date-only approval requires the active authenticated Owner.")
 
     source_owner, source_checkpoint, source_run = _load_source_lineage(request, lock=False)
-    _require_current_source_owner(source_owner, source_run, authenticated_owner_id, owner_name)
+    _require_current_source_owner(
+        source_owner, source_run, authenticated_owner_id, owner_name, lock=False
+    )
     actor_guard = _actor_guard(request)
     actor_guard.assert_current()
     trial_digest, release_digest = _verify_new_candidate_evidence(
@@ -162,10 +164,11 @@ def approve_date_publication(
 
     with transaction.atomic():
         actor_guard.assert_current()
-        if not _owner_is_active(authenticated_owner_id, owner_name, lock=True):
-            raise DataValidationError("The date-only approval Owner account is no longer active.")
+        # Both approval and activation acquire source rows before the Owner row.
         locked_owner, locked_checkpoint, locked_run = _load_source_lineage(request, lock=True)
-        _require_current_source_owner(locked_owner, locked_run, authenticated_owner_id, owner_name)
+        _require_current_source_owner(
+            locked_owner, locked_run, authenticated_owner_id, owner_name, lock=True
+        )
         if (
             locked_owner != source_owner
             or locked_checkpoint.checkpoint != source_checkpoint.checkpoint
@@ -227,7 +230,7 @@ def _verify_date_approval_locked(
     source_owner, source_checkpoint, source_run = _load_source_lineage(request, lock=lock)
     owner_id = source_owner.get("owner_id")
     owner_name = source_owner.get("owner_name")
-    _require_current_source_owner(source_owner, source_run, owner_id, owner_name)
+    _require_current_source_owner(source_owner, source_run, owner_id, owner_name, lock=lock)
     if expected_owner is not None and expected_owner != (owner_id, owner_name):
         raise DataValidationError("The new date-only approval changed the original Owner.")
 
@@ -493,15 +496,17 @@ def _require_current_source_owner(
     source_run: SyncRunModel,
     owner_id: object,
     owner_name: object,
+    *,
+    lock: bool,
 ) -> None:
-    """Require the original signed Owner to remain active and within the current authority window."""
+    """Keep the original Owner active through commit when authorizing a write."""
 
     if (
         type(owner_id) is not int
         or type(owner_name) is not str
         or source_owner.get("owner_id") != owner_id
         or source_owner.get("owner_name") != owner_name
-        or not _owner_is_active(owner_id, owner_name)
+        or not _owner_is_active(owner_id, owner_name, lock=lock)
         or source_run.started_at >= _parse_time(source_owner.get("expires_at"))
     ):
         raise DataValidationError("The original Owner or historical authority is invalid.")

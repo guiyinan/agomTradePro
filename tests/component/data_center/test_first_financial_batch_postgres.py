@@ -14,7 +14,7 @@ import pytest
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.core.management.base import CommandError
-from django.db import connection
+from django.db import OperationalError, connection, transaction
 from django.utils import timezone
 
 from apps.data_center.application.financial_capacity_models import _manifest_sha256
@@ -220,7 +220,25 @@ def test_date_publication_owner_event_is_separate_expiring_and_revocable(monkeyp
         record.record["maximum_physical_attempts"] == 0
         and record.record["publication_only"] is True
     )
-    assert grants.verify_date_approval(candidate, lock=True) == digest
+    # The activation transaction must fence an account change even after the
+    # approval verifier releases its nested savepoint.
+    peer = connection.copy()
+    try:
+        table = connection.ops.quote_name(owner._meta.db_table)
+        pk = connection.ops.quote_name(owner._meta.pk.column)
+        query = f"SELECT {pk} FROM {table} WHERE {pk} = %s FOR UPDATE NOWAIT"
+        with peer.cursor() as cursor:
+            cursor.execute("SELECT pg_backend_pid()")
+            assert cursor.fetchone()[0] != connection.connection.info.backend_pid
+            with transaction.atomic():
+                assert grants.verify_date_approval(candidate, lock=True) == digest
+                with pytest.raises(OperationalError) as conflict:
+                    cursor.execute(query, [owner.pk])
+                assert conflict.value.__cause__.sqlstate == "55P03"
+            cursor.execute(query, [owner.pk])
+            assert cursor.fetchone() == (owner.pk,)
+    finally:
+        peer.close()
     with pytest.raises(grants.DataValidationError):
         grants.approve_date_publication(candidate, **{**args, "reason": "overwrite"})
     for field in ("fact_sha256", "contract_sha256", "checkpoint_sha256", "source_owner_sha256"):
