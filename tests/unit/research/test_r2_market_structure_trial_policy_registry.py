@@ -78,6 +78,12 @@ P2_POLICY_IDENTITY = f"p2:r2:{'a' * 64}"
         "future other role clock",
         "missing as-of",
         "legacy publication",
+        "reused member id",
+        "reused PIT row",
+        "superseded",
+        "reinstated",
+        "changed during read",
+        "member appended during read",
     ],
 )
 def test_rehearsal_requires_one_complete_candidate(tmp_path: Path, invalid: str) -> None:
@@ -215,6 +221,18 @@ def test_rehearsal_requires_one_complete_candidate(tmp_path: Path, invalid: str)
         members[actor_index] = replace(members[actor_index], fetched_at=NOW + timedelta(seconds=1))
     if invalid == "other release":
         members[-1] = replace(members[-1], publication_id="another")
+    if invalid == "reused member id":
+        members[-1] = replace(members[-1], member_id=members[0].member_id)
+    if invalid == "reused PIT row":
+        member = next(row for row in members if row.natural_key.startswith("member:"))
+        members = [
+            (
+                replace(row, fact_pk=member.fact_pk)
+                if row.natural_key.startswith("observation:")
+                else row
+            )
+            for row in members
+        ]
     policy_identity = (
         "legacy-publication" if invalid == "legacy publication" else P2_POLICY_IDENTITY
     )
@@ -236,11 +254,20 @@ def test_rehearsal_requires_one_complete_candidate(tmp_path: Path, invalid: str)
         CoverageSnapshot("coverage", "release", count, count, count),
         count,
         as_of=None if invalid == "missing as-of" else NOW,
+        superseded_at=NOW if invalid == "superseded" else None,
+        reinstated_at=NOW if invalid == "reinstated" else None,
         must_not_use_for_decision=True,
     )
     repository = create_autospec(CanonicalPublicationRepositoryPort, instance=True)
     repository.get_by_id.return_value = root
     repository.list_members.return_value = members
+    if invalid == "changed during read":
+        repository.get_by_id.side_effect = [root, replace(root, published_at=NOW)]
+    if invalid == "member appended during read":
+        extra = replace(members[0], member_id="late", natural_key="actor:late", fact_pk="late")
+        repository.list_members.side_effect = [members, [*members, extra]]
+    if not invalid:
+        repository.list_members.side_effect = [members, list(reversed(members))]
 
     def read() -> R2RehearsalRelease:
         return R2RehearsalRelease.from_candidate(

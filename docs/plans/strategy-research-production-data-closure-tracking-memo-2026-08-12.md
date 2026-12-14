@@ -637,3 +637,9 @@ Owner 在本次对话批准用现有公开历史值做一次探索性对照，�
 运行 `python scripts/preflight_strat_01_approved_inputs.py`。本次 8 份批准材料一致，R2 的 `group_membership_rehearsal` 为 `blocked_missing_trusted_snapshot`，仍缺正式选组、成员快照与规范化政策正文及摘要。组内一致性不能证明范围已获批准。未查询当前生产授权账本，未登记或启动 STRAT-02。
 
 **验收索引。** 开发基线 `f27d21bda`，在 DATA-02 交接提交 `0b89ea44f` 上整合。三组代码、测试和生成投影的合批候选 `a79d2ce4ecbd`（`git ls-files -s` 输出 SHA-256 前 12 位）。485 项合批回归通过，另有 7 项完整迁移后的 SQLite 组件测试通过，包括写入回滚。原件见 `logs/suiteapproved.log` 与 `suiter-r2.xml`。本机验收索引 `.tmp/parallel2-20261213/acceptance.json`。回滚时撤回本事项提交并重新生成受影响的投影。
+
+### 2026-12-14 STRAT-01 R2 候选成员唯一性与读回
+
+R2 登记预演要求每个成员 ID 与每个底层事实的表名、主键组合各自唯一。成员和观察值即使业务键不同，也不能复用同一条 PIT 记录。验证摘要后按业务键排序重读全部成员，再核对候选主记录。空缺、追加成员、状态变化、已有替代或恢复时间均阻断。两次读取一致只证明本次预演观察到的快照，未授予后续写入权限。正式成员范围、规范政策、真实账户与当前授权仍待绑定。
+
+基线 `3ab6a28ea`，本事项源码与测试的 `git ls-files -s` 输出 SHA-256 前 16 位为 `b670b540e7857f53`。本机 `.tmp/lanes-1214/merge/.tmp/qa/` 的 `before.xml`、`driftbefore.xml`、`driftfinal.xml` 记录六个新增反例及复验。批准材料预检 `preflight.log` 核对八项定义，`registration_ready=false`，业务写入 0。

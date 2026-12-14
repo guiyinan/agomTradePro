@@ -98,9 +98,11 @@ class R2RehearsalRelease:
             or not root.must_not_use_for_decision
             or root.as_of is None
             or root.published_at is not None
+            or root.superseded_at is not None
+            or root.reinstated_at is not None
         ):
             raise R2TrialPolicyRegistryUnavailable("R2 rehearsal candidate identity differs")
-        members = repository.list_members(publication_id)
+        members = sorted(repository.list_members(publication_id), key=lambda row: row.natural_key)
         coverage = root.coverage
         if (
             coverage.publication_id != publication_id
@@ -113,6 +115,11 @@ class R2RehearsalRelease:
             or root.scope_blocks
         ):
             raise R2TrialPolicyRegistryUnavailable("R2 rehearsal candidate coverage differs")
+        if (
+            len({member.member_id for member in members}) != root.member_count
+            or len({(member.fact_table, member.fact_pk) for member in members}) != root.member_count
+        ):
+            raise R2TrialPolicyRegistryUnavailable("R2 rehearsal reuses member or fact identity")
         selection_as_of = root.as_of
         roles = {
             "asset_group": "data_center_asset_group_revision",
@@ -130,7 +137,7 @@ class R2RehearsalRelease:
         references: list[PublicationFactReference] = []
         calendar: list[PublicationFactReference] = []
         taxonomy: list[PublicationFactReference] = []
-        for member in sorted(members, key=lambda row: row.natural_key):
+        for member in members:
             role, separator, identity = member.natural_key.partition(":")
             if (
                 member.publication_id != publication_id
@@ -196,6 +203,14 @@ class R2RehearsalRelease:
             ) from error
         if digest != expected_hash:
             raise R2TrialPolicyRegistryUnavailable("R2 rehearsal member snapshot hash differs")
+        # Unsealed candidates can gain members without changing the root.
+        if (
+            sorted(repository.list_members(publication_id), key=lambda row: row.natural_key)
+            != members
+        ):
+            raise R2TrialPolicyRegistryUnavailable("R2 rehearsal members changed during read")
+        if repository.get_by_id(publication_id) != root:
+            raise R2TrialPolicyRegistryUnavailable("R2 rehearsal candidate changed during read")
         version, as_of = root.policy_version, selection_as_of
 
         def seal(items: list[PublicationFactReference]) -> R2PublicationProjectionSeal:
