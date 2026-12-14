@@ -4617,3 +4617,11 @@ quote、valuation、current producer、financial 与 Publication 语义不变。
 在本机回环服务对同一次探测先返回 HTTP 503 再返回 200。旧逻辑会在整组响应中查找估值摘要，导致绑定 503 正文的事实也能获得成功结论。现只使用当前探测内状态 200、有正文且无传输错误的响应核对摘要。保留全部请求回执，原有传输失败和留存要求继续生效。
 
 基线 `3ab6a28ea`，本事项源码与测试的 `git ls-files -s` 输出 SHA-256 前 16 位为 `3658f9ea2011890b`。本机 `.tmp/lanes-1214/merge/.tmp/qa/` 的 `dbefore.xml` 记录旧实现误判，`dafter.xml` 记录回环、执行器和探测测试 46 项通过。S6 离线预检 126 项通过（`s6.log`），未发起真实请求。未使用 DATA-02 额度或变更其候选。DATA-18 的真实供应商预演、同一候选完整 S6 和生产对账仍待执行。
+
+### 2026-12-14 DATA-18 联合验收范围内的本机回归
+
+本机当前 `dev/next-development` 为 `abcaa83fc250116771e2bb533130be7bbe8d8e67`；生产实际运行候选单独核验为 `b3b942eee5224840f5e10ae6cafc17448d02b240` / release `20261213040612`。本次没有把本机测试结果绑定到生产候选。直接针对估值响应摘要与 HTTP receipt 绑定的 loopback 回归 `tests/unit/data_center/test_rehearsal_http_capture.py` 为 `17 passed`；服务只监听 `127.0.0.1`。另有 EVID/AUD/STRAT 的相关离线单测 `105 passed`，不含 PostgreSQL 并发环境。
+
+测试运行时为 Python 3.13.5、Django 5.2.12、pytest 8.3.4、requests 2.33.1，满足 `pyproject.toml` 声明的版本范围；约定 Conda 环境 `agomtradepro` 当前不存在。DATA-18 完整 R1–R4/S1–S6、API/SDK/MCP/浏览器组合、PostgreSQL 并发矩阵、真实 provider rehearsal、完整同候选 S6 和独立 Luna max 复核未在本次执行。为避免占用并行 DATA-02 会话的候选、请求预算及 QA/S6 窗口，本次未发起供应商请求、部署或生产写入，DATA-18 保持 `active`。
+
+**验收索引。** Loopback 回归 `.tmp/joint-acceptance-20261214/data18-rehearsal-http-capture-local-abcaa83.log`（SHA-256 `d693737aa3df62541d72411d8c1418bb4a76db15d97eecfa3a75a38f998ff953`）；相关离线回归 `.tmp/joint-acceptance-20261214/evid-aud-strat-local-unit-abcaa83.log`（SHA-256 `d5c5a0d9b398d216943f6ca8c408ea3961bce5caad30bf7534d91ae32f6af5e8`）；运行时版本记录 `.tmp/joint-acceptance-20261214/local-test-runtime.json`（SHA-256 `4cbea8f9fb862640feeab5b15832939351ee44986c39f90821e0c17f80d31638`）。生产身份与查询原件见相邻 EVID-01/02、AUD-03、STRAT-01 检查点；均为 SELECT-only。

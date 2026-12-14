@@ -1903,3 +1903,9 @@ PostgreSQL 为隔离 Config Center 测试设置，不能替代生产恢复或全
 `record_aud03_operational_observation.py` 的只读摘要新增 `outbox_window`。只有同候选至少两次采样且全程可读取队列时，才列出首尾积压、末次到期和逾期领取数、投递和失败净变化、队列总行数净变化。待处理与已领取合计为积压，到期和逾期是其中的子集。归档或删除也会改变总行数，实际新入队量和指定事件的唯一回执仍需逐项核对。输入含重复 JSON 字段即拒绝。
 
 基线 `3ab6a28ea`，本事项源码与测试的 `git ls-files -s` 输出 SHA-256 前 16 位为 `69199f163956c2f4`。本机 `.tmp/lanes-1214/merge/.tmp/qa/` 的 `before.xml`、`after.xml` 保留反例及复验，`history.json` 记录七份旧输入重放，七份原存档摘要均一致。未执行生产投递或恢复。
+
+### 2026-12-14 AUD-03 当前生产候选只读积压核查
+
+绑定 release `20261213040612` / `b3b942eee5224840f5e10ae6cafc17448d02b240` 的 PostgreSQL 16.15 只读汇总观测到 outbox 共 4,496 行：pending 2,488（均已到期）、claimed 0、delivered 2,008、failed 0；最早待处理/领取记录时间为 `2026-10-08T09:52:23.526187Z`，观测时积压年龄 5,777,751 秒。审计调度表存在 1 行且启用，最近运行时间 `2026-12-14T06:41:06.406161Z`；Beat 与 Worker 容器均在运行。运行状态没有证明积压已恢复。本次只有一个候选绑定快照，不能生成满足两次采样条件的 `outbox_window`；没有投递、领取或恢复生产事件。
+
+迁移与回滚、实际恢复后的逐事件回执、告警、管理员 TUI、归档/隔离恢复及 Owner/reviewer 签署均未在本次证明。AUD-03 保持 `awaiting_production`。原件 `.tmp/joint-acceptance-20261214/production-ledger-inventory-attempt-02.json`，SHA-256 `38e0d4cf1bd240ccd95d9c095d0c0f92b6ee45dc8adda91ca5235a6ce8103bbb`；EVID/AUD/STRAT 离线回归 `105 passed`，日志 `.tmp/joint-acceptance-20261214/evid-aud-strat-local-unit-abcaa83.log`，SHA-256 `d5c5a0d9b398d216943f6ca8c408ea3961bce5caad30bf7534d91ae32f6af5e8`。该回归未调用 Celery 或生产 dispatcher。

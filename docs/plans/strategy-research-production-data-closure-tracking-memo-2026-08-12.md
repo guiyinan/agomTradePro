@@ -643,3 +643,11 @@ Owner 在本次对话批准用现有公开历史值做一次探索性对照，�
 R2 登记预演要求每个成员 ID 与每个底层事实的表名、主键组合各自唯一。成员和观察值即使业务键不同，也不能复用同一条 PIT 记录。验证摘要后按业务键排序重读全部成员，再核对候选主记录。空缺、追加成员、状态变化、已有替代或恢复时间均阻断。两次读取一致只证明本次预演观察到的快照，未授予后续写入权限。正式成员范围、规范政策、真实账户与当前授权仍待绑定。
 
 基线 `3ab6a28ea`，本事项源码与测试的 `git ls-files -s` 输出 SHA-256 前 16 位为 `b670b540e7857f53`。本机 `.tmp/lanes-1214/merge/.tmp/qa/` 的 `before.xml`、`driftbefore.xml`、`driftfinal.xml` 记录六个新增反例及复验。批准材料预检 `preflight.log` 核对八项定义，`registration_ready=false`，业务写入 0。
+
+### 2026-12-14 STRAT-01 当前候选台账复核
+
+生产 release `20261213040612` / `b3b942eee5224840f5e10ae6cafc17448d02b240` 的只读 PostgreSQL 快照中，Research R1–R8 的 65 张表为 0 行，Portfolio R4/R5/R8 的 7 张表为 0 行。较宽的 Account authority/assignment 与 owner/policy/operator selector 分别有 307 行和 56 行；既有严格记录器据此返回 `nonzero_unverified`，并保持 `production_claim=false`、`production_ready=false`、`runtime_enablement=not_authorized`。宽范围行数不构成 R1–R8 正式登记。
+
+在独立的本机 `abcaa83fc250116771e2bb533130be7bbe8d8e67` 上，批准材料预检核对八项定义文件及策略/资格摘要均匹配既有批准包，但 `current_owner_ledger.checked=false`、`registration_ready=false`。八项均缺 scope universe member hash 与 canonical dry-run content hash；R2 还缺可信 PIT 成员快照、选组来源及 selection-as-of。此次无生产登记、Promotion 或业务写入，STRAT-01 继续 `awaiting_production`。
+
+**验收索引。** 原始生产库存 `.tmp/joint-acceptance-20261214/production-ledger-inventory-attempt-02.json`（SHA-256 `38e0d4cf1bd240ccd95d9c095d0c0f92b6ee45dc8adda91ca5235a6ce8103bbb`）；严格 v2 输入 `.tmp/joint-acceptance-20261214/strat01-production-inventory-input-attempt-02.json`（SHA-256 `2cfa9d1d3575ef62ac9d45abfc6629590d7ab3a5dfbb9549d73da3434c62a4cc`）；现有记录器输出 `nonzero_unverified`，报告 SHA-256 `dbd8c24eae4aa49229dd124212cf8584eeb3d648adcc03b98e2651c5319e8776`，位于 `.tmp/joint-acceptance-20261214/recorded/strat-01-owner-ledger-inventory/db/dbd8c24eae4aa49229dd124212cf8584eeb3d648adcc03b98e2651c5319e8776.json`。批准材料预检原件 `.tmp/joint-acceptance-20261214/strat01-approved-inputs-preflight.log`（SHA-256 `f386b9dfc6baf6cd243ebc968fce08b5cda8f9e434de7290a84ec2d365d7b01b`）。

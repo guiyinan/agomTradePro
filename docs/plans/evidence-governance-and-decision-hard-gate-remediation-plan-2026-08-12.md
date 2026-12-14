@@ -6194,3 +6194,13 @@ fail-closed corrective-profile activation 路径；不得原地改写 v14、回�
 该修复仅补本地 PIT 边界。回归中的身份与审批仍为合成值；真实 reviewer 决定、实际 owner/root 与范围撤销、候选绑定的 PostgreSQL 证据和独立签收仍缺，EVID-01/02 保持 `awaiting_production`，没有声称生产验收或真实批准。
 
 基线 `3ab6a28ea`，本事项源码与测试的 `git ls-files -s` 输出 SHA-256 前 16 位为 `a95def0526813788`。本机 `.tmp/lanes-1214/trust/.tmp/qa/` 的 `evid-approval-cutoff-red.txt` 和 `evid-targeted-regression.txt` 记录反例与 74 项回归。整合后使用独立空库复验，4 项并发与回滚测试通过，零跳过。见 `.tmp/lanes-1214/merge/.tmp/qa/evid-52iti5zh/pg.xml`。
+
+## 2026-12-14 EVID-01/02 当前生产候选联合只读复核
+
+本次生产身份为 release `20261213040612`、源码 SHA `b3b942eee5224840f5e10ae6cafc17448d02b240`、镜像 `sha256:4044e23f7ddc6a0e89a069c344207868a1d2e5b75254c50d927d28346514e920`。本机 `dev/next-development` 的 `abcaa83fc250116771e2bb533130be7bbe8d8e67` 是另一候选。PostgreSQL 16.15 只读事务采用 `REPEATABLE READ`，`transaction_read_only=on`，最后显式 `ROLLBACK`；查询前后 release 与镜像身份一致，未执行写入。
+
+匿名汇总显示 actor-source 55 行、时点有效且认证激活的 actor head 1 个；Owner V3 13 行、时点有效 head 5 个、可连接的 actor/Owner head 1 个，revocation 0 行；Owner assignment V5 subject/evidence/receipt 各 13 行。Evidence operator approval、时点有效 approval 和 activation 均为 0 行。因此这些计数不能替代实际用户/tenant/account scope 的请求级生产 composition、撤销验证或独立 Owner/reviewer 签收，EVID-01/02 继续 `awaiting_production`。本次未执行生产审批、authority 写入或启用。
+
+当前 `record_evid_01_authority_inventory.py` 的 V2 输入合同仍以 Owner Authority V1 和 assignment/evidence V3 表为范围，未包含本次实际发现的 Owner Authority V3 及 assignment/evidence/receipt V5 表；本次保留候选绑定的原始聚合，不用该旧范围生成 EVID-01 报告。EVID-02 本地离线单测属于机制证据，不替代本候选的真实审核决定及 PostgreSQL first-winner/successor/current-head/revocation/rollback 验收。
+
+**验收索引。** 原件 `.tmp/joint-acceptance-20261214/production-identity-retry-01.json`（SHA-256 `a1892064c8dc1004b50dcd83daacc8d8d568c227b0fae4968a4125afe97cbdd9`）与 `.tmp/joint-acceptance-20261214/production-ledger-inventory-attempt-02.json`（SHA-256 `38e0d4cf1bd240ccd95d9c095d0c0f92b6ee45dc8adda91ca5235a6ce8103bbb`）；第一次数据库连接参数失败的原件保留在同目录 `production-ledger-inventory.json`，未执行查询。EVID/AUD/STRAT 离线回归在本机 `abcaa83fc` 上 `105 passed`，日志 `.tmp/joint-acceptance-20261214/evid-aud-strat-local-unit-abcaa83.log`（SHA-256 `d5c5a0d9b398d216943f6ca8c408ea3961bce5caad30bf7534d91ae32f6af5e8`）；未运行 PostgreSQL 并发验收。
