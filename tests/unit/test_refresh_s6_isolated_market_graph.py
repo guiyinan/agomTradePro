@@ -1,5 +1,6 @@
 """Isolated S6 current-market refresh launcher contracts."""
 
+import argparse
 import os
 import secrets
 import subprocess
@@ -38,6 +39,34 @@ def test_isolated_refresh_uses_target_session_capable_provider_route() -> None:
     """Bind the target-day route and the fact batch size used in the isolated graph."""
 
     assert launcher._isolated_task_kwargs() == {"source": "tushare", "batch_size": 200}
+
+
+def test_http_budget_accepts_explicit_limits_up_to_the_rehearsal_ceiling() -> None:
+    """Allow a smaller rehearsal without widening the maximum request budget."""
+
+    launcher._validate_http_budget(1, 0.25)
+    launcher._validate_http_budget(50, 3600.0)
+
+
+@pytest.mark.parametrize(
+    ("dispatches", "seconds"),
+    [
+        (0, 10),
+        (51, 10),
+        (True, 10),
+        (1, 0),
+        (1, 3601),
+        (1, float("inf")),
+        (1, float("nan")),
+        (1, True),
+    ],
+)
+def test_invalid_http_budget_blocks_before_runtime_setup(dispatches: int, seconds: float) -> None:
+    """Reject invalid bounds before inspecting even an unconfigured runtime."""
+
+    args = argparse.Namespace(max_dispatches=dispatches, max_seconds=seconds)
+    with pytest.raises(ValueError, match="^S6_GRAPH_REFRESH_HTTP_BUDGET_INVALID$"):
+        launcher._validate_runtime_identity(args, {})
 
 
 def test_cold_startup_uses_default_authentication_without_db_or_http(tmp_path: Path) -> None:
