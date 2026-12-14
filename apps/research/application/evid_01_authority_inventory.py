@@ -27,12 +27,14 @@ EVID_01_INVENTORY_INPUT_FORMAT_V2_PRE_0055: Final[str] = (
     "evid-01-authority-inventory-snapshot.v2-pre-0055"
 )
 EVID_01_INVENTORY_INPUT_FORMAT_V2: Final[str] = "evid-01-authority-inventory-snapshot.v2"
+EVID_01_INVENTORY_INPUT_FORMAT_V3: Final[str] = "evid-01-authority-inventory-snapshot.v3"
 EVID_01_INVENTORY_INPUT_FORMAT: Final[str] = EVID_01_INVENTORY_INPUT_FORMAT_V1
 EVID_01_INVENTORY_REPORT_FORMAT_V1: Final[str] = "evid-01-authority-inventory-report.v1"
 EVID_01_INVENTORY_REPORT_FORMAT_V2_PRE_0055: Final[str] = (
     "evid-01-authority-inventory-report.v2-pre-0055"
 )
 EVID_01_INVENTORY_REPORT_FORMAT_V2: Final[str] = "evid-01-authority-inventory-report.v2"
+EVID_01_INVENTORY_REPORT_FORMAT_V3: Final[str] = "evid-01-authority-inventory-report.v3"
 EVID_01_INVENTORY_REPORT_FORMAT: Final[str] = EVID_01_INVENTORY_REPORT_FORMAT_V1
 EVID_01_INVENTORY_ENVIRONMENT: Final[str] = "production"
 EVID_01_INVENTORY_BACKEND: Final[str] = "postgresql"
@@ -46,6 +48,17 @@ EVID_01_INVENTORY_MIGRATIONS_V1: Final[tuple[str, ...]] = (
 EVID_01_INVENTORY_MIGRATIONS_V2: Final[tuple[str, ...]] = EVID_01_INVENTORY_MIGRATIONS_V1 + (
     "0054_normalize_physical_v2_fixed_constraint",
     "0055_owner_tenant_authority_v1",
+)
+EVID_01_INVENTORY_MIGRATIONS_V3: Final[tuple[str, ...]] = EVID_01_INVENTORY_MIGRATIONS_V2 + (
+    "0056_single_owner_authority_policy_v1",
+    "0057_account_owner_assignment_provenance_receipt_v4",
+    "0058_account_owner_assignment_evidence_v4",
+    "0059_owner_tenant_authority_v2",
+    "0060_canonical_account_ownership_reobservation_v1",
+    "0061_account_owner_assignment_v5",
+    "0062_account_owner_assignment_evidence_v5",
+    "0063_owner_tenant_authority_v3",
+    "0064_remove_accountownerassignmentevidencev5model_acct_asg_v5_account_uq_and_more",
 )
 EVID_01_INVENTORY_MIGRATIONS_V2_PRE_0055: Final[tuple[str, ...]] = (
     EVID_01_INVENTORY_MIGRATIONS_V1 + ("0054_normalize_physical_v2_fixed_constraint",)
@@ -67,6 +80,20 @@ EVID_01_INVENTORY_TABLES_V1: Final[tuple[str, ...]] = (
 )
 EVID_01_INVENTORY_TABLES_V2: Final[tuple[str, ...]] = EVID_01_INVENTORY_TABLES_V1 + (
     "account_owner_tenant_authority_v1",
+)
+EVID_01_INVENTORY_TABLES_V3: Final[tuple[str, ...]] = EVID_01_INVENTORY_TABLES_V2 + (
+    "account_single_owner_authority_policy_v1",
+    "account_owner_assignment_provenance_receipt_v4_ledger",
+    "account_owner_assignment_subject_v4_ledger",
+    "account_owner_assignment_evidence_v4_ledger",
+    "account_owner_tenant_authority_v2_ledger",
+    "account_owner_tenant_authority_v2_revocation_ledger",
+    "canonical_account_ownership_reobservation_v1_ledger",
+    "account_owner_assignment_provenance_receipt_v5_ledger",
+    "account_owner_assignment_subject_v5_ledger",
+    "account_owner_assignment_evidence_v5_ledger",
+    "account_owner_tenant_authority_v3_ledger",
+    "account_owner_tenant_authority_v3_revocation_ledger",
 )
 EVID_01_INVENTORY_TABLES_V2_PRE_0055: Final[tuple[str, ...]] = EVID_01_INVENTORY_TABLES_V1
 EVID_01_INVENTORY_TABLES: Final[tuple[str, ...]] = EVID_01_INVENTORY_TABLES_V1
@@ -99,6 +126,8 @@ def _contract_migrations(format_version: str) -> tuple[str, ...]:
         return EVID_01_INVENTORY_MIGRATIONS_V2_PRE_0055
     if format_version == EVID_01_INVENTORY_INPUT_FORMAT_V2:
         return EVID_01_INVENTORY_MIGRATIONS_V2
+    if format_version == EVID_01_INVENTORY_INPUT_FORMAT_V3:
+        return EVID_01_INVENTORY_MIGRATIONS_V3
     raise Evid01AuthorityInventoryError("snapshot version is not canonical")
 
 
@@ -111,6 +140,8 @@ def _contract_tables(format_version: str) -> tuple[str, ...]:
         return EVID_01_INVENTORY_TABLES_V2_PRE_0055
     if format_version == EVID_01_INVENTORY_INPUT_FORMAT_V2:
         return EVID_01_INVENTORY_TABLES_V2
+    if format_version == EVID_01_INVENTORY_INPUT_FORMAT_V3:
+        return EVID_01_INVENTORY_TABLES_V3
     raise Evid01AuthorityInventoryError("snapshot version is not canonical")
 
 
@@ -123,6 +154,8 @@ def _report_format(format_version: str) -> str:
         return EVID_01_INVENTORY_REPORT_FORMAT_V2_PRE_0055
     if format_version == EVID_01_INVENTORY_INPUT_FORMAT_V2:
         return EVID_01_INVENTORY_REPORT_FORMAT_V2
+    if format_version == EVID_01_INVENTORY_INPUT_FORMAT_V3:
+        return EVID_01_INVENTORY_REPORT_FORMAT_V3
     raise Evid01AuthorityInventoryError("snapshot version is not canonical")
 
 
@@ -169,6 +202,7 @@ class Evid01InventoryMigration:
                 EVID_01_INVENTORY_MIGRATIONS_V1,
                 EVID_01_INVENTORY_MIGRATIONS_V2_PRE_0055,
                 EVID_01_INVENTORY_MIGRATIONS_V2,
+                EVID_01_INVENTORY_MIGRATIONS_V3,
             )
         ):
             raise Evid01AuthorityInventoryError("migration name is not canonical")
@@ -222,6 +256,7 @@ class Evid01AuthorityInventorySnapshot:
             EVID_01_INVENTORY_INPUT_FORMAT_V1,
             EVID_01_INVENTORY_INPUT_FORMAT_V2_PRE_0055,
             EVID_01_INVENTORY_INPUT_FORMAT_V2,
+            EVID_01_INVENTORY_INPUT_FORMAT_V3,
         }:
             raise Evid01AuthorityInventoryError("snapshot version is not canonical")
         if self.database.format_version != self.format_version:
@@ -256,6 +291,7 @@ class Evid01AuthorityInventoryReport:
             EVID_01_INVENTORY_INPUT_FORMAT_V1,
             EVID_01_INVENTORY_INPUT_FORMAT_V2_PRE_0055,
             EVID_01_INVENTORY_INPUT_FORMAT_V2,
+            EVID_01_INVENTORY_INPUT_FORMAT_V3,
         }:
             raise Evid01AuthorityInventoryError("report version is not canonical")
         if self.database.format_version != self.format_version:
@@ -470,13 +506,13 @@ def parse_evid_01_authority_inventory_snapshot(payload: bytes) -> Evid01Authorit
         "snapshot",
     )
     format_version = raw["version"]
-    if format_version not in {
+    if type(format_version) is not str or format_version not in {
         EVID_01_INVENTORY_INPUT_FORMAT_V1,
         EVID_01_INVENTORY_INPUT_FORMAT_V2_PRE_0055,
         EVID_01_INVENTORY_INPUT_FORMAT_V2,
+        EVID_01_INVENTORY_INPUT_FORMAT_V3,
     }:
         raise Evid01AuthorityInventoryError("snapshot version is not canonical")
-    format_version = cast(str, format_version)
     if raw["environment"] != EVID_01_INVENTORY_ENVIRONMENT:
         raise Evid01AuthorityInventoryError("snapshot environment must be production")
     return Evid01AuthorityInventorySnapshot(

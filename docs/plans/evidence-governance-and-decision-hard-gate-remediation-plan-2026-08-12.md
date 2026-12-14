@@ -6214,3 +6214,11 @@ fail-closed corrective-profile activation 路径；不得原地改写 v14、回�
 仍需同一候选上真实范围及来源撤销验证、真实审核决定、独立复核和 Owner 签署。未生成审批或激活，两个单元保持 `awaiting_production`。
 
 19:09:42 同版本单独查询 Evidence 的实际范围来源。只读事务返回 1 条当前 actor 与 Owner 授权关联，但 `research_evidence_scope_source_v1` 总行数为 0，按 actor、Owner、租户、账户四项匹配的有效范围头为 0。该表不能提供本轮真实读取或撤销样本。未创建范围记录。汇总及查询见 `.tmp/audit-fast-1214/scope-proof-111025336540.json`，SHA-256 前 16 位为 `ec632c4eda8ef977`。
+
+### 2026-12-14 EVID-01 当前授权表清点
+
+开发基线 `6787fbebf` 的离线记录器增加显式 V3 输入和报告。保留 V1、V2-pre-0055 与 V2 契约，V3 按顺序校验 Account 0050–0064 迁移，核对 25 张表，覆盖 Owner Authority V3 及撤销、分配 V5、历史版本和范围来源。缺表、缺迁移或跨版本替换均拒绝。该工具不连接生产库，也不授予权限。
+
+23:44:04（北京时间）对 release `20261213152411` / `edc21898fa23fbe1047aebaf4113966961b079e4` 采集只读可重复读快照，前后源码、镜像及标签一致。15 项迁移均已应用，V5 主体、证据、回执和 Owner V3 授权各 13 条，Owner V3 撤销和 Evidence 范围来源均为 0。严格记录结果为 `blocked_unverified_authority`。重放得到同一摘要，未重复写入。仍缺真实范围、当前来源和撤销的请求级验收及签收。
+
+本机 `.tmp/closure-night-1214/` 保留 `authority-154450812444.json`、`inventory-v3.json`、首次记录和回放日志。报告 SHA-256 为 `c8fe4d5bdabfbe28d874dd41b34e6321e7cf5d5a886d8cb337d4011ba950a39a`。旧实现两项新增测试失败见 `red.xml`，修改后记录器、历史证据和操作员生命周期共 37 项通过见 `green.xml`。

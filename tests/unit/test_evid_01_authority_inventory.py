@@ -153,6 +153,87 @@ def test_nonzero_counts_never_become_authority_ready() -> None:
     assert report.production_ready is False
 
 
+def _snapshot_v3() -> dict[str, Any]:
+    """Extend the historical fixture with the V5 assignment and V3 authority chain."""
+
+    raw: dict[str, Any] = json.loads(_payload_v2())
+    raw["version"] = "evid-01-authority-inventory-snapshot.v3"
+    raw["captured_at"] = "2026-12-14T12:10:43.123456Z"
+    for number in range(56, 65):
+        (migration,) = (ROOT / "apps/account/migrations").glob(f"{number:04d}_*.py")
+        raw["database"]["migrations"].append(
+            {"app": "account", "name": migration.stem, "applied_at": "2026-12-01T01:00:00.000000Z"}
+        )
+    for table in (
+        "account_single_owner_authority_policy_v1",
+        "account_owner_assignment_provenance_receipt_v4_ledger",
+        "account_owner_assignment_subject_v4_ledger",
+        "account_owner_assignment_evidence_v4_ledger",
+        "account_owner_tenant_authority_v2_ledger",
+        "account_owner_tenant_authority_v2_revocation_ledger",
+        "canonical_account_ownership_reobservation_v1_ledger",
+        "account_owner_assignment_provenance_receipt_v5_ledger",
+        "account_owner_assignment_subject_v5_ledger",
+        "account_owner_assignment_evidence_v5_ledger",
+        "account_owner_tenant_authority_v3_ledger",
+        "account_owner_tenant_authority_v3_revocation_ledger",
+    ):
+        raw["row_counts"][table] = 0
+    return raw
+
+
+def test_v3_current_ledger_counts_do_not_grant_authority() -> None:
+    """Preserve current tables without treating historical or partial counts as grants."""
+
+    raw = _snapshot_v3()
+    for name in (
+        "account_owner_tenant_authority_v3_ledger",
+        "account_owner_assignment_evidence_v5_ledger",
+    ):
+        raw["row_counts"][name] = 13
+    payload = json.dumps(raw, sort_keys=True).encode()
+    parsed = parse_evid_01_authority_inventory_snapshot(payload)
+    report = build_evid_01_authority_inventory_report(parsed)
+    result = json.loads(serialize_evid_01_authority_inventory_report(report))
+    assert result["version"] == "evid-01-authority-inventory-report.v3"
+    assert result["row_counts"] == raw["row_counts"]
+    assert result["database"] == raw["database"]
+    assert result["source_payload_sha256"] == hashlib.sha256(payload).hexdigest()
+    assert result["outcome"] == "blocked_unverified_authority"
+    assert (
+        result["production_ready"]
+        is result["authority_ready"]
+        is result["production_claim"]
+        is False
+    )
+    assert result["runtime_enablement"] == "not_authorized"
+
+
+def test_v3_requires_every_ledger_and_migration_and_rejects_downgrades() -> None:
+    """No partial graph or cross-version substitution can be recorded."""
+
+    raw = _snapshot_v3()
+    assert (
+        build_evid_01_authority_inventory_report(
+            parse_evid_01_authority_inventory_snapshot(json.dumps(raw).encode())
+        ).outcome
+        is Evid01AuthorityInventoryOutcome.BLOCKED_ZERO_SEED_AUTHORITY
+    )
+    for table in raw["row_counts"]:
+        partial = deepcopy(raw)
+        del partial["row_counts"][table]
+        with pytest.raises(Evid01AuthorityInventoryError, match="row_counts"):
+            parse_evid_01_authority_inventory_snapshot(json.dumps(partial).encode())
+    for index in range(len(raw["database"]["migrations"])):
+        partial = deepcopy(raw)
+        del partial["database"]["migrations"][index]
+        with pytest.raises(Evid01AuthorityInventoryError, match="migration"):
+            parse_evid_01_authority_inventory_snapshot(json.dumps(partial).encode())
+    raw["version"] = "evid-01-authority-inventory-snapshot.v2"
+    with pytest.raises(Evid01AuthorityInventoryError, match="migration"):
+        parse_evid_01_authority_inventory_snapshot(json.dumps(raw).encode())
+
+
 def test_v2_inventory_includes_0054_0055_and_owner_tenant_ledger() -> None:
     """The v2 parser recognizes the new ledger without opening authority."""
 
