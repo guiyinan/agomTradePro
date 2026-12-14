@@ -14840,7 +14840,7 @@
       },
       "image_import_verified": true
     },
-    "next": "Retain both writers, all three approvals, the exhausted request budget and the failed publication. Resolve the date-only source contract with the Owner. Require new approval and real isolated publication and readback against the approved policy before a zero-request production recovery. Never substitute availability, midnight, ingestion or activation time for an announcement instant.",
+    "next": "The Owner accepted a separate first-ten notice date contract. Follow current_first_ten_date_recovery for its fresh isolated qualification and approval. Preserve all historical authorities as evidence.",
     "isolated_trial": {
       "run_id": "97b6db75-62eb-5d85-a508-074dfdca03b9",
       "receipt_sha256": "0c326dc24f460a143e497f2f618dd784737b35411e7920592795d807f32c6dca",
@@ -15052,5 +15052,119 @@
       "manifest_entries": 8321,
       "local_remote_match": true
     }
+  },
+  "current_first_ten_date_recovery": {
+    "recorded_at_utc": "2026-12-14T17:49:36+00:00",
+    "status": "candidate_verified_isolated_publication_pending",
+    "candidate_sha": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+    "candidate_scope_sha256": "73aad4889524626698afd774e7117da2e1d7726567d9be5c9a2cb7c32202f99a",
+    "candidate_input_index_sha256": "63c325babcf77c3f33267927158bb5a76c4a958f9c95d76784e11f181557144a",
+    "image_id": "sha256:38ec499672cb3b7e8e541ffeb3f4ee1665dd3f7c0dcf96be0df82ec5ab168196",
+    "archive_sha256": "ab6af54dbd9dc64886eca9cbff6c3a319c96355ba674558e1ffeb18e9dbd5017",
+    "ci": [
+      {
+        "databaseId": 49328131436,
+        "workflowName": "Nightly Tests",
+        "attempt": 1,
+        "status": "completed",
+        "conclusion": "success",
+        "updatedAt": "2026-12-14T17:46:50Z"
+      },
+      {
+        "databaseId": 49328126753,
+        "workflowName": "Publication PostgreSQL contracts",
+        "attempt": 1,
+        "status": "completed",
+        "conclusion": "success",
+        "updatedAt": "2026-12-14T16:31:32Z"
+      },
+      {
+        "databaseId": 49328126716,
+        "workflowName": "Consistency Check",
+        "attempt": 1,
+        "status": "completed",
+        "conclusion": "success",
+        "updatedAt": "2026-12-14T16:01:02Z"
+      },
+      {
+        "databaseId": 49328126704,
+        "workflowName": "Architecture Layer Guard",
+        "attempt": 1,
+        "status": "completed",
+        "conclusion": "success",
+        "updatedAt": "2026-12-14T15:58:35Z"
+      },
+      {
+        "databaseId": 49328126718,
+        "workflowName": "Security Scan",
+        "attempt": 1,
+        "status": "completed",
+        "conclusion": "success",
+        "updatedAt": "2026-12-14T15:58:15Z"
+      },
+      {
+        "databaseId": 49328126763,
+        "workflowName": "Quote Metric PostgreSQL contracts",
+        "attempt": 1,
+        "status": "completed",
+        "conclusion": "success",
+        "updatedAt": "2026-12-14T15:59:33Z"
+      },
+      {
+        "databaseId": 49328126755,
+        "workflowName": "CI Fast Feedback",
+        "attempt": 1,
+        "status": "completed",
+        "conclusion": "success",
+        "updatedAt": "2026-12-14T16:11:27Z"
+      }
+    ],
+    "release_tag": "20261214162136",
+    "source_archive_sha256": "ac5acb9ec7ccc5b2cb46b490fb34f00786ff8d732a9196dde8023182c73bff05",
+    "verified_git_blobs": 11646,
+    "nightly_note": "All eight jobs succeeded. The repository-wide lint fallback and its reporting step flagged style issues under the existing non-blocking workflow. Black, isort and Ruff passed on the files changed for the Owner lock.",
+    "space_check": {
+      "checked_at_utc": "2026-12-14T17:49:19.254204+00:00",
+      "free_bytes": 15315337216,
+      "trial_minimum_bytes": 21884901888,
+      "locally_verified_archive_pairs": 8,
+      "verified_bytes": 10697188462,
+      "remote_files_removed": 0
+    },
+    "source_candidate_sha": "edc21898fa23fbe1047aebaf4113966961b079e4",
+    "owner_decision": "Use first-ten-date-v1 for the original ten issuers only. Rehearse and reapprove a zero-request publication. Preserve policy 3, original writers, exact null timestamps, all approvals and market current.",
+    "source_run_id": "397cccaf-d496-4138-bcc4-cb7f690c2a58",
+    "source_scope_sha256": "0038ea5aff54af751e3b49a987a8dde903bee72e0a583f5e8e15041dc1538049",
+    "source_backup_sha256": "71c9b7f5a32bc0060df92e090b80a6033adcc2c6b72cc127b71316768458c16b",
+    "facts_by_writer": [
+      39,
+      40
+    ],
+    "required_fields": 100,
+    "declared_gaps": 21,
+    "prior_candidate": {
+      "sha": "6787fbebf015c1c998772cead0660f8aae8f6a7e",
+      "deployed": false,
+      "reason": "A separate PostgreSQL backend could acquire the Owner row after the activation approval check and before commit. The new build locks it through commit."
+    },
+    "candidate_checks": {
+      "audit_tests_on_fixed_checkout": 34,
+      "unit": 462,
+      "postgresql": 14,
+      "current_contracts": 124,
+      "mypy_debt": 0,
+      "data_center_projections": "passed",
+      "owner_lock": "Competing NOWAIT rejected until outer commit. The same row was available after commit.",
+      "scoped_delivery": "Local PostgreSQL test delivered only the selected event once and refused missing authority and altered identity. No production receipt."
+    },
+    "prior_collection_approval": "Expired at 2026-12-14T17:22:13.250362Z. Historical evidence only.",
+    "new_request_budget": 0,
+    "isolated_publication_verified": false,
+    "new_production_approval": false,
+    "production_publication_verified": false,
+    "production_qualified": false,
+    "data02_exit_met": false,
+    "data03_started": false,
+    "next": "Meet the measured space gate. Rehearse sealed zero-request writes and separately restore the completed source for approval, publication, audit and independent readback. Recheck qualification and both release identities before production approval."
   }
 }
