@@ -1897,3 +1897,9 @@ PostgreSQL 为隔离 Config Center 测试设置，不能替代生产恢复或全
 同日后续变更已将启用动作接入 VPS 生产部署。开启 Celery 的 fresh / upgrade 在部署流程中执行 `setup_audit_outbox_dispatch --ensure-enabled`；首次按 300 秒、每批 1 条创建，后续复用并启用已有的有效配置。手动暂停在下一次此类部署时结束。部署步骤与调参命令见 [VPS 部署说明](../../deploy/README_DEPLOY.md#notes)。
 
 隔离验收通过 194 项，两项无关的符号链接检查因 Windows 权限跳过。11 个部署脚本场景覆盖启用、跳过与命令失败；另在独立 PostgreSQL 验证并发首次创建、人工调参与重复部署。原件在本地 `.tmp/audit-deploy-auto-20261124/` 下的 `accepted.xml`、`deploy-smoke.json` 和 `aud03-pg-w4lziobm/result.json`。
+
+### 2026-12-14 AUD-03 投递观察窗口对账
+
+`record_aud03_operational_observation.py` 的只读摘要新增 `outbox_window`。只有同候选至少两次采样且全程可读取队列时，才列出首尾积压、末次到期和逾期领取数、投递和失败净变化、队列总行数净变化。待处理与已领取合计为积压，到期和逾期是其中的子集。归档或删除也会改变总行数，实际新入队量和指定事件的唯一回执仍需逐项核对。输入含重复 JSON 字段即拒绝。
+
+基线 `3ab6a28ea`，本事项源码与测试的 `git ls-files -s` 输出 SHA-256 前 16 位为 `69199f163956c2f4`。本机 `.tmp/lanes-1214/merge/.tmp/qa/` 的 `before.xml`、`after.xml` 保留反例及复验，`history.json` 记录七份旧输入重放，七份原存档摘要均一致。未执行生产投递或恢复。

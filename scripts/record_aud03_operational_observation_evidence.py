@@ -38,6 +38,7 @@ class Aud03EvidenceRecording:
     archive_integrity_mismatch_count: int
     written: bool
     path: Path | None
+    outbox_window: dict[str, int] | None = None
 
 
 def _write_append_only(root: Path, digest: str, payload: bytes) -> tuple[Path, bool]:
@@ -92,6 +93,7 @@ def record_aud03_operational_observation(
         archive_integrity_mismatch_count=int(checks["archive_integrity_mismatch_count"]),
         written=written,
         path=artifact_path,
+        outbox_window=report.outbox_window(),
     )
 
 
@@ -125,6 +127,7 @@ def main() -> int:
         "artifact_sha256": result.artifact_sha256,
         "evidence_scope": "aud03_external_operational_observation",
         "missing_section_count": result.missing_section_count,
+        "outbox_window": result.outbox_window,
         "production_claim": False,
         "production_ready": False,
         "runtime_enablement": "not_authorized",

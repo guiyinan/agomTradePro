@@ -172,6 +172,7 @@ def test_unavailable_sections_remain_unknown_and_not_zero(tmp_path: Path) -> Non
     assert decoded["checks"]["missing_section_count"] == 2
     assert decoded["operational"]["metrics_available_samples"] == 1
     assert decoded["operational"]["outbox_available_samples"] == 1
+    assert parse_aud03_operational_observation(_payload_bytes(payload)).outbox_window() is None
     assert decoded["operational"]["backlog_max_count"] == 0
 
     input_path = tmp_path / "observation.json"
@@ -232,6 +233,48 @@ def test_unknown_and_sensitive_fields_fail_closed() -> None:
     payload["observations"][0]["metrics"]["values"]["api_token"] = 1
     with pytest.raises(Aud03OperationalObservationError, match="forbidden field"):
         parse_aud03_operational_observation(_payload_bytes(payload))
+
+
+def test_outbox_window_distinguishes_new_rows_from_decreasing_backlog(tmp_path: Path) -> None:
+    """Snapshot deltas include concurrent additions without counting claims twice."""
+
+    payload = _payload()
+    first, last = payload["observations"]
+    for sample in (first, last):
+        sample["outbox"].update(
+            oldest_backlog_at="2026-08-23T07:59:00.000000Z",
+            due_pending_count=2,
+        )
+    first["outbox"].update(pending_count=4, delivered_count=2)
+    last["outbox"].update(
+        pending_count=2,
+        claimed_count=1,
+        oldest_claimed_at="2026-08-23T08:01:00.000000Z",
+        delivered_count=4,
+        failed_count=1,
+    )
+    path = tmp_path / "snapshot.json"
+    path.write_bytes(_payload_bytes(payload))
+    assert record_aud03_operational_observation(path).outbox_window == {
+        "backlog_first": 4,
+        "backlog_last": 3,
+        "due_pending_last": 2,
+        "expired_claimed_last": 0,
+        "delivered_delta": 2,
+        "failed_delta": 1,
+        "total_rows_delta": 2,
+    }
+    payload["observations"] = [last]
+    path.write_bytes(_payload_bytes(payload))
+    assert record_aud03_operational_observation(path).outbox_window is None
+
+
+@pytest.mark.parametrize("field", ["delivered_count", "loss_count", "pending_count"])
+def test_duplicate_operational_counters_are_ambiguous(field: str) -> None:
+    key = json.dumps(field).encode()
+    data = _payload_bytes().replace(key + b":0", key + b":5," + key + b":0", 1)
+    with pytest.raises(Aud03OperationalObservationError, match="duplicate"):
+        parse_aud03_operational_observation(data)
 
 
 def test_archive_mismatch_and_recovery_counts_are_derived() -> None:

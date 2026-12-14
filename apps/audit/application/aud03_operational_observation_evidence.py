@@ -580,6 +580,33 @@ class Aud03OperationalObservationEvidence:
 
         return False
 
+    def outbox_window(self) -> dict[str, int] | None:
+        """Compare complete snapshots. Row deltas cannot prove delivery or receipt identity."""
+
+        if len(self.observations) < 2 or any(
+            item.outbox["availability"] != "available" for item in self.observations
+        ):
+            return None
+
+        def count(sample: Aud03Observation, name: str) -> int:
+            return _required_int(sample.outbox[name], f"outbox.{name}")
+
+        def backlog(sample: Aud03Observation) -> int:
+            return count(sample, "pending_count") + count(sample, "claimed_count")
+
+        first, last = self.observations[0], self.observations[-1]
+        delivered = count(last, "delivered_count") - count(first, "delivered_count")
+        failed = count(last, "failed_count") - count(first, "failed_count")
+        return {
+            "backlog_first": backlog(first),
+            "backlog_last": backlog(last),
+            "due_pending_last": count(last, "due_pending_count"),
+            "expired_claimed_last": count(last, "expired_claimed_count"),
+            "delivered_delta": delivered,
+            "failed_delta": failed,
+            "total_rows_delta": backlog(last) - backlog(first) + delivered + failed,
+        }
+
     def to_dict(self) -> dict[str, object]:
         """Return deterministic JSON-safe operational evidence."""
 
@@ -726,6 +753,15 @@ class Aud03OperationalObservationEvidence:
         }
 
 
+def _unique_fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    """Reject ambiguous input before a later value can hide a conflicting counter."""
+
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise Aud03OperationalObservationError("duplicate JSON field in AUD-03 observation")
+    return fields
+
+
 def parse_aud03_operational_observation(
     payload: bytes,
     *,
@@ -736,7 +772,7 @@ def parse_aud03_operational_observation(
     if type(payload) is not bytes or not payload or len(payload) > AUD03_MAX_PAYLOAD_BYTES:
         raise Aud03OperationalObservationError("payload size is outside the allowed bound")
     try:
-        decoded = json.loads(payload.decode("utf-8"))
+        decoded = json.loads(payload.decode("utf-8"), object_pairs_hook=_unique_fields)
     except (UnicodeDecodeError, json.JSONDecodeError) as error:
         raise Aud03OperationalObservationError("payload must be UTF-8 JSON") from error
     _reject_forbidden_keys(decoded)
