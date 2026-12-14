@@ -14719,8 +14719,8 @@
     }
   },
   "current_first_ten_continuation": {
-    "recorded_at_utc": "2026-12-13T16:26:48+00:00",
-    "status": "blocked_before_isolated_image_import",
+    "recorded_at_utc": "2026-12-14T04:30:55+00:00",
+    "status": "isolated_trial_verified_standby_nightly_blocked",
     "production_qualified": false,
     "data02_exit_met": false,
     "data03_started": false,
@@ -14815,7 +14815,7 @@
       "provider_requests": 0,
       "source_dump_sha256": "4c47f3e4071c2b3e3721a8ecb195bc5bff220bd1ac2d5a62c8cfb8ee81509530",
       "baseline_dump_sha256": "f13a68fc3fc909c765b84d2fcffadbf8a2fe9c068cfa02c705a27ef311d610b1",
-      "candidate_trial_completed": false
+      "candidate_trial_completed": true
     },
     "capacity_recovery": {
       "build_disk_gib": [
@@ -14836,15 +14836,54 @@
           "database_oid": 388893,
           "dump_sha256": "7ad050e3b70bcda2a110ea5253aac616fd1f2deeaefd862252542ca29fbf5ad9"
         }
+      ],
+      "image_import_prior_block": {
+        "check": "VPS image staging capacity",
+        "free_bytes": 19474780160,
+        "required_bytes": 20176068812,
+        "shortfall_bytes": 701288652,
+        "local_notes": ".tmp/data02-resume-20261213/HANDOFF.md"
+      },
+      "image_import_verified": true
+    },
+    "next": "Recheck the same CI run IDs, collect current primary and standby evidence, complete writable rollback and release checks, then verify production readiness and seek a fresh attempt 3 approval for five pending issuers and ten physical attempts. Reconcile 39 retained and 40 new fields in one scoped publication without changing market current.",
+    "isolated_trial": {
+      "run_id": "97b6db75-62eb-5d85-a508-074dfdca03b9",
+      "receipt_sha256": "0c326dc24f460a143e497f2f618dd784737b35411e7920592795d807f32c6dca",
+      "scope": "Fresh r10 isolated replay only. The original host terminal and checkpoints reconciled after an SSH disconnect. Independent PostgreSQL verification passed.",
+      "securities": 10,
+      "facts": 79,
+      "missing_fields": 21,
+      "reused_responses": 20,
+      "new_financial_requests": 0,
+      "migration": "data_center.0120_financial_single_owner_policy_stage",
+      "pending_after": 0,
+      "backup_restore": {
+        "matched_facts": 79,
+        "backup_sha256": "c582fe30965d1e7c7759739581e38b6f4e6343858ec90386079877316a72b28e",
+        "restore_database_disposed": false
+      }
+    },
+    "snapshot_replay": {
+      "snapshot_oid": 559109,
+      "candidate_image_without_overlays": true,
+      "history": "The failed writer and the second approval without a checkpoint were both identified. All 39 original rows matched the new trial disclosures. The 439 conflict checks were rejected.",
+      "offline_postgres_test": "Test tables using the 39 snapshot rows and 40 real r10 disclosures. Interrupted after 16 new rows, rolled back one issuer and resumed. Repetition left 79 rows unchanged. Independent read-only backend confirmed 10 issuers and 21 gaps. This test does not grant production authority.",
+      "evidence": [
+        "clone-negative1.log",
+        "precompare1.log",
+        "snapshot-test3.log"
       ]
     },
     "blocked": {
-      "check": "VPS image staging capacity",
-      "free_bytes": 19474780160,
-      "required_bytes": 20176068812,
-      "shortfall_bytes": 701288652,
+      "standby_sha": "f678b675187d5443b9a6402ed679765de63e2d3b",
+      "workflow": "Nightly Tests",
+      "run_id": 48324890750,
+      "attempt": 6,
+      "other_standby_runs_passed": 6,
+      "job_id": 151329290924,
+      "failure": "canonical_publication_stale in test_owner_cash_reference_return_brackets_ex_date_and_keeps_late_payment_late during the Monday session. The previous close exceeded the 48-hour contract.",
       "local_notes": ".tmp/data02-resume-20261213/HANDOFF.md"
-    },
-    "next": "Preserve both earlier approvals and all original facts. Recheck VPS capacity before image import. Complete fresh isolated release trial and all release gates. Verify the current qualification window, standby, backup, calendar and audit lease before approving production attempt 3. Confirm ten physical attempts for the five remaining issuers, then scoped publication and independent readback of all ten issuers. No market-current activation."
+    }
   }
 }
