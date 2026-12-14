@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 
@@ -19,7 +19,7 @@ from apps.audit.domain.system_audit_event import (
 )
 from apps.audit.infrastructure.system_audit_event_codec import decode, encode
 
-NOW = datetime(2026, 8, 14, 12, 0, 0, 123456, tzinfo=timezone.utc)
+NOW = datetime(2026, 8, 14, 12, 0, 0, 123456, tzinfo=UTC)
 EVIDENCE_HASH = "a" * 64
 
 
@@ -78,8 +78,9 @@ def test_canonical_roundtrip_and_hashes() -> None:
     restored = decode(payload)
     assert restored == event
     assert encode(restored) == payload
-    assert len(event.identity_hash) == 64
-    assert len(event.content_hash) == 64
+    # Existing persisted envelopes must survive codec and hashing optimizations.
+    assert event.identity_hash == "322dd0b00b8cac9a08ab9891150466672c54a9e7dd33337194858dabf99efa5f"
+    assert event.content_hash == "a5110c7f8f9d970672074dd8ebe2a7f67bdc883c30d8ff9c702c2fb1ecc11f4f"
 
 
 def test_successor_requires_predecessor_and_hash_changes() -> None:

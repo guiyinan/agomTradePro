@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import datetime
-from typing import Mapping, TypeAlias, cast
+from typing import cast
 
 from apps.audit.domain.system_audit_event import (
     AuditActorRef,
@@ -230,7 +231,7 @@ def decode(payload: Mapping[str, JSONValue]) -> SystemAuditEvent:
         content_hash=_text(value["content_hash"], "content_hash"),
         scope=scope,
     )
-    event.validate_hashes()
+    # encode verifies both digests before returning the canonical wire form.
     if encode(event) != value:
         raise ValueError("event is not canonical")
     return event

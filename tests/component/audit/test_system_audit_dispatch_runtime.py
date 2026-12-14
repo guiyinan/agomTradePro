@@ -217,6 +217,46 @@ def test_production_factory_claims_persists_receipt_and_marks_delivered(
     assert SystemAuditDeliveryReceiptModel.objects.count() == 1
 
 
+def test_expired_claim_with_durable_receipt_reuses_the_original_delivery(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Recover a worker interruption between receipt commit and outbox completion."""
+
+    _install_inputs(monkeypatch)
+    dispatcher = runtime.build_system_audit_outbox_dispatcher()
+    repository = dispatcher._repository
+    assert isinstance(repository, DjangoSystemAuditOutboxRepository)
+    event = make_event()
+    with repository.atomic():
+        repository.enqueue(event, created_at=event.recorded_at, available_at=event.recorded_at)
+        (claim,) = repository.claim_due(worker_id="interrupted", as_of=NOW, limit=1)
+    receipt = dispatcher._publisher.publish(claim.event)
+    persisted = SystemAuditDeliveryReceiptModel.objects.get()
+    assert persisted.delivery_id == receipt.delivery_id
+
+    replacement = runtime.build_system_audit_outbox_dispatcher()
+    before_expiry = replacement.execute(
+        DispatchSystemAuditOutboxCommand(
+            worker_id="replacement", as_of=NOW + timedelta(seconds=299), limit=1
+        )
+    )
+    assert before_expiry.outcome == "noop"
+    recovered = replacement.execute(
+        DispatchSystemAuditOutboxCommand(
+            worker_id="replacement", as_of=NOW + timedelta(minutes=5), limit=1
+        )
+    )
+    assert (recovered.claimed, recovered.delivered, recovered.failed) == (1, 1, 0)
+    row = SystemAuditOutboxModel.objects.get(pk=claim.outbox_id)
+    assert row.status == SystemAuditOutboxModel.STATUS_DELIVERED
+    assert row.attempt_count == 2
+    assert row.claim_token != claim.claim_token
+    retained = SystemAuditDeliveryReceiptModel.objects.get()
+    assert retained.pk == persisted.pk
+    assert retained.published_at == persisted.published_at
+    assert retained.canonical_payload == event.to_payload()
+
+
 def test_missing_authority_blocks_before_claim_and_receipt(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

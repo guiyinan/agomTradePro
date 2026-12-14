@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
@@ -14,6 +15,7 @@ django.setup()
 import pytest
 from django.db import connection
 
+from apps.audit.domain.system_audit_event import SystemAuditEvent
 from apps.audit.infrastructure.system_audit_outbox_models import SystemAuditOutboxModel
 from apps.audit.infrastructure.system_audit_outbox_repository import (
     DjangoSystemAuditOutboxRepository,
@@ -145,6 +147,57 @@ def test_expired_claim_is_reclaimed_with_new_token_and_attempt() -> None:
         )
     assert delivered.status == SystemAuditOutboxModel.STATUS_DELIVERED
     assert delivered.attempt_count == 2
+
+
+def test_restore_revalidates_each_event_once_per_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every snapshot must check all payloads without rehashing a restored row."""
+
+    repository = _repository()
+    with repository.atomic():
+        target = repository.enqueue(make_event(), created_at=NOW, available_at=NOW)
+        other = repository.enqueue(
+            make_event(event_id="other-event", idempotency_key="fetch:other"),
+            created_at=NOW,
+            available_at=NOW,
+        )
+
+    verified: list[str] = []
+    original = SystemAuditEvent.validate_hashes
+
+    def verify(event: SystemAuditEvent) -> None:
+        verified.append(event.event_id)
+        original(event)
+
+    monkeypatch.setattr(SystemAuditEvent, "validate_hashes", verify)
+    for _ in range(2):
+        verified.clear()
+        assert repository.get_exact(outbox_id=target.outbox_id) == target
+        assert sorted(verified) == sorted([target.event.event_id, other.event.event_id])
+
+
+@pytest.mark.parametrize("field", ["identity_hash", "content_hash", "scope"])
+def test_claim_checks_unrelated_event_hashes_and_exact_encoding(field: str) -> None:
+    """A forged digest or a noncanonical null scope must block an unrelated claim."""
+
+    repository = _repository()
+    with repository.atomic():
+        target = repository.enqueue(make_event(), created_at=NOW, available_at=NOW)
+        other = repository.enqueue(
+            make_event(event_id="other-event", idempotency_key="fetch:other", scope=None),
+            created_at=NOW,
+            available_at=LATER + timedelta(hours=1),
+        )
+    payload = dict(other.event.to_payload())
+    assert "scope" not in payload
+    payload[field] = None if field == "scope" else "0" * 64
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "UPDATE audit_system_outbox SET payload = %s WHERE outbox_id = %s",
+            [json.dumps(payload), other.outbox_id.hex],
+        )
+    with pytest.raises(SystemAuditOutboxCorruption, match="canonical payload"), repository.atomic():
+        repository.claim_due(worker_id="worker-1", as_of=LATER, limit=1)
+    assert SystemAuditOutboxModel.objects.get(pk=target.outbox_id).attempt_count == 0
 
 
 def test_full_table_restore_rejects_payload_tamper() -> None:

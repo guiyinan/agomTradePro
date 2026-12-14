@@ -10,10 +10,11 @@ import hashlib
 import json
 import math
 import re
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Final, Mapping, Sequence, TypeAlias
+from typing import Final, TypeAlias
 
 
 class AuditCategory(StrEnum):
@@ -89,7 +90,7 @@ def _require_aware(value: datetime, field: str) -> None:
 
 def _utc_text(value: datetime) -> str:
     _require_aware(value, "datetime")
-    return value.astimezone(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
+    return value.astimezone(UTC).isoformat(timespec="microseconds").replace("+00:00", "Z")
 
 
 def _validate_json(value: JSONValue, path: str = "detail") -> None:
@@ -115,6 +116,9 @@ def _validate_json(value: JSONValue, path: str = "detail") -> None:
 
 
 def _json_value(value: JSONValue) -> JSONValue:
+    # Most leaves are plain scalars. Preserve the container checks for custom types.
+    if value is None or type(value) in (str, bool, int, float):
+        return value
     if isinstance(value, Mapping):
         return {key: _json_value(child) for key, child in sorted(value.items())}
     if isinstance(value, Sequence) and not isinstance(value, (str, bytes, bytearray)):
@@ -357,7 +361,7 @@ class SystemAuditEvent:
         predecessor_hash: str | None,
         idempotency_key: str,
         scope: AuditScopeRef | None = None,
-    ) -> "SystemAuditEvent":
+    ) -> SystemAuditEvent:
         normalized_reasons = tuple(reason_codes)
         normalized_refs = tuple(evidence_refs)
         provisional = cls(

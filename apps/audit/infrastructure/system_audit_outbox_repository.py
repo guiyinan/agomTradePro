@@ -665,13 +665,12 @@ class DjangoSystemAuditOutboxRepository:
     def _restore(self, row: SystemAuditOutboxModel) -> SystemAuditOutboxRecord:
         try:
             payload = cast(Mapping[str, JSONValue], row.payload)
+            # decode checks both event hashes and the exact canonical round trip.
             event = decode(payload)
         except (TypeError, ValueError) as error:
             raise SystemAuditOutboxCorruption(
                 "outbox canonical payload cannot be restored"
             ) from error
-        if encode(event) != row.payload:
-            raise SystemAuditOutboxCorruption("outbox canonical payload is not exact")
         if (
             event.event_id != row.event_id
             or event.idempotency_key != row.idempotency_key
