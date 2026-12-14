@@ -161,6 +161,20 @@ def _parse_utc_datetime(value: object) -> datetime | None:
         return None
 
 
+def _parse_aware_datetime(value: object) -> datetime | None:
+    """Parse one offset-aware ISO timestamp while preserving its original offset."""
+
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        return None
+    return parsed
+
+
 def _string_set(value: object) -> set[str]:
     """Return a normalized string set for one JSON array boundary."""
 
@@ -865,6 +879,13 @@ def evaluate_readiness(
         if retained_observation is not None
         else None
     )
+    first_retained_sample_at = (
+        cast(datetime, retained_observation.first_retained_sample_at)
+        if retained_observation is not None
+        else None
+    )
+    deployment_preflight = _mapping(candidate.get("deployment_preflight"))
+    deployment_verified_at = _parse_aware_datetime(deployment_preflight.get("verified_at"))
     try:
         expected_binding = build_candidate_binding(
             stable_version=stable_version,
@@ -898,7 +919,10 @@ def evaluate_readiness(
         and observation_end
         and observation_start
         and observation_eligible_at
-        and released_at <= observation_start
+        and first_retained_sample_at
+        and deployment_verified_at
+        and released_at == deployment_verified_at.date()
+        and deployment_verified_at <= first_retained_sample_at
         and observation_end == observation_eligible_at.date()
         and observation_eligible_at <= exact_evaluated_at
         and (
@@ -914,6 +938,7 @@ def evaluate_readiness(
             f"commit={'verified_with_snapshot' if candidate_source_ok else 'missing_or_source_mismatch'}; "
             f"binding={str(candidate_binding_ok).lower()}; "
             f"released_at={released_at}; "
+            f"deployment_verified_at={deployment_verified_at}; "
             f"first_retained_sample_at={getattr(retained_observation, 'first_retained_sample_at', None)}; "
             f"eligible_at={observation_eligible_at}; evaluated_at={exact_evaluated_at}; "
             f"retained_source={str(retained_observation is not None).lower()}; minimum_seconds=1209600; "

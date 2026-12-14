@@ -343,7 +343,10 @@ def _complete_evidence(evidence_root: Path) -> dict[str, Any]:
             "candidate_commit": candidate_commit,
             "released_at": "2026-07-26",
             "observation_end": "2026-08-09",
-            "deployment_preflight": {"image_id": image_id},
+            "deployment_preflight": {
+                "image_id": image_id,
+                "verified_at": "2026-07-26T12:00:00Z",
+            },
             "retained_observation": {
                 "version": RETAINED_BINDING_VERSION,
                 "evidence": retained_evidence,
@@ -655,6 +658,50 @@ def test_cutover_denies_one_microsecond_before_exact_retained_window(tmp_path: P
     assert gates["stable_version_window"].passed is False
     assert gates["blocking_defects"].passed is False
     assert gates["production_telemetry"].passed is False
+
+
+def test_cutover_denies_retained_sample_before_exact_deployment_verification(
+    tmp_path: Path,
+) -> None:
+    """A same-day sample cannot predate the verified deployment and start T0."""
+
+    payload = _complete_evidence(tmp_path)
+    payload["candidate"]["deployment_preflight"]["verified_at"] = "2026-07-26T12:00:00.000001Z"
+
+    result = _evaluate(tmp_path, payload)
+
+    stable = next(gate for gate in result.gates if gate.key == "stable_version_window")
+    assert stable.passed is False
+
+
+def test_cutover_accepts_sample_after_offset_deployment_across_utc_date(
+    tmp_path: Path,
+) -> None:
+    """Compare instants, not local and UTC calendar dates, for the observation start."""
+
+    payload = _complete_evidence(tmp_path)
+    candidate = payload["candidate"]
+    checkpoint_path = tmp_path / candidate["retained_observation"]["evidence"]
+    checkpoint = json.loads(checkpoint_path.read_text(encoding="utf-8"))
+    checkpoint["observation"]["first_retained_raw_sample_at"] = "2026-07-26T12:30:00Z"
+    checkpoint["observation"]["earliest_full_14d_telemetry_at"] = "2026-08-09T12:30:00Z"
+    checkpoint_path.write_text(json.dumps(checkpoint), encoding="utf-8")
+
+    candidate["released_at"] = "2026-07-27"
+    candidate["observation_end"] = "2026-08-09"
+    candidate["deployment_preflight"]["verified_at"] = "2026-07-27T00:00:00+12:00"
+    candidate["retained_observation"].update(
+        {
+            "first_retained_sample_at": "2026-07-26T12:30:00Z",
+            "eligible_at": "2026-08-09T12:30:00Z",
+            "evidence_sha256": _file_digest(checkpoint_path),
+        }
+    )
+
+    result = _evaluate(tmp_path, payload)
+
+    stable = next(gate for gate in result.gates if gate.key == "stable_version_window")
+    assert stable.passed is True
 
 
 def test_cutover_denies_retained_checkpoint_hash_drift(tmp_path: Path) -> None:

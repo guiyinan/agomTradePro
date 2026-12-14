@@ -12,7 +12,7 @@
 
 
 
-方案创建：2026-10-18；最新进度见第 19.35 节（2026-10-27）：旧 VPS QA 已清空、可用空间 28.03 GiB；旧 11e 三轮已收齐且失败。6c 的 DATA-02 为 15/15 通过，full-registry 为 77/77 通过后被旧 65 项校验拒绝，本事项同步精确范围；M1 已提交 421e，账户创建响应的 alias 修复仍由 A 股独立处理。当前未冻结新正式 RC、未运行 fresh S6、未部署或启动 T0。下文历史快照只用于原候选，不转移资格。
+方案创建：2026-10-18；最新预检见第 19.36 节（2026-12-14）。第 19.35 节的历史结论（2026-10-27）：旧 VPS QA 已清空、可用空间 28.03 GiB；旧 11e 三轮已收齐且失败。6c 的 DATA-02 为 15/15 通过，full-registry 为 77/77 通过后被旧 65 项校验拒绝，本事项同步精确范围；M1 已提交 421e，账户创建响应的 alias 修复仍由 A 股独立处理。当前未冻结新正式 RC、未运行 fresh S6、未部署或启动 T0。下文历史快照只用于原候选，不转移资格。
 
 最近实际运行的不可变候选是 `5b31d61ed68e35af8ea24faf97c8ec7987ec3851`（`tui02-rc-5b31d61ed68e`）。正式 RC `39377217739` 已完成但失败：Critical PostgreSQL teardown 失败，Nightly full-unit 在 35 分钟步骤上限终止；该 SHA 未取得完整 RC 资格。
 
@@ -946,3 +946,11 @@ Publication 开发修复单独采用：原金融切片 12 个选择器与 create
 本事项只同步 workflow 的 price=17、总数=77 及对应无数据库契约，显式拒绝旧 65 和旧 ABA 57 范围；原错误模块、skip/failure/error、缺 flush、倒退、bool、缺 race 拒绝保持，六组非空、整数单调和全部选择器/隔离/预算不变。私有完整模块 16 passed，Black/isort/Ruff 通过；新校验对上述真实 6c XML 执行通过，仅是诊断，不替代新 SHA 的 Native/RC。早期三次私有 harness 缺少精确 support blob 导致 15 passed/1 failed，仅有 tool 输出、未保存原始日志，明确保留此证据限制。
 
 终态原件索引为同一 ignored followup 根 `development-candidate-6c1068d30aba/terminal-receipt.json`，SHA-256 `16f2ab81b3205c58170b75978b068b1b360318154caac3e5da2bd515d4e4c68a`；本事项 patch/验证索引为 `criticalpg-scope-fix-6c-r1/manifest.json`，SHA-256 `f55cb721d905d7bab823fc6427cb8473b89653fae69a65c8c72186f203389e94`。M1 已独立提交 `421e79e3a9d057d9f418d7167a08fb6fb81fc8bf`，不构成 613 生产验收。账户 alias 修复仍由 A 股独立交付；已知失败修齐后再冻结新候选并执行同 SHA 完整 RC/fresh S6，当前不部署、不启动 T0。
+
+### 19.36 T0 首样本与部署核验时间边界（2026-12-14）
+
+切换检查按部署核验记录的原时区核对 `released_at` 日期，按绝对时刻验证 `verified_at <= first_retained_sample_at`，继续要求满 1,209,600 秒。同日但早于部署核验的样本会被拒绝。部署记录带 +12:00 偏移且实际早于首样本时，即使首样本的 UTC 日期更早也能正确判断。
+
+基线 `3ab6a28ea`，本事项源码与测试的 `git ls-files -s` 输出 SHA-256 前 16 位为 `3d044d8a224e41e7`。本机 `.tmp/lanes-1214/release/.tmp/qa/tui02-window-boundary/` 的 `red.log`、`focused.log` 记录两个失败反例及五项复验。首次完整运行中断，整合后完整文件 47 项通过，见 `.tmp/lanes-1214/merge/.tmp/qa/tuifull.xml`。
+
+`actual-readiness.log` 对仓库既有材料判定 DENY，候选与来源绑定失配，UAT 0/108、遥测 0/100，缺缺陷快照、回滚、备份恢复与签收。该结果只代表本地材料。尚未部署或启动 T0。满足同一候选的发布证据、部署、真实监控与普通用户验收条件后，以首个合格样本开始 14 天观察。完整窗口、分波演练和签收仍是退出条件。
