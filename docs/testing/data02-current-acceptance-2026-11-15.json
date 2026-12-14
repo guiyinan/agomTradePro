@@ -14719,8 +14719,8 @@
     }
   },
   "current_first_ten_continuation": {
-    "recorded_at_utc": "2026-12-14T04:30:55+00:00",
-    "status": "isolated_trial_verified_standby_nightly_blocked",
+    "recorded_at_utc": "2026-12-14T14:03:59Z",
+    "status": "production_facts_reconciled_batch_publication_blocked_source_published_at",
     "production_qualified": false,
     "data02_exit_met": false,
     "data03_started": false,
@@ -14732,45 +14732,39 @@
     "ci": {
       "Nightly Tests": {
         "run_id": 49123687869,
+        "attempt": 2,
         "state": "success"
       },
       "CI Fast Feedback": {
         "run_id": 49123574697,
+        "attempt": 2,
         "state": "success"
       },
       "Consistency Check": {
         "run_id": 49123574787,
+        "attempt": 2,
         "state": "success"
       },
       "Security Scan": {
         "run_id": 49123574771,
+        "attempt": 2,
         "state": "success"
       },
       "Architecture Layer Guard": {
         "run_id": 49123574668,
+        "attempt": 2,
         "state": "success"
       },
       "Quote Metric PostgreSQL contracts": {
         "run_id": 49123574715,
+        "attempt": 2,
         "state": "success"
       },
       "Publication PostgreSQL contracts": {
         "run_id": 49123574661,
+        "attempt": 2,
         "state": "success"
       }
-    },
-    "production_unchanged": {
-      "serving_sha": "b3b942eee5224840f5e10ae6cafc17448d02b240",
-      "backup": {
-        "name": "postgres-20261213T141037Z.dump",
-        "bytes": 290737891,
-        "sha256": "164707b10a8493f4e9e60d8111c5189c2cedd49f41cae5f5b62ddcefca8638bf"
-      },
-      "prior_run_id": "3edd6242-cae9-4de5-823d-5d2af6c918ae",
-      "predecessor_unpublished_fields": 39,
-      "attempt_2_checkpoint": false,
-      "new_financial_requests": 0,
-      "new_approval": false
     },
     "isolated_restore": {
       "oid": 559109,
@@ -14846,7 +14840,7 @@
       },
       "image_import_verified": true
     },
-    "next": "Recheck the same CI run IDs, collect current primary and standby evidence, complete writable rollback and release checks, then verify production readiness and seek a fresh attempt 3 approval for five pending issuers and ten physical attempts. Reconcile 39 retained and 40 new fields in one scoped publication without changing market current.",
+    "next": "Retain both writers, all three approvals, the exhausted request budget and the failed publication. Resolve the date-only source contract with the Owner. Require new approval and real isolated publication and readback against the approved policy before a zero-request production recovery. Never substitute availability, midnight, ingestion or activation time for an announcement instant.",
     "isolated_trial": {
       "run_id": "97b6db75-62eb-5d85-a508-074dfdca03b9",
       "receipt_sha256": "0c326dc24f460a143e497f2f618dd784737b35411e7920592795d807f32c6dca",
@@ -14875,7 +14869,20 @@
         "snapshot-test3.log"
       ]
     },
-    "blocked": {
+    "before_attempt_3": {
+      "serving_sha": "b3b942eee5224840f5e10ae6cafc17448d02b240",
+      "backup": {
+        "name": "postgres-20261213T141037Z.dump",
+        "bytes": 290737891,
+        "sha256": "164707b10a8493f4e9e60d8111c5189c2cedd49f41cae5f5b62ddcefca8638bf"
+      },
+      "prior_run_id": "3edd6242-cae9-4de5-823d-5d2af6c918ae",
+      "predecessor_unpublished_fields": 39,
+      "attempt_2_checkpoint": false,
+      "new_financial_requests": 0,
+      "new_approval": false
+    },
+    "resolved_standby_failure": {
       "standby_sha": "f678b675187d5443b9a6402ed679765de63e2d3b",
       "workflow": "Nightly Tests",
       "run_id": 48324890750,
@@ -14884,6 +14891,166 @@
       "job_id": 151329290924,
       "failure": "canonical_publication_stale in test_owner_cash_reference_return_brackets_ex_date_and_keeps_late_payment_late during the Monday session. The previous close exceeded the 48-hour contract.",
       "local_notes": ".tmp/data02-resume-20261213/HANDOFF.md"
+    },
+    "bounded_release": {
+      "profile": "first-financial-batch",
+      "manifest_sha256": "8ee3ca9895b05ee70cc6610c47fe63ad165ccfc286bd0aafe53ecca1a0eaa7d1",
+      "valid_until": "2026-12-15T01:15:35.814459+00:00",
+      "primary_handoff_sha256": "9ed67eb989dd3166c2a1ba305f0cb472b37b185954de628579166a780a980306",
+      "standby_sha": "f678b675187d5443b9a6402ed679765de63e2d3b",
+      "standby_image": "sha256:596cc47ccd1b6110e70cefc840543a856293427ca71e55961b3e8861e651ef55",
+      "standby_ci": {
+        "Publication PostgreSQL contracts": {
+          "run_id": 48324921103,
+          "attempt": 5,
+          "state": "success"
+        },
+        "Quote Metric PostgreSQL contracts": {
+          "run_id": 48324909729,
+          "attempt": 5,
+          "state": "success"
+        },
+        "Nightly Tests": {
+          "run_id": 48324890750,
+          "attempt": 7,
+          "state": "success"
+        },
+        "Security Scan": {
+          "run_id": 48324878120,
+          "attempt": 6,
+          "state": "success"
+        },
+        "Consistency Check": {
+          "run_id": 48324858822,
+          "attempt": 5,
+          "state": "success"
+        },
+        "CI Fast Feedback": {
+          "run_id": 48324848084,
+          "attempt": 5,
+          "state": "success"
+        },
+        "Architecture Layer Guard": {
+          "run_id": 48324837675,
+          "attempt": 5,
+          "state": "success"
+        }
+      },
+      "compatibility_sha256": "7e8282b3da876b9952b8b52847b790a73814e8d0b99988eaa398d8584fc89c94",
+      "legacy_readers_writers_and_writable_rollback_verified": true,
+      "capabilities": {
+        "data02_exit": false,
+        "financial_refresh": false,
+        "first_financial_batch": true,
+        "market_refresh": false
+      }
+    },
+    "deployment": {
+      "region": "demo-vps",
+      "services": [
+        "web",
+        "celery_worker",
+        "celery_qlib_worker",
+        "celery_beat"
+      ],
+      "terminal_agent_worker_present": false,
+      "health_http": 200,
+      "backup_before": {
+        "name": "postgres-20261214T101752Z.dump",
+        "bytes": 291181264,
+        "sha256": "f80e0802fbc73efbc71526e923974b748e00ee16df9001f80793400d45410d23",
+        "manifest_entries": 8321
+      },
+      "schema": "Production already had data_center.0120. The rehearsal transition did not match production. The verified migration graph matched, the live plan was empty and the protected same-schema upgrade passed.",
+      "qualification_entries": 79,
+      "input_files": 101,
+      "effective_until": "2026-12-17T04:08:27.193416+00:00"
+    },
+    "production_attempt_3": {
+      "approval_id": "data02-first-financial-batch:production-attempt-3:production",
+      "owner_event_id": "3",
+      "owner_event_record_sha256": "c9066745ad6b1fc66a705f6299b373aa844b5d077600cdf26c0851051f1943ca",
+      "expires_at": "2026-12-14T17:22:13.250362+00:00",
+      "maximum_physical_attempts": 10,
+      "initial_rejection": "Calendar freshness failed before approval or checkpoint creation. Original intent and receipts retained. The native calendar refresh and readback preceded the signed approval.",
+      "initial_rejection_archive_sha256": "0aa75d74a6f3231d4a93b3aac9c1e8e32af21e7186aa17aaa0c20ee82cd7be19",
+      "continuation_sha256": "c4a30aea19f7044c7641a0191166b6793069e7603a3abcdc178ffc593c8c5bbf",
+      "fact_membership_sha256": "430e57733fcaba92c52ba06dfe8913ce5460ea63f341cc61740145a11a01cf9c",
+      "predecessor_run_id": "3edd6242-cae9-4de5-823d-5d2af6c918ae",
+      "attempt_2_approved_without_checkpoint": true,
+      "run": {
+        "confirmed_attempts": 10,
+        "cumulative_confirmed_attempts": 20,
+        "observed_attempts": 10,
+        "reason": "financial_native_batch_scope_complete",
+        "reconciled_securities": 10,
+        "reserved_attempts": 10,
+        "reused_fields": 39,
+        "reused_securities": 5,
+        "run_id": "397cccaf-d496-4138-bcc4-cb7f690c2a58",
+        "status": "partial",
+        "stored_fields": 40
+      },
+      "finished_at": "2026-12-14T12:27:30.637364+00:00",
+      "approval_receipt_sha256": "1e301da539f5acd6c7c8aa0971b431755f1e2e8a52977479fdff3880b15dfd44",
+      "run_receipt_sha256": "c0b9cb4418689ca22ca1b412307cfc8f40626f24613e71d0660c291819bb6a60",
+      "current_fingerprint": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "all_datasets_current_fingerprint": "952547937a8ab305000e4b718a0130e66027693841f03fa9b06fa0a5c3da8305"
+    },
+    "blocked": {
+      "stage": "batch_publication",
+      "observed_at": "2026-12-14T12:37:07.769667+00:00",
+      "reason": "publication evidence is missing required published_at",
+      "policy_version": "3",
+      "policy_sha256": "971dd7442efce7fa0afb7279aff25af6f8a4c61a7a4989357aadfe23c450d6ec",
+      "failed_publication_receipt_sha256": "cf5f3bab3244c86fb79db2744fc1b40de923ec969c78ba218c020cfc35e8c050",
+      "read_only_inventory_sha256": "af2ed9a414cfe5a8a9d1ebbd3cd3d6fb70e34fc233565a0fc60f7c0b04594912",
+      "source_dates_matching_v3_witness": 79,
+      "source_announcement_instants": 0,
+      "unpublished_facts": 79,
+      "expected_gaps": 21,
+      "linked_members": 0,
+      "batch_headers": 0,
+      "batch_pointers": 0,
+      "financial_current_pointers": 0,
+      "explanation": "The active policy maps published_at to the exact upstream instant. Native v3 evidence preserves NOTICE_DATE and next-session availability with no invented announcement timestamp. The isolated trial verified writes and reads but did not exercise this production publication policy.",
+      "audit_delivery": false,
+      "independent_publication_readback": false,
+      "originals": ".tmp/data02-s6-20261207/first-ten-production-edc21898fa23",
+      "local_notes": ".tmp/data02-resume-20261213/HANDOFF.md"
+    },
+    "prepublication_diagnostic": {
+      "ended_at": "2026-12-14T12:58:03.959129+00:00",
+      "source_pid": 513534,
+      "snapshot_pid": 514079,
+      "snapshot_read_only": true,
+      "retained": 39,
+      "stored": 40,
+      "unpublished": 79,
+      "missing": 21,
+      "witnesses": 79,
+      "policy_blocks": 79,
+      "fact_membership_and_content_sha256": "1fff87cbc479613d731d5043f91128bad148605630dd1dd674fff4c781b39fd5",
+      "current_after": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "all_datasets_after": "952547937a8ab305000e4b718a0130e66027693841f03fa9b06fa0a5c3da8305",
+      "receipt_sha256": "67797fe16f3ede90f9afd2063fc562160d35cb021a11fcc759dcb7404df608d1",
+      "note": "The first three diagnostic guards rejected native shared locks. The final diagnostic admitted only the required read locks and read statements. It rechecked the approved input, both writers and 79 exact rows. No publication readback is claimed."
+    },
+    "prevention": {
+      "commit": "654729c08d709b771c2ad79c5f05b07c73ba9186",
+      "deployed": false,
+      "scope": "Reject incompatible evidence requirements or policy drift at approval and before provider reservations. Does not authorize publication.",
+      "first_batch_unit_tests": 223,
+      "related_unit_tests": 46,
+      "postgres_component_tests": 4,
+      "risk": "The initial drift test used the next synthetic acquisition ID. The rerun scoped that fixture to the permitted acquisition. The policy regression reproduces the production SHA-256. No successful date-only production publication is inferred."
+    },
+    "backup_after_collection": {
+      "name": "postgres-20261214T124345Z.dump",
+      "bytes": 291325664,
+      "sha256": "71c9b7f5a32bc0060df92e090b80a6033adcc2c6b72cc127b71316768458c16b",
+      "manifest_entries": 8321,
+      "local_remote_match": true
     }
   }
 }
