@@ -343,6 +343,16 @@ class ActivateEvidenceOperatorSpec:
             raise EvidenceOperatorSpecUnavailable(
                 "exact external-owner operator specification approval is unavailable"
             )
+        if type(approval) is not EvidenceOperatorSpecOwnerApproval:
+            raise EvidenceOperatorSpecCorruption("external-owner approval has an invalid type")
+        try:
+            EvidenceOperatorSpecOwnerApproval.__post_init__(approval)
+        except (TypeError, ValueError) as error:
+            raise EvidenceOperatorSpecCorruption("external-owner approval is malformed") from error
+        if not approval.issued_at <= command.as_of < approval.valid_until:
+            raise EvidenceOperatorSpecUnavailable(
+                "external-owner approval is not valid at the requested cutoff"
+            )
         if (
             approval.approval_id != command.approval_id
             or approval.approval_version != command.approval_version

@@ -6186,3 +6186,11 @@ fail-closed corrective-profile activation 路径；不得原地改写 v14、回�
 仅供临时库显式启用，沿用 `tests.settings_evidence_scope_source_v1_postgres`、原 PostgreSQL 测试开关和专用 URL，单独执行时使用 `--confcutdir=tests/component/research`。测试核对数据库身份及两表初始状态。审批和用户均为合成样本，原作用域三例报告保持独立。真实身份、实际审核决定与独立签收仍待绑定，未恢复 EVID-03。
 
 **验收索引。** 开发基线 `f27d21bda`，在 DATA-02 交接提交 `0b89ea44f` 上整合。三组代码、测试和生成投影的合批候选 `a79d2ce4ecbd`（`git ls-files -s` 输出 SHA-256 前 12 位）。485 项合批回归通过，另有 PostgreSQL 16.14 四例通过，容器已移除。原件见 `suitepg/result.xml`。本机验收索引 `.tmp/parallel2-20261213/acceptance.json`。回滚时撤回本事项提交并重新生成受影响的投影。
+
+## 2026-12-14 EVID-02 激活审批 cutoff 防护补充
+
+复核发现激活用例虽将请求 `as_of` 传入审批查询，却未独立确认返回审批在该时点已签发且仍有效；查询适配器忽略 cutoff 时，晚于 cutoff 才签发的审批仍可在较晚服务器时间完成激活。应用层现校验审批值对象及 `issued_at <= as_of < valid_until`，不满足时在追加前失败关闭。新增回归先复现原缺口，再验证拒绝且零追加。
+
+该修复仅补本地 PIT 边界。回归中的身份与审批仍为合成值；真实 reviewer 决定、实际 owner/root 与范围撤销、候选绑定的 PostgreSQL 证据和独立签收仍缺，EVID-01/02 保持 `awaiting_production`，没有声称生产验收或真实批准。
+
+基线 `3ab6a28ea`，本事项源码与测试的 `git ls-files -s` 输出 SHA-256 前 16 位为 `a95def0526813788`。本机 `.tmp/lanes-1214/trust/.tmp/qa/` 的 `evid-approval-cutoff-red.txt` 和 `evid-targeted-regression.txt` 记录反例与 74 项回归。整合后使用独立空库复验，4 项并发与回滚测试通过，零跳过。见 `.tmp/lanes-1214/merge/.tmp/qa/evid-52iti5zh/pg.xml`。

@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-from typing import Iterator
 
 import pytest
 
@@ -323,6 +323,26 @@ def test_first_version_cannot_claim_a_missing_predecessor() -> None:
 
     with pytest.raises(EvidenceOperatorSpecConflict, match="predecessor is missing"):
         service.execute(_command())
+
+
+def test_approval_issued_after_request_cutoff_is_rejected() -> None:
+    definition = _definition()
+    approval = replace(
+        _approval(definition),
+        issued_at=NOW + timedelta(hours=1),
+        valid_until=NOW + timedelta(days=2),
+    )
+    store = _Store(now=NOW + timedelta(hours=2))
+    service = _service(
+        _DefinitionProvider([definition]),
+        _ApprovalQuery([approval]),
+        store,
+    )
+
+    with pytest.raises(EvidenceOperatorSpecUnavailable, match="approval.*cutoff"):
+        service.execute(_command())
+
+    assert store.append_calls == 0
 
 
 def test_future_cutoff_is_rejected_before_any_append() -> None:
