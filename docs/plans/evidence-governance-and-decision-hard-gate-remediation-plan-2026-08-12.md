@@ -6204,3 +6204,11 @@ fail-closed corrective-profile activation 路径；不得原地改写 v14、回�
 当前 `record_evid_01_authority_inventory.py` 的 V2 输入合同仍以 Owner Authority V1 和 assignment/evidence V3 表为范围，未包含本次实际发现的 Owner Authority V3 及 assignment/evidence/receipt V5 表；本次保留候选绑定的原始聚合，不用该旧范围生成 EVID-01 报告。EVID-02 本地离线单测属于机制证据，不替代本候选的真实审核决定及 PostgreSQL first-winner/successor/current-head/revocation/rollback 验收。
 
 **验收索引。** 原件 `.tmp/joint-acceptance-20261214/production-identity-retry-01.json`（SHA-256 `a1892064c8dc1004b50dcd83daacc8d8d568c227b0fae4968a4125afe97cbdd9`）与 `.tmp/joint-acceptance-20261214/production-ledger-inventory-attempt-02.json`（SHA-256 `38e0d4cf1bd240ccd95d9c095d0c0f92b6ee45dc8adda91ca5235a6ce8103bbb`）；第一次数据库连接参数失败的原件保留在同目录 `production-ledger-inventory.json`，未执行查询。EVID/AUD/STRAT 离线回归在本机 `abcaa83fc` 上 `105 passed`，日志 `.tmp/joint-acceptance-20261214/evid-aud-strat-local-unit-abcaa83.log`（SHA-256 `d5c5a0d9b398d216943f6ca8c408ea3961bce5caad30bf7534d91ae32f6af5e8`）；未运行 PostgreSQL 并发验收。
+
+## 2026-12-14 EVID-01/02 切换后身份与隔离验证
+
+19:03:02（北京时间）单独复核 `edc21898fa23fbe1047aebaf4113966961b079e4`，镜像 `sha256:3fc23d5a2f2a1e8045ce5c7d4b4d179142b571714771cf5073bd92c2819fd224`。只读可重复读事务中，当前有效的 actor 头 1 条、具备 evidence_read 的 Owner 头 5 条，两者相连 1 条。授权撤销记录、操作员审批、激活均为 0 条。计数不能证明具体用户、租户、Owner 和账户的授权范围。汇总原件 `.tmp/audit-fast-1214/new-inventory-110347995756.json` 的 SHA-256 前 16 位为 `040954e7fcf84bbe`。
+
+本机按源码版本分别隔离运行，使用合成输入。切换前 `b3b942eee` 快照的既有范围与单元回归共 32 项通过，首次因快照缺少测试临时目录失败，补目录后重跑。切换后 `edc21898f` 快照的 6 项 PostgreSQL 16.15 测试、73 项单测通过，覆盖审批竞争、后继、当前头、回滚与过期或撤销来源拒绝。开发版 `c660b197c` 分别通过 6、74 项，多出的用例对应激活时对审批类型、结构和指定时点有效期的独立检查。线上版本尚未包含该补强。原件在 `.tmp/evid-fast-1214/` 的 `production-b3-pytest*.log`、`production-edc-pg.log`、`production-edc-unit.log`、`evid-postgres.log`、`development-unit.log`。
+
+仍需同一候选上真实范围及来源撤销验证、真实审核决定、独立复核和 Owner 签署。未生成审批或激活，两个单元保持 `awaiting_production`。
