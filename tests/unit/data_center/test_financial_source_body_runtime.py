@@ -7,6 +7,7 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
+from unittest.mock import Mock
 from uuid import UUID
 
 import pytest
@@ -21,9 +22,12 @@ from apps.data_center.application.financial_availability_governance_ports import
 from apps.data_center.application.statutory_source_documents import (
     StatutorySourceDocumentBodyStorePort,
 )
+from apps.data_center.domain.provider_document_response import ProviderDocumentResponseCapture
+from apps.data_center.domain.provider_response import ProviderResponseTransport
 from apps.data_center.domain.statutory_source_documents import StatutorySourceBodyReference
 from apps.data_center.infrastructure import financial_source_body_runtime as runtime_module
 from apps.data_center.management.commands import initialize_statutory_source_body_storage
+from apps.data_center.management.commands import manage_financial_numeric_catalog as numeric_command
 from apps.data_center.management.commands.initialize_statutory_source_body_storage import (
     Command as InitializeSourceBodyStorageCommand,
 )
@@ -228,6 +232,92 @@ def test_numeric_catalog_command_builds_service_without_loading_storage(
 
     assert service is not None
     assert body_store_calls == []
+
+
+@pytest.fixture
+def numeric_capture_options(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, object]:
+    """Supply explicit command options and an isolated body store."""
+
+    config = runtime_module.StatutorySourceBodyStorageRuntimeConfig(tmp_path, 8192)
+    monkeypatch.setattr(
+        numeric_command, "resolve_statutory_source_body_storage_config", lambda: config
+    )
+    return {
+        "provider_id": 11,
+        "dataset_key": "synthetic-unit-document",
+        "deployment_region": "test-region",
+        "issuer": "synthetic-issuer",
+        "document_id": "synthetic-rule",
+        "url": "https://docs.example.test/rules.pdf",
+        "max_bytes": 1024,
+        "media_type": ["application/pdf"],
+    }
+
+
+def test_paired_capture_rejects_non_statutory_dataset_before_fetch(
+    monkeypatch: pytest.MonkeyPatch, numeric_capture_options: dict[str, object]
+) -> None:
+    """Reject a mismatched dataset before reading the statutory catalog or fetching bytes."""
+
+    numeric_capture_options["statutory_source_version"] = "synthetic-revision"
+    catalog = Mock()
+    fetch = Mock()
+    monkeypatch.setattr(numeric_command, "ConfiguredStatutorySourceCaptureService", catalog)
+    monkeypatch.setattr(numeric_command, "execute_provider_document_request", fetch)
+
+    with pytest.raises(CommandError, match="requires dataset statutory_source_documents"):
+        ManageFinancialNumericCatalogCommand._capture_document(numeric_capture_options, "default")
+
+    catalog.assert_not_called()
+    fetch.assert_not_called()
+
+
+def test_generic_numeric_capture_keeps_explicit_dataset_behavior(
+    monkeypatch: pytest.MonkeyPatch, numeric_capture_options: dict[str, object]
+) -> None:
+    """Preserve the requested dataset through egress and storage for an unpaired capture."""
+
+    body = b"synthetic document"
+    url = str(numeric_capture_options["url"])
+    response = ProviderDocumentResponseCapture(
+        request_id=UUID(int=1),
+        attempt=1,
+        egress_id=7,
+        target_url_sha256=hashlib.sha256(url.encode()).hexdigest(),
+        target_host="docs.example.test",
+        body=body,
+        body_sha256=hashlib.sha256(body).hexdigest(),
+        body_size_bytes=len(body),
+        response_completed_at=datetime(2026, 11, 16, tzinfo=UTC),
+        status_code=200,
+        content_type="application/pdf",
+        transport=ProviderResponseTransport.EGRESS,
+    )
+    fetch = Mock(return_value=response)
+    repository = Mock()
+    repository.append_document_capture.side_effect = lambda **kwargs: kwargs["reference"]
+    monkeypatch.setattr(numeric_command, "execute_provider_document_request", fetch)
+    monkeypatch.setattr(
+        numeric_command,
+        "DjangoFinancialNumericSourceCaptureRepository",
+        Mock(return_value=repository),
+    )
+
+    result = ManageFinancialNumericCatalogCommand._capture_document(
+        numeric_capture_options, "default"
+    )
+
+    fetch.assert_called_once()
+    assert fetch.call_args.args[0].dataset_key == "synthetic-unit-document"
+    repository.append_document_capture.assert_called_once_with(
+        provider_id=11,
+        dataset_key="synthetic-unit-document",
+        deployment_region="test-region",
+        response=response,
+        reference=result,
+    )
+    assert result.capture_id == response.request_id
+    assert "source_version" not in result.to_dict()
 
 
 @pytest.mark.parametrize(
