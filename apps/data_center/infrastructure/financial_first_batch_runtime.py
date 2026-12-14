@@ -38,6 +38,7 @@ from apps.data_center.infrastructure.financial_first_batch_authority import (
     _historical_approval,
     first_batch_authority,
     historical_production_approval,
+    require_first_batch_publication_policy,
 )
 from apps.data_center.infrastructure.financial_first_batch_continuation import (
     pending_inputs,
@@ -245,6 +246,8 @@ class FirstFinancialBatch(DjangoNativeFinancialCapacity):
 
     def check_authority(self, checkpoint: FinancialCapacityCheckpoint) -> None:
         """Revalidate the approved snapshot on every claim and publication transaction."""
+        if checkpoint.status == "running":
+            require_first_batch_publication_policy(self.binding)
         if self._production_attempt > 1:
             chain = self.record.get("continuation")
             history = chain.get("history") if isinstance(chain, dict) else None

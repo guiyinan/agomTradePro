@@ -33,6 +33,7 @@ from apps.data_center.application.financial_scope_capacity_receipt import (
     validate_financial_scope_capacity_receipt,
 )
 from apps.data_center.composition import get_provider_config_repository
+from apps.data_center.domain.financial_source_evidence import FINANCIAL_FACT_DATASET_KEY
 from apps.data_center.financial_scope_discovery_composition import (
     TargetDateFinancialScopeDiscoveryUniverseSource,
     build_financial_scope_discovery_binding,
@@ -86,6 +87,9 @@ from apps.data_center.infrastructure.models import (
     FinancialCapacityOwnerApprovalEventModel,
 )
 from apps.data_center.infrastructure.publication_models import CanonicalPublicationModel
+from apps.data_center.infrastructure.publication_policy_repository import (
+    PublicationPolicyRepository,
+)
 from core.exceptions import DataValidationError
 from shared.release_rehearsal_file_io import read_regular_file
 
@@ -131,6 +135,26 @@ def first_batch_binding(
         isolation_attestation_sha256=isolation_attestation
     ).snapshot(environment=environment, candidate_sha=candidate_sha)
     return replace(snapshot, provider_name=snapshot.provider_source)
+
+
+def require_first_batch_publication_policy(binding: FinancialCapacityBinding) -> None:
+    """Reject an unpublishable date-only batch before approval or acquisition."""
+    policy = PublicationPolicyRepository().get_active(FINANCIAL_FACT_DATASET_KEY)
+    if (
+        policy is None
+        or policy.policy_version != binding.publication_policy_version
+        or policy.content_hash != binding.publication_policy_sha256
+    ):
+        raise DataValidationError(
+            "The current financial publication policy differs from the batch binding.",
+            code="financial_capacity_publication_policy_drift",
+        )
+    if "published_at" in policy.required_evidence:
+        raise DataValidationError(
+            "The financial publication policy requires source published_at, "
+            "but the first batch retains only the announcement date.",
+            code="financial_first_batch_source_timestamp_required",
+        )
 
 
 def read_trial_file(path: Path, expected_sha256: str) -> dict[str, object]:
@@ -344,6 +368,7 @@ def approve_first_batch(
     }
     with transaction.atomic():
         guard.assert_current()
+        require_first_batch_publication_policy(binding)
         if reviewed_replay and previous_inputs_path is not None and retained_source_run is not None:
             replay = sealed_reviewed_replay(
                 retained_source_run,

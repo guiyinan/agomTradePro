@@ -51,6 +51,9 @@ from apps.data_center.infrastructure.models import (
     SyncRunModel,
 )
 from apps.data_center.infrastructure.provider_state_repositories import RawAuditRepository
+from apps.data_center.infrastructure.publication_policy_repository import (
+    PublicationPolicyRepository,
+)
 from apps.data_center.management.commands import run_first_financial_batch as command
 from core.exceptions import DataValidationError
 from tests.component.data_center.test_financial_native_capacity_postgres import (
@@ -62,6 +65,9 @@ from tests.component.data_center.test_financial_native_capacity_postgres import 
 )
 from tests.component.data_center.test_financial_v3_e1_repository_postgres import (
     _SyntheticWitnessBuilder,
+)
+from tests.component.data_center.test_publication_read_snapshot_postgres import (
+    _financial_capacity_pg_policy,
 )
 from tests.unit.data_center import test_financial_next_session_witness as witness
 from tests.unit.data_center.test_financial_capacity_governance import _binding
@@ -186,7 +192,16 @@ def _failed_first_pair(monkeypatch, tmp_path, *, corrected_issuer=False):
         members[4] = replace(
             member, fields={metric: replace(member.fields[metric], value=Decimal("1.26"))}
         )
-    old = replace(_binding("isolated"), provider_id=77, provider_name="akshare")
+    policies = PublicationPolicyRepository()
+    policy = policies.get_active("equity.financial.fact") or policies.save(
+        _financial_capacity_pg_policy()
+    )
+    old = replace(
+        _binding("isolated"),
+        provider_id=77,
+        provider_name="akshare",
+        publication_policy_sha256=policy.content_hash,
+    )
     new = replace(old, candidate_sha="b" * 40, isolation_attestation_sha256="e" * 64)
     password = secrets.token_urlsafe(32)
     owner = get_user_model().objects.create_superuser(

@@ -5200,6 +5200,11 @@
           "test_function": "test_management_command_rejects_nondefault_database_before_auth_http_or_writes"
         },
         {
+          "case": "first_ten_date_only_evidence_rejects_exact_source_time_policy",
+          "test_file": "tests/unit/data_center/test_first_financial_batch_admission.py",
+          "test_function": "test_date_only_batch_rejects_exact_instant_policy_before_acquisition"
+        },
+        {
           "case": "first_ten_profile_cannot_authorize_full_market_financial_refresh",
           "test_file": "tests/unit/data_center/test_first_financial_batch_release.py",
           "test_function": "test_pilot_cannot_claim_full_market_capabilities"

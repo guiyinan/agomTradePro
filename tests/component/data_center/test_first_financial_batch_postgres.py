@@ -29,6 +29,10 @@ from apps.data_center.infrastructure.models import (
     CanonicalPublicationPointerModel,
     FinancialCapacityOwnerApprovalEventModel,
     FinancialFactModel,
+    FinancialPublicationCapacityWorkflowModel,
+)
+from apps.data_center.infrastructure.publication_policy_repository import (
+    PublicationPolicyRepository,
 )
 from apps.data_center.management.commands import run_first_financial_batch as command
 from core.exceptions import DataValidationError
@@ -39,7 +43,11 @@ from tests.component.data_center.test_financial_native_capacity_postgres import 
 from tests.component.data_center.test_financial_native_capacity_postgres import (
     batch_runtime_role as batch_runtime_role,
 )
+from tests.component.data_center.test_publication_read_snapshot_postgres import (
+    _financial_capacity_pg_policy,
+)
 from tests.unit.data_center.test_financial_capacity_governance import _binding
+from tests.unit.data_center.test_first_financial_batch_admission import _first_ten_production_policy
 
 
 @pytest.mark.django_db(transaction=True)
@@ -49,10 +57,15 @@ def test_single_owner_stores_and_independently_reopens_exactly_ten_under_runtime
     assert request.getfixturevalue("batch_runtime_role")["runtime_acl_verified"]
     shared_run, members, operations = _ten_native_operations(monkeypatch)
     _install_native_test_sources(monkeypatch, operations)
+    policies = PublicationPolicyRepository()
+    policy = policies.get_active("equity.financial.fact") or policies.save(
+        _financial_capacity_pg_policy()
+    )
     isolated = replace(
         _binding(environment="isolated"),
         provider_name="akshare",
         provider_id=77,
+        publication_policy_sha256=policy.content_hash,
         isolation_attestation_sha256="f" * 64,
     )
     password = secrets.token_urlsafe(32)
@@ -81,9 +94,6 @@ def test_single_owner_stores_and_independently_reopens_exactly_ten_under_runtime
         "preflight_django_financial_e1_actor_simulated_account",
         Mock(return_value=Mock(spec=["assert_current"])),
     )
-    # The synthetic endpoint receipts were created for this run before the transport was substituted.
-    identifiers = iter([UUID(shared_run.run_id)])
-    monkeypatch.setattr(runtime, "uuid4", lambda: next(identifiers, uuid4()))
     monkeypatch.setattr(runtime, "timezone", SimpleNamespace(now=lambda: shared_run.started_at))
     opts = {
         "environment": "isolated",
@@ -102,10 +112,32 @@ def test_single_owner_stores_and_independently_reopens_exactly_ten_under_runtime
         call_command("run_first_financial_batch", "approve", **opts, **approval)
     assert not FinancialCapacityOwnerApprovalEventModel.objects.exists()
     monkeypatch.setattr(command, "getpass", lambda prompt: password)
+    exact = _first_ten_production_policy()
+    with monkeypatch.context() as blocked:
+        blocked.setattr(
+            authority.PublicationPolicyRepository, "get_active", lambda self, key: exact
+        )
+        blocked.setattr(
+            command,
+            "first_batch_binding",
+            lambda *args: replace(isolated, publication_policy_sha256=exact.content_hash),
+        )
+        with pytest.raises(CommandError, match="published_at"):
+            call_command("run_first_financial_batch", "approve", **opts, **approval)
+    assert not FinancialCapacityOwnerApprovalEventModel.objects.exists()
     for _ in range(2):
         ack = json.loads(call_command("run_first_financial_batch", "approve", **opts, **approval))
         assert ack["scope_sha256"] == inputs.scope_sha256()
     assert FinancialCapacityOwnerApprovalEventModel.objects.count() == 1
+    with monkeypatch.context() as drift:
+        drift.setattr(authority.PublicationPolicyRepository, "get_active", lambda self, key: exact)
+        with pytest.raises(CommandError, match="policy differs"):
+            call_command("run_first_financial_batch", "run", **opts)
+    assert not FinancialPublicationCapacityWorkflowModel.objects.exists()
+    assert not FinancialFactModel.objects.exists()
+    # The synthetic endpoint receipts were created for this run before the transport was substituted.
+    identifiers = iter([UUID(shared_run.run_id)])
+    monkeypatch.setattr(runtime, "uuid4", lambda: next(identifiers, uuid4()))
     reports = [
         json.loads(call_command("run_first_financial_batch", "run", **opts)) for _ in range(2)
     ]

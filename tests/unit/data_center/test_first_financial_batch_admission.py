@@ -8,6 +8,7 @@ from unittest.mock import Mock
 import pytest
 
 from apps.data_center.application.financial_capacity_models import _manifest_sha256
+from apps.data_center.domain.contracts import DatasetKey, PublicationPolicy
 from apps.data_center.infrastructure import financial_first_batch_authority as authority
 from apps.data_center.infrastructure.financial_first_batch_evidence import (
     FIRST_BATCH_WORKFLOW,
@@ -97,3 +98,51 @@ def test_raw_field_readback_must_match_the_filing_and_both_endpoint_receipts(tmp
     ):
         with pytest.raises((ValueError, DataValidationError)):
             verify_trial_fields(member, [{**row, **change}], endpoints)
+
+
+def _first_ten_production_policy():
+    """Reproduce the active v3 contract recorded by the failed production publication."""
+    policy = PublicationPolicy(
+        dataset=DatasetKey("equity.financial.fact", "1.0", "1.0"),
+        minimum_coverage_ratio=1.0,
+        allow_partial=True,
+        conflict_action="quarantine",
+        required_evidence=(
+            "source",
+            "observed_at",
+            "available_at",
+            "fetched_at",
+            "payload_hash",
+            "fact_content_hash",
+            "source_record_id",
+            "published_at",
+            "raw_payload_hash",
+            "raw_payload_scope",
+        ),
+        retention_days=3650,
+        policy_version="3",
+    )
+    assert policy.content_hash == "971dd7442efce7fa0afb7279aff25af6f8a4c61a7a4989357aadfe23c450d6ec"
+    return policy
+
+
+@pytest.mark.parametrize("environment", ["isolated", "production"])
+def test_date_only_batch_rejects_exact_instant_policy_before_acquisition(monkeypatch, environment):
+    policy = _first_ten_production_policy()
+    binding = replace(_binding(environment), publication_policy_sha256=policy.content_hash)
+    repo = Mock()
+    repo.get_active.return_value = policy
+    monkeypatch.setattr(authority, "PublicationPolicyRepository", lambda: repo)
+    with pytest.raises(DataValidationError, match="published_at"):
+        authority.require_first_batch_publication_policy(binding)
+    repo.get_active.assert_called_once_with("equity.financial.fact")
+    compatible = replace(
+        policy, required_evidence=tuple(k for k in policy.required_evidence if k != "published_at")
+    )
+    for other in (None, compatible):
+        repo.get_active.return_value = other
+        with pytest.raises(DataValidationError, match="differs"):
+            authority.require_first_batch_publication_policy(binding)
+    authority.require_first_batch_publication_policy(
+        replace(binding, publication_policy_sha256=compatible.content_hash)
+    )
