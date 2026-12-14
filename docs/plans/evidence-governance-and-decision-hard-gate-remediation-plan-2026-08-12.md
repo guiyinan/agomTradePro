@@ -6212,3 +6212,5 @@ fail-closed corrective-profile activation 路径；不得原地改写 v14、回�
 本机按源码版本分别隔离运行，使用合成输入。切换前 `b3b942eee` 快照的既有范围与单元回归共 32 项通过，首次因快照缺少测试临时目录失败，补目录后重跑。切换后 `edc21898f` 快照的 6 项 PostgreSQL 16.15 测试、73 项单测通过，覆盖审批竞争、后继、当前头、回滚与过期或撤销来源拒绝。开发版 `c660b197c` 分别通过 6、74 项，多出的用例对应激活时对审批类型、结构和指定时点有效期的独立检查。线上版本尚未包含该补强。原件在 `.tmp/evid-fast-1214/` 的 `production-b3-pytest*.log`、`production-edc-pg.log`、`production-edc-unit.log`、`evid-postgres.log`、`development-unit.log`。
 
 仍需同一候选上真实范围及来源撤销验证、真实审核决定、独立复核和 Owner 签署。未生成审批或激活，两个单元保持 `awaiting_production`。
+
+19:09:42 同版本单独查询 Evidence 的实际范围来源。只读事务返回 1 条当前 actor 与 Owner 授权关联，但 `research_evidence_scope_source_v1` 总行数为 0，按 actor、Owner、租户、账户四项匹配的有效范围头为 0。该表不能提供本轮真实读取或撤销样本。未创建范围记录。汇总及查询见 `.tmp/audit-fast-1214/scope-proof-111025336540.json`，SHA-256 前 16 位为 `ec632c4eda8ef977`。

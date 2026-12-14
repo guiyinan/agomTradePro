@@ -651,3 +651,7 @@ R2 登记预演要求每个成员 ID 与每个底层事实的表名、主键组�
 在独立的本机 `abcaa83fc250116771e2bb533130be7bbe8d8e67` 上，批准材料预检核对八项定义文件及策略/资格摘要均匹配既有批准包，但 `current_owner_ledger.checked=false`、`registration_ready=false`。八项均缺 scope universe member hash 与 canonical dry-run content hash；R2 还缺可信 PIT 成员快照、选组来源及 selection-as-of。此次无生产登记、Promotion 或业务写入，STRAT-01 继续 `awaiting_production`。
 
 **验收索引。** 原始生产库存 `.tmp/joint-acceptance-20261214/production-ledger-inventory-attempt-02.json`（SHA-256 `38e0d4cf1bd240ccd95d9c095d0c0f92b6ee45dc8adda91ca5235a6ce8103bbb`）；严格 v2 输入 `.tmp/joint-acceptance-20261214/strat01-production-inventory-input-attempt-02.json`（SHA-256 `2cfa9d1d3575ef62ac9d45abfc6629590d7ab3a5dfbb9549d73da3434c62a4cc`）；现有记录器输出 `nonzero_unverified`，报告 SHA-256 `dbd8c24eae4aa49229dd124212cf8584eeb3d648adcc03b98e2651c5319e8776`，位于 `.tmp/joint-acceptance-20261214/recorded/strat-01-owner-ledger-inventory/db/dbd8c24eae4aa49229dd124212cf8584eeb3d648adcc03b98e2651c5319e8776.json`。批准材料预检原件 `.tmp/joint-acceptance-20261214/strat01-approved-inputs-preflight.log`（SHA-256 `f386b9dfc6baf6cd243ebc968fce08b5cda8f9e434de7290a84ec2d365d7b01b`）。
+
+#### 切换后复核
+
+2026-12-14 19:03:02（北京时间）对 `edc21898fa23fbe1047aebaf4113966961b079e4` 重新只读取数。Research R1–R8 的 65 张表和 Portfolio R4/R5/R8 的 7 张表仍均为空，见 `.tmp/audit-fast-1214/new-inventory-110347995756.json`。另在开发版 `c660b197c` 复核 F1，八项定义、策略和资格引用均匹配，尚无可登记的冻结成员摘要和规范试运行摘要。R2 仍缺可信的时点成员与选择依据。未写入登记或启用策略。离线原件 `.tmp/strat-fast-1214/approved-inputs-preflight.json` 的 SHA-256 前 16 位为 `0a66a251843e0799`。
