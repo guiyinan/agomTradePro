@@ -1909,3 +1909,11 @@ PostgreSQL 为隔离 Config Center 测试设置，不能替代生产恢复或全
 绑定 release `20261213040612` / `b3b942eee5224840f5e10ae6cafc17448d02b240` 的 PostgreSQL 16.15 只读汇总观测到 outbox 共 4,496 行：pending 2,488（均已到期）、claimed 0、delivered 2,008、failed 0；最早待处理/领取记录时间为 `2026-10-08T09:52:23.526187Z`，观测时积压年龄 5,777,751 秒。审计调度表存在 1 行且启用，最近运行时间 `2026-12-14T06:41:06.406161Z`；Beat 与 Worker 容器均在运行。运行状态没有证明积压已恢复。本次只有一个候选绑定快照，不能生成满足两次采样条件的 `outbox_window`；没有投递、领取或恢复生产事件。
 
 迁移与回滚、实际恢复后的逐事件回执、告警、管理员 TUI、归档/隔离恢复及 Owner/reviewer 签署均未在本次证明。AUD-03 保持 `awaiting_production`。原件 `.tmp/joint-acceptance-20261214/production-ledger-inventory-attempt-02.json`，SHA-256 `38e0d4cf1bd240ccd95d9c095d0c0f92b6ee45dc8adda91ca5235a6ce8103bbb`；EVID/AUD/STRAT 离线回归 `105 passed`，日志 `.tmp/joint-acceptance-20261214/evid-aud-strat-local-unit-abcaa83.log`，SHA-256 `d5c5a0d9b398d216943f6ca8c408ea3961bce5caad30bf7534d91ae32f6af5e8`。该回归未调用 Celery 或生产 dispatcher。
+
+#### 同一生产版本的队列变化与投递回执复核
+
+复用上述 14:48:13（北京时间）只读样本，另于 14:50:58、14:53:24 采样。三次读取前后的源码提交和镜像 ID 一致，部署目录中的迁移矩阵摘要也与该提交相符。积压依次为 2,488、2,488、2,487 条，已投递依次为 2,008、2,008、2,009 条。末次积压全部到期，三次均无领取中或失败行，总行数均为 4,496。净变化不能证明期间没有新增或归档。
+
+14:54:34 在同一版本执行独立只读对账。2,009 条已投递记录按事件 ID 各关联唯一持久回执，版本、内容摘要、幂等键、接收端及正文均匹配。其余行未关联回执。首个观察时点之后投递的 1 条也通过核对。未主动触发投递，未验证指定业务事件或完成恢复演练。
+
+本机原件位于 `.tmp/joint-review-1214/`。两次补采见 `outbox-20261214065058.json`、`outbox-20261214065324.json`，版本与矩阵核对见 `matrix-binding.json`。以开发版 `abcaa83fc` 的记录器处理 `audit-input.json`，输出 `recorded/aud03-operational-observation/ee/eeb9bf1c4ce1dccc8ca57c986d1a439441f228e168d260aa7f27c020e41891f9.json`，已校验文件名对应的 SHA-256。每次采样的迁移、指标、告警、管理界面、恢复和归档均记为未采集，`production_ready=false`。回执汇总 `receipt-20261214065434.json` 的 SHA-256 为 `b20fa7ffdc181a077be425344b9914fbd2d4665316b678e8980a16d53d366a94`。
