@@ -218,6 +218,8 @@ def prepare_financial_scope_capacity_import_record(
     )
     batch_scope = production_ceiling.batch_scope_sha256
     if batch_scope is not None:
+        if reviewed.typed_seed_sha256 is not None:
+            raise FinancialScopeCapacityImportError("FINANCIAL_SCOPE_IMPORT_CEILING_INVALID")
         _require_batch_reviews(production_ceiling, owner, reviewer)
 
     record: dict[str, object] = {
@@ -249,6 +251,11 @@ def prepare_financial_scope_capacity_import_record(
             "reviewer_approval_id": reviewed.reviewer_approval_id,
             "reviewer_event_id": reviewed.reviewer_event_id,
             "review_mode": reviewed.review_mode,
+            **(
+                {"typed_seed_sha256": reviewed.typed_seed_sha256}
+                if reviewed.typed_seed_sha256 is not None
+                else {}
+            ),
             **(
                 {"single_owner_policy_approval_id": reviewed.single_owner_policy_approval_id}
                 if reviewed.review_mode == "single_owner"

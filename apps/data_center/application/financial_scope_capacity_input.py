@@ -302,7 +302,7 @@ def validate_capacity_scope_input(
     """Select scope only after typed facts agree; discovery RawAudit never becomes fact.
 
     The reviewed native rows and audit IDs define universe scope and cross-check identity only.
-    Existing policy-v3 facts with a persisted source-time witness are the sole slice source.
+    Require persisted policy-v3 facts or separately dual-approved and replayed v2 witnesses.
     """
 
     candidate = scope_input.reviewed_manifest.candidate

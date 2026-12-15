@@ -16,7 +16,10 @@ from uuid import UUID
 
 from django.utils import timezone
 
-from apps.data_center.application.financial_capacity_models import FinancialPublicationSlice
+from apps.data_center.application.financial_capacity_models import (
+    FinancialPublicationSlice,
+    _manifest_sha256,
+)
 from apps.data_center.domain.entities import FinancialFact
 from apps.data_center.domain.financial_e1_execution_plan import FinancialE1PinnedExecutionPlan
 from apps.data_center.domain.financial_numeric_source_qualification import (
@@ -175,8 +178,29 @@ class NativeBatchInputs:
             raise ValueError(
                 "A reviewed financial publication requires ten securities in one report period."
             )
+        return self._review_digest("financial.ten-security-publication.v1")
+
+    def capacity_scope_sha256(self) -> str:
+        """Pin every selected report period before allocating a full-scope import UUID."""
+        items = tuple(member.item for member in self.members)
+        if (
+            not items
+            or items != tuple(sorted(items))
+            or len({item.asset_code for item in items}) != len(items)
+            or self.historical_provider_identity_sha256
+            or self.manifest_sha256 != _manifest_sha256(items)
+            or any(
+                member.plan.discovery_plan.asset_code != member.item.asset_code
+                or member.plan.discovery_plan.period_end > member.item.announcement_date
+                for member in self.members
+            )
+        ):
+            raise ValueError("Invalid full-scope native financial plan.")
+        return self._review_digest("financial.full-native-plan.v1", include_period=True)
+
+    def _review_digest(self, schema: str, *, include_period: bool = False) -> str:
         content = {
-            "schema": "financial.ten-security-publication.v1",
+            "schema": schema,
             "workflow_id": self.workflow_id,
             "candidate_sha": self.candidate_sha,
             "manifest_sha256": self.manifest_sha256,
@@ -194,6 +218,11 @@ class NativeBatchInputs:
             "members": [
                 {
                     "asset_code": m.item.asset_code,
+                    **(
+                        {"period_end": m.plan.discovery_plan.period_end.isoformat()}
+                        if include_period
+                        else {}
+                    ),
                     "announcement_date": m.item.announcement_date.isoformat(),
                     "issuer_sha256": m.issuer_sha256,
                     "plan_sha256": m.plan.plan_file_sha256,

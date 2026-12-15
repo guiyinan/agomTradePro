@@ -569,6 +569,7 @@ class FinancialScopeDiscoveryCandidate:
             owner.role != "data_owner"
             or reviewer.role != "independent_reviewer"
             or owner.review_mode != reviewer.review_mode
+            or owner.typed_seed_sha256 != reviewer.typed_seed_sha256
             or owner.single_owner_policy_approval_id != reviewer.single_owner_policy_approval_id
             or owner.event_id == reviewer.event_id
             or owner.approval_id == reviewer.approval_id
@@ -588,6 +589,7 @@ class FinancialScopeDiscoveryCandidate:
             reviewed_at=now,
             review_mode=owner.review_mode,
             single_owner_policy_approval_id=owner.single_owner_policy_approval_id,
+            typed_seed_sha256=owner.typed_seed_sha256,
         )
 
 
@@ -613,10 +615,16 @@ class FinancialScopeManifestReview:
     expires_at: datetime
     review_mode: ReviewMode = "dual_control"
     single_owner_policy_approval_id: str | None = None
+    typed_seed_sha256: str | None = None
 
     def __post_init__(self) -> None:
         """Require distinct recorder/approver identities unless a single-owner policy is cited."""
 
+        if self.typed_seed_sha256 is not None and (
+            type(self.typed_seed_sha256) is not str
+            or _SHA256.fullmatch(self.typed_seed_sha256) is None
+        ):
+            raise FinancialScopeDiscoveryError("FINANCIAL_SCOPE_DISCOVERY_APPROVAL_BINDING_INVALID")
         for value in (
             self.manifest_sha256,
             self.universe_sha256,
@@ -751,6 +759,7 @@ class FinancialScopeReviewedManifest:
     reviewed_at: datetime
     review_mode: ReviewMode = "dual_control"
     single_owner_policy_approval_id: str | None = None
+    typed_seed_sha256: str | None = None
 
     @property
     def review_status(self) -> Literal["approved"]:

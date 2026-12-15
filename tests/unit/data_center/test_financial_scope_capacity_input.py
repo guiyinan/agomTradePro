@@ -238,6 +238,7 @@ def _persist_reviews(
     *,
     environment: Literal["isolated", "production"] = "isolated",
     owner_expires_at: datetime | None = None,
+    typed_seed_sha256: str | None = None,
 ) -> tuple[FinancialCapacityGovernanceRecordModel, ...]:
     """Persist review rows and separately authenticated approval events."""
 
@@ -271,6 +272,9 @@ def _persist_reviews(
                 else (_NOW + timedelta(days=1)).isoformat()
             ),
         }
+        if typed_seed_sha256 is not None:
+            payload["schema_version"] = "data-center.financial-scope-manifest-review.v2"
+            payload["typed_seed_sha256"] = typed_seed_sha256
         record = FinancialCapacityGovernanceRecordModel._default_manager.create(
             approval_id=str(payload["approval_id"]),
             stage=FinancialCapacityGovernanceRecordModel.SCOPE_MANIFEST_REVIEW,

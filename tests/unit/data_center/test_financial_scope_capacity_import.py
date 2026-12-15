@@ -539,8 +539,9 @@ def _table_counts() -> dict[str, int]:
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize("seed_digest", [None, "4" * 64])
 def test_production_pointer_command_selects_only_a_live_reviewed_import(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, seed_digest: str | None
 ) -> None:
     """Select a sealed import once and roll back selection when any live authority has expired."""
 
@@ -548,13 +549,19 @@ def test_production_pointer_command_selects_only_a_live_reviewed_import(
     _write_release_manifest(tmp_path, payloads)
     _, receipt, source, *_ = payloads
     reviews, ceiling = _reviews(source), _ceiling(receipt)
+    if seed_digest:
+        reviews = tuple(replace(r, typed_seed_sha256=seed_digest) for r in reviews)
     for signed in (*reviews, ceiling):
         payload = asdict(signed)
         payload["approved_at"] = signed.approved_at.isoformat()
         payload["expires_at"] = signed.expires_at.isoformat()
         if isinstance(signed, FinancialScopeManifestReview):
             stage, actor, event = "scope_manifest_review", signed.recorded_by, signed.event_id
-            payload["schema_version"] = "data-center.financial-scope-manifest-review.v1"
+            payload["schema_version"] = (
+                "data-center.financial-scope-manifest-review.v2"
+                if seed_digest
+                else "data-center.financial-scope-manifest-review.v1"
+            )
             payload["approval_receipt_sha256"] = payload.pop("receipt_sha256")
         else:
             stage, actor, event = "production", "capacity-recorder", "production-capacity-event"
@@ -583,6 +590,7 @@ def test_production_pointer_command_selects_only_a_live_reviewed_import(
     imported = import_runtime.import_financial_scope_capacity_bundle(
         bundle_dir=tmp_path, imported_by="capacity-importer", now=_NOW
     )
+    assert imported.record_payload["review"].get("typed_seed_sha256") == seed_digest
     operator = get_user_model().objects.create_superuser(
         username="scope-operator", password="scope-password"
     )

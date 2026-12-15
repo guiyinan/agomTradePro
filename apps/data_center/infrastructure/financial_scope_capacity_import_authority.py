@@ -435,8 +435,11 @@ class DjangoFinancialScopeCapacityImportAuthoritySource:
             return "financial_capacity_scope_import_review_or_pointer_drift"
         reviewed = scope_input.reviewed_manifest
         candidate = reviewed.candidate
+        imported_review = row.record_payload.get("review")
         if (
-            scope_input.report_sha256 != row.scope_report_review_sha256
+            not isinstance(imported_review, Mapping)
+            or imported_review.get("typed_seed_sha256") != reviewed.typed_seed_sha256
+            or scope_input.report_sha256 != row.scope_report_review_sha256
             or candidate.manifest_sha256 != row.scope_manifest_sha256
             or candidate.universe_sha256 != row.financial_universe_sha256
             or candidate.binding.provider_id != row.financial_provider_id

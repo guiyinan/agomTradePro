@@ -40,6 +40,11 @@ class Command(BaseCommand):
             action="store_true",
             help="Compute the exact ten-security scope for both reviewers.",
         )
+        parser.add_argument(
+            "--show-capacity-scope",
+            action="store_true",
+            help="Compute a full native plan digest without activation.",
+        )
         parser.add_argument("--reason")
 
     def handle(self, *args: object, **options: object) -> None:
@@ -49,10 +54,16 @@ class Command(BaseCommand):
             raise CommandError("An absolute mounted index and independent SHA-256 are required.")
         try:
             show_scope = options.get("show_batch_scope") is True
+            capacity = options.get("show_capacity_scope") is True
+            if capacity and (show_scope or options.get("activate")):
+                raise CommandError("Full capacity scope review must run separately.")
             inputs = NativeBatchInputs.load(
-                path, sha, allow_pending_import=show_scope and not options.get("activate")
+                path,
+                sha,
+                allow_pending_import=(show_scope or capacity) and not options.get("activate"),
             )
             reviewed_scope = inputs.scope_sha256() if show_scope else None
+            capacity_digest = inputs.capacity_scope_sha256() if capacity else None
             if options.get("activate"):
                 reason = options.get("reason")
                 if type(reason) is not str or not reason.strip():
@@ -91,3 +102,5 @@ class Command(BaseCommand):
         )
         if reviewed_scope:
             self.stdout.write(f"batch_scope_sha256={reviewed_scope}")
+        if capacity_digest:
+            self.stdout.write(f"capacity_scope_sha256={capacity_digest}")

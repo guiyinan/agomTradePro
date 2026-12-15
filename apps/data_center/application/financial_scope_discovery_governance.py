@@ -17,6 +17,7 @@ from apps.data_center.domain.financial_scope_discovery import (
 
 _AUTHORIZATION_SCHEMA = "data-center.financial-scope-discovery-authorization.v1"
 _REVIEW_SCHEMA = "data-center.financial-scope-manifest-review.v1"
+_SEED_REVIEW_SCHEMA = "data-center.financial-scope-manifest-review.v2"
 _AUTHORIZATION_KEYS = frozenset(
     {
         "schema_version",
@@ -162,6 +163,13 @@ def parse_financial_scope_manifest_review(record: object) -> FinancialScopeManif
     review_mode: ReviewMode = "dual_control"
     policy_approval_id: str | None = None
     keys = set(payload)
+    seed = payload.get("typed_seed_sha256")
+    if payload.get("schema_version") == _SEED_REVIEW_SCHEMA:
+        if type(seed) is not str:
+            raise FinancialScopeDiscoveryError("FINANCIAL_SCOPE_DISCOVERY_APPROVAL_BINDING_INVALID")
+    elif payload.get("schema_version") != _REVIEW_SCHEMA or seed is not None:
+        raise FinancialScopeDiscoveryError("FINANCIAL_SCOPE_DISCOVERY_APPROVAL_BINDING_INVALID")
+    keys.discard("typed_seed_sha256")
     if _REVIEW_POLICY_KEY in payload and payload[_REVIEW_POLICY_KEY] is None:
         keys.discard(_REVIEW_POLICY_KEY)  # dataclass-shaped dual-control payloads carry None
     if _REVIEW_MODE_KEY in payload:
@@ -174,11 +182,7 @@ def parse_financial_scope_manifest_review(record: object) -> FinancialScopeManif
         elif payload[_REVIEW_MODE_KEY] != "dual_control":
             raise FinancialScopeDiscoveryError("FINANCIAL_SCOPE_DISCOVERY_APPROVAL_BINDING_INVALID")
         keys.discard(_REVIEW_MODE_KEY)
-    if (
-        keys != _REVIEW_KEYS
-        or payload.get("schema_version") != _REVIEW_SCHEMA
-        or (review_mode == "single_owner" and policy_approval_id is None)
-    ):
+    if keys != _REVIEW_KEYS or (review_mode == "single_owner" and policy_approval_id is None):
         raise FinancialScopeDiscoveryError("FINANCIAL_SCOPE_DISCOVERY_APPROVAL_BINDING_INVALID")
     try:
         role_text = _text(payload, "role")
@@ -214,6 +218,7 @@ def parse_financial_scope_manifest_review(record: object) -> FinancialScopeManif
             expires_at=_datetime(payload, "expires_at"),
             review_mode=review_mode,
             single_owner_policy_approval_id=policy_approval_id,
+            typed_seed_sha256=seed,
         )
     except (KeyError, TypeError, ValueError) as exc:
         if isinstance(exc, FinancialScopeDiscoveryError):

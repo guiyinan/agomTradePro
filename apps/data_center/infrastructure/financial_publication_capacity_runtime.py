@@ -74,6 +74,7 @@ from apps.data_center.infrastructure.financial_capacity_governance import (
 from apps.data_center.infrastructure.financial_capacity_publisher_runtime import (
     AtomicFinancialPolicyV3Publisher,
 )
+from apps.data_center.infrastructure.financial_capacity_seed import freeze_verified_seed
 from apps.data_center.infrastructure.financial_decision_evidence_codec import (
     decode_financial_decision_evidence,
 )
@@ -386,6 +387,23 @@ class _DjangoFinancialCapacityManifestReader(FinancialCapacityManifestSource):
                 typed_source_snapshot_sha256=typed_source_snapshot_sha256,
             )
 
+        if scope_input is not None and scope_input.reviewed_manifest.typed_seed_sha256 is not None:
+            providers = get_provider_config_repository().get_active_by_type("akshare")
+            if (
+                len(providers) != 1
+                or scan_count_by_asset
+                or latest_dates.keys() != latest_source_record_ids.keys()
+            ):
+                raise FinancialCapacityWorkflowError(
+                    "financial capacity typed seed source conflict"
+                )
+            return freeze_verified_seed(
+                scope_input=scope_input,
+                binding=binding,
+                active_codes=active_codes,
+                existing=latest_source_record_ids,
+                provider=providers[0],
+            )
         if unresolved_assets:
             raise FinancialCapacityWorkflowError(
                 "financial capacity typed announcement scope is incomplete"

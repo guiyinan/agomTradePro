@@ -7065,6 +7065,8 @@
         "apps/data_center/infrastructure/financial_capacity_checkpoint_codec.py",
         "apps/data_center/infrastructure/financial_capacity_governance.py",
         "apps/data_center/infrastructure/financial_publication_capacity_runtime.py",
+        "apps/data_center/infrastructure/financial_capacity_seed.py",
+        "apps/data_center/infrastructure/financial_native_batch_inputs.py",
         "apps/data_center/migrations/0090_financial_publication_capacity_workflow.py",
         "apps/data_center/application/full_market_refresh_lease.py",
         "apps/data_center/application/tasks.py",
@@ -7532,6 +7534,8 @@
           "stage=FinancialCapacityGovernanceRecordModel.CAPACITY_REHEARSAL"
         ],
         "apps/data_center/infrastructure/financial_publication_capacity_runtime.py": [
+          "scope_input.reviewed_manifest.typed_seed_sha256 is not None",
+          "return freeze_verified_seed(",
           "class DjangoFinancialScopeCapacityBindingSource",
           "build_financial_scope_discovery_binding(",
           "execution_identity_sha256=_canonical_sha256(",
@@ -7541,6 +7545,20 @@
           "row.available_at == witness.available_at",
           "stage == \"formal_publication\"",
           "expected_environment = \"production\" if stage == \"formal_publication\" else \"isolated\""
+        ],
+        "apps/data_center/infrastructure/financial_capacity_seed.py": [
+          "def freeze_verified_seed(",
+          "verify_provider_financial_source_time_evidence(",
+          "expected_run_id=run",
+          "active.capacity_scope_sha256() != plan_digest",
+          "identity not in scoped.native_row_ids",
+          "decision.native_period_end != period",
+          "validate_capacity_scope_input("
+        ],
+        "apps/data_center/infrastructure/financial_native_batch_inputs.py": [
+          "def capacity_scope_sha256(",
+          "self.manifest_sha256 != _manifest_sha256(items)",
+          "financial.full-native-plan.v1"
         ],
         "apps/data_center/migrations/0090_financial_publication_capacity_workflow.py": [
           "FinancialPublicationCapacityWorkflowModel",
@@ -9338,6 +9356,16 @@
           "case": "legacy_published_publication_is_not_adopted_as_candidate",
           "test_file": "tests/component/data_center/test_current_publication_staging.py",
           "test_function": "test_legacy_published_same_id_is_never_adopted_as_candidate"
+        },
+        {
+          "case": "financial_capacity_seed_requires_equal_authenticated_review_digests",
+          "test_file": "tests/unit/data_center/test_financial_capacity_seed.py",
+          "test_function": "test_seed_review_needs_two_same_digest_events"
+        },
+        {
+          "case": "financial_capacity_seed_replays_independent_dual_originals_before_freeze",
+          "test_file": "tests/unit/data_center/test_financial_capacity_seed.py",
+          "test_function": "test_cold_start_verifies_dual_originals_before_freezing"
         },
         {
           "case": "financial_capacity_scope_and_execution_identities_are_both_bound",
