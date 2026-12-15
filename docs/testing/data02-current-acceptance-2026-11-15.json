@@ -16331,5 +16331,121 @@
     "data02_exit_met": false,
     "data03_started": false,
     "remaining": "Bind the typed seed to its cross-database original and audit custody. Verify genuine eligibility, budgets, full freeze and measured capacity on the same candidate. S6, four production Publications, independent readback and full reconciliation remain open."
+  },
+  "current_financial_seed_audit_custody": {
+    "checked_at_utc": "2026-12-15T19:23:07.469356+00:00",
+    "local_candidate": "b9a33436ca981f9a364a0373e6c890167763fa1d",
+    "change": "A separately reviewed v2 seed binds the isolated attestation, original typed seed and encrypted full audit projections. Replay reopens both encrypted originals per member and checks local audit conflicts in bounded batches. Ordinary provider verification still requires local database evidence. No foreign audit is inserted.",
+    "validation": {
+      "postgresql_source_passed": 375,
+      "postgresql_independent_target_passed": 1,
+      "failed": 0,
+      "skipped": [
+        "test_bundle_reader_rejects_symlinked_artifact"
+      ],
+      "skip_reason": "Windows file symlink privilege unavailable.",
+      "linux_reader_probe": "The shared read_regular_file accepted a regular file and rejected symbolic links at the leaf, parent and root on Linux. This did not exercise the skipped full import test.",
+      "focused_passed": 33,
+      "early_failures": "Initial tests lacked the custody implementation. Ruff flagged dict construction. Incremental mypy flagged an indirect constant import. A bulk-read test helper shadowed its active path fixture and was renamed. All fixed and retested. Logs retained.",
+      "static": "Black, isort, Ruff, incremental mypy, debt ceiling, current data contracts and module map passed."
+    },
+    "two_database_test": {
+      "source_oid": 16384,
+      "target_oid": 81214,
+      "source_audits": 2,
+      "target_audits": 0,
+      "target_facts": 0,
+      "source_revision_equal": true,
+      "ordinary_verifier_rejected": true,
+      "missing_body_blocked": true,
+      "scope": "Disposable PostgreSQL databases. Synthetic provider, configuration, review and release fixtures. No production execution or real capacity result."
+    },
+    "historical_hundred_timezone_replay": {
+      "active_timezones": [
+        "Asia/Shanghai",
+        "UTC",
+        "Asia/Hong_Kong",
+        "America/Los_Angeles"
+      ],
+      "canonical_roster_sha256": "029bddf4b6399e771156ccac62e2a073cf7fcba2bdd5508f53dba8a8404513a8",
+      "matches_pinned_roster": true,
+      "observed_dates": {
+        "asset_code": "001289.SZ",
+        "balance_notice_raw": "2026-10-30 00:00:00",
+        "main_notice_raw": "2026-10-28 00:00:00",
+        "main_update_raw": "2026-10-30 00:00:00",
+        "notice_gap_days": 2
+      },
+      "pair_counts": {
+        "notice_conflict": 1,
+        "aligned": 91,
+        "missing": 8
+      },
+      "native_bodies": 192,
+      "eligible_fields": 0,
+      "date_and_scope_regressions_passed": 85,
+      "finding": "All four active Django time zones reproduced the retained roster exactly. The raw Main date already precedes Balance and the A-share filing by two calendar days. The provider-internal cause remains unverified. These historical inputs do not qualify the current candidate."
+    },
+    "synthetic_replay": {
+      "synthetic": true,
+      "provider_requests": 0,
+      "business_writes": 0,
+      "issuers": 100,
+      "fixture_bodies": 200,
+      "encrypted_audit_bytes": 522532,
+      "sqlite_prepare_queries": 401,
+      "sqlite_replay_queries": 1,
+      "prepare_s": 1.923,
+      "read_s": 0.731,
+      "config_and_transport": "fixture",
+      "seed_documents": "synthetic audit transport only"
+    },
+    "prior_synthetic_replay_queries": 200,
+    "evidence": {
+      "relative_to_tmp": ".",
+      "sha256": {
+        "data02-capacity-review-20261215/exit-recheck/custody17b/tree-final.json": "4c9bf0e16a0f6f74396441e6307985b658441628043686d7643281930181a916",
+        "data02-capacity-review-20261215/exit-recheck/custody17b/linux.log": "2b0b21ae8b4e7c0289f057cef507ceec8e4803e6b16ced2c9b4bdb2f4f873b9f",
+        "data02-capacity-review-20261215/exit-recheck/custody17b/timezone.log": "bc97c7b08b6e125f05c4ce19b665d7c5fc4eaade82bcd6362220e4128b96d26f",
+        "data02-capacity-review-20261215/exit-recheck/custody17b/timezone.json": "39a39426902a9ee539d3bc61e8e2a62896776cdf899f9b0bce3581b7ecfe2537",
+        "data02-capacity-review-20261215/exit-recheck/custody17b/hundred.log": "0280777153b4a82ba1ca32c294c59afedb8e504f75876d2a2a3bd9f17078a6d2",
+        "data02-capacity-review-20261215/exit-recheck/custody17b/qa-targets.txt": "f77e7659774518442505213b3c950ab0e4b0ead12a395be7e12f8f370cd8f153",
+        "data02-capacity-review-20261215/exit-recheck/custody17b/scale.log": "5d14188c5d854c616b5d92d927390a507ef92fbf6a110b75364575cee5e0dbfe",
+        "data02-capacity-review-20261215/exit-recheck/custody17b/scale.json": "ac4a5158d3d3766d3d2b5c859112c56804812bc37fe51933fc34ae07c1c2c6ee",
+        "data02-capacity-review-20261215/exit-recheck/custody17b/mypy.log": "3fbd8281856ab7351acb81214ce6b1c9ab4bd26e2ed26d2995c306a1aa11a800",
+        "data02-capacity-review-20261215/exit-recheck/custody17b/debt.log": "def6c561b37227470bcda90c8450d9837ca85dd34af34d05e7d6af2afdf85ab1",
+        "data02-capacity-review-20261215/exit-recheck/custody17b/current.log": "9d60024ca726d22326c0086838cb3684f791095f30b40bf3f121fe6192eed3c6",
+        "data02-capacity-review-20261215/exit-recheck/custody17b/module.log": "50ba91f9d0e2baa1aeda94701d7695e45116e1326f5651784377318792b43759",
+        "data02-capacity-review-20261215/exit-recheck/custody17b/black.log": "bdc2efdb2e2c21ef0091e7a07f3c60db6bfaad4d10138bf027b67adafe446f7f",
+        "data02-capacity-review-20261215/exit-recheck/custody17b/isort.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "data02-capacity-review-20261215/exit-recheck/custody17b/wire/source.json": "2f4e5fb092ffda6486b78b7a5847c0299f54a78f8013d6134357a520736eb2f9",
+        "data02-capacity-review-20261215/exit-recheck/custody17b/wire/target.json": "8311413dbcd90f0b2f01ad7933eacf39883c00cabf800528fcdcb3c8229738ff",
+        "data02-capacity-review-20261215/exit-recheck/custody17/red.log": "03fc2850bab2d0b6f8d80983c9b48e7f67f0e344e271231d37e4bd8b631cbea3",
+        "data02-capacity-review-20261215/exit-recheck/custody17/green.log": "d31230af454cfd61c15eb4000114c4f8f72649756e1a0f936e0cc5d1f5c4c3f8",
+        "data02-capacity-review-20261215/exit-recheck/custody17/scale.json": "5fdd30d853f443197dd2715b79a931364bc9ef00acb37719c0eaaa7d4522279c",
+        "data02-capacity-review-20261215/exit-recheck/custody17/mypy.log": "e1fc2a6fb085270beb08459d498746dc46e807d25b2c177c35d6090c3a55f19e",
+        "data02-capacity-review-20261215/exit-recheck/custody17/ruffa.log": "b1a9bbd4dab8e16eb226f6e21ad1888873c052c2b1b6aebc4de40b13d2e7864d",
+        "data02-capacity-review-20261215/exit-recheck/custody17/ruffd.log": "a4443afdcfb6d7363adb285762515ccf7cf50473b1a05c20c1a50f6bed4d26b0",
+        "data02-capacity-review-20261215/exit-recheck/custody17/final.log": "7230d8bf5faeb999cf10f7b0695df6b88b81788325bd9fad3295bf07412be646",
+        "data02-capacity-review-20261215/exit-recheck/custody17/final2.log": "e70a2978313050933b9272af4e612039741976d4a4f3fddbcfd144fc8b6714dd",
+        "data02-capacity-review-20261215/exit-recheck/check_linux_links17.py": "57ecfd44a9427505ff5cf59372d3067bb1e5605d8e9c92f2580c62f7b6c2baa2",
+        "data02-capacity-review-20261215/exit-recheck/test_timezone17.py": "0a06359159f0bb45e3b60345f62116bb6b3c4f4009fae83c38a48c8ff8326b35",
+        "data02-capacity-review-20261215/exit-recheck/test_two_databases17b.py": "d3306ce5a191b8dbd136fdf7e921efa5658bd551da5c391e2bf0030ab2cc5760",
+        "data02-capacity-review-20261215/exit-recheck/test_scale17b.py": "3d451d19bd010629d33a22277df150eb98bd80d31c52f0a20f9ba8e8737ee831",
+        "data02-capacity-review-20261215/exit-recheck/runner17b.py": "edbe1a0f00b32d88c8a7be6801e6be0168801c6750b8dd243d255a452610c476",
+        "data02-capacity-review-20261215/exit-recheck/runner17b.log": "1371c5c300f3cb021995227a18a6388f838e83776cf4d10d4a662c7ab21d1fee",
+        "data02-capacity-review-20261215/exit-recheck/financial_target17b_settings.py": "3a0365e2ac69e61f81067c2c296d8d7ff6169988b51514f641c67f5631927141",
+        "fl17b/result.xml": "d3e2e88e2e1528c1dc4cff196ac37a176774e0c63603fc4c4051566f1e7b1c89",
+        "fl17b/pytest.log": "0a83c9f297cd7d88b8af2f61b3e22d76aecfb194815b7efb336ce0672211d40f",
+        "fl17b/target.xml": "20a712dd0c0ae6288c03c08b679d0d6a9a17bced7eaee37249603a5b045d607d",
+        "fl17b/target.log": "9a3148b259d9af9c27bc9df7cddb6c37b92bab026bab6018d3a52cbf1f387368"
+      }
+    },
+    "new_financial_capture_requests": 0,
+    "production_writes": 0,
+    "production_scope_frozen": false,
+    "data02_exit_met": false,
+    "data03_started": false,
+    "remaining": "Obtain genuinely qualified evidence for the full frozen scope under independent budgets and authority, verify actual key access and capacity on the same candidate. S6, all four production Publications, independent readback and reconciliation remain open."
   }
 }
