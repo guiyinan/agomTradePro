@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-16.v651",
+  "version": "2026-12-16.v652",
   "updated_at": "2026-12-15",
   "execution_focus": {
     "unit_id": "DATA-18",
@@ -956,7 +956,8 @@
             "The isolated hundred-issuer review accounted for 200 distinct reservations and independently reopened all 192 bodies and 200 audits. Main NOTICE_DATE for 001289.SZ conflicts with the official filing despite a matching UPDATE_DATE. Preserve the conflict and eight missing Balance responses. All 770 comparable numbers agreed. No source qualifications, production writes, release or market activation. See current_hundred_isolated_source_review in docs/testing/data02-current-acceptance-2026-11-15.json. DATA-02 remains awaiting production.",
             "The D1 offline reader preserved 16784 member identities and rejected 11144 mismatched quote controls. The 11133 missing raw scopes still block reconciliation. No numeric comparison, provider request or production write. See followups[14].d1_utc_member_identity_review in docs/testing/data02-current-acceptance-2026-11-15.json. DATA-02 remains awaiting production.",
             "Offline date-boundary replay excluded Shanghai/UTC conversion as the cause of the retained Main conflict. Local PostgreSQL and SQLite exercised target-session price provenance and revalidation. This adds no scope to old production facts. See followups[14].d1_price_session_scope_review in docs/testing/data02-current-acceptance-2026-11-15.json. DATA-02 remains awaiting production.",
-            "The independent native readback matched 192 retained bodies across 200 isolated slots. One Main notice conflict and eight missing Balance responses remain isolated. See current_hundred_native_scope_review in docs/testing/data02-current-acceptance-2026-11-15.json. No additional financial requests, production writes or capacity authority."
+            "The independent native readback matched 192 retained bodies across 200 isolated slots. One Main notice conflict and eight missing Balance responses remain isolated. See current_hundred_native_scope_review in docs/testing/data02-current-acceptance-2026-11-15.json. No additional financial requests, production writes or capacity authority.",
+            "Native financial activation now checks writer forecasts and fact lineage on recovery. Local PostgreSQL verified a separate read-only backend and the legacy interrupted-commit contract. See current_native_financial_activation_review in docs/testing/data02-current-acceptance-2026-11-15.json. Production capacity release remains pending."
           ],
           "authorization_required": [
             "Start, retry or alter a production backfill, delete/correct production rows or change governed tolerances."

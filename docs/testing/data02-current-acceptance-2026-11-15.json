@@ -15955,5 +15955,54 @@
     "data02_exit_met": false,
     "data03_started": false,
     "next": "Keep engineering separate from any supplier correction. The roster cannot substitute for source authority, a verified session, native fact witnesses or the full frozen manifest. Scope-specific capacity and release, complete same-candidate S6 and four-Publication reconciliation remain open."
+  },
+  "current_native_financial_activation_review": {
+    "recorded_at_utc": "2026-12-15T17:21:43.228300+00:00",
+    "code_commit": "c173880f33da8d77ab371da56501c14debf09a26",
+    "environment": "Local disposable PostgreSQL with a restricted financial runtime role and synthetic provider and source verification fixtures. No production or supplier access.",
+    "finding": "The full native selection skipped the per-writer forecast cursor. A missing or changed native writer could fall back to legacy selection. Member lineage read the writer but discarded the recomputed content hash.",
+    "change": "Reconcile writer and checkpoint totals, validate every settled writer ordinal and its prewrite forecast, and check the original manifest, audit, member hashes and ingestion runs on native staging and activation recovery. Preserve the existing sealed-activation recovery contract for the separate legacy path.",
+    "checks": {
+      "native_and_related_passed": 423,
+      "legacy_postgresql_passed": 6,
+      "failed": 0,
+      "skipped": [
+        "Windows denied file symlink creation in test_bundle_reader_rejects_symlinked_artifact. A separate NTFS directory junction check rejected traversal."
+      ],
+      "coverage": "The full-market code path was exercised on one synthetic issuer, with the active pointer, original amount, unit, notice, activation identity, audit and outbox checked in a read-only repeatable-read transaction on a different backend. The synthetic 5572-slice ledger, scoped ten, failed-run continuation, interrupted commit, rollback and concurrent activation tests are separate cases.",
+      "static": "Black, isort, Ruff, incremental mypy, debt ceiling, module map and current-data contracts passed."
+    },
+    "evidence": {
+      "relative_to_tmp": ".",
+      "sha256": {
+        "data02-capacity-review-20261215/exit-recheck/verify-native-12/final-tree.json": "f879bb8ec59f144d4dc3813bbed577ea5c5f19a1adad559ae92dab2ceb793867",
+        "data02-capacity-review-20261215/exit-recheck/verify-native-12/junction.log": "6317c8079d40fa15e91c2009c6a38d5ad78cdee26441de597fe071ecef46e0ea",
+        "data02-capacity-review-20261215/exit-recheck/price_native3.py": "e0fe5b3bba6d2fbb07ac95ebeca3dd1274549c66ba9d253a003e69283f6ce866",
+        "data02-capacity-review-20261215/exit-recheck/price_native_settings.py": "b8f1a0c89293ec1d7dec3d1461238d4fc278d345f879b1122f287cc94dd2dfa5",
+        "data02-capacity-review-20261215/exit-recheck/financial_ledger_settings.py": "d36c74684f0209c10f9e46fedb6e6c69ffb73ceae55c66155f512b3c6debf487",
+        "data02-capacity-review-20261215/exit-recheck/run_ledger_full12b.py": "e9ad894668ef39dda47529910cecccbaee8821e747bc8dda92a85d303ace1741",
+        "data02-capacity-review-20261215/exit-recheck/run_ledger_full12b.log": "f4a098c2e1d7c86d43206866f369ab2fb4c9117259306fca31e1cdca6d4d23ad",
+        "data02-capacity-review-20261215/exit-recheck/run_legacy12b.py": "a2db8a67d1286b607e5fcbbb68fc47c9efb9d2d72222bec71627d104c9801b9a",
+        "data02-capacity-review-20261215/exit-recheck/run_legacy12b.log": "f4a098c2e1d7c86d43206866f369ab2fb4c9117259306fca31e1cdca6d4d23ad",
+        "fl12-f/result.xml": "f41ca0feae3ea052c7b6c0487d23f23e0cb0bf0e0a95cabefa73e0b827b2822a",
+        "fl12-f/pytest.log": "d389a8e28c4e667c414a1d7ae3cb5c57ac4da8f5bdba263bdbfd01e5a6020e21",
+        "fl12-legacy-b/result.xml": "c72bc7f2634863fedeeea23b155ceaa570e98d4ba78aa27b49cb85b531756a7b",
+        "fl12-legacy-b/pytest.log": "de4e847a1ad9f301caead10c2cfa2b371ba2016ff8b2a7a5755c85e1a7a3baff",
+        "data02-capacity-review-20261215/exit-recheck/verify-native-12/sealed-current.log": "9d60024ca726d22326c0086838cb3684f791095f30b40bf3f121fe6192eed3c6",
+        "data02-capacity-review-20261215/exit-recheck/verify-native-12/sealed-module.log": "50ba91f9d0e2baa1aeda94701d7695e45116e1326f5651784377318792b43759",
+        "data02-capacity-review-20261215/exit-recheck/verify-native-12/sealed-mypy.log": "5ba4fad13a81b04a0a55439e46f84ebb25f1dcefaf8a0f67d0e71ba1266e2e69",
+        "data02-capacity-review-20261215/exit-recheck/verify-native-12/sealed-debt.log": "def6c561b37227470bcda90c8450d9837ca85dd34af34d05e7d6af2afdf85ab1",
+        "data02-capacity-review-20261215/exit-recheck/verify-native-12/sealed-isort-end.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "data02-capacity-review-20261215/exit-recheck/verify-native-12/sealed-black-end.log": "bdc2efdb2e2c21ef0091e7a07f3c60db6bfaad4d10138bf027b67adafe446f7f",
+        "data02-capacity-review-20261215/exit-recheck/verify-native-12/sealed-ruff-end.log": "a4443afdcfb6d7363adb285762515ccf7cf50473b1a05c20c1a50f6bed4d26b0"
+      }
+    },
+    "new_provider_requests": 0,
+    "production_writes": 0,
+    "production_market_current_changed": false,
+    "capacity_release_passed": false,
+    "data02_exit_met": false,
+    "data03_started": false,
+    "remaining": "Full active typed source coverage, independent scope release and approved workload, complete same-candidate S6 and governed reconciliation of the four production Publications remain unverified."
   }
 }
