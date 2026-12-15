@@ -33,6 +33,13 @@ from apps.data_center.infrastructure.financial_native_capacity_runtime import (
 from apps.data_center.infrastructure.financial_publication_capacity_runtime import (
     ControlledAkshareFinancialCapacitySliceRunner,
 )
+from apps.data_center.infrastructure.publication_policy_repository import (
+    PublicationPolicyRepository,
+)
+from apps.data_center.management.commands.initialize_data_center_catalog import (
+    _load_contracts,
+    _load_policies,
+)
 from core.exceptions import DataFetchError, DataValidationError
 from tests.unit.data_center.test_financial_e1_discovery_replay import _plan
 from tests.unit.data_center.test_financial_publication_capacity_workflow import (
@@ -271,6 +278,66 @@ def test_formal_native_input_is_required_before_any_legacy_provider_request(
         actual.error_code == "financial_native_batch_input_unavailable" and actual.evidence is None
     )
     legacy.assert_not_called()
+
+
+@pytest.mark.parametrize("phase", ["preflight", "resume"])
+@pytest.mark.parametrize("change", ["required", "missing", "drift"])
+def test_formal_native_writer_requires_compatible_policy_before_egress(
+    phase: str, change: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A date-only writer cannot promise the active policy's exact publication time."""
+    from apps.data_center.infrastructure import financial_native_capacity_runtime as native_module
+
+    root = Path(__file__).resolve().parents[3] / "governance"
+    contracts = {c.key.value: c for c in _load_contracts(root / "dataset_contracts.json")}
+    (policy,) = (
+        p
+        for p in _load_policies(root / "publication_policies.json", contracts)
+        if p.dataset.value == "equity.financial.fact"
+    )
+    assert "published_at" in policy.required_evidence
+    active = Mock(return_value=None if change == "missing" else policy)
+    monkeypatch.setattr(PublicationPolicyRepository, "get_active", active)
+    actor = Mock(side_effect=AssertionError("Incompatible policy reached issuer preflight"))
+    monkeypatch.setattr(
+        native_module, "preflight_django_financial_e1_actor_simulated_account", actor
+    )
+    data, path = _pin(tmp_path)
+    raw = json.dumps(data).encode()
+    path.write_bytes(raw)
+    inputs = NativeBatchInputs.load(path, hashlib.sha256(raw).hexdigest())
+    binding = replace(
+        _binding().for_environment("production"),
+        candidate_sha=inputs.candidate_sha,
+        publication_policy_sha256="1" * 64 if change == "drift" else policy.content_hash,
+    )
+    manifest = (inputs.members[0].item,)
+    checkpoint = SimpleNamespace(
+        stage="formal_publication",
+        workflow_id=inputs.workflow_id,
+        binding=binding,
+        scope_capacity_import_id=inputs.scope_import_id,
+        manifest_sha256=inputs.manifest_sha256,
+        governed_ceiling=SimpleNamespace(batch_scope_sha256=None),
+        manifest=manifest,
+        next_slice_index=0,
+    )
+    native = DjangoNativeFinancialCapacity(checkpoints=Mock(), authority=Mock())
+    native.checkpoints.stream_manifest.return_value = manifest
+    monkeypatch.setattr(native, "inputs", lambda: inputs)
+    with pytest.raises(DataValidationError) as blocked:
+        if phase == "preflight":
+            native.preflight_manifest(checkpoint)
+        else:
+            native.select(checkpoint, 0)
+    assert blocked.value.code == (
+        "financial_native_source_timestamp_required"
+        if change == "required"
+        else "financial_native_publication_policy_drift"
+    )
+    active.assert_called_once_with(policy.dataset.value)
+    actor.assert_not_called()
+    native.checkpoints.stream_manifest.assert_not_called()
 
 
 def test_native_manifest_denial_leaves_import_and_formal_workflow_unconsumed(

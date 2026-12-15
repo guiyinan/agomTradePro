@@ -35,6 +35,7 @@ from apps.data_center.domain.entities import FinancialFact
 from apps.data_center.domain.financial_numeric_source_qualification import (
     FinancialNumericSourceQualification,
 )
+from apps.data_center.domain.financial_source_evidence import FINANCIAL_FACT_DATASET_KEY
 from apps.data_center.infrastructure.control_plane_repositories import (
     SyncRunRepository,
 )
@@ -68,6 +69,9 @@ from apps.data_center.infrastructure.models import (
     FinancialFactModel,
     FinancialPublicationCapacityWorkflowModel,
     SyncRunModel,
+)
+from apps.data_center.infrastructure.publication_policy_repository import (
+    PublicationPolicyRepository,
 )
 from core.exceptions import DataFetchError, DataValidationError
 
@@ -184,6 +188,23 @@ class DjangoNativeFinancialCapacity:
             raise DataValidationError(
                 "The native financial batch differs from the approved workflow.",
                 code="financial_native_batch_scope_drift",
+            )
+        # Both preflight and resumed selection precede request reservation. Native
+        # v3 records carry a disclosure date and next session, never an instant.
+        policy = PublicationPolicyRepository().get_active(FINANCIAL_FACT_DATASET_KEY)
+        if (
+            policy is None
+            or policy.policy_version != checkpoint.binding.publication_policy_version
+            or policy.content_hash != checkpoint.binding.publication_policy_sha256
+        ):
+            raise DataValidationError(
+                "The active publication policy differs from the formal financial binding.",
+                code="financial_native_publication_policy_drift",
+            )
+        if "published_at" in policy.required_evidence:
+            raise DataValidationError(
+                "Native date-only financial facts lack the required source publication time.",
+                code="financial_native_source_timestamp_required",
             )
         return inputs
 

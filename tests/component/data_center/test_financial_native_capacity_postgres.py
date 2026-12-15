@@ -107,6 +107,7 @@ pytestmark = pytest.mark.django_db(
     "case",
     [
         "complete",
+        "source_timestamp_required",
         "disclosure_gap",
         "scope_denied",
         "wrong_issuer_value",
@@ -167,9 +168,13 @@ def _exercise_formal_runtime(case: str, tmp_path: Path, monkeypatch: pytest.Monk
     original = baseline.get_checkpoint(workflow_id)
     assert original is not None and original.scope_capacity_import_id is not None
     policies = PublicationPolicyRepository()
-    policy = policies.get_active("equity.financial.fact") or policies.save(
-        _financial_capacity_pg_policy()
-    )
+    template_policy = _financial_capacity_pg_policy()
+    if case == "source_timestamp_required":
+        template_policy = replace(
+            template_policy,
+            required_evidence=(*template_policy.required_evidence, "published_at"),
+        )
+    policy = policies.get_active("equity.financial.fact") or policies.save(template_policy)
     binding = replace(
         original.binding,
         provider_id=77,
@@ -199,17 +204,26 @@ def _exercise_formal_runtime(case: str, tmp_path: Path, monkeypatch: pytest.Monk
     checkpoints = DjangoFinancialCapacityCheckpointRepository(
         scope_capacity_import_authority_source=authority
     )
-    started = checkpoints.create(
-        replace(
-            original,
-            manifest=manifest,
-            manifest_count=len(manifest),
-            manifest_sha256=inputs.manifest_sha256,
-            binding=binding,
-            started_at=setup.run.started_at,
-            run_id=str(run_id),
-        )
+    proposed = replace(
+        original,
+        manifest=manifest,
+        manifest_count=len(manifest),
+        manifest_sha256=inputs.manifest_sha256,
+        binding=binding,
+        started_at=setup.run.started_at,
+        run_id=str(run_id),
     )
+    native = runtime.DjangoNativeFinancialCapacity(checkpoints=checkpoints, authority=authority)
+    if case == "source_timestamp_required":
+        assert "published_at" in policy.required_evidence
+        with pytest.raises(DataValidationError) as denied:
+            native.preflight_manifest(proposed)
+        assert denied.value.code == "financial_native_source_timestamp_required"
+        assert checkpoints.get(workflow_id) is None
+        assert not authority.mock_calls
+        assert not FinancialFactModel.objects.filter(ingested_run_id=run_id).exists()
+        return
+    started = checkpoints.create(proposed)
     checkpoint = checkpoints.save(
         replace(
             started,
@@ -220,7 +234,6 @@ def _exercise_formal_runtime(case: str, tmp_path: Path, monkeypatch: pytest.Monk
         ),
         expected_revision=started.revision,
     )
-    native = runtime.DjangoNativeFinancialCapacity(checkpoints=checkpoints, authority=authority)
     collector = Mock()
 
     def retained(request, audit):

@@ -179,6 +179,10 @@ The workflow has three explicit stages. `qualification` is the ordinary N=1 cont
 
 The formal production workflow independently freezes the complete active asset universe and requires trusted typed AKShare source-time evidence for every active asset. Missing evidence blocks before provider egress. Formal start accepts only a successful `capacity_rehearsal` receipt with the identical full-manifest digest, then requires a reviewed production ceiling bound to the exact runtime provider, contract, parser, deployment region, policy, candidate, receipt, and manifest. The workflow rechecks that binding and ceiling before each provider slice and before atomic policy-v3 activation.
 
+### Formal publication time requirement
+
+Before consuming an import or reserving requests on resume, the formal native writer reads the active financial policy and verifies its version and digest against the workflow binding. A missing or changed policy blocks with `financial_native_publication_policy_drift`. If the policy requires `published_at`, the date-only writer blocks with `financial_native_source_timestamp_required`. A filing date and the next trading session cannot establish the exact release time. Stop before acquisition in this case. Preserve the originals and the existing policy. The first-ten batch has its own approval and cannot authorize market publication.
+
 ### Independently reviewed first freeze
 
 The six offline expansion tools screen the next hundred issuers, review original filings and held documents, reconcile source dates and rebuild the isolated scope. Their exact paths are registered in `governance/data_center_operational_entrypoints.json`. They consume local files and cannot issue capture or publication authority. After changing these tools or the capacity commands, regenerate both Data Center inventories and the module map. Verify all three with `python scripts/check_data_center_governance_projections.py` and check the script registrations with `python scripts/check_data_center_legacy_entrypoints.py`.

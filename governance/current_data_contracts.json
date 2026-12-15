@@ -7066,6 +7066,7 @@
         "apps/data_center/infrastructure/financial_capacity_rehearsal_ledger.py",
         "apps/data_center/management/commands/export_financial_capacity_rehearsal.py",
         "apps/data_center/infrastructure/financial_capacity_governance.py",
+        "apps/data_center/infrastructure/financial_native_capacity_runtime.py",
         "apps/data_center/infrastructure/financial_publication_capacity_runtime.py",
         "apps/data_center/infrastructure/financial_capacity_seed.py",
         "apps/data_center/infrastructure/financial_capacity_seed_custody.py",
@@ -7561,6 +7562,10 @@
           "select_related(\"owner_approval_event\")",
           "_has_matching_owner_event(row, ceiling, raw_record)",
           "stage=FinancialCapacityGovernanceRecordModel.CAPACITY_REHEARSAL"
+        ],
+        "apps/data_center/infrastructure/financial_native_capacity_runtime.py": [
+          "financial_native_publication_policy_drift",
+          "financial_native_source_timestamp_required"
         ],
         "apps/data_center/infrastructure/financial_publication_capacity_runtime.py": [
           "scope_input.reviewed_manifest.typed_seed_sha256 is not None",
@@ -9467,6 +9472,11 @@
           "case": "financial_capacity_authenticated_owner_event_binds_exact_record",
           "test_file": "tests/unit/data_center/test_financial_capacity_governance.py",
           "test_function": "test_owner_event_must_match_exact_payload_hash_and_owner_identity"
+        },
+        {
+          "case": "financial_native_policy_preflight_and_resume",
+          "test_file": "tests/unit/data_center/test_financial_native_batch_inputs.py",
+          "test_function": "test_formal_native_writer_requires_compatible_policy_before_egress"
         },
         {
           "case": "financial_capacity_revocation_is_irreversible",
