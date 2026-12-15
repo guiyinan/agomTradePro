@@ -57,6 +57,62 @@ TUI_WORKBENCH_SOURCE_SEGMENTS = (
 )
 
 
+@pytest.mark.parametrize(
+    ("counts", "age", "health", "state", "summary"),
+    [
+        ((2449, 2449, 0, 0, 0), 5443300.2, "OK", "待投递", "积压 2449 条，最久 63 天"),
+        ((2, 0, 0, 0, 0), 7199, "OK", "等待到期", "积压 2 条，最久 1 小时"),
+        ((0, 0, 1, 0, 0), 66, "OK", "投递中", "积压 1 条，最久 1 分钟"),
+        ((4, 3, 2, 1, 2), 35, "WARNING", "需恢复", "积压 6 条，最久 35 秒，逾期 1，失败 2"),
+        ((0, 0, 0, 0, 1), None, "WARNING", "需恢复", "积压 0 条，失败 1"),
+        ((0, 0, 0, 0, 0), None, "OK", "正常", "无积压"),
+        ((2, 2, 0, 0, 0), None, "OK", "待核实", "积压数据不可用"),
+        ((2, 3, 0, 0, 0), 5, "OK", "待核实", "积压数据不可用"),
+        ((False, 0, 0, 0, 0), None, "OK", "待核实", "积压数据不可用"),
+        ((1, 1, 0, 0, 0), float("inf"), "OK", "待核实", "积压数据不可用"),
+        ((1, 1, 0, 0, 0), -1, "OK", "待核实", "积压数据不可用"),
+        ((0, 0, 0, 0, 0), None, "WARNING", "需关注", "积压 0 条"),
+        ((0, 0, 0, 0, 0), None, "ERROR", "异常", "积压数据不可用"),
+    ],
+)
+def test_tui_audit_outbox_health_shows_work_and_recovery(counts, age, health, state, summary):
+    service = TuiWorkbenchService(metadata_repository=FakeMetadataRepository(_metadata_payload()))
+    action = {
+        "key": "audit.health-summary",
+        "label": "审计健康",
+        "view_type": "datagrid",
+        "view_model": {"kind": "datagrid", "rows_path": "checks"},
+    }
+    pending, due, claimed, expired, failed = counts
+    row = {
+        "component": "audit_outbox_backlog",
+        "status": health,
+        "message": "Audit outbox backlog is healthy",
+        "details": {
+            "pending_count": pending,
+            "due_pending_count": due,
+            "claimed_count": claimed,
+            "expired_claimed_count": expired,
+            "failed_count": failed,
+            "oldest_backlog_age_seconds": age,
+            "private_note": "must-not-leak",
+        },
+        "checked_at": "2026-12-14T23:59:08Z",
+    }
+    payload = {"checks": [row]}
+    original = deepcopy(payload)
+    model = service._to_view_model(action=action, payload=payload, status_code=200)
+    rendered = model["rows"][0]
+    assert rendered["status"] == state
+    assert rendered["message"] == summary
+    assert "must-not-leak" not in json.dumps(model)
+    assert payload == original
+    other = service._to_view_model(
+        action={**action, "key": "other"}, payload=payload, status_code=200
+    )
+    assert other["rows"][0]["message"] == "审计发件箱积压正常"
+
+
 def _tui_workbench_source() -> str:
     """Return the maintained workbench sources in browser declaration order."""
     source_root = Path(__file__).resolve().parents[2] / "frontend" / "tui-workbench" / "src"

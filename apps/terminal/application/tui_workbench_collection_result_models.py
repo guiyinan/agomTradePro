@@ -11,6 +11,58 @@ from apps.terminal.application.tui_workbench_constants import (
 )
 
 
+def _audit_backlog_display(health: object, details: object) -> tuple[str, str]:
+    """Describe current queue work separately from the health check's failure threshold."""
+
+    unknown = ("异常" if health == "ERROR" else "待核实", "积压数据不可用")
+    if health not in ("OK", "WARNING") or not isinstance(details, dict):
+        return unknown
+    counts: list[int] = []
+    for field in (
+        "pending_count",
+        "due_pending_count",
+        "claimed_count",
+        "expired_claimed_count",
+        "failed_count",
+    ):
+        count = details.get(field)
+        if type(count) is not int or count < 0:
+            return unknown
+        counts.append(count)
+    pending, due, claimed, expired, failed = counts
+    if due > pending or expired > claimed:
+        return unknown
+
+    backlog = pending + claimed
+    age = details.get("oldest_backlog_age_seconds")
+    message = f"积压 {backlog} 条"
+    if backlog:
+        if isinstance(age, bool) or not isinstance(age, int | float):
+            return unknown
+        if age < 0 or (isinstance(age, float) and not isfinite(age)):
+            return unknown
+        for seconds, unit in ((86400, "天"), (3600, "小时"), (60, "分钟"), (1, "秒")):
+            if age >= seconds or seconds == 1:
+                message += f"，最久 {int(age // seconds)} {unit}"
+                break
+    elif age is not None:
+        return unknown
+
+    if expired:
+        message += f"，逾期 {expired}"
+    if failed:
+        message += f"，失败 {failed}"
+    if expired or failed:
+        return "需恢复", message
+    if health == "WARNING":
+        return "需关注", message
+    if claimed:
+        return "投递中", message
+    if pending:
+        return ("待投递" if due else "等待到期"), message
+    return "正常", "无积压"
+
+
 class TuiWorkbenchCollectionResultMixin:
     """Build chart, datagrid, and operator-facing collection results."""
 
@@ -238,6 +290,16 @@ class TuiWorkbenchCollectionResultMixin:
             return self._message_model(action, message_list, status_code)
         normalized_rows = [row if isinstance(row, dict) else {"value": row} for row in rows]
         normalized_rows = self._filter_rows_for_action(action, normalized_rows)
+        if action.get("key") == "audit.health-summary":
+            for index, row in enumerate(normalized_rows):
+                if row.get("component") == "audit_outbox_backlog":
+                    state, message = _audit_backlog_display(row.get("status"), row.get("details"))
+                    normalized_rows[index] = {
+                        "component": "audit_outbox_backlog",
+                        "status": state,
+                        "message": message,
+                        "checked_at": row.get("checked_at"),
+                    }
         columns = self._view_model_columns(action) or self._columns_for_rows(normalized_rows)
         asset_name_map = self._asset_name_map_for_rows(
             normalized_rows,
