@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from apps.data_center.application.financial_scope_capacity_receipt import canonical_sha256
-from scripts.prepare_financial_hundred_scope import _endpoint, _verify_reopen, main
+from scripts.prepare_financial_hundred_scope import _endpoint, _pilot_dates, _verify_reopen, main
 
 
 def _sample():
@@ -232,3 +232,52 @@ def test_unpinned_evidence_cannot_create_output(tmp_path: Path, monkeypatch):
     with pytest.raises(ValueError):
         main()
     assert not output.exists()
+
+
+@pytest.mark.parametrize(
+    "change", ["none", "update_as_notice", "issuer", "report", "audit", "offset"]
+)
+def test_pilot_preserves_midnight_literals_and_never_uses_the_update_as_a_notice(change):
+    rows, *_ = _sample()
+    rows[1].pop("blocked")
+    rows[1].pop("egress_error")
+    rows[1].update(notice="2026-10-30", body_sha256="b" * 64)
+    raw = []
+    for row in rows:
+        row["params_sha256"] = "c" * 64
+        raw.append(
+            {
+                **row,
+                "raw_notice_count": 1,
+                "columns": {
+                    "SECUCODE": row["asset"],
+                    "ORG_CODE": "10135269",
+                    "REPORT_DATE": "2026-09-30 00:00:00",
+                    "NOTICE_DATE": row["notice"] + " 00:00:00",
+                },
+            }
+        )
+    main = raw[0]["columns"]
+    main["UPDATE_DATE"] = "2026-10-30 00:00:00"
+    if change == "none":
+        result = _pilot_dates(raw, rows, "2026-09-30")
+        assert result == {
+            "asset_code": "001289.SZ",
+            "main_notice_raw": "2026-10-28 00:00:00",
+            "main_update_raw": "2026-10-30 00:00:00",
+            "balance_notice_raw": "2026-10-30 00:00:00",
+            "notice_gap_days": 2,
+        }
+        return
+    if change == "update_as_notice":
+        main["NOTICE_DATE"] = main["UPDATE_DATE"]
+    elif change == "issuer":
+        main["ORG_CODE"] = "99999999"
+    elif change == "report":
+        main["REPORT_DATE"] = "2026-06-30 00:00:00"
+    elif change == "offset":
+        main["NOTICE_DATE"] += "+08:00"
+    elif change == "audit":
+        raw[0]["audit"] = raw[1]["audit"]
+    with pytest.raises(ValueError):
+        _pilot_dates(raw, rows, "2026-09-30")

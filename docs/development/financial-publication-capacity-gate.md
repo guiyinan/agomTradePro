@@ -167,6 +167,8 @@ python -m scripts.prepare_financial_hundred_scope --evidence-root .tmp --index-s
 
 The offline command replays the original review and checks the saved native result against the ordered ledger of successful slots. Each entry binds the slot, role, security, audit, request, body digest, original notice and parser result. The output sorts by security code and preserves request order through the slot numbers. Inspect both endpoints for each issuer. An aligned date does not resolve field holds. Keep missing responses and conflicts separate, never substitute an update date, and leave availability unset. This roster cannot authorize egress, seed production facts, replace a full capacity manifest or activate market current.
 
+For the pilot, the first independent readback also retained the literal date columns. The roster binds both rows to their original audit and body, verifies the issuer and report period, and compares the two notice dates in calendar days. Midnight text carries date precision only. The Main update column remains a separate diagnostic value with no publication authority.
+
 ## Full-market financial workflow
 
 The workflow has three explicit stages. `qualification` is the ordinary N=1 contract check: it freezes one deterministic asset/date pair only when the isolated database already contains typed AKShare source-time evidence written by the controlled S6 dual-capture path. It independently revalidates both retained bodies and their RawAudit links. Legacy `available_at` or `announced_at` values never qualify.

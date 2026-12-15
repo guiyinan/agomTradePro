@@ -11,6 +11,7 @@ from apps.data_center.application.financial_scope_capacity_receipt import canoni
 from apps.data_center.infrastructure.financial_first_batch_release import read_first_batch_json
 from scripts.reconcile_financial_source_dates import (
     _clock,
+    _day,
     _hash,
     _require,
     _response,
@@ -141,6 +142,37 @@ def _endpoint(pair: dict[str, object], row: dict[str, object]) -> dict[str, obje
     }
 
 
+def _pilot_dates(
+    observations: list[object], rows: list[dict[str, object]], period: str
+) -> dict[str, object]:
+    """Compare literal calendar days for the one pilot with retained raw date columns."""
+    main, balance = (_obj(item) for item in observations)
+    first, second = (_obj(item["columns"]) for item in (main, balance))
+    _require(
+        _text(first["ORG_CODE"]) == second["ORG_CODE"] and rows[0]["asset"] == rows[1]["asset"],
+        "Different pilot issuers",
+    )
+    for raw, row, role in zip((main, balance), rows, ("Main", "Balance"), strict=True):
+        columns = _obj(raw["columns"])
+        _require(
+            all(raw[k] == row[k] for k in ("asset", "audit", "body_sha256", "params_sha256"))
+            and raw["role"] == row["role"] == role
+            and type(raw["raw_notice_count"]) is int
+            and raw["raw_notice_count"] == 1
+            and columns["SECUCODE"] == row["asset"]
+            and columns["REPORT_DATE"] == period + " 00:00:00"
+            and columns["NOTICE_DATE"] == _text(row["notice"]) + " 00:00:00",
+            "Pilot row or original date mismatch",
+        )
+    return {
+        "asset_code": main["asset"],
+        "main_notice_raw": first["NOTICE_DATE"],
+        "main_update_raw": _text(first["UPDATE_DATE"]),
+        "balance_notice_raw": second["NOTICE_DATE"],
+        "notice_gap_days": (_day(rows[1]["notice"]) - _day(rows[0]["notice"])).days,
+    }
+
+
 def prepare(evidence: Path, index_sha256: str) -> dict[str, object]:
     """Rebuild a code-ordered review roster with the original capture slots and all holds."""
     root = evidence / "data02-capacity-review-20261215" / "exit-recheck"
@@ -209,6 +241,9 @@ def prepare(evidence: Path, index_sha256: str) -> dict[str, object]:
         "records_sha256": new["records_sha256"],
         "pair_counts": dict(stats),
         "native_bodies": new["bodies"],
+        "pilot_dates": _pilot_dates(
+            _seq(old["longyuan"]), rows[:2], _text(_obj(intent["step"])["period"])
+        ),
         "roster": {c: roster[c] for c in order},
         "eligible_fields": 0,
         "must_not_execute": True,
