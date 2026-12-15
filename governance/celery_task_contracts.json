@@ -114,6 +114,7 @@
     },
     {
       "task_path": "apps.audit.application.tasks.dispatch_system_audit_outbox_task",
+      "coverage_note": "tests/component/audit/test_system_audit_dispatch_runtime.py verifies full snapshot validation, durable receipt replay and atomic completion for bounded batches, including stale claim rejection.",
       "source_file": "apps/audit/application/tasks.py",
       "criticality": "data_mutation_critical",
       "required_cases": {

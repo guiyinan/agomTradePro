@@ -19,6 +19,7 @@ from django.db import IntegrityError, connections, transaction
 from django.db.models import Q
 from django.utils import timezone
 
+from apps.audit.application.system_audit_outbox_dispatcher import SystemAuditOutboxClaimDTO
 from apps.audit.application.system_audit_outbox_observability import (
     SystemAuditOutboxBacklogSnapshot,
 )
@@ -82,15 +83,8 @@ class SystemAuditOutboxRecord:
 
 
 @dataclass(frozen=True, slots=True)
-class SystemAuditOutboxClaim:
+class SystemAuditOutboxClaim(SystemAuditOutboxClaimDTO):
     """One claimed event handed to an injected publisher."""
-
-    outbox_id: UUID
-    event: SystemAuditEvent
-    worker_id: str
-    claim_token: str
-    claimed_at: datetime
-    attempt_count: int
 
 
 class DjangoSystemAuditOutboxRepository:
@@ -580,6 +574,50 @@ class DjangoSystemAuditOutboxRepository:
         self._require_claimed(item, worker_id, claim_token)
         if item.claimed_at is None or delivered_at < item.claimed_at:
             raise SystemAuditOutboxConflict("delivery clock precedes claim")
+        return self._deliver(item, delivered_at)
+
+    def mark_delivered_batch(
+        self, *, claims: tuple[SystemAuditOutboxClaimDTO, ...], delivered_at: datetime
+    ) -> None:
+        """Complete verified receipts under ordered row locks and one complete snapshot."""
+
+        self._require_uow()
+        self._require_cutoff(delivered_at)
+        if not 1 <= len(claims) <= 100:
+            raise SystemAuditOutboxConflict("outbox delivery batch is outside 1..100")
+        by_id = {claim.outbox_id: claim for claim in claims}
+        if len(by_id) != len(claims):
+            raise SystemAuditOutboxConflict("duplicate outbox delivery claim")
+        rows = list(
+            SystemAuditOutboxModel.objects.using(self._using)
+            .filter(pk__in=by_id)
+            .order_by("available_at", "created_at", "outbox_id")
+            .select_for_update()
+        )
+        if len(rows) != len(claims):
+            raise SystemAuditOutboxUnavailable("outbox delivery row is absent")
+        self._state()
+        items = tuple(_StateRow(self._restore(row), row) for row in rows)
+        for item in items:
+            claim = by_id[item.outbox_id]
+            self._require_claim_owner(claim.worker_id, claim.claim_token)
+            self._require_claimed(item, claim.worker_id, claim.claim_token)
+            if (
+                item.claimed_at is None
+                or delivered_at < item.claimed_at
+                or item.claimed_at != claim.claimed_at
+                or item.attempt_count != claim.attempt_count
+                or item.event.event_id != claim.event.event_id
+                or item.event.event_version != claim.event.event_version
+                or item.event.idempotency_key != claim.event.idempotency_key
+                or item.event.content_hash != claim.event.content_hash
+                or item.event.identity_hash != claim.event.identity_hash
+            ):
+                raise SystemAuditOutboxConflict("outbox delivery claim no longer matches")
+        for item in items:
+            self._deliver(item, delivered_at)
+
+    def _deliver(self, item: _StateRow, delivered_at: datetime) -> SystemAuditOutboxRecord:
         row = item._row
         row.status = SystemAuditOutboxModel.STATUS_DELIVERED
         row.delivered_at = delivered_at

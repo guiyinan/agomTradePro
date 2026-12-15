@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 from uuid import UUID
 
 from apps.audit.application.system_audit_composition import (
@@ -63,6 +63,16 @@ class SystemAuditOutboxClaimDTO:
     claim_token: str
     claimed_at: datetime
     attempt_count: int
+
+
+@runtime_checkable
+class _BatchDeliveryRepository(Protocol):
+    """Optional atomic completion port for validated durable receipts."""
+
+    def mark_delivered_batch(
+        self, *, claims: tuple[SystemAuditOutboxClaimDTO, ...], delivered_at: datetime
+    ) -> None:
+        """Commit all matching claims together or raise without completing any."""
 
 
 class SystemAuditOutboxDispatchRepository(Protocol):
@@ -205,6 +215,12 @@ class DispatchSystemAuditOutboxUseCase:
         except Exception as error:
             raise SystemAuditOutboxDispatchUnavailable("outbox claim failed") from error
 
+        batch = (
+            self._repository
+            if len(claimed) > 1 and isinstance(self._repository, _BatchDeliveryRepository)
+            else None
+        )
+        verified: list[SystemAuditOutboxClaimDTO] = []
         delivered = 0
         failed = 0
         for item in claimed:
@@ -247,6 +263,9 @@ class DispatchSystemAuditOutboxUseCase:
                         "outbox failure transition was not committed"
                     ) from error
                 continue
+            if batch is not None:
+                verified.append(item)
+                continue
             try:
                 with self._unit_of_work:
                     self._repository.mark_delivered(
@@ -260,6 +279,15 @@ class DispatchSystemAuditOutboxUseCase:
                     "outbox delivery transition was not committed"
                 ) from error
             delivered += 1
+        if batch is not None and verified:
+            try:
+                with self._unit_of_work:
+                    batch.mark_delivered_batch(claims=tuple(verified), delivered_at=command.as_of)
+            except Exception as error:
+                raise SystemAuditOutboxDispatchConflict(
+                    "outbox batch delivery was not committed"
+                ) from error
+            delivered = len(verified)
         return DispatchSystemAuditOutboxResult(
             requested=command.limit,
             claimed=len(claimed),
