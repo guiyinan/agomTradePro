@@ -42,6 +42,7 @@ from apps.data_center.domain.financial_source_evidence import FINANCIAL_FACT_DAT
 from apps.data_center.domain.financial_source_time_evidence import (
     FINANCIAL_SOURCE_TIME_DATASET_KEY,
 )
+from apps.data_center.domain.provider_response import canonical_provider_response_json
 from apps.data_center.infrastructure.akshare_financial_slice_rehearsal import (
     require_akshare_financial_egress_routes,
 )
@@ -669,15 +670,13 @@ def _parse_provider_rows(
         announcement_date = _strict_date(raw_row.get(_ANNOUNCEMENT_FIELD))
         quarantined = None
         if period_end is None or announcement_date is None or announcement_date < period_end:
-            quarantined = hashlib.sha256(
-                json.dumps(
-                    dict(raw_row),
-                    sort_keys=True,
-                    separators=(",", ":"),
-                    ensure_ascii=False,
-                    allow_nan=False,
-                ).encode("utf-8")
-            ).hexdigest()
+            try:
+                canonical = canonical_provider_response_json(dict(raw_row)).encode("utf-8")
+            except (ValueError, RecursionError):
+                raise FinancialScopeDiscoveryError(
+                    "FINANCIAL_SCOPE_DISCOVERY_CAPTURE_INVALID"
+                ) from None
+            quarantined = hashlib.sha256(canonical).hexdigest()
         rows.append(
             FinancialScopeDiscoveryRow(
                 asset_code=asset_code,
@@ -694,7 +693,12 @@ def _strict_date(value: object) -> date | None:
 
     if type(value) is not str or value != value.strip():
         return None
-    date_text = value if len(value) == 10 else value[:10] if value.endswith(" 00:00:00") else ""
+    if len(value) == 10:
+        date_text = value
+    elif len(value) == 19 and value.endswith(" 00:00:00"):
+        date_text = value[:10]
+    else:
+        return None
     if (
         len(date_text) != 10
         or date_text[4] != "-"

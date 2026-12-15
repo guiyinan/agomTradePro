@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 from datetime import date
 from typing import Any
@@ -117,6 +118,49 @@ def test_history_date_defect_is_quarantined_without_losing_valid_rows(invalid: o
     assert rows[0].quarantined_row_sha256 is not None
     assert rows[1].announcement_date == date(2026, 8, 31)
     assert rows[1].quarantined_row_sha256 is None
+
+
+@pytest.mark.parametrize("field", ["REPORT_DATE", "NOTICE_DATE"])
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        "2026-09-30T16:00:00Z 00:00:00",
+        "2026-09-30+08:00 00:00:00",
+        "2026-09-30 00:00:00 00:00:00",
+        "2026-09-30  00:00:00",
+        20260930.5,
+        "20260930.5",
+    ],
+)
+def test_quarantine_exact_raw_date_without_losing_other_periods(
+    field: str, invalid: object
+) -> None:
+    bad = {"SECUCODE": "001289.SZ", "REPORT_DATE": "2026-09-30", "NOTICE_DATE": "2026-10-30"}
+    raw = {**bad, field: invalid}
+    good = {**bad, "REPORT_DATE": "2026-06-30", "NOTICE_DATE": "2026-08-31 00:00:00"}
+    body = json.dumps(
+        {"success": True, "code": 0, "result": {"count": 2, "data": [raw, good]}}
+    ).encode()
+    validator = _ScopeResponseValidator(asset_code="001289.SZ", maximum_rows=200)
+    assert validator(body).accepted
+    assert validator.rows is not None
+    quarantined, retained = validator.rows
+    original = json.dumps(raw, sort_keys=True, separators=(",", ":")).encode()
+    assert quarantined.quarantined_row_sha256 == hashlib.sha256(original).hexdigest()
+    assert (
+        quarantined.period_end if field == "REPORT_DATE" else quarantined.announcement_date
+    ) is None
+    assert retained.native_row_id == "akshare:001289.SZ:2026-06-30:2026-08-31"
+
+
+def test_unencodable_quarantine_identity_blocks_the_capture_without_retry() -> None:
+    row = {"SECUCODE": "001289.SZ", "REPORT_DATE": "2026-09-30", "NOTICE_DATE": "\ud800"}
+    body = json.dumps({"success": True, "code": 0, "result": {"count": 1, "data": [row]}}).encode()
+    validator = _ScopeResponseValidator(asset_code="001289.SZ", maximum_rows=200)
+    result = validator(body)
+    assert not result.accepted and not result.retryable
+    assert validator.rows is None
+    assert validator.error_code == "FINANCIAL_SCOPE_DISCOVERY_CAPTURE_INVALID"
 
 
 def test_partial_evidence_never_grants_full_financial_refresh() -> None:

@@ -38,7 +38,7 @@
   },
   "parser": {
     "parser_id": "akshare-financial-scope-parser.v2",
-    "parser_sha256": "a6d027c53ffca9d7061fd392341404620ff11682fd1099026ff602fb05e9caa3",
+    "parser_sha256": "87e38e8e11510cee72d62b1b5cee6962e79538f290a0e3438263718010b7f020",
     "asset_field": "SECUCODE",
     "period_field": "REPORT_DATE",
     "announcement_date_field": "NOTICE_DATE",
@@ -60,5 +60,5 @@
     "physical_attempts_per_logical_request_maximum": 2
   },
   "authentication": "none",
-  "contract_sha256": "ddcbd3789696265d72dd8999a5774859f40e19e7128bae2a857fa90a54084c0c"
+  "contract_sha256": "2c994bbffdba974b647224e04aafc3b94da7daf7c2fc9b4df0ac867284b195cc"
 }
