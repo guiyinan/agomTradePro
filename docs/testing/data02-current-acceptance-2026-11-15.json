@@ -16115,5 +16115,84 @@
     "data02_exit_met": false,
     "data03_started": false,
     "remaining": "Eight isolated Balance gaps, source, unit and availability qualification, a governed typed-fact bootstrap, separately approved workloads and complete same-candidate S6 and production reconciliation remain open."
+  },
+  "current_financial_scope_execution_binding": {
+    "checked_at_utc": "2026-12-15T18:05:31.946254+00:00",
+    "local_candidate": "04bbc2f44cb33c7c85ff30317aa9fcccd9ae9d80",
+    "finding": "The former full-capacity source compared its single-slice matcher, parser and provider configuration to the S6 discovery route. The two genuine builders reproduced FINANCIAL_SCOPE_IMPORT_PROVIDER_MISMATCH. The updated import, pointer recheck and workflow bind discovery through the shared S6 builder while separately sealing the execution configuration in governance and checkpoints. The dedicated first ten keep their original binding.",
+    "validation": {
+      "postgresql_initial_passed": 523,
+      "initial_failed": 1,
+      "correction": "Replaced the stale class reference in the production pointer test only. No production code changed between the two PostgreSQL runs.",
+      "post_correction_postgresql_passed": 148,
+      "post_correction_failed": 0,
+      "distinct_passed": 524,
+      "skipped": [
+        "Windows denied file symlink creation in test_bundle_reader_rejects_symlinked_artifact in both runs."
+      ],
+      "static": "Black, isort, Ruff, incremental mypy, debt ceiling, current data contracts and module map passed."
+    },
+    "historical_inputs": {
+      "revalidated_envelope_references": [
+        11166,
+        11164,
+        11164
+      ],
+      "common_active_projection_sha256": "514e8e6f36183d8d7d67f4628dd0b08cb45936e9e096a6d4d833a14c9e9b1ab7",
+      "review": "All three historical scope reports parsed under their own identities. The latter two cover the same 5582 active stocks. For 28 issuers a single notice has two period identities. The latest historical period was 2026-06-30 for 688613.SH and 920085.BJ. These are envelope checks without decryption. No historical parser, contract or approval was carried forward."
+    },
+    "production_read_only": {
+      "at": "2026-12-15T17:54:28.302188+00:00",
+      "candidate": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+      "akshare_audits": {
+        "financial_response": 23,
+        "source_time_all": 0,
+        "source_time_assets": 0,
+        "source_time_run_bound": 0,
+        "source_time_success": 0
+      },
+      "market_pointers_and_authority_unchanged": true
+    },
+    "evidence": {
+      "relative_to_tmp": ".",
+      "sha256": {
+        "data02-capacity-review-20261215/exit-recheck/activation14/read-result.json": "72b5bd3af036cfcd4d7aae9c3f026a4a25473e5fe2eb4cd4deca53e3ecd9c29f",
+        "data02-capacity-review-20261215/exit-recheck/activation14/tree-a.json": "097cc46bd2b88a18718f3e83b74c7d1f403e64af7bd534b115d4f78fd1160061",
+        "data02-capacity-review-20261215/exit-recheck/activation14/tree-final.json": "c06bd3039e9751160e1d095d960233695391427ff3ca6856ed88789783c859e5",
+        "data02-capacity-review-20261215/exit-recheck/activation14/qa-targets.txt": "71e6d2c69fe1262076895469d61f2e27326d7c4ecbd4c322cc2db0f0f99c92df",
+        "data02-capacity-review-20261215/exit-recheck/activation14/qa-rerun.txt": "cc5a7cbf32bf96fc377de72f10db812bd22df5650b991d153a32f45ab8598c47",
+        "data02-capacity-review-20261215/exit-recheck/activation14/history14b.json": "488e424fba5b4803b7938f23aef1ac4b45c232b9ad247acbf1d21bf7a674e16b",
+        "data02-capacity-review-20261215/exit-recheck/activation14/period14.json": "5ab890754c481b9bad4a123965dc4e8fcef171df6dcaaf06701002fa3f87c124",
+        "data02-capacity-review-20261215/exit-recheck/activation14/amb14.json": "5218ec2d39a7936b2046a7bb7a9b3998f6e1d36a563b45aad6c079f8afdd787d",
+        "data02-capacity-review-20261215/exit-recheck/activation14/red.log": "5e290ac51dd523b684a7a1213f50b4b5f23a62971f4c2a43c72ced7e80ea215c",
+        "data02-capacity-review-20261215/exit-recheck/activation14/green.log": "27fe1d306980fb4c6943eb7b6c48f6585cdda83291b7495699619a2c6f25db6f",
+        "data02-capacity-review-20261215/exit-recheck/activation14/mypy.log": "03fd710911c2d785f138604504fcf8562562a6de27768946b368de05a42dba1d",
+        "data02-capacity-review-20261215/exit-recheck/activation14/debt.log": "def6c561b37227470bcda90c8450d9837ca85dd34af34d05e7d6af2afdf85ab1",
+        "data02-capacity-review-20261215/exit-recheck/activation14/current.log": "9d60024ca726d22326c0086838cb3684f791095f30b40bf3f121fe6192eed3c6",
+        "data02-capacity-review-20261215/exit-recheck/activation14/module.log": "50ba91f9d0e2baa1aeda94701d7695e45116e1326f5651784377318792b43759",
+        "data02-capacity-review-20261215/exit-recheck/activation14/final-black.log": "555e1c5b96b9a5560a570bc43c0342f9785f5038e526f64aa1848a84cb357132",
+        "data02-capacity-review-20261215/exit-recheck/activation14/final-isort.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "data02-capacity-review-20261215/exit-recheck/activation14/final-ruff.log": "a4443afdcfb6d7363adb285762515ccf7cf50473b1a05c20c1a50f6bed4d26b0",
+        "data02-capacity-review-20261215/exit-recheck/snapshot_typed14.py": "9c293eef7da0d1b09382ed9eb4804bcaa3c5e81b5651a311f62a4f6c8f0777f5",
+        "data02-capacity-review-20261215/exit-recheck/history14b.py": "fc28cf21b9821708fa0bcff3c0ef78f31b7d304918284417158c3512258b400b",
+        "data02-capacity-review-20261215/exit-recheck/history14b.log": "17c0069d479ac5db5d7df3653f50277a77711b89fc7ef44371c566dccc08a9d4",
+        "data02-capacity-review-20261215/exit-recheck/period14.py": "cd6697fd1fbeae799dafcad4a699316518d3090a44c6f91f76f360d84689d408",
+        "data02-capacity-review-20261215/exit-recheck/amb14.py": "2f26f3b4c937ae61d8fe73142b8d4bbb426a0e5f6fbbf4367e8d4143b2d16293",
+        "data02-capacity-review-20261215/exit-recheck/runner14.py": "c34baf6e5caa72047ebb030d98263e5d1eb4e061201f690c54d20d430df28002",
+        "data02-capacity-review-20261215/exit-recheck/runner14.log": "81eed77f3d3ead82c0e73cd62e9e66e03a2eab1f4caefb4f1c75c46757cec62a",
+        "data02-capacity-review-20261215/exit-recheck/runner14b.py": "02604cf6e96d92ece137ccf46a6afd4a1d438160b5c27f80eed19cacef7f496f",
+        "data02-capacity-review-20261215/exit-recheck/runner14b.log": "f4a098c2e1d7c86d43206866f369ab2fb4c9117259306fca31e1cdca6d4d23ad",
+        "fl14/result.xml": "85d864924b88f447c4eb8eec234989aa3a0853dc36bc2173de2c4a2fce93ac0b",
+        "fl14/pytest.log": "501d92d6c3594f3df639f8d26dd4bed3bc2191b25a7478ae3d0db20c88d94aee",
+        "fl14b/result.xml": "10d64a4b4a5835b4bd72dac2759785f438911e2c4b76baab5895477c1507f88c",
+        "fl14b/pytest.log": "d25b72063d2888b51792544afe0348227f9fe2710f08dc05fe5141a672a5cb45"
+      }
+    },
+    "new_financial_capture_requests": 0,
+    "production_writes": 0,
+    "production_scope_frozen": false,
+    "data02_exit_met": false,
+    "data03_started": false,
+    "remaining": "No independently audited source-time pairs to reconstruct the missing v2 typed manifest. S6 notice projections cannot serve as financial facts. Require governed bootstrap with exact period verification, independent scope and request authority, same-candidate S6 and full four-Publication reconciliation."
   }
 }

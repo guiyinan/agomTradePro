@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-16.v653",
+  "version": "2026-12-16.v654",
   "updated_at": "2026-12-15",
   "execution_focus": {
     "unit_id": "DATA-18",
@@ -958,7 +958,8 @@
             "Offline date-boundary replay excluded Shanghai/UTC conversion as the cause of the retained Main conflict. Local PostgreSQL and SQLite exercised target-session price provenance and revalidation. This adds no scope to old production facts. See followups[14].d1_price_session_scope_review in docs/testing/data02-current-acceptance-2026-11-15.json. DATA-02 remains awaiting production.",
             "The independent native readback matched 192 retained bodies across 200 isolated slots. One Main notice conflict and eight missing Balance responses remain isolated. See current_hundred_native_scope_review in docs/testing/data02-current-acceptance-2026-11-15.json. No additional financial requests, production writes or capacity authority.",
             "Native financial activation now checks writer forecasts and fact lineage on recovery. Local PostgreSQL verified a separate read-only backend and the legacy interrupted-commit contract. See current_native_financial_activation_review in docs/testing/data02-current-acceptance-2026-11-15.json. Production capacity release remains pending.",
-            "See current_financial_discovery_date_boundary in docs/testing/data02-current-acceptance-2026-11-15.json for the isolated date parser regression, 001289.SZ source discrepancy and the separate production typed evidence gap. No new financial capture or release authority."
+            "See current_financial_discovery_date_boundary in docs/testing/data02-current-acceptance-2026-11-15.json for the isolated date parser regression, 001289.SZ source discrepancy and the separate production typed evidence gap. No new financial capture or release authority.",
+            "Full financial capacity now binds S6 discovery and the execution configuration separately. See current_financial_scope_execution_binding in docs/testing/data02-current-acceptance-2026-11-15.json. Production has no AKShare financial_source_time audits. Typed bootstrap and production qualification remain open."
           ],
           "authorization_required": [
             "Start, retry or alter a production backfill, delete/correct production rows or change governed tolerances."
