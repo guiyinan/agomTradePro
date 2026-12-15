@@ -150,6 +150,7 @@ class FinancialCapacityBinding:
     publication_policy_version: str
     publication_policy_sha256: str
     isolation_attestation_sha256: str = ""
+    execution_identity_sha256: str | None = None
 
     def __post_init__(self) -> None:
         """Require the one AKShare/policy-v3 identity and valid binding hashes."""
@@ -177,6 +178,8 @@ class FinancialCapacityBinding:
             "publication_policy_sha256",
         ):
             _require_sha256(getattr(self, name), name)
+        if self.execution_identity_sha256 is not None:
+            _require_sha256(self.execution_identity_sha256, "execution_identity_sha256")
         if self.environment == "isolated":
             _require_sha256(self.isolation_attestation_sha256, "isolation_attestation_sha256")
         elif self.isolation_attestation_sha256:
@@ -214,6 +217,11 @@ class FinancialCapacityBinding:
             "publication_policy_version": self.publication_policy_version,
             "publication_policy_sha256": self.publication_policy_sha256,
             "isolation_attestation_sha256": self.isolation_attestation_sha256,
+            **(
+                {"execution_identity_sha256": self.execution_identity_sha256}
+                if self.execution_identity_sha256 is not None
+                else {}
+            ),
         }
 
 

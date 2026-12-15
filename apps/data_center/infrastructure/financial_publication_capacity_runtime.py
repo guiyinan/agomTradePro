@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import time
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Literal
@@ -43,6 +44,10 @@ from apps.data_center.application.financial_slice_sync import (
 )
 from apps.data_center.composition import (
     get_provider_config_repository,
+)
+from apps.data_center.domain.entities import ProviderConfig
+from apps.data_center.financial_scope_discovery_composition import (
+    build_financial_scope_discovery_binding,
 )
 from apps.data_center.infrastructure.akshare_financial_slice_rehearsal import (
     _capture_evidence,
@@ -131,6 +136,11 @@ class DjangoFinancialCapacityBindingSource(FinancialCapacityBindingSource):
     def snapshot(self, *, environment: str, candidate_sha: str) -> FinancialCapacityBinding:
         """Read all runtime identities; reject ambiguity and policy drift."""
 
+        return self._execution_binding(environment=environment, candidate_sha=candidate_sha)[1]
+
+    def _execution_binding(
+        self, *, environment: str, candidate_sha: str
+    ) -> tuple[ProviderConfig, FinancialCapacityBinding]:
         runtime_source_commit = self._build_identity_source.source_commit()
         if runtime_source_commit != candidate_sha:
             raise FinancialCapacityWorkflowError(
@@ -174,7 +184,7 @@ class DjangoFinancialCapacityBindingSource(FinancialCapacityBindingSource):
             "parser_version": contract.parser_version,
             "contract_sha256": contract.contract_sha256,
         }
-        return FinancialCapacityBinding(
+        return provider, FinancialCapacityBinding(
             environment=environment,
             candidate_sha=candidate_sha,
             provider_id=provider.id,
@@ -191,6 +201,39 @@ class DjangoFinancialCapacityBindingSource(FinancialCapacityBindingSource):
             publication_policy_sha256=policy.content_hash,
             isolation_attestation_sha256=(
                 self._isolation_attestation_sha256 if environment == "isolated" else ""
+            ),
+        )
+
+
+class DjangoFinancialScopeCapacityBindingSource(DjangoFinancialCapacityBindingSource):
+    """Bind the approved S6 discovery route and the separate execution configuration."""
+
+    def snapshot(self, *, environment: str, candidate_sha: str) -> FinancialCapacityBinding:
+        """Keep the same execution digest across isolated rehearsal and production."""
+        provider, execution = self._execution_binding(
+            environment=environment, candidate_sha=candidate_sha
+        )
+        scope = build_financial_scope_discovery_binding(
+            provider=provider, candidate_sha=candidate_sha
+        )
+        if (
+            scope.candidate_sha != execution.candidate_sha
+            or scope.provider_id != execution.provider_id
+            or scope.provider_name != execution.provider_source
+            or scope.deployment_region != execution.deployment_region
+        ):
+            raise FinancialCapacityWorkflowError("financial capacity discovery route drift")
+        return replace(
+            execution,
+            provider_name=scope.provider_name,
+            provider_identity_sha256=scope.provider_identity_sha256,
+            contract_id=scope.contract_id,
+            contract_version=scope.contract_version,
+            contract_sha256=scope.contract_sha256,
+            parser_id=scope.parser_id,
+            parser_sha256=scope.parser_sha256,
+            execution_identity_sha256=_canonical_sha256(
+                execution.for_environment("production").to_dict()
             ),
         )
 
@@ -774,7 +817,7 @@ def make_django_financial_capacity_ports(
     )
     return (
         checkpoints,
-        DjangoFinancialCapacityBindingSource(
+        DjangoFinancialScopeCapacityBindingSource(
             isolation_attestation_sha256=isolation_attestation_sha256,
             build_identity_source=build_identity_source,
         ),

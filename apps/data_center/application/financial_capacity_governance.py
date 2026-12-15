@@ -143,7 +143,10 @@ def parse_financial_capacity_governance_record(
 def _parse_binding(raw_binding: object) -> FinancialCapacityBinding:
     """Narrow the provider, contract, parser, policy, and environment identity."""
 
-    if not isinstance(raw_binding, Mapping) or set(raw_binding) != _BINDING_KEYS:
+    if not isinstance(raw_binding, Mapping) or set(raw_binding) not in (
+        _BINDING_KEYS,
+        _BINDING_KEYS | {"execution_identity_sha256"},
+    ):
         raise FinancialCapacityWorkflowError("governed capacity binding shape is invalid")
     return FinancialCapacityBinding(
         environment=_string(raw_binding, "environment"),
@@ -161,6 +164,11 @@ def _parse_binding(raw_binding: object) -> FinancialCapacityBinding:
         publication_policy_version=_string(raw_binding, "publication_policy_version"),
         publication_policy_sha256=_string(raw_binding, "publication_policy_sha256"),
         isolation_attestation_sha256=_string(raw_binding, "isolation_attestation_sha256"),
+        execution_identity_sha256=(
+            _string(raw_binding, "execution_identity_sha256")
+            if "execution_identity_sha256" in raw_binding
+            else None
+        ),
     )
 
 

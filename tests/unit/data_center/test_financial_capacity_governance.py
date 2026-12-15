@@ -222,6 +222,92 @@ def test_binding_source_rejects_candidate_that_differs_from_runtime_build(
         source.snapshot(environment="isolated", candidate_sha="a" * 40)
 
 
+def test_scope_runtime_matches_discovery_without_losing_writer_identity(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Use both real binding builders, including the signed and persisted projections."""
+    from dataclasses import replace
+
+    from apps.data_center import financial_scope_discovery_composition as discovery
+    from apps.data_center.application.financial_scope_capacity_import import (
+        FinancialScopeCapacityImportError,
+        _validate_runtime_provider,
+    )
+    from apps.data_center.domain.entities import ProviderConfig
+    from apps.data_center.infrastructure import financial_publication_capacity_runtime as runtime
+    from apps.data_center.infrastructure import financial_scope_capacity_import_runtime as imports
+    from apps.data_center.infrastructure.financial_capacity_checkpoint_codec import (
+        _binding_from_payload,
+    )
+    from apps.data_center.infrastructure.rehearsal_identity import RehearsalProviderIdentity
+
+    provider = ProviderConfig(
+        17, "AKShare Public", "akshare", True, 1, "", "", "", "", {"route": "current"}, ""
+    )
+    policy = SimpleNamespace(policy_version="3", content_hash="4" * 64)
+    route = RehearsalProviderIdentity(
+        "akshare_financial_route:17", 17, "akshare_financial", "fixture", "endpoint", "demo-vps"
+    )
+    sha = "a" * 40
+    monkeypatch.setattr(
+        runtime,
+        "get_provider_config_repository",
+        lambda: SimpleNamespace(get_active_by_type=lambda source: [provider]),
+    )
+    monkeypatch.setattr(
+        runtime,
+        "PublicationPolicyRepository",
+        lambda: SimpleNamespace(get_active=lambda key: policy),
+    )
+    monkeypatch.setattr(discovery, "configured_akshare_financial_identity", lambda **kwargs: route)
+    for module in (runtime, discovery):
+        monkeypatch.setattr(module, "akshare_financial_deployment_region", lambda: "demo-vps")
+    monkeypatch.setattr(FileFinancialCapacityBuildIdentitySource, "source_commit", lambda self: sha)
+    scope = discovery.build_financial_scope_discovery_binding(provider=provider, candidate_sha=sha)
+    ports = runtime.make_django_financial_capacity_ports(isolation_attestation_sha256="b" * 64)
+    isolated = ports[1].snapshot(environment="isolated", candidate_sha=sha)
+    production = imports._load_runtime_binding({"candidate_sha": sha})
+    _validate_runtime_provider(scope, production)
+    assert isolated.for_environment("production") == production
+    assert (
+        ports[-1]._binding_source.snapshot(environment="production", candidate_sha=sha)
+        == production
+    )
+    legacy = DjangoFinancialCapacityBindingSource().snapshot(
+        environment="production", candidate_sha=sha
+    )
+    assert "execution_identity_sha256" not in legacy.to_dict()
+    assert legacy.contract_id != production.contract_id
+    assert production.execution_identity_sha256
+    assert _binding_from_payload(production.to_dict()) == production
+    approved = parse_financial_capacity_governance_record(
+        stage="production", record=_payload(production, production=True)
+    )
+    assert approved.binding == production
+    for field in ("parser_sha256", "contract_sha256", "provider_identity_sha256"):
+        with pytest.raises(FinancialScopeCapacityImportError, match="PROVIDER_MISMATCH"):
+            _validate_runtime_provider(replace(scope, **{field: "0" * 64}), production)
+    for invalid in ("", None, True, "f" * 63):
+        altered = dict(production.to_dict(), execution_identity_sha256=invalid)
+        with pytest.raises(FinancialCapacityWorkflowError):
+            _binding_from_payload(altered)
+        with pytest.raises(FinancialCapacityWorkflowError):
+            parse_financial_capacity_governance_record(
+                stage="production",
+                record={**_payload(production, production=True), "binding": altered},
+            )
+    provider = replace(provider, extra_config={"route": "current", "provider_avg_latency_ms": 200})
+    assert imports._load_runtime_binding({"candidate_sha": sha}) == production
+    provider = replace(provider, extra_config={"route": "changed"})
+    changed = imports._load_runtime_binding({"candidate_sha": sha})
+    assert changed.provider_identity_sha256 == production.provider_identity_sha256
+    assert changed.execution_identity_sha256 != production.execution_identity_sha256
+    assert changed != approved.binding
+    monkeypatch.setattr(discovery, "akshare_financial_deployment_region", lambda: "other")
+    with pytest.raises(imports.FinancialScopeCapacityImportRuntimeError):
+        imports._load_runtime_binding({"candidate_sha": sha})
+
+
 def test_provider_identity_ignores_only_volatile_health_observations() -> None:
     """Health observations cannot invalidate an otherwise identical sealed route."""
 

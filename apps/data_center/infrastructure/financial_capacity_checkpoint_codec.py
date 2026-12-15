@@ -412,6 +412,7 @@ def _binding_from_payload(payload: object) -> FinancialCapacityBinding:
             "publication_policy_version",
             "publication_policy_sha256",
             "isolation_attestation_sha256",
+            *({"execution_identity_sha256"} if "execution_identity_sha256" in raw else set()),
         },
         "binding",
     )
@@ -431,6 +432,9 @@ def _binding_from_payload(payload: object) -> FinancialCapacityBinding:
         publication_policy_version=_token(raw, "publication_policy_version"),
         publication_policy_sha256=_token(raw, "publication_policy_sha256"),
         isolation_attestation_sha256=_token(raw, "isolation_attestation_sha256"),
+        execution_identity_sha256=(
+            _token(raw, "execution_identity_sha256") if "execution_identity_sha256" in raw else None
+        ),
     )
 
 

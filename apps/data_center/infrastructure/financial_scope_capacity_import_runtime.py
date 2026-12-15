@@ -43,7 +43,7 @@ from apps.data_center.infrastructure.financial_capacity_governance import (
     DjangoFinancialCapacityGovernanceSource,
 )
 from apps.data_center.infrastructure.financial_publication_capacity_runtime import (
-    DjangoFinancialCapacityBindingSource,
+    DjangoFinancialScopeCapacityBindingSource,
 )
 from apps.data_center.infrastructure.financial_scope_discovery_governance import (
     DjangoFinancialScopeDiscoveryUniverseSource,
@@ -430,7 +430,7 @@ def _load_runtime_binding(manifest: Mapping[str, object]) -> FinancialCapacityBi
             raise FinancialScopeCapacityImportRuntimeError(
                 "FINANCIAL_SCOPE_IMPORT_CANDIDATE_MISMATCH"
             )
-        return DjangoFinancialCapacityBindingSource().snapshot(
+        return DjangoFinancialScopeCapacityBindingSource().snapshot(
             environment="production",
             candidate_sha=candidate_sha,
         )

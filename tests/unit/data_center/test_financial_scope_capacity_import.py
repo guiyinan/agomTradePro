@@ -576,7 +576,7 @@ def test_production_pointer_command_selects_only_a_live_reviewed_import(
         monkeypatch.setattr(module, "_load_active_asset_codes", lambda: _RELEASE_CODES)
     monkeypatch.setattr(import_runtime, "_load_runtime_binding", lambda manifest: _binding())
     monkeypatch.setattr(
-        import_authority.DjangoFinancialCapacityBindingSource,
+        import_authority.DjangoFinancialScopeCapacityBindingSource,
         "snapshot",
         lambda self, **kw: _binding(),
     )

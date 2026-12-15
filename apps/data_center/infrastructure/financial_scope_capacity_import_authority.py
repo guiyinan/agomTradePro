@@ -25,8 +25,8 @@ from apps.data_center.application.financial_scope_capacity_input import (
 from apps.data_center.application.financial_scope_capacity_receipt import canonical_sha256
 from apps.data_center.domain.financial_scope_discovery import FinancialScopeDiscoveryError
 from apps.data_center.infrastructure.financial_publication_capacity_runtime import (
-    DjangoFinancialCapacityBindingSource,
     DjangoFinancialCapacityManifestSource,
+    DjangoFinancialScopeCapacityBindingSource,
 )
 from apps.data_center.infrastructure.financial_scope_capacity_import_runtime import (
     _load_active_asset_codes,
@@ -56,7 +56,7 @@ class DjangoFinancialScopeCapacityImportAuthoritySource:
     def __init__(self) -> None:
         """Build read-only runtime, manifest, review, and ceiling sources."""
 
-        self._binding_source = DjangoFinancialCapacityBindingSource()
+        self._binding_source = DjangoFinancialScopeCapacityBindingSource()
         self._manifest_source = DjangoFinancialCapacityManifestSource()
         self._pointer_source = DjangoFinancialScopeManifestCurrentPointerSource()
         self._review_source = DjangoFinancialScopeManifestReviewSource()

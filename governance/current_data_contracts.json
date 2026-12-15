@@ -7532,6 +7532,9 @@
           "stage=FinancialCapacityGovernanceRecordModel.CAPACITY_REHEARSAL"
         ],
         "apps/data_center/infrastructure/financial_publication_capacity_runtime.py": [
+          "class DjangoFinancialScopeCapacityBindingSource",
+          "build_financial_scope_discovery_binding(",
+          "execution_identity_sha256=_canonical_sha256(",
           "class ControlledAkshareFinancialCapacitySliceRunner",
           "make_sync_akshare_financial_slices_use_case(max_route_attempts=1)",
           "_verified_isolated_seed(",
@@ -9335,6 +9338,11 @@
           "case": "legacy_published_publication_is_not_adopted_as_candidate",
           "test_file": "tests/component/data_center/test_current_publication_staging.py",
           "test_function": "test_legacy_published_same_id_is_never_adopted_as_candidate"
+        },
+        {
+          "case": "financial_capacity_scope_and_execution_identities_are_both_bound",
+          "test_file": "tests/unit/data_center/test_financial_capacity_governance.py",
+          "test_function": "test_scope_runtime_matches_discovery_without_losing_writer_identity"
         },
         {
           "case": "financial_capacity_authenticated_owner_event_binds_exact_record",
