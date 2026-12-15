@@ -15054,8 +15054,8 @@
     }
   },
   "current_first_ten_date_recovery": {
-    "recorded_at_utc": "2026-12-14T17:49:36+00:00",
-    "status": "candidate_verified_isolated_publication_pending",
+    "recorded_at_utc": "2026-12-15T01:37:04+00:00",
+    "status": "isolated_restores_verified_zero_request_trial_in_progress",
     "candidate_sha": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
     "candidate_scope_sha256": "73aad4889524626698afd774e7117da2e1d7726567d9be5c9a2cb7c32202f99a",
     "candidate_input_index_sha256": "63c325babcf77c3f33267927158bb5a76c4a958f9c95d76784e11f181557144a",
@@ -15123,14 +15123,6 @@
     "source_archive_sha256": "ac5acb9ec7ccc5b2cb46b490fb34f00786ff8d732a9196dde8023182c73bff05",
     "verified_git_blobs": 11646,
     "nightly_note": "All eight jobs succeeded. The repository-wide lint fallback and its reporting step flagged style issues under the existing non-blocking workflow. Black, isort and Ruff passed on the files changed for the Owner lock.",
-    "space_check": {
-      "checked_at_utc": "2026-12-14T17:49:19.254204+00:00",
-      "free_bytes": 15315337216,
-      "trial_minimum_bytes": 21884901888,
-      "locally_verified_archive_pairs": 8,
-      "verified_bytes": 10697188462,
-      "remote_files_removed": 0
-    },
     "source_candidate_sha": "edc21898fa23fbe1047aebaf4113966961b079e4",
     "owner_decision": "Use first-ten-date-v1 for the original ten issuers only. Rehearse and reapprove a zero-request publication. Preserve policy 3, original writers, exact null timestamps, all approvals and market current.",
     "source_run_id": "397cccaf-d496-4138-bcc4-cb7f690c2a58",
@@ -15165,6 +15157,55 @@
     "production_qualified": false,
     "data02_exit_met": false,
     "data03_started": false,
-    "next": "Meet the measured space gate. Rehearse sealed zero-request writes and separately restore the completed source for approval, publication, audit and independent readback. Recheck qualification and both release identities before production approval."
+    "next": "Verify the isolated trial and the separate restored publication, audit delivery and readback. Recheck the qualification window and both release identities before a new production approval.",
+    "space_check_before_offload": {
+      "checked_at_utc": "2026-12-14T17:49:19.254204+00:00",
+      "free_bytes": 15315337216,
+      "trial_minimum_bytes": 21884901888,
+      "locally_verified_archive_pairs": 8,
+      "verified_bytes": 10697188462,
+      "remote_files_removed": 0
+    },
+    "space_check": {
+      "checked_at_utc": "2026-12-15T00:36:37.853889+00:00",
+      "free_bytes": 20219437056,
+      "trial_minimum_bytes": 21884901888,
+      "trial_preflight_free_bytes": [
+        21996617728,
+        22415843328
+      ],
+      "locally_verified_archive_pairs": 8,
+      "verified_bytes": 10697188462,
+      "remote_files_removed": 16,
+      "scope": "Retired S6 image archive copies only. Local ZIP files and their embedded TAR files matched the remote SHA-256 values. The six production dump entries, running containers, images, database identities and volume lists matched before and after each round.",
+      "inventory_sha256": "5192ff02ccefedde41809414724458bc324411fc9795450db55b03e8103e8ce6",
+      "offload_report_sha256": "4b62c9f842cc9bf6216f66a011fd8aa648699daeeebc16f698c70b429a106bb0",
+      "image_import_minimum_bytes": 20176722517,
+      "image_import_free_bytes": 20219420672,
+      "after_image_import_free_bytes": 17298440192
+    },
+    "isolated_restores": {
+      "completed_batch": {
+        "oid": 648584,
+        "writers": [
+          39,
+          40
+        ],
+        "historical_approvals": 3,
+        "runtime_acl_verified": true
+      },
+      "prewrite": {
+        "oid": 691434,
+        "source_dump_sha256": "4c47f3e4071c2b3e3721a8ecb195bc5bff220bd1ac2d5a62c8cfb8ee81509530",
+        "financial_rows": 487634,
+        "pending_migrations": [],
+        "catalog_receipt_sha256": "6305887a737ec1406cf603a31027ea4128198926c165fe2e80a5f363bd60a146",
+        "qualifications_verified": 79,
+        "securities": 10,
+        "trial_intent_at": "2026-12-15T01:33:50.297517+00:00",
+        "prior_requests": 20,
+        "additional_request_budget": 0
+      }
+    }
   }
 }
