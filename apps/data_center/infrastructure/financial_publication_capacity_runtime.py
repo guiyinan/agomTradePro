@@ -74,6 +74,9 @@ from apps.data_center.infrastructure.financial_capacity_governance import (
 from apps.data_center.infrastructure.financial_capacity_publisher_runtime import (
     AtomicFinancialPolicyV3Publisher,
 )
+from apps.data_center.infrastructure.financial_capacity_rehearsal_ledger import (
+    MountedFinancialRehearsalLedger,
+)
 from apps.data_center.infrastructure.financial_capacity_seed import freeze_verified_seed
 from apps.data_center.infrastructure.financial_decision_evidence_codec import (
     decode_financial_decision_evidence,
@@ -871,6 +874,7 @@ def make_django_financial_capacity_workflow(
     )
     return FinancialCapacityWorkflow(
         checkpoint_repository=checkpoint_repository,
+        rehearsal_ledger=MountedFinancialRehearsalLedger(),
         binding_source=binding_source,
         manifest_source=manifest_source,
         slice_runner=slice_runner,

@@ -58,22 +58,12 @@ class FinancialCapacityFormalPublicationWorkflow(FinancialCapacityWorkflowBase):
         receipt_stage_eligible = (
             capacity_receipt is not None and capacity_receipt.stage == "capacity_rehearsal"
         )
-        ledger_block_reason = (
-            self._capacity_receipt_ledger_block_reason(capacity_receipt)
-            if receipt_stage_eligible and capacity_receipt is not None
-            else "financial_capacity_receipt_stage_not_eligible"
-        )
         scope_drift = (
             capacity_receipt is None or manifest_sha256 != capacity_receipt.manifest_sha256
         )
         ceiling_source_error = False
         ceiling: GovernedFinancialProductionCeiling | None = None
-        if (
-            capacity_receipt is not None
-            and not scope_drift
-            and receipt_stage_eligible
-            and ledger_block_reason is None
-        ):
+        if capacity_receipt is not None and not scope_drift and receipt_stage_eligible:
             try:
                 ceiling = self._production_ceiling_source.get(
                     receipt_sha256=capacity_receipt.sha256,
@@ -82,6 +72,11 @@ class FinancialCapacityFormalPublicationWorkflow(FinancialCapacityWorkflowBase):
                 )
             except (OSError, RuntimeError, TypeError, ValueError):
                 ceiling_source_error = True
+        ledger_block_reason = (
+            self._capacity_receipt_ledger_block_reason(capacity_receipt, ceiling)
+            if receipt_stage_eligible and capacity_receipt is not None
+            else "financial_capacity_receipt_stage_not_eligible"
+        )
         reason: str | None
         if not authority_current:
             reason = "financial_capacity_authority_not_current"
@@ -89,6 +84,8 @@ class FinancialCapacityFormalPublicationWorkflow(FinancialCapacityWorkflowBase):
             reason = "financial_capacity_receipt_not_qualified"
         elif not receipt_stage_eligible:
             reason = "financial_capacity_receipt_stage_not_eligible"
+        elif workflow_id == capacity_receipt.workflow_id:
+            reason = "financial_capacity_receipt_ledger_invalid"
         elif ledger_block_reason is not None:
             reason = ledger_block_reason
         elif scope_drift:

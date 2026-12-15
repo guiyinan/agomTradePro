@@ -508,6 +508,7 @@ def _validate_production_ceiling(
 ) -> None:
     if (
         production_ceiling.binding != runtime_binding
+        or production_ceiling.rehearsal_ledger_sha256 is not None
         or production_ceiling.receipt_sha256 != receipt_sha256
         or production_ceiling.manifest_sha256 != scope_manifest_sha256
         or not production_ceiling.covers(asset_count)

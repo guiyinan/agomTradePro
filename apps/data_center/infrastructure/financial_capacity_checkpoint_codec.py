@@ -629,6 +629,11 @@ def _ceiling_to_payload(
 
     return {
         **(
+            {"rehearsal_ledger_sha256": ceiling.rehearsal_ledger_sha256}
+            if ceiling.rehearsal_ledger_sha256
+            else {}
+        ),
+        **(
             {"batch_scope_sha256": ceiling.batch_scope_sha256} if ceiling.batch_scope_sha256 else {}
         ),
         "approval_id": ceiling.approval_id,
@@ -767,6 +772,7 @@ def _ceiling_from_payload(payload: object) -> GovernedFinancialProductionCeiling
 
     raw = _mapping(payload, "governed ceiling")
     scoped = "batch_scope_sha256" in raw
+    transferred = "rehearsal_ledger_sha256" in raw
     _exact_keys(
         raw,
         {
@@ -782,13 +788,15 @@ def _ceiling_from_payload(payload: object) -> GovernedFinancialProductionCeiling
             "expires_at",
             "approved",
         }
-        | ({"batch_scope_sha256"} if scoped else set()),
+        | ({"batch_scope_sha256"} if scoped else set())
+        | ({"rehearsal_ledger_sha256"} if transferred else set()),
         "governed ceiling",
     )
     approved = raw.get("approved")
     if type(approved) is not bool:
         raise FinancialCapacityWorkflowError("governed ceiling approval flag is invalid")
     return GovernedFinancialProductionCeiling(
+        rehearsal_ledger_sha256=_token(raw, "rehearsal_ledger_sha256") if transferred else None,
         batch_scope_sha256=(
             _token(raw, "batch_scope_sha256") if raw.get("batch_scope_sha256") is not None else None
         ),

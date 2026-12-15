@@ -476,7 +476,7 @@ def refresh_financial_publication_capacity_task(
                 max_slices=max_slices,
             )
         elif action == "formal_start":
-            source_checkpoint = workflow.get_checkpoint(capacity_rehearsal_workflow_id)
+            source_checkpoint = workflow.get_rehearsal_checkpoint(capacity_rehearsal_workflow_id)
             if (
                 source_checkpoint is None
                 or source_checkpoint.stage != "capacity_rehearsal"

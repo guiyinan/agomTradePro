@@ -1923,7 +1923,7 @@
         "blocked": {
           "test_file": "tests/unit/data_center/test_financial_publication_capacity_workflow.py",
           "test_function": "test_capacity_task_authority_denial_precedes_formal_workflow_composition",
-          "coverage_note": "Formal start also requires a canonical persisted S6 scope_capacity_import_id before authority reads or workflow composition; test_capacity_task_formal_start_requires_persisted_scope_import_before_composition and test_capacity_task_formal_start_rejects_noncanonical_scope_import_id cover missing and malformed IDs. test_native_manifest_denial_leaves_import_and_formal_workflow_unconsumed verifies that invalid issuer inputs stop the formal workflow before consuming the import or requesting either body."
+          "coverage_note": "Formal start requires a canonical persisted S6 scope_capacity_import_id before authority reads or workflow composition. test_capacity_task_formal_start_requires_persisted_scope_import_before_composition and test_capacity_task_formal_start_rejects_noncanonical_scope_import_id cover missing and malformed IDs. test_native_manifest_denial_leaves_import_and_formal_workflow_unconsumed verifies that invalid issuer inputs stop the formal workflow before consuming the import or requesting either body. test_formal_start_uses_verified_ledger_without_copying_source_checkpoint verifies the separate execution approval over an isolated ledger and blocks changed bytes before any resumed request."
         }
       }
     },

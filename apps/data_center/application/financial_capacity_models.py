@@ -631,6 +631,7 @@ class GovernedFinancialProductionCeiling:
     expires_at: datetime
     approved: bool
     batch_scope_sha256: str | None = None
+    rehearsal_ledger_sha256: str | None = None
 
     def __post_init__(self) -> None:
         """Reject incomplete or unbounded governance approvals."""
@@ -646,6 +647,15 @@ class GovernedFinancialProductionCeiling:
             )
         _require_sha256(self.receipt_sha256, "receipt_sha256")
         _require_sha256(self.manifest_sha256, "manifest_sha256")
+        if self.rehearsal_ledger_sha256 is not None:
+            _require_sha256(self.rehearsal_ledger_sha256, "rehearsal_ledger_sha256")
+            if (
+                self.batch_scope_sha256 is not None
+                or self.binding.execution_identity_sha256 is None
+            ):
+                raise FinancialCapacityWorkflowError(
+                    "rehearsal ledger requires a full execution binding"
+                )
         if self.batch_scope_sha256 is not None:
             _require_sha256(self.batch_scope_sha256, "batch_scope_sha256")
             if self.maximum_slices != FINANCIAL_BATCH_SECURITIES:

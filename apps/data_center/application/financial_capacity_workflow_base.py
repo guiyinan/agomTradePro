@@ -45,7 +45,10 @@ from apps.data_center.application.financial_capacity_contracts import (
     _stable_error_code,
     _valid_attempt,
 )
-from apps.data_center.application.financial_capacity_ports import FinancialFormalSliceSelector
+from apps.data_center.application.financial_capacity_ports import (
+    FinancialFormalSliceSelector,
+    FinancialRehearsalLedgerSource,
+)
 from core.exceptions import DataFetchError, DataValidationError, InvalidInputError
 
 _SLICE_CLAIM_LEASE = timedelta(seconds=3660)
@@ -67,6 +70,7 @@ class FinancialCapacityWorkflowBase:
         authority_validator: FinancialCapacityAuthorityValidator | None,
         clock: ProtocolClock,
         formal_slice_selector: FinancialFormalSliceSelector | None = None,
+        rehearsal_ledger: FinancialRehearsalLedgerSource | None = None,
         capacity_rehearsal_ceiling_source: FinancialCapacityRehearsalCeilingSource | None = None,
         scope_capacity_import_authority_source: (
             FinancialScopeCapacityImportAuthoritySource | None
@@ -86,12 +90,50 @@ class FinancialCapacityWorkflowBase:
         self._authority_validator = authority_validator
         self._clock = clock
         self._formal_slice_selector = formal_slice_selector
+        self._rehearsal_ledger = rehearsal_ledger
 
     def get_checkpoint(self, workflow_id: str) -> FinancialCapacityCheckpoint | None:
         """Return one existing checkpoint for receipt handoff between workflow stages."""
 
         _require_token(workflow_id, "workflow_id")
         return self._checkpoints.get(workflow_id)
+
+    def get_rehearsal_checkpoint(self, workflow_id: str) -> FinancialCapacityCheckpoint | None:
+        """Allow only formal start to read a production-approved isolated export."""
+        local = self.get_checkpoint(workflow_id)
+        if local is not None or self._rehearsal_ledger is None:
+            return local
+        try:
+            digest, checkpoint = self._rehearsal_ledger.load(workflow_id)
+            receipt = checkpoint.capacity_receipt
+            if (
+                receipt is None
+                or receipt.workflow_id != workflow_id
+                or checkpoint.workflow_id != workflow_id
+            ):
+                return None
+            ceiling = self._production_ceiling_source.get(
+                receipt_sha256=receipt.sha256,
+                candidate_sha=receipt.binding.candidate_sha,
+                manifest_sha256=receipt.manifest_sha256,
+            )
+            if (
+                ceiling is not None
+                and ceiling.rehearsal_ledger_sha256 == digest
+                and checkpoint.finished_at is not None
+                and checkpoint.finished_at <= ceiling.approved_at
+                and _ceiling_matches(
+                    ceiling=ceiling,
+                    receipt=receipt,
+                    binding=receipt.binding.for_environment("production"),
+                    manifest_sha256=receipt.manifest_sha256,
+                    now=self._clock(),
+                )
+            ):
+                return checkpoint
+        except (DataFetchError, DataValidationError, OSError, RuntimeError, TypeError, ValueError):
+            return None
+        return None
 
     def _run_slices(
         self,
@@ -572,6 +614,10 @@ class FinancialCapacityWorkflowBase:
                 now=self._clock(),
             ):
                 return "financial_capacity_governed_ceiling_expired_or_drifted"
+            if ceiling.rehearsal_ledger_sha256 is not None:
+                ledger_reason = self._capacity_receipt_ledger_block_reason(receipt, ceiling)
+                if ledger_reason is not None:
+                    return ledger_reason
             snapshot_reason = self._validate_source_snapshot(checkpoint, formal=True)
             if snapshot_reason is not None:
                 return snapshot_reason
@@ -681,12 +727,35 @@ class FinancialCapacityWorkflowBase:
     def _capacity_receipt_ledger_block_reason(
         self,
         receipt: FinancialCapacityReceipt,
+        ceiling: GovernedFinancialProductionCeiling | None,
     ) -> str | None:
         """Verify the rehearsal's immutable manifest/evidence ledger before formal use."""
 
         source_checkpoint = self._checkpoints.get(receipt.workflow_id)
+        transferred = ceiling is not None and ceiling.rehearsal_ledger_sha256 is not None
+        if transferred and ceiling is not None:
+            if source_checkpoint is not None or self._rehearsal_ledger is None:
+                return "financial_capacity_receipt_ledger_invalid"
+            try:
+                digest, source_checkpoint = self._rehearsal_ledger.load(receipt.workflow_id)
+            except (
+                DataFetchError,
+                DataValidationError,
+                OSError,
+                RuntimeError,
+                TypeError,
+                ValueError,
+            ):
+                return "financial_capacity_receipt_ledger_invalid"
+            if (
+                digest != ceiling.rehearsal_ledger_sha256
+                or source_checkpoint.finished_at is None
+                or source_checkpoint.finished_at > ceiling.approved_at
+            ):
+                return "financial_capacity_receipt_ledger_invalid"
         if (
             source_checkpoint is None
+            or source_checkpoint.workflow_id != receipt.workflow_id
             or source_checkpoint.stage != "capacity_rehearsal"
             or source_checkpoint.status != "success"
             or source_checkpoint.capacity_receipt != receipt
@@ -698,8 +767,16 @@ class FinancialCapacityWorkflowBase:
         ):
             return "financial_capacity_receipt_ledger_missing_or_drifted"
         try:
-            manifest = self._checkpoints.stream_manifest(receipt.workflow_id)
-            evidence = self._checkpoints.stream_evidence(receipt.workflow_id)
+            manifest = (
+                source_checkpoint.manifest
+                if transferred
+                else self._checkpoints.stream_manifest(receipt.workflow_id)
+            )
+            evidence = (
+                source_checkpoint.evidence
+                if transferred
+                else self._checkpoints.stream_evidence(receipt.workflow_id)
+            )
         except (FinancialCapacityWorkflowError, OSError, RuntimeError, TypeError, ValueError):
             return "financial_capacity_receipt_ledger_invalid"
         if (

@@ -7063,6 +7063,8 @@
         "apps/data_center/application/financial_publication_capacity.py",
         "apps/data_center/infrastructure/financial_capacity_checkpoint_repository.py",
         "apps/data_center/infrastructure/financial_capacity_checkpoint_codec.py",
+        "apps/data_center/infrastructure/financial_capacity_rehearsal_ledger.py",
+        "apps/data_center/management/commands/export_financial_capacity_rehearsal.py",
         "apps/data_center/infrastructure/financial_capacity_governance.py",
         "apps/data_center/infrastructure/financial_publication_capacity_runtime.py",
         "apps/data_center/infrastructure/financial_capacity_seed.py",
@@ -7507,6 +7509,9 @@
           "capacity_receipt.stage == \"capacity_rehearsal\""
         ],
         "apps/data_center/application/financial_capacity_workflow_base.py": [
+          "def get_rehearsal_checkpoint(",
+          "ceiling.rehearsal_ledger_sha256 == digest",
+          "self._capacity_receipt_ledger_block_reason(receipt, ceiling)",
           "financial_capacity_inflight_outcome_indeterminate",
           "rehearsal_ceiling.maximum_provider_requests",
           "in_flight_claim_token=str(uuid4())",
@@ -7522,9 +7527,25 @@
           "capacity_rehearsal_ceiling"
         ],
         "apps/data_center/infrastructure/financial_capacity_checkpoint_codec.py": [
+          "rehearsal_ledger_sha256",
           "financial-publication-capacity-checkpoint.v6",
           "if schema not in {",
           "financial capacity checkpoint schema is invalid"
+        ],
+        "apps/data_center/infrastructure/financial_capacity_rehearsal_ledger.py": [
+          "class MountedFinancialRehearsalLedger",
+          "read_regular_file(root, _name(workflow_id), _LIMIT)",
+          "cp.evidence_sha256 != _evidence_manifest_sha256(cp.evidence)",
+          "cp.manifest_sha256 != _manifest_sha256(cp.manifest)",
+          "cp.workflow_id != workflow_id or _encode(cp) != raw",
+          "len(audits) != 2 * n",
+          "len(captures) != 2 * n"
+        ],
+        "apps/data_center/management/commands/export_financial_capacity_rehearsal.py": [
+          "preflight_financial_capacity_isolation(",
+          "DjangoFinancialScopeCapacityBindingSource(",
+          "ceiling != checkpoint.capacity_rehearsal_ceiling",
+          "export_rehearsal_ledger("
         ],
         "apps/data_center/infrastructure/financial_capacity_governance.py": [
           "DjangoFinancialCapacityGovernanceSource",
@@ -8232,6 +8253,21 @@
         ]
       },
       "required_tests": [
+        {
+          "case": "financial_capacity_rehearsal_independent_ledger_handoff",
+          "test_file": "tests/unit/data_center/test_financial_capacity_rehearsal_ledger.py",
+          "test_function": "test_formal_start_uses_verified_ledger_without_copying_source_checkpoint"
+        },
+        {
+          "case": "financial_capacity_rehearsal_ledger_tampering_blocks",
+          "test_file": "tests/unit/data_center/test_financial_capacity_rehearsal_ledger.py",
+          "test_function": "test_transferred_ledger_fails_closed"
+        },
+        {
+          "case": "financial_capacity_rehearsal_ledger_both_approvals",
+          "test_file": "tests/unit/data_center/test_financial_capacity_rehearsal_ledger.py",
+          "test_function": "test_execution_rechecks_both_authorities_before_start"
+        },
         {
           "case": "financial_capacity_rehearsal_exact_full_scope_gate",
           "test_file": "tests/unit/data_center/test_financial_publication_capacity_workflow.py",

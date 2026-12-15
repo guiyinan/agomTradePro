@@ -186,6 +186,14 @@ class FinancialScopeCapacityImportAuthoritySource(Protocol):
         """Append the one-time consumption event inside the checkpoint transaction."""
 
 
+class FinancialRehearsalLedgerSource(Protocol):
+    """Read an immutable rehearsal export without creating a runnable workflow."""
+
+    def load(self, workflow_id: str) -> tuple[str, FinancialCapacityCheckpoint]:
+        """Return the exact file digest and a verified terminal checkpoint with both ledgers."""
+        ...
+
+
 class FinancialCapacityCheckpointRepository(Protocol):
     """Persist one workflow using revision-checked updates."""
 

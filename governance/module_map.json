@@ -4731,6 +4731,7 @@
           "FinancialFormalSliceSelector",
           "FinancialProductionCeilingSource",
           "FinancialQualificationCeilingSource",
+          "FinancialRehearsalLedgerSource",
           "FinancialScopeCapacityImportAuthoritySource",
           "InMemoryFinancialCapacityCheckpointRepository",
           "ProtocolClock"
@@ -5936,9 +5937,9 @@
       "layers": {
         "application": 208,
         "domain": 73,
-        "infrastructure": 326,
+        "infrastructure": 327,
         "interface": 36,
-        "management": 54,
+        "management": 55,
         "root": 56
       },
       "orm_models": {
