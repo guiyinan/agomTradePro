@@ -14406,6 +14406,59 @@
             }
           ]
         }
+      },
+      "d1_utc_member_identity_review": {
+        "source": "Production repeatable-read, read-only snapshot of quote, price and valuation current plus the isolated publication of the first ten financial issuers. No financial market pointer.",
+        "snapshot_at": "2026-12-15T15:09:56.388441+00:00",
+        "serving_commit": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+        "offline_reader_commit": "201d56318d0d306d26764f37736f8d0e5b86816a",
+        "finding": "The writer retained the UTC offset in quote keys and fallback source IDs. The D1 reader rejected the plus sign before comparing member identity. No timestamp conversion or change to a publication was needed.",
+        "identity_checked": 16784,
+        "by_dataset": {
+          "equity.financial.fact": {
+            "member_keys": 79,
+            "member_structure_parsed": 79
+          },
+          "equity.price.bar": {
+            "empty_raw_scope_rejected": 5561,
+            "member_keys": 5561
+          },
+          "equity.quote.snapshot": {
+            "empty_raw_scope_rejected": 5572,
+            "member_keys": 5572
+          },
+          "equity.valuation.fact": {
+            "member_keys": 5572,
+            "member_structure_parsed": 5572
+          }
+        },
+        "quote_negative_checks": {
+          "wrong_source_rejected": 5572,
+          "wrong_observation_rejected": 5572
+        },
+        "verification": "Two byte-identical offline replays. 117 focused tests passed. Black, isort, Ruff, incremental mypy and the full mypy debt ceiling passed.",
+        "remaining": "11133 quote and price members still lack an attested original response scope. Reject them. Preserve legacy hashes. Source retention, governed field comparisons, full universe coverage and same-candidate S6 remain separate gates.",
+        "artifact_directory": ".tmp/data02-capacity-review-20261215/exit-recheck",
+        "sha256": {
+          "d1-member-snapshot.json": "7f1feca670b179605ab394aa20a75c22df8b690a599624340cea97766a802d5b",
+          "utc-verified-a.json": "7a9dafd12a23d45259fdae7fbcb9ff5ba1efec0edcccc7af463e140c905e888f",
+          "utc-verified-b.json": "7a9dafd12a23d45259fdae7fbcb9ff5ba1efec0edcccc7af463e140c905e888f",
+          "utc_replay.py": "fab2eb48d7949e5a9f158b4cda5de28c8b255cd07f90138ece8ff0509df13565",
+          "utc-tests-2.log": "19ee01bf3f9459600502d6bbc3911a08875cf2b83374114abcf1c746dcc6893f",
+          "utc-debt-final.log": "def6c561b37227470bcda90c8450d9837ca85dd34af34d05e7d6af2afdf85ab1",
+          "utc-mypy-final.log": "d0900ac295cc2427c4d66d20eaaad347f01ab4f61ddd809745efedd2b64f4d88",
+          "utc-sort-final.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "utc-ruff-final.log": "a4443afdcfb6d7363adb285762515ccf7cf50473b1a05c20c1a50f6bed4d26b0",
+          "utc-black-final.log": "33134de81cb2a35fae1c21de114f0957b6db24a486951201856e5a221ed0d408",
+          "utc-red.log": "db97983e8a3f3f224972aa988913e105851c526fa9ebcdb95bb2656d0e6a10c3",
+          "utc-negative-red.log": "dcb02195fdbdfa9da5365c08ff455efac59a26bdceba793c55e0af3b90c2428e"
+        },
+        "provider_requests": 0,
+        "production_writes": 0,
+        "numeric_reconciliation_performed": false,
+        "market_current_changed": false,
+        "data02_exit_met": false,
+        "must_not_use_for_decision": true
       }
     }
   ],

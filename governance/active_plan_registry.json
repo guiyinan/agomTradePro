@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-15.v648",
+  "version": "2026-12-15.v649",
   "updated_at": "2026-12-15",
   "execution_focus": {
     "unit_id": "DATA-18",
@@ -953,7 +953,8 @@
             "The 2026-12-15 read-only baseline found 5,582 active stocks. The September quote, price and valuation pointers cover 5,566, 5,559 and 5,566 active stocks respectively. Financial current is absent. The Owner authorized offline screening of 100 additional issuers only. See current_first_hundred_preparation in docs/testing/data02-current-acceptance-2026-11-15.json. No provider requests, production changes, date exception or capacity release are authorized by that screen.",
             "The later Owner-authorized SZSE filing review retained 99 PDFs from 398 public requests for the same 100 screened issuers. Independent replay verified 88 document identities. Twelve remain held, including one date conflict and one incomplete listing. The 629 direct cell references across 79 issuers have no provider qualification or publication authority. See current_hundred_szse_review in docs/testing/data02-current-acceptance-2026-11-15.json. Full-market coverage, measured capacity, S6 and reconciliation remain required.",
             "Supplemental SZSE review reconciled the twelve document identities with six further public requests. Of 100 issuers, 99 agree on date and 001289.SZ remains blocked. Reopening found 798 direct values including eight date-blocked and 202 unconfirmed fields. See current_hundred_szse_followup in docs/testing/data02-current-acceptance-2026-11-15.json. No provider qualification, publication authority, market change or DATA-02 exit.",
-            "The isolated hundred-issuer review accounted for 200 distinct reservations and independently reopened all 192 bodies and 200 audits. Main NOTICE_DATE for 001289.SZ conflicts with the official filing despite a matching UPDATE_DATE. Preserve the conflict and eight missing Balance responses. All 770 comparable numbers agreed. No source qualifications, production writes, release or market activation. See current_hundred_isolated_source_review in docs/testing/data02-current-acceptance-2026-11-15.json. DATA-02 remains awaiting production."
+            "The isolated hundred-issuer review accounted for 200 distinct reservations and independently reopened all 192 bodies and 200 audits. Main NOTICE_DATE for 001289.SZ conflicts with the official filing despite a matching UPDATE_DATE. Preserve the conflict and eight missing Balance responses. All 770 comparable numbers agreed. No source qualifications, production writes, release or market activation. See current_hundred_isolated_source_review in docs/testing/data02-current-acceptance-2026-11-15.json. DATA-02 remains awaiting production.",
+            "The D1 offline reader preserved 16784 member identities and rejected 11144 mismatched quote controls. The 11133 missing raw scopes still block reconciliation. No numeric comparison, provider request or production write. See followups[14].d1_utc_member_identity_review in docs/testing/data02-current-acceptance-2026-11-15.json. DATA-02 remains awaiting production."
           ],
           "authorization_required": [
             "Start, retry or alter a production backfill, delete/correct production rows or change governed tolerances."
