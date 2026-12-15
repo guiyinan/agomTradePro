@@ -15453,5 +15453,90 @@
       "production_writes": 0
     },
     "next": "Verify original issuer filings, the two source responses, units, exact disclosure evidence and per-field qualifications under separate authority. Measure capacity in isolation before seeking any production request budget or release."
+  },
+  "current_hundred_szse_review": {
+    "as_of_shanghai": "2026-12-15",
+    "reader_commit": "9a02c0a0b6ad968e4d3841339cae494dbd26d032",
+    "scope": "Owner authorized the separate public SZSE original-document step after offline screening. Pilot 000504.SZ was independently reopened before the other 99. The zero budgets on the historical screen remain unchanged.",
+    "membership_sha256": "4aa8e87c52943e66cbea757f33e22ae5fe69716ca39677595718a3d7fe16f9b4",
+    "window": [
+      "2026-10-01",
+      "2026-12-15"
+    ],
+    "http": {
+      "ceiling": 400,
+      "observed": 398,
+      "landing": 100,
+      "listing": 199,
+      "pdf": 99,
+      "auto_retries": 0,
+      "per_asset_max": 4,
+      "unused_slots": [
+        299,
+        300
+      ]
+    },
+    "verified": "Reopened every recorded request intent, HTTP status and response digest. Both listing bodies matched by parsed row for 99 issuers, with 99 distinct original PDFs. Replaying the pinned accepted subset in a separate process produced the identical review digest. This checks local file identity and coverage only.",
+    "accepted_document_identities": 88,
+    "held": {
+      "multiple_header_codes": [
+        "000600.SZ"
+      ],
+      "single_code_not_verified": [
+        "000752.SZ",
+        "001210.SZ"
+      ],
+      "meeting_notice_alongside_report": [
+        "000767.SZ",
+        "001396.SZ"
+      ],
+      "finance_officer_change": [
+        "001206.SZ"
+      ],
+      "unrelated_attachment_path_case": [
+        "001226.SZ",
+        "001231.SZ",
+        "001368.SZ"
+      ],
+      "english_edition_alongside_report": [
+        "002001.SZ"
+      ],
+      "notice_date_conflict": {
+        "asset": "001289.SZ",
+        "three_historical_observations": "2026-10-28",
+        "szse": "2026-10-30"
+      },
+      "partial_listing": {
+        "asset": "001389.SZ",
+        "reported": 63,
+        "page_one": 50,
+        "page_two_requested": false,
+        "pdf_requested": false
+      }
+    },
+    "issuer_reference_only": {
+      "issuers": 79,
+      "printed_cells_reopened": 629,
+      "no_direct_value_confirmed": 161,
+      "balance_and_summary_agree": 79,
+      "additional_tables_pending": 9,
+      "native_source_pairs_reconciled": 0
+    },
+    "evidence": {
+      "local_root": "data02-capacity-review-20261215/szse-public-20261215/summary",
+      "sha256": {
+        "receipts.json": "9c9057f51838f5ff6e61bcd4ab14e0bb9d7f34ab3e639240c6f35d68852fc362",
+        "accepted/issuer-index.json": "0e5b7a15b14793b95e0396dd237da893ea3e71589e340b572427ad137f512aa9",
+        "review.json": "ae282493d8b56ba467cc4571910a85fdf9ff92e17fa61dcb43688a7b6e302554",
+        "independent-review.json": "ae282493d8b56ba467cc4571910a85fdf9ff92e17fa61dcb43688a7b6e302554",
+        "references.json": "c54c6b0892c1e1296204747cd25fea8a2eaeb175847c9a2b2d552affa86fdf7a",
+        "DATA-02-issuer-review.csv": "e79baf2f01883e20f0af74743e8c1af38b1630b80dc269737d79ad4f6dd63f73",
+        "DATA-02-reference-cells.csv": "a88835d274047fa3f46921a684a0ce883cc9b83c7d2b53e7e0be01d1f923135e"
+      }
+    },
+    "limits": "Retain all twelve exceptions and the original membership. No exact publication instant, date exception, Main or Balance eligibility, capacity result or release approval follows from this review. No financial-provider requests, production writes or market changes were made.",
+    "next": "Reconcile the date and identity conflicts, obtain complete paginated coverage under a separate request budget and finish the nine table reviews. Require independent source evidence, numeric qualifications, isolated capacity and a scoped release before production.",
+    "data02_exit_met": false,
+    "data03_started": false
   }
 }
