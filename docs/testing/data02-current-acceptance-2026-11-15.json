@@ -16780,5 +16780,180 @@
     "data02_exit_met": false,
     "data03_started": false,
     "remaining": "Requires independent acquisition authority and qualified paired originals, full native plans, measured live capacity, approval, same-candidate S6, four market Publications, independent readback and reconciliation."
+  },
+  "current_financial_formal_policy_preflight": {
+    "checked_at_utc": "2026-12-15T22:32:41.550755+00:00",
+    "local_candidate": "b50bfc540a0c9f9908f570a1f4ee4ceec86b840e",
+    "finding": "The full native v3 writer retains a disclosure date and next-session availability. It does not produce the source publication instant required by the live financial policy. The earlier full-native activation fixture did not require published_at. Its success did not establish live policy compatibility.",
+    "change": "Formal native preflight and resumed selection check the active policy version and content before consumption or a new reservation. Missing or changed policy and required but unsupported source timestamps block. The first-ten contract, existing records, date precision, and market policy are unchanged.",
+    "production_observation": {
+      "read_only_at": "2026-12-15T21:21:56.360679+00:00",
+      "production_sha": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+      "active_stock_count": 5582,
+      "policy_version": "3",
+      "exact_source_instant_required": true,
+      "source_time_audits": 0,
+      "scope_imports": 0,
+      "market_and_authority_unchanged_across_reads": true,
+      "observed_akshare_q3_keys": 89,
+      "issuers": 11,
+      "first_ten_members": 79,
+      "e1_outside_first_ten": 10,
+      "records_without_exact_time": 89,
+      "historical_screens": 3,
+      "common_period_and_notice_sha256": "41933930556cddd9c5968c113ae2219882cd4d8a396b4cab632c4d49cfed7759",
+      "limits": "All three historical projections agree with these 89 keys on issuer, period and notice. Both June-only exceptions had no existing AKShare target for that period. A full ten-metric Q3 selection would encounter occupied keys on eleven issuers. The historical inputs do not freeze a live plan or authorize reuse."
+    },
+    "isolated_diagnostic": {
+      "blocked_keys": 89,
+      "issuers": 11,
+      "policy_hash": "971dd7442efce7fa0afb7279aff25af6f8a4c61a7a4989357aadfe23c450d6ec",
+      "blocked_missing_source_times": 89,
+      "published_first_ten": 79,
+      "probe": "Synthetic values on observed production keys. Separate synthetic references lacking only the required publication timestamp. No attempted publication."
+    },
+    "validation": {
+      "postgresql_source_passed": 1080,
+      "postgresql_independent_target_passed": 1,
+      "failed": 0,
+      "windows_skipped": [
+        "test_bundle_reader_rejects_symlinked_artifact"
+      ],
+      "linux_symlink_steps": "Python 3.11 and 3.13 passed.",
+      "earlier_failures": "An offline comparator mismatched JSON string keys with integer keys. Validated the differing field and exact serialized equivalence. Six preflight/resume cases failed before the change. Corrected an incomplete mock manifest and retained both failures. Import formatting was corrected. Registering the formal writer changed one inventory count from 189 to 190. Regenerated the entrypoint inventory and verified all projections. The first results check preceded database shutdown. The same check passed after the server stopped.",
+      "static": "Black, isort, Ruff, incremental mypy, debt ceiling, Data Center inventories, module map, freshness contracts, and file growth."
+    },
+    "ci": {
+      "base": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+      "results": [
+        {
+          "name": "CI Fast Feedback",
+          "event": "workflow_dispatch",
+          "databaseId": 49655781151,
+          "attempt": 1,
+          "conclusion": "success",
+          "updatedAt": "2026-12-15T22:03:39Z"
+        },
+        {
+          "name": "Engineering progress dashboard",
+          "event": "push",
+          "databaseId": 49655755398,
+          "attempt": 1,
+          "conclusion": "success",
+          "updatedAt": "2026-12-15T21:48:53Z"
+        },
+        {
+          "name": "Architecture Layer Guard",
+          "event": "push",
+          "databaseId": 49655755394,
+          "attempt": 1,
+          "conclusion": "success",
+          "updatedAt": "2026-12-15T21:50:16Z"
+        },
+        {
+          "name": "Quote Metric PostgreSQL contracts",
+          "event": "push",
+          "databaseId": 49655755663,
+          "attempt": 1,
+          "conclusion": "success",
+          "updatedAt": "2026-12-15T21:51:16Z"
+        },
+        {
+          "name": "Security Scan",
+          "event": "push",
+          "databaseId": 49655755838,
+          "attempt": 1,
+          "conclusion": "success",
+          "updatedAt": "2026-12-15T21:50:39Z"
+        },
+        {
+          "name": "Consistency Check",
+          "event": "push",
+          "databaseId": 49655755600,
+          "attempt": 1,
+          "conclusion": "success",
+          "updatedAt": "2026-12-15T21:53:57Z"
+        },
+        {
+          "name": "CI Fast Feedback",
+          "event": "push",
+          "databaseId": 49655755461,
+          "attempt": 1,
+          "conclusion": "success",
+          "updatedAt": "2026-12-15T22:00:19Z"
+        },
+        {
+          "name": "Publication PostgreSQL contracts",
+          "event": "push",
+          "databaseId": 49655755559,
+          "attempt": 1,
+          "conclusion": "success",
+          "updatedAt": "2026-12-15T22:31:09Z"
+        }
+      ]
+    },
+    "evidence": {
+      "relative_to_tmp": ".",
+      "sha256": {
+        "data02-capacity-review-20261215/exit-recheck/readiness20/joint2.log": "f7f43a68056611e871a097f2bfb351e59227e78f5a479f043cff9b900f06f4c0",
+        "data02-capacity-review-20261215/exit-recheck/readiness20/entry.patch": "8a91e5a049dba465ae51f09bd659c8546d3efcc0dbbbfcccfc99b3af796e2230",
+        "data02-capacity-review-20261215/exit-recheck/readiness20/rebuild-entries.log": "6b942856ce6500264edb84b8463bd6d4983b6a8d005f59c23f17d81ee5cd55f9",
+        "data02-capacity-review-20261215/exit-recheck/readiness20/tree-sealed.json": "dbbeefd0071ec2355a3e22e7359b29566d32145e18abb0b27b67f17326ab4c53",
+        "data02-capacity-review-20261215/exit-recheck/readiness20/tree-final.json": "ca6733783222a1f11157cd51853528df4b1665a8158cabfe3f12deefca2ac8e9",
+        "data02-capacity-review-20261215/exit-recheck/readiness20/qa-targets.txt": "60cce833c5bb862721afe6b36fb79c1100e3610966ae5818f60320b3a7868a2e",
+        "data02-capacity-review-20261215/exit-recheck/readiness20/debt.log": "def6c561b37227470bcda90c8450d9837ca85dd34af34d05e7d6af2afdf85ab1",
+        "data02-capacity-review-20261215/exit-recheck/readiness20/type.log": "1696369e79514135c6c84d87d82a0fc9c6a7026a4b6fda77e8a7e9b50eef135b",
+        "data02-capacity-review-20261215/exit-recheck/readiness20/fresh.log": "9d60024ca726d22326c0086838cb3684f791095f30b40bf3f121fe6192eed3c6",
+        "data02-capacity-review-20261215/exit-recheck/readiness20/joint.log": "7a68e0db422ee183d55401a593841d7e47f721186961e1195a1f2d66f94fc5b1",
+        "data02-capacity-review-20261215/exit-recheck/readiness20/rebuild.log": "9f0b6e0bc5060c1f3cb1b97bb8401a0a428193c67fcf976a694b23836eb7af4c",
+        "data02-capacity-review-20261215/exit-recheck/readiness20/red.log": "4d9e795f49113052a704188066f3f79d9c909a13293361a32bab7d360a9192a3",
+        "data02-capacity-review-20261215/exit-recheck/readiness20/red2.log": "85a5bd7937995819a56588f1c17f3fe4e270c8f694a0c123e1a4ce1b95e6aa01",
+        "data02-capacity-review-20261215/exit-recheck/readiness20/green.log": "73ee50762f33e91290a0f34cbb70c3dc62232cfebd88466b52e01ebf6d46de53",
+        "data02-capacity-review-20261215/exit-recheck/readiness20/fmt.log": "f7089d06eb8b2808f1061b546ea13c960766c2d215e1579f139a2d33e1ea433f",
+        "data02-capacity-review-20261215/exit-recheck/readiness20/fmt-ok.log": "ab81d49758ee3d83e73f7d022b92772c8d7969bfd4d6680c5baf6a23890a301f",
+        "data02-capacity-review-20261215/exit-recheck/readiness20/sort-ok.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "data02-capacity-review-20261215/exit-recheck/readiness20/ruff.log": "a4443afdcfb6d7363adb285762515ccf7cf50473b1a05c20c1a50f6bed4d26b0",
+        "data02-capacity-review-20261215/exit-recheck/readiness20/wire/source.json": "daf6494007bec5f59175f876d34c84a89c43447b39ee2f74a02ba4f052f64492",
+        "data02-capacity-review-20261215/exit-recheck/readiness20/wire/target.json": "97eb9a95faa9e6a2b855c2ac7aa5a28ff5c46206f573301a5d6b236a4bf08bc9",
+        "data02-capacity-review-20261215/exit-recheck/readiness20/overlap.json": "f09189f7687833d3d787d46f007bf7851ed8e6085ca30eb8e0962f1643822331",
+        "data02-capacity-review-20261215/exit-recheck/readiness20/occupied-facts.json": "05e9676e1592ce603a3ecb536d421fcc8accb755d1092b195201af1c5fe0f459",
+        "data02-capacity-review-20261215/exit-recheck/readiness20/read-intent.json": "a903951b49f626e96c0b77fe597776bcb3b58875490d841208ce98f6e35a6fe6",
+        "data02-capacity-review-20261215/exit-recheck/readiness20/read-result.json": "4f11e1f9a827a4684b12a6cc6c1c276c02f2fb0a3e3b8cdb27683f61b74bf296",
+        "data02-capacity-review-20261215/exit-recheck/readiness20/second/read-intent.json": "b3eb13248e17d3d19b94a7a5dff02b6aae72c9a2f6718e4eea01065c3ecea584",
+        "data02-capacity-review-20261215/exit-recheck/readiness20/second/read-result.json": "4f06aa4216dfbd1ef9ede0d3f68768caaf66e5d98652c0af58ef65a9486cf748",
+        "data02-capacity-review-20261215/exit-recheck/readiness20/policy/read-intent.json": "6775cb544883c135b97ea2074dd29b9f02af39609db4b28dc8aaa71b9b32a318",
+        "data02-capacity-review-20261215/exit-recheck/readiness20/policy/read-result.json": "e13d29409fa7b2969534b9e41067d62d5948def0400e267ddf847c4bd5c618ad",
+        "data02-capacity-review-20261215/exit-recheck/verify_pg20.log": "ee2be64364f7e605cd2aa11e9670a8e7198b714aa443261db28c96c5667ff2c2",
+        "data02-capacity-review-20261215/exit-recheck/verify_pg20-after-stop.log": "75c175ef96d4c0f8c863a838a6fce0e18f56e14213a5e9a0a8ef8cbe22625af7",
+        "data02-capacity-review-20261215/exit-recheck/occupied20.py": "76a4bd386e7aed625f5dacb3c5e7b23a0641a4136f6f3a092d4fafa83fa06b25",
+        "data02-capacity-review-20261215/exit-recheck/occupied20b.py": "ee1a79a4bbe0ce7953df6f3a1051601738c7d111a738b2665390c053db96278a",
+        "data02-capacity-review-20261215/exit-recheck/occupied20c.py": "a2522a83852d70c077d9b16acfd832d64de3a06b8b276da9065cae3f3a2c6317",
+        "data02-capacity-review-20261215/exit-recheck/overlap20.py": "710769724018417acb8fa236e25159a0abcbd7989074004243238da52e7955c5",
+        "data02-capacity-review-20261215/exit-recheck/overlap20.log": "4a3b0491e9fafd22a4ead73b161d777a633f8fe4c871d46c5505696ffdb6bfb8",
+        "data02-capacity-review-20261215/exit-recheck/overlap20b.py": "7fe5458c822a51cd23ca04841dcabf8b5c5c0c15c2b3ab433d516c29cef06e9e",
+        "data02-capacity-review-20261215/exit-recheck/overlap20b.log": "2359a8a648d136fefe58ee545bc381b07bfb5454f6c21034922929c40e2e91e3",
+        "data02-capacity-review-20261215/exit-recheck/test_policy_targets20.py": "fb0221419ff7370aaf6e5c824c8d79c578361a6e24f25a08a6a337e061dd8876",
+        "data02-capacity-review-20261215/exit-recheck/runner20.py": "529f1276be9634e618a4b57e97fdd30ae9c4ee073ff28609d8b63f284653e82a",
+        "data02-capacity-review-20261215/exit-recheck/runner20.log": "1371c5c300f3cb021995227a18a6388f838e83776cf4d10d4a662c7ab21d1fee",
+        "data02-capacity-review-20261215/exit-recheck/test_two_databases20.py": "7260afc43dcecb97151aec5b42f24d4905f00dda473f63e5ecbd97a4e64a2110",
+        "data02-capacity-review-20261215/exit-recheck/financial_target20_settings.py": "3b3cfd1d052a6d9944c61b88959d621c81d12dd15884d2ed6b3a35ebb4b26be7",
+        "fl20/result.xml": "5a27edc50a233aa69bc95dbd0dff78421a6e654e2cd93fc76aba4fe1570d146b",
+        "fl20/pytest.log": "d29ccaf2694f02a6bd05d7b10c94384489bb973b587349ff8a32493c472bd9ee",
+        "fl20/target.xml": "6c36c8cdf96ea3f8351231815f9ebf3969360d13e6db9d3c8e6d5aa1acfe0879",
+        "fl20/target.log": "2939f21a659f6527bf299b827e2f6e8041ae87c644dcd5f2c88c6e30d002e02e",
+        "data02-capacity-review-20261215/exit-recheck/readiness20/files-final.log": "854b8ad5240548730cab3a1471d9a92ce46f307d0c74fc8304d950ae82b208df",
+        "data02-capacity-review-20261215/exit-recheck/readiness20/run20/success.json": "a4f072363566e62463054250f19ba96ab1c1d4d69bc4c060bea5464754593980",
+        "data02-capacity-review-20261215/exit-recheck/readiness20/run20-dispatch.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "data02-capacity-review-20261215/exit-recheck/observe_candidate20.py": "31a9e1ad3e18a575052463ed2ef65eba4e27ba6d999e24cc4c609b56585ce04c",
+        "data02-capacity-review-20261215/exit-recheck/readiness20/run20/job-49655781151.json": "a5ad7b0f16682626fe97081bc86b93bcd497628ea919a06937e1db90d41b6795",
+        "data02-capacity-review-20261215/exit-recheck/readiness20/run20/job-49655755461.json": "29855de9ed703fe216fa2be496113eb1957f946f20e6bbce482cad226a2c573b"
+      }
+    },
+    "new_financial_capture_requests": 0,
+    "production_writes": 0,
+    "production_scope_frozen": false,
+    "data02_exit_met": false,
+    "data03_started": false,
+    "remaining": "Require a separately approved, independently verified full-market time contract or genuine exact release times. Resolve occupied targets without overwrites or extending the ten-security grant. Obtain scoped acquisition authority and complete originals, capacity, same-candidate S6, four market Publications, independent readback and tolerance reconciliation."
   }
 }
