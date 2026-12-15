@@ -550,7 +550,7 @@ SSH banner 重试仍超时，未部署补丁，DATA-02、authority/approval、TA
 3. 行情 stale 时模拟交易继续禁止发布可信估值；决策数据恢复后重新估值并保留 source observation time。
 4. 13 张 authority/evidence 表不再 zero-seed，真实 owner/root/reviewer、append-only approval/current-head、撤销和 rollback 均有 PostgreSQL 证据；随后才启动 `EVID-03`。
 5. R1–R8 的 owner definition、policy、calendar、scope、qualification 与样本窗口来自命名业务 owner；真实 PIT/OOS receipts 完成后才 Promotion 和 consumer UAT。
-6. AUD-03 完成 migration/rollback、告警、恢复、管理员 TUI、archive/restore 和双签，不再把 unavailable 字段当作零。
+6. AUD-03 完成 migration/rollback、告警、恢复、管理员 TUI、archive/restore 和单一 Owner 验收（§13.16），不再把 unavailable 字段当作零。
 7. queued Terminal Runtime 完成 provider、1/5/10/20 容量、chaos、恢复、rollback、观察和双签；legacy inline 仍保持并发 1，只有已验收的 queued worker 扩容。
 
 `strategy.execution_preview` 的 `can_execute=False`、`research_only=true` 是展示契约，不作为待翻转开关。策略执行必须走 Evidence、Promotion、风控、审批和 broker execution 的正式链；QMT 实盘另受 `QMT-01/02` 外部门禁。
@@ -673,7 +673,7 @@ python scripts/check_web_to_tui_cutover_readiness.py --json
 - 验证 backlog age、duplicate、loss、recovery duration 均来自原始 timeline；
 - 管理员 TUI 能定位 P0 事件链且不暴露秘密/任意 JSON；
 - 对 canary 时间窗执行 archive，校验 manifest/content/predecessor hash，再恢复到隔离 namespace 并重放查询；
-- owner 与独立 reviewer 分别签署 DATA-01、AUD-03，不共用一个“总体通过”占位。
+- DATA-01 与 AUD-03 分别验收，不共用一个“总体通过”占位。AUD-03 按 §13.16 由同一 Owner 兼任复核人，技术证据满足后一次确认即可，无需第二人签署。
 
 退出门：原生产数据不丢失、恢复点可用、rollback 可重复、audit duplicate/loss 为 0、alerts/TUI/recovery/archive 不再 `unavailable`。任何一项失败时 `DATA-02` 不启动。
 
@@ -790,7 +790,7 @@ A1–A8 不互相蕴含。特别是 A1/A3/A6 不能推导 A8 实盘授权。
 | 工作 | 工程时间目标 | 不可压缩时间 |
 |---|---:|---:|
 | 候选对账 + TUI-01 recorder | 0.5–1 天 | role owner 确认 |
-| DATA-01 + AUD-03 受控窗口 | 1 个准备日 + 1 个窗口 | owner/reviewer 安排 |
+| DATA-01 + AUD-03 受控窗口 | 1 个准备日 + 1 个窗口 | 各自验收安排，AUD-03 按单一 Owner 模式 |
 | Publication 快修 | 1–3 天 | provider/数据质量异常会顺延 |
 | 全市场历史回填与 reconciliation | 3–10 天起 | 配额、WAL、失败标的、真实历史深度 |
 | EVID-01/02 + STRAT-01 | 1–3 天工程执行 | 真实业务输入与审批 |

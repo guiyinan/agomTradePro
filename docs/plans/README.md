@@ -221,7 +221,7 @@ M5 行保留候选一致性测试所需的最小投影，绑定 [canonical cutov
 | Units | 默认自动采集 | 只在这里等待授权/人工 |
 |---|---|---|
 | `EVID-02` | PostgreSQL 并发 harness、current-head/rollback 查询与报告 hash | 生产审批记录写入；真实审批人决定 |
-| `AUD-03` | migration 状态、outbox backlog/age、metrics/alert、恢复与 archive 完整性，见[限定演练与独立 AI 复核](system-audit-log-consolidation-plan-2026-08-13.md#2026-12-15-aud-03-分项验收与独立-ai-复核) | 生产 migration/rollback/fault/archive/restore；生产签字 |
+| `AUD-03` | migration 状态、outbox backlog/age、metrics/alert、恢复与 archive 完整性，见[限定演练与独立 AI 复核](system-audit-log-consolidation-plan-2026-08-13.md#2026-12-15-aud-03-分项验收与独立-ai-复核) | 生产 migration/rollback/fault/archive/restore；按[单一 Owner 授权](../deployment/personal-project-single-owner-authorization-2026-08-30-80ea002b.json)验收，无需第二人签字 |
 | `DATA-01/02/03` | 已有备份下载与 SHA、隔离 restore/RTO、覆盖/freshness/reconciliation、双 readiness、观察计时 | 新建/清理备份、回填/删改、维护态、切换和 live rollback；数据 owner 例外 |
 | `STRAT-01/02/03` | owner/policy 缺口盘点、PIT/OOS 时长、receipt/lineage/reconciliation、权限与 consumer 测试 | 生产登记/Promotion/回填；策略 owner 参数与业务 UAT |
 | `TUI-01/02` | commit/version/OCI/matrix/graph/runtime 对账、health/ready、角色只读旅程、108 UAT 派生、14 日计时、缺陷、101 telemetry、隔离 rollback | 候选部署、生产写回执、registry backup 创建、cleanup/live rollback；双签 |
