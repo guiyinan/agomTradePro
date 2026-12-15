@@ -16194,5 +16194,61 @@
     "data02_exit_met": false,
     "data03_started": false,
     "remaining": "No independently audited source-time pairs to reconstruct the missing v2 typed manifest. S6 notice projections cannot serve as financial facts. Require governed bootstrap with exact period verification, independent scope and request authority, same-candidate S6 and full four-Publication reconciliation."
+  },
+  "current_financial_capacity_seed_review": {
+    "checked_at_utc": "2026-12-15T18:32:16.991128+00:00",
+    "local_candidate": "7fd55e05a7e3cbb68fd3ca8c8235ab2b054bce9b",
+    "change": "Full-scope freezing accepts two v2 review events bound to one exact typed seed. Reopen independent financial and source-time originals and verify both audits against the run and current provider. Cross-check the reviewed S6 universe, announcement and native period against each pinned issuer plan. The production pin must match the pending plan after import UUID allocation. Old v1 reviews still require the persisted typed facts. The ten-security scope remains separate.",
+    "validation": {
+      "postgresql_passed": 761,
+      "failed": 0,
+      "skipped": [
+        "test_bundle_reader_rejects_symlinked_artifact"
+      ],
+      "skip_reason": "Windows file symlink privilege unavailable.",
+      "offline_cli_passed": 1,
+      "local_stage_parity_passed": 1,
+      "same_notice_two_approved_periods_passed": 4,
+      "boundary": "Separate test approvals over the same retained pair and local audit store produced equal source revisions. No cross-database transfer or live authority was tested.",
+      "focused_passed": 21,
+      "early_failures": "Old parser rejected v2. The first production-path test used the isolated pointer installer. Changed the fixture to prepare and persist its own test pointer. Corrected a misspelled Ruff module name in a local command. Failed logs retained.",
+      "static": "Black, isort, Ruff, incremental mypy, debt ceiling, current data contracts and module map passed."
+    },
+    "evidence": {
+      "relative_to_tmp": ".",
+      "sha256": {
+        "data02-capacity-review-20261215/exit-recheck/seed15/tree-final.json": "b6a2b55d98632769a2301b2be689da3b14f325d91af01a1b69a6069fef96e966",
+        "data02-capacity-review-20261215/exit-recheck/seed15/qa-targets.txt": "e93280d230a0f0ca4d1b96fe21b9af59faa5d7d925a0c784fd79d8750385cf2d",
+        "data02-capacity-review-20261215/exit-recheck/seed15/red.log": "70bb3c9fe1503a5b969d12e873de0fafec8144dcfb1ae78ed932f29ff85fa41f",
+        "data02-capacity-review-20261215/exit-recheck/seed15/green.log": "3ecb6eddd53fd202b47d450af9bc5e05d54db0aae28ae097a790b7f5958134c6",
+        "data02-capacity-review-20261215/exit-recheck/seed15/green2.log": "2397b7d65466fba48ed53f0413ef56ec0df24ec77aa82106edf73af1029713d1",
+        "data02-capacity-review-20261215/exit-recheck/seed15/green3.log": "4c20735b9f8cd722e71242faf7eab875788d4c892cfe2d3ab562ff6a8aadc3b5",
+        "data02-capacity-review-20261215/exit-recheck/seed15/cli.log": "1c33f29d50a9cccf3404f06e6cb975a0ed3f161c7625d898d7f06a27183fdde3",
+        "data02-capacity-review-20261215/exit-recheck/seed15/parity.log": "1ab53dd6a501ab0c0513f5fdeecdf74624ba088ecc623e3244d441dc5a26099f",
+        "data02-capacity-review-20261215/exit-recheck/seed15/period.log": "4c7abe50942cb2d5ff97ff659ec3343025e0957c441bee64b49ceca65046d18b",
+        "data02-capacity-review-20261215/exit-recheck/seed15/mypy.log": "d46010533958418bec3fe8c45c5a2480cc3d45b649e7ba99aae1f9c287aafc1f",
+        "data02-capacity-review-20261215/exit-recheck/seed15/debt.log": "def6c561b37227470bcda90c8450d9837ca85dd34af34d05e7d6af2afdf85ab1",
+        "data02-capacity-review-20261215/exit-recheck/seed15/current.log": "9d60024ca726d22326c0086838cb3684f791095f30b40bf3f121fe6192eed3c6",
+        "data02-capacity-review-20261215/exit-recheck/seed15/module.log": "50ba91f9d0e2baa1aeda94701d7695e45116e1326f5651784377318792b43759",
+        "data02-capacity-review-20261215/exit-recheck/seed15/black.log": "d1401d3c1e15c31b4e43c7505411f0ad940beb99726ea5639851f25796ee175e",
+        "data02-capacity-review-20261215/exit-recheck/seed15/isort.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "data02-capacity-review-20261215/exit-recheck/seed15/ruff2.log": "6168e17d3d3b67c2364f818977d194ccf74fd2de1311103b8dc28c5208789601",
+        "data02-capacity-review-20261215/exit-recheck/seed15/ruff3.log": "a4443afdcfb6d7363adb285762515ccf7cf50473b1a05c20c1a50f6bed4d26b0",
+        "data02-capacity-review-20261215/exit-recheck/test_seed_cli15.py": "9d302cb9504ad2b0fef330e4c05830b69d49f637414c98b7d968c728a1a3392a",
+        "data02-capacity-review-20261215/exit-recheck/test_stage_parity15.py": "42231d79a2bb5ffbd303829e81c395c90c1479ac87e491eb5220bd3b58a55d9c",
+        "data02-capacity-review-20261215/exit-recheck/test_two_period15.py": "fe16c678fdbeffa391db8f5a726d47a7dad41215edec7e0fb8e7be272511eb18",
+        "data02-capacity-review-20261215/exit-recheck/runner15.py": "4c78f28c2a0c70f4d059620810eeeb3433349f9b0b494ce304bd31d1523bb35f",
+        "data02-capacity-review-20261215/exit-recheck/runner15.log": "f4a098c2e1d7c86d43206866f369ab2fb4c9117259306fca31e1cdca6d4d23ad",
+        "fl15/result.xml": "e5ccff8047667b148d8c653c6174bd2ef285c06f54b4215b65cd3c4f53beeb69",
+        "fl15/pytest.log": "1e0992576dd79a165381dad6d0d37cb240f82151e89d1344aa2ec47a1b75a4c0"
+      }
+    },
+    "new_financial_capture_requests": 0,
+    "production_writes": 0,
+    "production_scope_frozen": false,
+    "data02_exit_met": false,
+    "data03_started": false,
+    "handoff_gap": "Code review of tasks.py formal_start, the checkpoint repository and financial_scope_capacity_import_runtime.py found that the current S6 import stores the discovery authority only. It does not transfer the successful rehearsal checkpoint, ordered manifest and evidence, seed originals or RawAudit links. Separate databases require independently verified custody before formal start.",
+    "remaining": "A local synthetic freeze does not qualify actual issuer or provider data. The full freeze needs separately governed originals, audits and issuer plans, exact source revision and authenticated approvals. Still require an isolated capacity ledger verifiable in production, measured full replay cost, same-candidate S6 and four-Publication reconciliation."
   }
 }

@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-16.v654",
+  "version": "2026-12-16.v655",
   "updated_at": "2026-12-15",
   "execution_focus": {
     "unit_id": "DATA-18",
@@ -959,7 +959,8 @@
             "The independent native readback matched 192 retained bodies across 200 isolated slots. One Main notice conflict and eight missing Balance responses remain isolated. See current_hundred_native_scope_review in docs/testing/data02-current-acceptance-2026-11-15.json. No additional financial requests, production writes or capacity authority.",
             "Native financial activation now checks writer forecasts and fact lineage on recovery. Local PostgreSQL verified a separate read-only backend and the legacy interrupted-commit contract. See current_native_financial_activation_review in docs/testing/data02-current-acceptance-2026-11-15.json. Production capacity release remains pending.",
             "See current_financial_discovery_date_boundary in docs/testing/data02-current-acceptance-2026-11-15.json for the isolated date parser regression, 001289.SZ source discrepancy and the separate production typed evidence gap. No new financial capture or release authority.",
-            "Full financial capacity now binds S6 discovery and the execution configuration separately. See current_financial_scope_execution_binding in docs/testing/data02-current-acceptance-2026-11-15.json. Production has no AKShare financial_source_time audits. Typed bootstrap and production qualification remain open."
+            "Full financial capacity now binds S6 discovery and the execution configuration separately. See current_financial_scope_execution_binding in docs/testing/data02-current-acceptance-2026-11-15.json. Production has no AKShare financial_source_time audits. Typed bootstrap and production qualification remain open.",
+            "Full-scope typed evidence replay passed local verification. See current_financial_capacity_seed_review in docs/testing/data02-current-acceptance-2026-11-15.json. No new financial requests or production writes. Full capacity and production acceptance remain open."
           ],
           "authorization_required": [
             "Start, retry or alter a production backfill, delete/correct production rows or change governed tolerances."
