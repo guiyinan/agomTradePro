@@ -32,11 +32,13 @@ from apps.data_center.application.current_market_publication_activation import (
 from apps.data_center.application.current_publication_staging import (
     CurrentPublicationStageRawAuditBinding,
 )
+from apps.data_center.application.full_market_task_support import asset_code_scope_sha256
 from apps.data_center.application.interface_services import save_provider_settings_payload
 from apps.data_center.application.market_calendar import (
     latest_completed_cn_market_session,
     load_cn_market_calendar_evidence,
 )
+from apps.data_center.application.price_session_capture import CapturedPriceSession
 from apps.data_center.application.query_services import (
     query_published_price_bar_series,
     query_published_quote_payloads,
@@ -63,6 +65,11 @@ from apps.data_center.domain.entities import (
 from apps.data_center.domain.market_time import (
     CN_MARKET_TIMEZONE,
     cn_market_session_close_utc,
+)
+from apps.data_center.domain.provider_response import (
+    ProviderResponseCapture,
+    ProviderResponseTransport,
+    parse_provider_response_json,
 )
 from apps.data_center.infrastructure._provider_adapter_tushare import (
     TushareUnifiedProviderAdapter,
@@ -94,6 +101,7 @@ from apps.data_center.infrastructure.publication_rollback_models import (
     CanonicalPublicationModel,
 )
 from apps.data_center.infrastructure.quote_snapshot_repository import QuoteSnapshotRepository
+from apps.data_center.infrastructure.raw_landing_repositories import RawLandingRepository
 from apps.data_center.infrastructure.tushare_client import (
     TushareResponseEvidence,
     _provider_frame,
@@ -701,23 +709,61 @@ def test_quote_metric_roundtrips_through_atomic_current_group_and_realtime_cache
             # This is an explicit synthetic source-availability field from the
             # fixture; fetched_at remains the witnessed response completion time.
             valuation_available_at = observed_at + timedelta(minutes=30)
+            body = json.dumps(
+                {
+                    "code": 0,
+                    "fixture_cycle": cycle_number,
+                    "data": {
+                        "fields": [
+                            "ts_code",
+                            "trade_date",
+                            "open",
+                            "high",
+                            "low",
+                            "close",
+                            "vol",
+                            "amount",
+                        ],
+                        "items": [
+                            [
+                                _ASSET_CODE,
+                                target_session.strftime("%Y%m%d"),
+                                12.1,
+                                12.5,
+                                11.9,
+                                12.34,
+                                1,
+                                1.2345,
+                            ]
+                        ],
+                    },
+                }
+            ).encode()
+            price_hash = hashlib.sha256(body).hexdigest()
             price_record_id = (
-                f"synthetic-price:{_ASSET_CODE}:{target_session.isoformat()}:{cycle_number}"
+                f"tushare:daily:{target_session:%Y%m%d}:{_ASSET_CODE}:{price_hash[:16]}"
             )
-            price_payload: dict[str, object] = {
-                "asset_code": _ASSET_CODE,
-                "bar_date": target_session.isoformat(),
-                "source": _PRICE_SOURCE,
-                "source_record_id": price_record_id,
-                "open": "12.1000",
-                "high": "12.5000",
-                "low": "11.9000",
-                "close": "12.3400",
-                "volume": "100.00",
-                "amount": "1234.50",
-                "fixture_cycle": str(cycle_number),
+            price_capture = ProviderResponseCapture(
+                body=body,
+                payload=parse_provider_response_json(body),
+                body_sha256=price_hash,
+                body_size_bytes=len(body),
+                response_completed_at=fetched_at,
+                status_code=200,
+                content_type="application/json",
+                transport=ProviderResponseTransport.DIRECT,
+            )
+            price_reference = CapturedPriceSession(
+                1, _PRICE_SOURCE, target_session, price_capture
+            ).retain(RawLandingRepository())
+            price_params = {
+                "provider_fetch_kind": "tushare_daily_adj_factor_session_batch",
+                "provider_trade_date": target_session.isoformat(),
+                "start": target_session.isoformat(),
+                "end": target_session.isoformat(),
+                "asset_count": 1,
+                "asset_codes_sha256": asset_code_scope_sha256([_ASSET_CODE]),
             }
-            price_hash, price_payload_size = _fixture_payload_identity(price_payload)
 
             valuation_record_id = (
                 f"synthetic-valuation:{_ASSET_CODE}:{target_session.isoformat()}:{cycle_number}"
@@ -752,16 +798,26 @@ def test_quote_metric_roundtrips_through_atomic_current_group_and_realtime_cache
                     "raw_payload_scope": "batch_response_body",
                 },
             )
-            price_audit = _log_fixture_audit(
-                provider_name=_PRICE_SOURCE,
-                capability="historical_price",
-                asset_code=_ASSET_CODE,
-                source_type=_PRICE_SOURCE,
-                response_hash=price_hash,
-                payload_size_bytes=price_payload_size,
-                fetched_at=fetched_at,
-                ingested_run_id=price_ingested_run_id,
-                extra={"source_record_id": price_record_id},
+            price_audit = RawAuditRepository().log(
+                RawAudit(
+                    provider_name=_PRICE_SOURCE,
+                    capability="historical_price",
+                    status="ok",
+                    row_count=1,
+                    request_params=price_params,
+                    request_params_hash=hashlib.sha256(
+                        json.dumps(price_params, sort_keys=True).encode()
+                    ).hexdigest(),
+                    response_payload_hash=price_reference.payload_hash,
+                    fetched_at=fetched_at,
+                    ingested_run_id=price_ingested_run_id,
+                    run_id=str(uuid4()),
+                    extra={
+                        "source_type": _PRICE_SOURCE,
+                        "target_price_assets_v1": [_ASSET_CODE],
+                        "provider_response_payload_reference": price_reference.to_payload(),
+                    },
+                )
             )
             valuation_audit = _log_fixture_audit(
                 provider_name=_VALUATION_SOURCE,
@@ -1247,6 +1303,7 @@ def test_quote_metric_roundtrips_through_atomic_current_group_and_realtime_cache
                 price_member = current_members[_PRICE_DATASET_KEY][0]
                 assert price_member.raw_payload_hash == cycle.price_fact.raw_payload_hash
                 assert price_member.source_record_id == cycle.price_fact.source_record_id
+                assert price_member.raw_payload_scope == "batch_response_body"
 
                 valuation_payload = query_published_valuation_facts(
                     _ASSET_CODE,

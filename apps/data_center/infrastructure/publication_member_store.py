@@ -14,7 +14,8 @@ from .financial_decision_evidence_codec import (
     FinancialDecisionEvidenceCodecError,
     decode_financial_decision_evidence,
 )
-from .models import FinancialFactModel
+from .models import FinancialFactModel, PriceBarModel
+from .price_session_evidence import verified_price_session_pks
 from .publication_fact_evidence import financial_v3_body_scope, stored_fact_evidence
 from .publication_fact_identity import (
     build_publication_fact_identity,
@@ -109,6 +110,16 @@ def publication_fact_content_hashes_and_ingested_runs(
         if lock_rows:
             query = query.select_for_update()
         rows = query.in_bulk(sorted(keys[table]))
+        verified_prices = (
+            verified_price_session_pks(
+                row
+                for pk, row in rows.items()
+                if isinstance(row, PriceBarModel)
+                and any(m.raw_payload_scope for m in members_by_fact[(table, pk)])
+            )
+            if registry[table] is PriceBarModel
+            else set()
+        )
         for pk, row in rows.items():
             ingested_run_id: object = getattr(row, "ingested_run_id", None)
             if ingested_run_id is not None and not isinstance(ingested_run_id, UUID):
@@ -117,7 +128,9 @@ def publication_fact_content_hashes_and_ingested_runs(
                 str(ingested_run_id) if isinstance(ingested_run_id, UUID) else None
             )
             matching = members_by_fact[(table, pk)]
-            digest = _fact_hash_when_provenance_matches(matching, row)
+            digest = _fact_hash_when_provenance_matches(
+                matching, row, verified_price=pk in verified_prices
+            )
             if digest is not None:
                 hashes[(table, str(pk))] = digest
     return hashes, ingested_run_ids
@@ -139,6 +152,8 @@ def _normalize_fact_pk(fact_pk: str) -> int:
 def _fact_hash_when_provenance_matches(
     members: Sequence[PublicationMember],
     row: models.Model,
+    *,
+    verified_price: bool = False,
 ) -> str | None:
     """Hash once, rejecting matching-hash members with invented provenance."""
 
@@ -152,6 +167,8 @@ def _fact_hash_when_provenance_matches(
             ),
         )
         body_scope = evidence.raw_payload_scope
+        if isinstance(row, PriceBarModel) and verified_price:
+            body_scope = "batch_response_body"
         if (
             isinstance(row, FinancialFactModel)
             and row.numeric_schema == "native-decimal-v2"

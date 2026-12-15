@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import date
 
 from django.db.models import Case, IntegerField, Value, When
@@ -24,6 +25,7 @@ from .price_bar_query_helpers import (
     _list_asset_codes,
     _list_asset_codes_with_observation_on_date,
 )
+from .price_session_evidence import verified_price_session_pks
 from .publication_fact_evidence import publication_fact_reference_for_dataset
 from .published_fact_versions import (
     latest_fact_revisions,
@@ -181,7 +183,17 @@ class PriceBarRepository:
             asset_order=("-bar_date", "-fetched_at", "-revision_number", "-id"),
             filters=publication_filters,
         )
-        return [_price_bar_publication_reference(row) for row in rows]
+        verified = verified_price_session_pks(rows)
+        return [
+            (
+                replace(
+                    _price_bar_publication_reference(row), raw_payload_scope="batch_response_body"
+                )
+                if row.pk in verified
+                else _price_bar_publication_reference(row)
+            )
+            for row in rows
+        ]
 
     def list_asset_codes_with_observation_on_date(
         self,

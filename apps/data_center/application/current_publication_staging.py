@@ -61,8 +61,13 @@ class CurrentPublicationStageCommand:
     scope_exclusions: tuple[CurrentPublicationScopeExclusion, ...] = ()
     required_observation_date: date | None = None
     expected_valuation_gaps: tuple[str, ...] | None = None
+    require_price_session_original: bool = False
 
     def __post_init__(self) -> None:
+        if type(self.require_price_session_original) is not bool or (
+            self.require_price_session_original and self.required_observation_date is None
+        ):
+            raise CurrentPublicationStagingError("Price session evidence requires a target date")
         if not self.asset_codes or any(not code.strip() for code in self.asset_codes):
             raise CurrentPublicationStagingError(
                 "Current publication staging requires an asset universe"
@@ -232,6 +237,12 @@ class CurrentPublicationStagingUseCase:
                     else None
                 ),
             )
+            if command.require_price_session_original and (
+                candidate.publication.dataset_key != "equity.price.bar"
+                or not candidate.members
+                or any(m.raw_payload_scope != "batch_response_body" for m in candidate.members)
+            ):
+                raise ValueError("Target-session prices require a verified daily batch response")
             if command.expected_valuation_gaps is not None and (
                 candidate.publication.dataset_key != "equity.valuation.fact"
                 or tuple(block.asset_code for block in candidate.publication.scope_blocks)

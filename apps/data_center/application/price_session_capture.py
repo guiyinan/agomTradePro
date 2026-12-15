@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 from dataclasses import dataclass, field
 from datetime import date
@@ -20,9 +22,14 @@ from apps.data_center.application.provider_response_payload import (
     RetainProviderResponsePayloadUseCase,
 )
 from apps.data_center.application.raw_landing import RawLandingRepositoryPort
-from apps.data_center.domain.entities import PriceBar
+from apps.data_center.domain.entities import PriceBar, RawAudit, raw_audit_content_hash
+from apps.data_center.domain.market_time import cn_market_session_close_utc
 from apps.data_center.domain.model_market_data import ModelDailyBar
-from apps.data_center.domain.provider_response import ProviderResponseCapture
+from apps.data_center.domain.provider_response import (
+    ProviderResponseCapture,
+    parse_provider_response_json,
+)
+from apps.data_center.domain.raw_landing import RawPayload
 from core.exceptions import DataFetchError
 from shared.numeric import safe_float
 
@@ -52,7 +59,10 @@ def _matches_scaled_value(
 def _session_rows(
     capture: ProviderResponseCapture, day: date, requested: set[str]
 ) -> dict[str, dict[str, object]]:
-    payload = capture.payload_from_body()
+    return _daily_table(capture.payload_from_body(), day, requested)
+
+
+def _daily_table(payload: object, day: date, requested: set[str]) -> dict[str, dict[str, object]]:
     if not isinstance(payload, dict) or type(payload.get("code")) is not int:
         raise _mismatch()
     if payload["code"] != 0:
@@ -101,6 +111,94 @@ def _session_rows(
     return selected
 
 
+def replay_price_session(
+    audit: RawAudit, raw: RawPayload, day: date
+) -> dict[str, tuple[Decimal, Decimal, Decimal, Decimal, Decimal, Decimal | None]]:
+    """Reopen a retained daily table and recheck its audited selection in canonical units."""
+    codes: object = audit.extra.get("target_price_assets_v1")
+    metadata: object = audit.extra.get("provider_response_payload_reference")
+    if (
+        not isinstance(codes, list)
+        or not codes
+        or not all(
+            isinstance(code, str) and re.fullmatch(r"[0-9]{6}\.(?:SH|SZ|BJ)", code)
+            for code in codes
+        )
+        or codes != sorted(set(codes))
+        or not isinstance(metadata, dict)
+    ):
+        raise _mismatch()
+    params = audit.request_params
+    expected = {
+        "start": day.isoformat(),
+        "end": day.isoformat(),
+        "provider_fetch_kind": "tushare_daily_adj_factor_session_batch",
+        "provider_trade_date": day.isoformat(),
+        "asset_count": len(codes),
+        "asset_codes_sha256": hashlib.sha256(
+            json.dumps(codes, separators=(",", ":")).encode()
+        ).hexdigest(),
+    }
+    request_digest = hashlib.sha256(
+        json.dumps(expected, ensure_ascii=False, sort_keys=True).encode()
+    ).hexdigest()
+    reference = ProviderResponsePayloadReference.from_payload(metadata)
+    if (
+        audit.status != "ok"
+        or not audit.redacted
+        or audit.error_message
+        or not audit.run_id
+        or not audit.ingested_run_id
+        or not audit.raw_audit_id
+        or audit.capability != "historical_price"
+        or audit.extra.get("source_type") != "tushare"
+        or audit.content_hash != raw_audit_content_hash(audit)
+        or params != expected
+        or type(params.get("asset_count")) is not int
+        or audit.request_params_hash != request_digest
+        or reference.dataset_key != "equity.price.bar"
+        or reference.provider_name != audit.provider_name
+        or reference.payload_hash != audit.response_payload_hash
+        or reference.run_id
+        or not reference.original_body_retained
+        or reference.retained_content_encoding != "exact_original_utf8_json"
+        or not reference.verifies(raw)
+        or raw.request_params != {"trade_date": day.strftime("%Y%m%d")}
+        or raw.payload.get("api_name") != "daily"
+        or not cn_market_session_close_utc(day)
+        <= reference.response_completed_at
+        <= audit.fetched_at
+    ):
+        raise _mismatch()
+    # The session payload is content-addressed and may serve multiple ingestion runs.
+    # Each run must carry its own exact audit and the same retained envelope.
+    body: object = raw.payload.get("retained_response_json")
+    if not isinstance(body, str) or len(body.encode()) != reference.body_size_bytes:
+        raise _mismatch()
+    selected = _daily_table(parse_provider_response_json(body.encode()), day, set(codes))
+    if type(audit.row_count) is not int or audit.row_count != len(selected):
+        raise _mismatch()
+    result: dict[str, tuple[Decimal, Decimal, Decimal, Decimal, Decimal, Decimal | None]] = {}
+    for code, row in selected.items():
+        opening, high, low, close = (
+            _safe_decimal(row[key]) for key in ("open", "high", "low", "close")
+        )
+        shares = _tushare_daily_volume_shares(row["vol"])
+        amount = _tushare_daily_amount_cny(row.get("amount"))
+        if (
+            opening is None
+            or high is None
+            or low is None
+            or close is None
+            or not 0 < low <= min(opening, close) <= max(opening, close) <= high
+            or shares is None
+            or (amount is None and row.get("amount") is not None)
+        ):
+            raise _mismatch()
+        result[code] = (opening, high, low, close, Decimal(shares), amount)
+    return result
+
+
 @dataclass(frozen=True, slots=True)
 class CapturedPriceSession:
     """Original daily table used by one configured target-session model-market fetch."""
@@ -128,6 +226,12 @@ class CapturedPriceSession:
             or self.provider_name != provider_name
             or self.trade_date != trade_date
             or source_type != "tushare"
+            or not asset_codes
+            or not all(
+                isinstance(code, str) and re.fullmatch(r"[0-9]{6}\.(?:SH|SZ|BJ)", code)
+                for code in asset_codes
+            )
+            or len(set(asset_codes)) != len(asset_codes)
         ):
             raise _mismatch()
         original = _session_rows(self.capture, trade_date, set(asset_codes))

@@ -291,6 +291,7 @@ def stage_and_activate_current_market_group(
                     ),
                     scope_exclusions=scope_exclusions_by_dataset.get(dataset_key, ()),
                     required_observation_date=required_observation_date,
+                    require_price_session_original=dataset_key == "equity.price.bar",
                 )
             )
             if type(staged) is not CurrentPublicationStagedCandidate:

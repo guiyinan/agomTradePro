@@ -535,7 +535,14 @@ class SyncPriceUseCase(_BaseSyncUseCase):
                 expected_count=len(bars),
                 reference_snapshot=reference_snapshot,
                 captured_session=captured_session,
-                extra={"source_type": config.source_type},
+                extra={
+                    "source_type": config.source_type,
+                    **(
+                        {"target_price_assets_v1": sorted(asset_codes)}
+                        if captured_session is not None
+                        else {}
+                    ),
+                },
             )
         except DataFetchError as error:
             self._commit_price_fetch_failure(

@@ -155,3 +155,19 @@ def test_normal_target_prepare_carries_the_physical_daily_body_to_the_audited_wr
     assert {bar.asset_code for bar in received} == set(CODES)
     assert {bar.raw_payload_hash for bar in received} == {capture.body_sha256}
     assert {bar.close for bar in received} == {10.5}
+
+
+@pytest.mark.parametrize("requested", [(CODES[0], "UNRELATED"), (CODES[0], CODES[0]), ()])
+def test_price_session_never_records_an_unvalidated_request_universe(
+    requested: tuple[str, ...],
+) -> None:
+    session = _session([FIRST])
+    with pytest.raises(DataFetchError, match="target-session"):
+        session.bind_bars(
+            provider_id=17,
+            provider_name="named provider",
+            source_type="tushare",
+            trade_date=DAY,
+            asset_codes=requested,
+            rows=(_bar(),) if requested else (),
+        )

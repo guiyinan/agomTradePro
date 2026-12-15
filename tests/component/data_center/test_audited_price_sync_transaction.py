@@ -85,6 +85,7 @@ from apps.data_center.infrastructure.fact_and_operational_models import (
 )
 from apps.data_center.infrastructure.models import PriceBarModel, ProviderConfigModel
 from apps.data_center.infrastructure.price_bar_repository import PriceBarRepository
+from apps.data_center.infrastructure.price_session_evidence import verified_price_session_pks
 from apps.data_center.infrastructure.provider_registry import ProviderRegistry
 from apps.data_center.infrastructure.provider_state_repositories import (
     ProviderConfigRepository,
@@ -93,6 +94,7 @@ from apps.data_center.infrastructure.provider_state_repositories import (
 from apps.data_center.infrastructure.publication_fact_evidence import (
     canonical_fact_content_hash,
 )
+from apps.data_center.infrastructure.publication_member_store import publication_fact_content_hashes
 from apps.data_center.infrastructure.publication_rollback_models import (
     CanonicalPublicationModel,
     CanonicalPublicationPointerModel,
@@ -1023,16 +1025,65 @@ def test_target_session_retains_prices_and_raw_audit_atomically(
     assert ref.verifies(payload.to_domain()) and ref.original_body_retained
     assert first_audit.response_payload_hash == payload.payload_hash
     assert payload.payload["retained_response_json"].encode("utf8") == capture.body
+    # A sync publication precedes the audit. Only the subsequent market candidate
+    # can assert transport scope after the entire transaction has committed.
+    assert member.raw_payload_scope == ""
+    (candidate,) = PriceBarRepository().list_current_publication_candidates(codes)
+    assert candidate.raw_payload_scope == "batch_response_body"
+    assert candidate.fact_content_hash == member.fact_content_hash
+    assert verified_price_session_pks([fact]) == {fact.pk}
+    for attr, bad in (
+        ("open", fact.close),
+        ("high", fact.close),
+        ("low", fact.open),
+        ("close", fact.open),
+        ("amount", None),
+        ("volume", None),
+        ("asset_code", codes[1]),
+        ("bar_date", BAR_DATE - timedelta(days=1)),
+        ("source_record_id", "different"),
+        ("raw_payload_hash", "f" * 64),
+        ("ingested_run_id", uuid4()),
+    ):
+        with monkeypatch.context() as change:
+            change.setattr(fact, attr, bad)
+            assert not verified_price_session_pks([fact]), attr
+    scoped = publication_member_from_reference(
+        candidate,
+        member_id=str(uuid4()),
+        publication_id=str(uuid4()),
+        dataset_key="equity.price.bar",
+    )
+    expected = {(candidate.fact_table, candidate.fact_pk): candidate.fact_content_hash}
+    assert publication_fact_content_hashes([scoped]) == expected
+    legacy = dataclasses.replace(scoped, raw_payload_scope="")
+    assert publication_fact_content_hashes([legacy]) == expected
+    assert not publication_fact_content_hashes(
+        [dataclasses.replace(scoped, raw_payload_scope="record_response_body")]
+    )
+    with monkeypatch.context() as change:
+        change.setattr(RawLandingRepository, "get_by_hash", lambda self, digest: None)
+        assert not publication_fact_content_hashes([scoped])
+        assert publication_fact_content_hashes([legacy]) == expected
+        (missing,) = PriceBarRepository().list_current_publication_candidates(codes)
+        assert missing.raw_payload_scope == ""
     read = PriceBarRepository().get_bars_for_assets(codes, start=BAR_DATE, end=BAR_DATE)
     monkeypatch.setitem(globals(), "NOW", NOW + timedelta(seconds=1))
     write(ModelHistoryReferenceSnapshot.from_bars(codes, BAR_DATE, BAR_DATE, read))
     assert RawPayloadModel.objects.count() == 1
+    assert publication_fact_content_hashes([scoped]) == expected
+    (second,) = PriceBarRepository().list_current_publication_candidates(codes)
+    assert second.fact_pk != candidate.fact_pk and second.raw_payload_scope == "batch_response_body"
     assert (
         RawAuditModel.objects.filter(
             status="ok", response_payload_hash=payload.payload_hash
         ).count()
         == 2
     )
+    # A second audit for the original ingestion is ambiguous even when byte-identical.
+    RawAuditRepository().log(RawAuditRepository._from_model(first_audit))
+    assert not publication_fact_content_hashes([scoped])
+    assert publication_fact_content_hashes([legacy]) == expected
 
 
 def test_exact_daily_without_publication_returns_its_exact_raw_audit_reference() -> None:

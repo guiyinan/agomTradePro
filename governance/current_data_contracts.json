@@ -664,7 +664,10 @@
           "class CapturedPriceSession:",
           "self.capture.response_completed_at",
           "capture.payload_from_body()",
-          "reference.verifies(stored)"
+          "reference.verifies(stored)",
+          "def replay_price_session(",
+          "reference.verifies(raw)",
+          "audit.content_hash != raw_audit_content_hash(audit)"
         ]
       },
       "required_tests": [
@@ -5998,7 +6001,8 @@
         "apps/data_center/infrastructure/tushare_exact_price_capture.py",
         "apps/data_center/infrastructure/tushare_replay_parser.py",
         "apps/data_center/infrastructure/financial_fact_hydration.py",
-        "apps/data_center/infrastructure/market_fact_writers.py"
+        "apps/data_center/infrastructure/market_fact_writers.py",
+        "apps/data_center/infrastructure/price_session_evidence.py"
       ],
       "required_markers": {
         "apps/data_center/domain/entities.py": [
@@ -6119,7 +6123,8 @@
         ],
         "apps/data_center/infrastructure/price_bar_repository.py": [
           "def list_publication_candidates(",
-          "publication_fact_reference_for_dataset"
+          "publication_fact_reference_for_dataset",
+          "verified_price_session_pks(rows)"
         ],
         "apps/data_center/infrastructure/quote_snapshot_repository.py": [
           "def list_publication_candidates(",
@@ -6142,7 +6147,9 @@
         "apps/data_center/infrastructure/publication_member_store.py": [
           "_fact_hash_when_provenance_matches",
           "select_for_update",
-          "content is immutable"
+          "content is immutable",
+          "verified_price_session_pks(",
+          "verified_price=pk in verified_prices"
         ],
         "apps/data_center/infrastructure/publication_fact_evidence.py": [
           "canonical-fact-row-v1",
@@ -6196,7 +6203,8 @@
           "HISTORICAL_PRICE_RESPONSE_IDENTITY_INVALID",
           "HISTORICAL_PRICE_RESPONSE_DATE_INVALID",
           "publication_key: str = \"current\"",
-          "provider_key=publication.selected_source"
+          "provider_key=publication.selected_source",
+          "\"target_price_assets_v1\": sorted(asset_codes)"
         ],
         "apps/data_center/application/sync_quote_use_case.py": [
           "publication_publisher: PublishQuoteSnapshotBatchUseCase | None = None",
@@ -6247,6 +6255,11 @@
           "def upsert_price_bars(",
           "def upsert_valuation_facts(",
           "upsert_publication_safe_facts("
+        ],
+        "apps/data_center/infrastructure/price_session_evidence.py": [
+          "def verified_price_session_pks(",
+          "replay_price_session(audit, raw, day)",
+          "len(audits[run]) != 1"
         ]
       },
       "required_tests": [
@@ -7157,7 +7170,8 @@
         "core/integration/financial_e1_simulated_account_owner.py",
         "apps/data_center/management/commands/run_financial_e1_discovery.py",
         "apps/data_center/management/commands/recover_financial_e1_retained.py",
-        "apps/data_center/infrastructure/financial_e1_recovery_binding.py"
+        "apps/data_center/infrastructure/financial_e1_recovery_binding.py",
+        "apps/data_center/application/current_market_publication_activation.py"
       ],
       "required_markers": {
         "apps/data_center/application/current_fact_remediation.py": [
@@ -7277,7 +7291,10 @@
           "task_attempt_id must be a bounded canonical token",
           "class CurrentPublicationStagingUseCase:",
           "CandidateRawAuditManifest.create(",
-          "self._repository.stage(candidate, manifest, source_types)"
+          "self._repository.stage(candidate, manifest, source_types)",
+          "command.require_price_session_original",
+          "Target-session prices require a verified daily batch response",
+          "m.raw_payload_scope != \"batch_response_body\""
         ],
         "apps/data_center/application/control_plane.py": [
           "class CanonicalPublicationRepositoryPort(Protocol):",
@@ -8176,6 +8193,9 @@
         ],
         "apps/data_center/infrastructure/financial_fact_verification.py": [
           "return financial_fact_from_model(m)"
+        ],
+        "apps/data_center/application/current_market_publication_activation.py": [
+          "require_price_session_original=dataset_key == \"equity.price.bar\""
         ]
       },
       "required_tests": [
@@ -9693,6 +9713,21 @@
           "case": "retained_recovery_preserves_parent_and_atomic_evidence",
           "test_file": "tests/component/data_center/test_financial_v3_e1_repository_postgres.py",
           "test_function": "test_retained_recovery_preserves_failed_parent_and_binds_both_audits"
+        },
+        {
+          "case": "target_price_rejects_legacy_digest",
+          "test_file": "tests/component/data_center/test_current_publication_staging.py",
+          "test_function": "test_target_session_price_rejects_legacy_digest_without_an_original"
+        },
+        {
+          "case": "target_price_scope_survives_current_group_activation",
+          "test_file": "tests/component/data_center/test_quote_metric_publication_roundtrip.py",
+          "test_function": "test_quote_metric_roundtrips_through_atomic_current_group_and_realtime_cache"
+        },
+        {
+          "case": "price_request_universe_validation",
+          "test_file": "tests/unit/data_center/test_target_price_session_capture.py",
+          "test_function": "test_price_session_never_records_an_unvalidated_request_universe"
         }
       ],
       "notes": " C2 current reads retain one PostgreSQL RC scope fence, recheck real session/permission and independent source/rule clocks, and preserve the original historical calendar reference. Local Owner events and matching statutory/numeric captures remain reference-only; exact v3 source, numeric qualification and publication gates are independently required. E1 uses a shared two-send budget without implicit retry or pagination; missing qualification blocks before transport. The finite E1 runner pins a real simulated-account namespace and independently hashed execution/profile configuration, revalidates DATA02 authority per boundary, persists one actual Run and both RawAudits, then commits facts, exact readback, one primary-Main-referenced aggregate Fetch Audit and terminal Run in one default-PG RC UOW. This does not waive release or full-universe Publication gates."

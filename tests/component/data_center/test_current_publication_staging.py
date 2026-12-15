@@ -24,6 +24,7 @@ from apps.data_center.application.current_publication_staging import (
 )
 from apps.data_center.application.current_valuation_sync import SyncCurrentValuationBatchUseCase
 from apps.data_center.application.full_market_task_support import asset_code_scope_sha256
+from apps.data_center.application.price_session_capture import CapturedPriceSession
 from apps.data_center.application.provider_response_payload import (
     RetainProviderResponsePayloadUseCase,
 )
@@ -75,6 +76,7 @@ from apps.data_center.infrastructure.models import (
 )
 from apps.data_center.infrastructure.price_bar_repository import PriceBarRepository
 from apps.data_center.infrastructure.provider_state_repositories import RawAuditRepository
+from apps.data_center.infrastructure.publication_member_store import publication_fact_content_hashes
 from apps.data_center.infrastructure.publication_policy_repository import (
     PublicationPolicyRepository,
 )
@@ -779,7 +781,57 @@ def test_production_bundle_stages_suspension_scope_with_selected_members(
     )
     PublicationPolicyRepository().save(policy)
 
+    requested = sorted([*active_codes, suspended_code])
+    audit_params = {"asset_codes": [*active_codes, suspended_code]}
+    audit_extra = {"source_type": SOURCE_TYPE}
+    payload_hash = ""
     if dataset_key == "equity.price.bar":
+        body = json.dumps(
+            {
+                "code": 0,
+                "data": {
+                    "fields": [
+                        "ts_code",
+                        "trade_date",
+                        "open",
+                        "high",
+                        "low",
+                        "close",
+                        "vol",
+                        "amount",
+                    ],
+                    "items": [
+                        [code, "20260930", 10, 11, 9.5, 10.5, 200, 2100] for code in active_codes
+                    ],
+                },
+            }
+        ).encode()
+        capture = ProviderResponseCapture(
+            body=body,
+            payload=parse_provider_response_json(body),
+            body_sha256=sha256(body).hexdigest(),
+            body_size_bytes=len(body),
+            response_completed_at=target_close + timedelta(seconds=1),
+            status_code=200,
+            content_type="application/json",
+            transport=ProviderResponseTransport.DIRECT,
+        )
+        reference = CapturedPriceSession(1, "tushare-provider", target_date, capture).retain(
+            RawLandingRepository()
+        )
+        payload_hash = reference.payload_hash
+        audit_params = {
+            "provider_fetch_kind": "tushare_daily_adj_factor_session_batch",
+            "provider_trade_date": target_date.isoformat(),
+            "start": target_date.isoformat(),
+            "end": target_date.isoformat(),
+            "asset_count": len(requested),
+            "asset_codes_sha256": asset_code_scope_sha256(requested),
+        }
+        audit_extra.update(
+            target_price_assets_v1=requested,
+            provider_response_payload_reference=reference.to_payload(),
+        )
         for active_code in active_codes:
             fact = PriceBarModel._default_manager.create(
                 asset_code=active_code,
@@ -791,8 +843,10 @@ def test_production_bundle_stages_suspension_scope_with_selected_members(
                 low=9.5,
                 close=10.5,
                 source=SOURCE_TYPE,
-                source_record_id=f"price-row-suspension-stage-{active_code}",
-                raw_payload_hash="a" * 64,
+                volume=20000,
+                amount=2100000,
+                source_record_id=f"tushare:daily:20260930:{active_code}:{capture.body_sha256[:16]}",
+                raw_payload_hash=capture.body_sha256,
                 quality_status="accepted",
                 revision_number=1,
                 ingested_run_id=ingested_run_id,
@@ -818,11 +872,15 @@ def test_production_bundle_stages_suspension_scope_with_selected_members(
         RawAudit(
             provider_name="tushare-provider",
             capability=capability,
-            request_params={"asset_codes": [*active_codes, suspended_code]},
+            request_params=audit_params,
+            request_params_hash=sha256(
+                json.dumps(audit_params, sort_keys=True).encode()
+            ).hexdigest(),
             status="ok",
             row_count=len(active_codes),
             fetched_at=published_at,
-            extra={"source_type": SOURCE_TYPE},
+            extra=audit_extra,
+            response_payload_hash=payload_hash,
             run_id=str(uuid4()),
             ingested_run_id=ingested_run_id,
         )
@@ -851,6 +909,7 @@ def test_production_bundle_stages_suspension_scope_with_selected_members(
             ),
         ),
         required_observation_date=target_date,
+        require_price_session_original=dataset_key == "equity.price.bar",
     )
     bundle = build_production_current_market_publication_bundle()
     staging = getattr(bundle, stage_attribute)
@@ -930,6 +989,35 @@ def test_production_bundle_stages_suspension_scope_with_selected_members(
     assert tuple(persisted_members) == candidate.members
     assert staged.publication.scope_blocks[0].asset_code == suspended_code
     assert staged.publication.scope_blocks[0].evidence_source == "tushare.suspend_d"
+    if dataset_key == "equity.price.bar":
+        assert {m.raw_payload_scope for m in persisted_members} == {"batch_response_body"}
+        assert len(publication_fact_content_hashes(persisted_members)) == 2
+        assert staging.execute(command).publication == staged.publication
+        RawPayloadModel.objects.filter(payload_hash=payload_hash).update(payload={})
+        assert not publication_fact_content_hashes(persisted_members)
+        with pytest.raises(CurrentPublicationStagingError):
+            staging.execute(command)
+
+
+@pytest.mark.parametrize("actual_source", ["tushare", "akshare"])
+def test_target_session_price_rejects_legacy_digest_without_an_original(actual_source: str) -> None:
+    staging, _, command, _ = _stage_case(source_type=actual_source)
+    PriceBarModel.objects.update(source=actual_source)
+    command = replace(
+        command,
+        raw_audit_bindings=(
+            replace(command.raw_audit_bindings[0], expected_source_type=actual_source),
+        ),
+    )
+    with pytest.raises(CurrentPublicationStagingError, match="batch response"):
+        staging.execute(
+            replace(
+                command,
+                required_observation_date=date(2026, 9, 30),
+                require_price_session_original=True,
+            )
+        )
+    _assert_no_partial_stage()
 
 
 def test_exact_attempt_retry_is_idempotent_and_changed_manifest_fails_closed() -> None:

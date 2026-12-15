@@ -5310,7 +5310,8 @@
           "UnifiedPriceService"
         ],
         "application/price_session_capture.py": [
-          "CapturedPriceSession"
+          "CapturedPriceSession",
+          "replay_price_session"
         ],
         "application/provider_catalog_use_cases.py": [
           "ManageIndicatorCatalogUseCase",
@@ -5935,7 +5936,7 @@
       "layers": {
         "application": 208,
         "domain": 73,
-        "infrastructure": 324,
+        "infrastructure": 325,
         "interface": 36,
         "management": 54,
         "root": 56
