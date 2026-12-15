@@ -133,6 +133,22 @@ python -m scripts.reconcile_financial_source_dates --evidence-root .tmp --filing
 
 The reader checks the pilot pair, the 20 audited reservations before the second interruption, the final 180 reservations, the ordered request schedule and the independent projection digest. Each notice is compared separately with the exchange filing. Review both `source_disagreements` and `unverified` in the result. A successful replay can report conflicts. Never substitute the board signature, another endpoint's notice, a majority vote or an assumed midnight for a missing or conflicting publication time. The original dates and calculated historical availability remain evidence only. The report grants no source qualification, capacity receipt, write budget or publication authority.
 
+#### Isolated notice rule for the separate hundred
+
+The Owner authorized an independent review of the same hundred. Its two hundred reservations cover the diagnostic Main and Balance captures described above. This rule does not extend the first-ten policy. All replays run offline, with zero new requests and zero production writes.
+
+Use the same capture directory under `<evidence-root>/data02-capacity-review-20261215`. In `exit-recheck/review-inputs.json`, bind the exact SHA-256 of `date-inputs.json`, `suffix20-intent.json`, `consolidated-pairs.json` and `production-coverage-4.json` by file name. Include `earlier_inventory` for the previous read-only inventory, `calendar_read` for the saved calendar and a `calendar` map for its read intent and successful read and publication receipts. The `acceptance_sections` digest covers the canonical JSON object containing the four original acceptance sections for first-ten date recovery, hundred preparation, SZSE review and SZSE follow-up. This keeps later appended results outside their own input digest.
+
+```console
+python -m scripts.review_financial_hundred_dates --evidence-root .tmp --index-sha256 <review-inputs-digest> --output <new-isolated-report>
+```
+
+Reopen the entire original cohort and every filing PDF. Preserve the historical, Main, Balance and SZSE dates separately. Compare each endpoint with the official filing day, quarantine the conflicting endpoint and never copy dates across sources. A missing response cannot prove a notice. An opening day in the saved calendar must be strictly after the official date, within contiguous verified coverage. The report checks expiry at the later of the catalog read and the last capture. A historical calendar day cannot supply a live session witness or an exact publication time.
+
+Use consolidated total revenue for the Main total. A summary growth rate for operating revenue is at most a numeric comparison when both periods agree with consolidated totals. With different bases, require an explicit total growth disclosure. Do not derive the rate. Compare amounts exactly and percentages at the reported decimal precision. A numerical match does not establish the source unit or qualification.
+
+This review checks two read-only snapshots of the same production database for the absence of matching source qualifications. Changed inventory requires separate verification. Individual fields remain held without an authoritative source contract and an independently validated live trading session. The output cannot serve as a capacity receipt, approval, publication, availability timestamp or market input.
+
 ## Full-market financial workflow
 
 The workflow has three explicit stages. `qualification` is the ordinary N=1 contract check: it freezes one deterministic asset/date pair only when the isolated database already contains typed AKShare source-time evidence written by the controlled S6 dual-capture path. It independently revalidates both retained bodies and their RawAudit links. Legacy `available_at` or `announced_at` values never qualify.
