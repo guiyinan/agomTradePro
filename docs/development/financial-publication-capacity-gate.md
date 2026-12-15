@@ -189,6 +189,26 @@ Retain the approved JSON at `capacity-seeds/<typed_seed_sha256>.json` under that
 
 Collecting new pairs requires a separately approved scope and physical request budget. The two S6 discovery bodies remain discovery evidence. They cannot substitute for the two typed responses. Measure full replay cost on the same candidate before any production enablement. For rollback, stop the unconsumed workflow and revoke the new approvals through the existing governance process. Retain all originals. Return to v1 only with its own valid reviews and complete persisted evidence.
 
+### First freeze with separate audit databases
+
+The `financial.capacity-typed-seed.v1` document requires both original RawAudit rows in the verifier's database. When the two environments have separate audit stores, prepare the following transfer **before** the isolated and production scope reviews. Start from the exact v1 document and the live isolated capture database. The command validates its isolated deployment, candidate and provider. It only reads existing captures and writes new content-addressed files under the configured artifact root.
+
+```sh
+python manage.py prepare_financial_seed_custody \
+  --candidate-sha <full-commit> --expected-database-name <isolated-db> \
+  --expected-database-host <isolated-host> --seed-sha256 <v1-document-digest>
+```
+
+The returned `typed_seed_sha256` identifies a `financial.capacity-typed-seed.v2` wrapper. It binds the source v1 document, the isolation attestation and an encrypted audit archive by SHA-256. The archive covers each original redacted row including its source ID, content hash, run and ingestion identities, exact request projection, artifact link and corresponding ciphertext digest. The command checks the source rows, opens both original bodies and recomputes the witness before sealing. It then independently reopens the new files. Retain any partial outputs after failure. A newly encrypted archive yields a different digest and requires its own review.
+
+Use the same verified wrapper for the two authenticated reviews in each environment. Transfer the following files through the trusted custody channel, retaining their relative paths and mounting the reviewed inputs read-only.
+
+- `capacity-seeds/<typed_seed_sha256>.json`, `capacity-seeds/<source_seed_sha256>.json` and `capacity-seeds/<audit_archive_sha256>.audit`
+- The pending native index directory, issuer documents and pinned plans referenced by the original seed
+- Every original encrypted response and source-time artifact referenced by the decisions
+
+The receiving runtime must already have governed decryption access with the required key reference and version. Never include keys in the transfer. The ordinary production verifier continues to require its own database audit rows. Only the explicitly reviewed wrapper selects archived audits for a first freeze. Isolated verification requires both live rows to match the archive exactly. In production, if either local capture exists then both must match exactly. A partial or conflicting local pair, mismatched ciphertext, unreadable envelope or contract drift blocks verification. This path inserts no audit rows or facts, grants no additional requests, and leaves all S6, execution and publication approvals in force.
+
 S6 now emits a required `financial_scope_capacity` report from the existing isolated scope-discovery stage. It covers every active financial asset with two independently retained provider bodies and RawAudit identities per asset, derives a source revision and separate evidence/artifact ledger hashes, and records the full logical and physical request ceilings. The receipt binds the exact source-report SHA, candidate image, release provider-identity digest, release universe, financial universe, and a scope-pointer digest. Its nested discovery report and encrypted artifact graph travel in the bundle so the validator can recompute the hashes and check freshness, path safety, complete coverage, and zero fact/publication writes.
 
 This S6 stage uses its own pre-egress scope-discovery owner event. It does not claim production `data_owner` plus `independent_reviewer` approval, and it does not create a production owner ceiling. The receipt is a content-hash graph carried across the trusted handoff boundary; it is not a cryptographic signature or proof of source identity. Production formal publication still requires exact production-side review and an approved owner ceiling. The market `full_universe_capacity` report and the N=1 `akshare_financial_slice` report remain separate evidence and cannot establish full financial scope capacity.

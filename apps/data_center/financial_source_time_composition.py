@@ -10,6 +10,7 @@ from django.conf import settings
 from django.db import DatabaseError
 
 from apps.data_center.application.financial_source_time_verifier import (
+    FinancialSourceTimeAuditReader,
     FinancialSourceTimeContractMatcher,
     FinancialSourceTimeEvidenceVerifier,
 )
@@ -123,6 +124,7 @@ def _verify_source_time_evidence(
     expected_provider_id: int | None,
     artifact_storage_root: Path | None = None,
     expected_run_id: UUID | None = None,
+    seed_audits: FinancialSourceTimeAuditReader | None = None,
 ) -> bool:
     """Build and execute the shared read-only verifier implementation."""
 
@@ -170,7 +172,11 @@ def _verify_source_time_evidence(
             encryption_key_version=runtime.encryption_key_version,
             max_body_bytes=runtime.max_body_bytes,
         )
-        audit_reader = DjangoFinancialSourceTimeAuditReader(RawAuditRepository())
+        audit_reader = (
+            DjangoFinancialSourceTimeAuditReader(RawAuditRepository())
+            if seed_audits is None
+            else seed_audits
+        )
         verifier = FinancialSourceTimeEvidenceVerifier(
             financial_body_reader=financial_store.read,
             source_time_body_reader=source_time_store.read,

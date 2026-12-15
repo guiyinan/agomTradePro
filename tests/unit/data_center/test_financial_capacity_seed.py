@@ -87,6 +87,19 @@ def test_seed_review_needs_two_same_digest_events() -> None:
     [
         "none",
         "production",
+        "custody",
+        "custody_isolated",
+        "custody_source_missing",
+        "custody_partial",
+        "custody_local_conflict",
+        "custody_file_changed",
+        "custody_attestation",
+        "custody_ciphertext",
+        "custody_inaccessible",
+        "custody_unbound",
+        "custody_pair_swapped",
+        "custody_run_mismatch",
+        "custody_cli",
         "production_drift",
         "wrong_provider",
         "lost_issuer",
@@ -145,6 +158,12 @@ def test_cold_start_verifies_dual_originals_before_freezing(
     candidate = fixture._candidate()
     report = fixture._report()
     production = defect in ("production", "production_drift")
+    if defect.startswith("custody"):
+        production = defect not in (
+            "custody_isolated",
+            "custody_source_missing",
+            "custody_attestation",
+        )
     environment = "production" if production else "isolated"
     folder = root / "capacity-seeds"
     folder.mkdir()
@@ -241,6 +260,110 @@ def test_cold_start_verifies_dual_originals_before_freezing(
     body = json.dumps(payload).encode()
     digest = hashlib.sha256(body).hexdigest()
     (folder / (digest + ".json")).write_bytes(body + (b" " if defect == "tamper" else b""))
+    if defect.startswith("custody"):
+        from apps.data_center.infrastructure import financial_capacity_seed_custody as custody
+        from apps.data_center.infrastructure.financial_source_time_body_store import (
+            source_time_location_for,
+        )
+
+        isolated = replace(fixture._capacity_binding(), execution_identity_sha256="9" * 64)
+        if defect == "custody_attestation":
+            isolated = replace(isolated, isolation_attestation_sha256="8" * 64)
+        original = digest
+        if defect == "custody_cli":
+            from io import StringIO
+
+            from django.core.management import call_command
+            from django.core.management.base import CommandError
+
+            from apps.data_center.management.commands import (
+                prepare_financial_seed_custody as command,
+            )
+
+            options = {
+                "candidate_sha": isolated.candidate_sha,
+                "expected_database_name": "fixture-db",
+                "expected_database_host": "fixture-host",
+                "seed_sha256": original,
+            }
+            monkeypatch.setattr(command, "resolve_financial_response_artifact_config", lambda: cfg)
+            monkeypatch.setattr(
+                command, "get_provider_config_repository", runtime.get_provider_config_repository
+            )
+
+            def denied(**kw):
+                raise ValueError("wrong deployment")
+
+            monkeypatch.setattr(command, "preflight_financial_capacity_isolation", denied)
+            with pytest.raises(CommandError):
+                call_command("prepare_financial_seed_custody", **options)
+            assert not list(folder.glob("*.audit"))
+            monkeypatch.setattr(
+                command,
+                "preflight_financial_capacity_isolation",
+                lambda **kw: isolated.isolation_attestation_sha256,
+            )
+            monkeypatch.setattr(
+                command.DjangoFinancialScopeCapacityBindingSource,
+                "snapshot",
+                lambda self, **kw: isolated,
+            )
+            output = StringIO()
+            call_command("prepare_financial_seed_custody", **options, stdout=output)
+            digest = output.getvalue().strip().removeprefix("typed_seed_sha256=")
+        else:
+            digest = custody.prepare_seed_custody(
+                seed_digest=original, binding=isolated, provider=provider, runtime=cfg
+            )
+        container = json.loads((folder / (digest + ".json")).read_bytes())
+        assert container["source_seed_sha256"] == original
+        archive = folder / (container["audit_archive_sha256"] + ".audit")
+        assert str(run).encode() not in archive.read_bytes()
+        if defect in ("custody_pair_swapped", "custody_run_mismatch"):
+            cipher = Fernet(cfg.encryption_key)
+            doc = json.loads(cipher.decrypt(archive.read_bytes()))
+            pair = doc["pairs"][0]
+            if defect == "custody_pair_swapped":
+                pair["financial"], pair["source_time"] = pair["source_time"], pair["financial"]
+            else:
+                pair["financial"]["run_id"] = str(uuid4())
+            container["audit_archive_sha256"] = custody._append(
+                root, cipher.encrypt(custody._encode(doc)), ".audit"
+            )
+            digest = custody._append(root, custody._encode(container), ".json")
+        if defect == "custody_local_conflict":
+            duplicate = RawAuditModel.objects.first()
+            duplicate.pk = None
+            duplicate.save(force_insert=True)
+        if defect == "custody_file_changed":
+            archive.write_bytes(archive.read_bytes() + b" ")
+        if defect == "custody_ciphertext":
+            path = root / source_time_location_for(
+                decision.source_time_witness.artifact_reference.capture_id
+            )
+            path.write_bytes(path.read_bytes() + b"x")
+        if defect == "custody_inaccessible":
+            wrong = replace(cfg, encryption_key=Fernet.generate_key())
+            monkeypatch.setattr(
+                seed, "resolve_financial_response_artifact_config", lambda **kw: wrong
+            )
+        if defect == "custody_unbound":
+            digest = original
+        if defect not in ("custody_isolated", "custody_local_conflict", "custody_attestation"):
+
+            def simulated_live_pairs(index):
+                return custody.SeedAuditArchive(
+                    index.financial if defect == "custody_partial" else {}, {}
+                )
+
+            monkeypatch.setattr(custody, "_live_pairs", simulated_live_pairs)
+            for method in ("list_financial", "list_source_time"):
+                monkeypatch.setattr(
+                    verification.DjangoFinancialSourceTimeAuditReader, method, lambda *args: ()
+                )
+            assert not verification.verify_provider_financial_source_time_evidence(
+                provider, decision, expected_run_id=run
+            )
     fixture._persist_reviews(report, typed_seed_sha256=digest, environment=environment)
     AssetMasterModel.objects.create(
         code="000001.SZ",
@@ -270,7 +393,7 @@ def test_cold_start_verifies_dual_originals_before_freezing(
             binding=binding,
         )
 
-    if defect in ("none", "production"):
+    if defect in ("none", "production", "custody", "custody_isolated", "custody_cli"):
         result = freeze()
         assert result == freeze()
         assert result.slices == (runtime.FinancialPublicationSlice("000001.SZ", date(2026, 8, 30)),)
@@ -278,7 +401,43 @@ def test_cold_start_verifies_dual_originals_before_freezing(
     with pytest.raises(FinancialCapacityWorkflowError, match="typed seed"):
         freeze()
     assert len(runner.calls) == 2 and RawAuditModel.objects.count() == (
-        3 if defect == "wrong_audit" else 2
+        3 if defect in ("wrong_audit", "custody_local_conflict") else 2
     )
     assert not FinancialFactModel.objects.exists()
     assert not FinancialPublicationCapacityWorkflowModel.objects.exists()
+
+
+@pytest.mark.django_db
+def test_seed_live_pairs_batch_retains_every_role_and_rejects_duplicate_across_chunks(
+    django_assert_num_queries,
+):
+    """One row per capture must survive the chunk boundary, including the final pair."""
+    from apps.data_center.infrastructure import financial_capacity_seed_custody as custody
+
+    def make(uid, role):
+        name = (
+            "financial_source_time_artifact"
+            if role == "financial_source_time"
+            else "financial_response_artifact"
+        )
+        return RawAuditModel(
+            provider_name="akshare",
+            capability=role,
+            status="ok",
+            fetched_at=datetime(2026, 8, 31, tzinfo=UTC),
+            extra={name: {"capture_id": str(uid)}},
+        )
+
+    first = tuple(uuid4() for _ in range(201))
+    second = tuple(uuid4() for _ in range(201))
+    a = RawAuditModel.objects.bulk_create([make(uid, "financial") for uid in first])
+    b = RawAuditModel.objects.bulk_create([make(uid, "financial_source_time") for uid in second])
+    index = custody.SeedAuditArchive(
+        {i: custody.RawAuditRepository._from_model(m) for i, m in zip(first, a, strict=True)},
+        {i: custody.RawAuditRepository._from_model(m) for i, m in zip(second, b, strict=True)},
+    )
+    with django_assert_num_queries(2):
+        assert custody._live_pairs(index) == index
+    make(second[-1], "financial_source_time").save()
+    with pytest.raises(ValueError, match="conflicting live capture"):
+        custody._live_pairs(index)

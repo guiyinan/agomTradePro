@@ -24,6 +24,11 @@ from apps.data_center.domain.financial_scope_discovery import FinancialScopeDisc
 from apps.data_center.financial_source_time_composition import (
     verify_provider_financial_source_time_evidence,
 )
+from apps.data_center.infrastructure.financial_capacity_seed_custody import (
+    CUSTODY_SCHEMA,
+    SeedAuditArchive,
+    read_seed_custody,
+)
 from apps.data_center.infrastructure.financial_decision_evidence_codec import (
     decode_financial_decision_evidence,
     encode_financial_decision_evidence,
@@ -54,6 +59,7 @@ def _verified_row(
     provider: ProviderConfig,
     captures: set[str],
     now: datetime,
+    archive: SeedAuditArchive | None,
 ) -> str:
     if not isinstance(raw, dict) or raw.keys() != {"run_id", "decision_evidence"}:
         raise ValueError("Invalid seed member")
@@ -88,8 +94,10 @@ def _verified_row(
         or witness.available_at > now
         or decision.artifact_reference.evidence.response_completed_at > now
         or witness.artifact_reference.response_completed_at > now
-        or not verify_provider_financial_source_time_evidence(
-            provider, decision, expected_run_id=run
+        or not (
+            verify_provider_financial_source_time_evidence(provider, decision, expected_run_id=run)
+            if archive is None
+            else archive.verify(provider, decision, run)
         )
     ):
         raise ValueError("Seed evidence mismatch")
@@ -121,6 +129,9 @@ def _verify(
     ):
         raise ValueError("Seed scope mismatch")
     data = read_first_batch_json(runtime.root, f"capacity-seeds/{digest}.json", digest)
+    archive = None
+    if data.get("schema") == CUSTODY_SCHEMA:
+        data, archive = read_seed_custody(data, runtime=runtime, binding=binding, provider=provider)
     rows = data.get("rows")
     if (
         data.keys()
@@ -172,7 +183,7 @@ def _verify(
             or native.provider_name != binding.provider_name
         ):
             raise ValueError("Native seed scope mismatch")
-        identity = _verified_row(raw, scoped, native.period_end, provider, captures, now)
+        identity = _verified_row(raw, scoped, native.period_end, provider, captures, now, archive)
         if code in existing and existing[code] != identity:
             raise ValueError("Existing typed record conflicts with seed")
         records[code] = identity
@@ -209,6 +220,7 @@ def freeze_verified_seed(
         TypeError,
         ValueError,
         KeyError,
+        OverflowError,
         DataFetchError,
         DataValidationError,
     ):
