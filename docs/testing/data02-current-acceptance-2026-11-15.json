@@ -15054,8 +15054,8 @@
     }
   },
   "current_first_ten_date_recovery": {
-    "recorded_at_utc": "2026-12-15T06:01:57+00:00",
-    "status": "isolated_date_publication_verified_first_batch_bundle_staged",
+    "recorded_at_utc": "2026-12-15T07:55:07+00:00",
+    "status": "first_ten_date_batch_published_audit_delivered_independent_readback_verified",
     "candidate_sha": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
     "candidate_scope_sha256": "73aad4889524626698afd774e7117da2e1d7726567d9be5c9a2cb7c32202f99a",
     "candidate_input_index_sha256": "63c325babcf77c3f33267927158bb5a76c4a958f9c95d76784e11f181557144a",
@@ -15152,12 +15152,12 @@
     "prior_collection_approval": "Expired at 2026-12-14T17:22:13.250362Z. Historical evidence only.",
     "new_request_budget": 0,
     "isolated_publication_verified": true,
-    "new_production_approval": false,
-    "production_publication_verified": false,
+    "new_production_approval": true,
+    "production_publication_verified": true,
     "production_qualified": false,
     "data02_exit_met": false,
     "data03_started": false,
-    "next": "Verify the production backup, deployment, live inputs and source qualifications. Obtain a new zero-request approval, publish only the original batch, verify audit delivery and independently read the same membership without changing market current.",
+    "next": "Keep the first-ten date contract scoped to this batch. Any expansion requires a separate scope, budget and capacity release. Full-universe coverage, four qualified Publications, same-candidate S6 and canonical reconciliation remain open before DATA-03.",
     "space_check_before_offload": {
       "checked_at_utc": "2026-12-14T17:49:19.254204+00:00",
       "free_bytes": 15315337216,
@@ -15249,6 +15249,77 @@
       "standby_compatibility_sha256": "de37f4819c3da1d8f1789a09179d4f2185d641fa0c47caf3ea85a71e7467823f",
       "stage_receipt_sha256": "b7bf317d9ae1c0c794eb154673295768ec6eebb0408f1fe514f3ed48d2504e77",
       "appuser_files": 32
+    },
+    "production_deployment": {
+      "database_oid": 43995,
+      "backup": "postgres-20261215T055724Z.dump",
+      "backup_sha256": "544b77aa5109e9b8588d718fc544c2b600fb11045be5a2b3556fc57503602e08",
+      "backup_manifest_entries": 8321,
+      "migration_files_matched": 596,
+      "applied_migrations": 600,
+      "pending_migrations": [],
+      "services": [
+        "celery_beat",
+        "celery_qlib_worker",
+        "celery_worker",
+        "web"
+      ],
+      "terminal_agent_worker_present": false,
+      "web_region": "demo-vps",
+      "inputs": 101,
+      "qualification_entries": 79,
+      "catalog_readback_sha256": "583c8793fa2a428d5ac068d17938274a56de545a33acaaabe89ac959f15ef24d",
+      "deployment_receipt_sha256": "ec2cfd39c9cb4a140235eb01c889a0de536040568caeb4b05133bd0d008999ff"
+    },
+    "production_batch": {
+      "approval_sha256": "b725517dbbea9b493caf9d8bd9260981861ef1d6b659dea7d51df0319093d6d6",
+      "approved_request_budget": 0,
+      "source_attempts": 20,
+      "checkpoint_workflow_id": "data02-first-financial-batch:production-attempt-3",
+      "approval_expires_at": "2026-12-15T12:41:52.945858+00:00",
+      "publication_policy": "p2:first-ten-date-v1:5f8de1c6147e9b26ef4a148ba8e4e2999e1289ddc4c0280820f03500b9a77d32",
+      "publication_key": "batch-0038ea5aff54af751e3b49a987a8dde903bee72e0a583f5e8e15041dc1538049",
+      "publication_id": "df0f2231-e4c9-5bf0-af1b-6ce8f83fc03e",
+      "publication_hash": "184e78fdc2c50a4c4a9ba33d4939d3a183cf2c90fcd2ab7c0e6889ea8cffb040",
+      "published_at": "2026-12-15T07:15:06.148721+00:00",
+      "activation_id": "a7404bd2-d95f-54e9-879c-8dae4a622734",
+      "fact_membership_sha256": "1fff87cbc479613d731d5043f91128bad148605630dd1dd674fff4c781b39fd5",
+      "date_contract_sha256": "a508d959e3e23d0e9cbf978e8fcbb1132a7cb213d1ae0db124e27bd0c5633d50",
+      "notice_date": "2026-10-28",
+      "available_at": "2026-10-29T01:30:00+00:00",
+      "source_instant_inferred": false,
+      "securities": 10,
+      "published_fields": 79,
+      "missing_fields": 21,
+      "missing_by_metric": {
+        "debt_ratio": 10,
+        "roa": 10,
+        "revenue_growth": 1
+      },
+      "revenue_growth_missing_for": "000060.SZ",
+      "field_coverage": "partial",
+      "writers": {
+        "3edd6242-cae9-4de5-823d-5d2af6c918ae": 39,
+        "397cccaf-d496-4138-bcc4-cb7f690c2a58": 40
+      },
+      "audit_event_id": "data-publication-91b8ed7e3d7458417776b87b02212839f6e96905e8281885",
+      "delivery_id": "audit-delivery:d844a8abc7bc5cec1abfc128081772bcb16baedd505349e0b61a4b4bc16daf7c",
+      "delivery_attempts": 1,
+      "audit_delivered_at": "2026-12-15 07:15:53.600746+00:00",
+      "audit_content_sha256": "3b047031dee747a535b71173a33fcf6721dd84a302967341b5d00452b7f67dc3",
+      "publisher_backend_pid": 597154,
+      "locked_reader_pid": 600282,
+      "snapshot_reader_pid": 601549,
+      "snapshot_read_only": true,
+      "market_current_before": "952547937a8ab305000e4b718a0130e66027693841f03fa9b06fa0a5c3da8305",
+      "market_current_after": "952547937a8ab305000e4b718a0130e66027693841f03fa9b06fa0a5c3da8305",
+      "receipt_digests": {
+        "check": "88af282ef1c7b1af57de4a5aba789fbb2e89a305ce64debb17418d941dcc3eb0",
+        "approve": "6edc5d1445cfc1b02fc74987d792736e535c11f872116f2bb636afb164e03f15",
+        "publish": "74d84b55f30529964a5b32e2289a3b769e2dccae43f925809ddb2b4c4190ceb6",
+        "eventcheck": "ddf6e37f83a90a874339071c7b5fb01125f00fc6de43ccee8a07d9df63a6e754",
+        "readback": "96b9d4f149271e56d1e53e3d51bde099214ffaede37db9a02f58ec630c599adf"
+      }
     }
   }
 }
