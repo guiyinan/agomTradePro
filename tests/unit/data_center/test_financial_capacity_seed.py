@@ -93,6 +93,7 @@ def test_seed_review_needs_two_same_digest_events() -> None:
         "custody_partial",
         "custody_local_conflict",
         "custody_file_changed",
+        "custody_rehashed_suffix",
         "custody_attestation",
         "custody_ciphertext",
         "custody_inaccessible",
@@ -100,6 +101,19 @@ def test_seed_review_needs_two_same_digest_events() -> None:
         "custody_pair_swapped",
         "custody_run_mismatch",
         "custody_cli",
+        "custody_assemble",
+        "custody_assemble_isolated",
+        "custody_assemble_existing",
+        "custody_assemble_repeated_run",
+        "custody_assemble_missing",
+        "custody_assemble_duplicate",
+        "custody_assemble_plan",
+        "custody_assemble_universe",
+        "custody_assemble_report",
+        "custody_assemble_binding",
+        "custody_assemble_extra_run",
+        "custody_assemble_mixed",
+        "custody_assemble_changed_body",
         "production_drift",
         "wrong_provider",
         "lost_issuer",
@@ -161,6 +175,7 @@ def test_cold_start_verifies_dual_originals_before_freezing(
     if defect.startswith("custody"):
         production = defect not in (
             "custody_isolated",
+            "custody_assemble_isolated",
             "custody_source_missing",
             "custody_attestation",
         )
@@ -172,7 +187,9 @@ def test_cold_start_verifies_dual_originals_before_freezing(
     plan = json.loads(native.read_bytes())
     plan.update(
         asset_code="000001.SZ",
-        period_end="2025-06-30" if defect == "wrong_plan" else "2026-06-30",
+        period_end=(
+            "2025-06-30" if defect in ("wrong_plan", "custody_assemble_plan") else "2026-06-30"
+        ),
         provider_id=17,
     )
     native.write_bytes(json.dumps(plan).encode())
@@ -259,7 +276,17 @@ def test_cold_start_verifies_dual_originals_before_freezing(
         monkeypatch.setattr(verification.FinancialSourceTimeBodyStore, "read", lambda *a: b"")
     body = json.dumps(payload).encode()
     digest = hashlib.sha256(body).hexdigest()
-    (folder / (digest + ".json")).write_bytes(body + (b" " if defect == "tamper" else b""))
+    assembling = defect.startswith("custody_assemble")
+    if not assembling:
+        (folder / (digest + ".json")).write_bytes(body + (b" " if defect == "tamper" else b""))
+    AssetMasterModel.objects.create(
+        code="000001.SZ",
+        name="test",
+        short_name="test",
+        asset_type="stock",
+        exchange="SZSE",
+        is_active=True,
+    )
     if defect.startswith("custody"):
         from apps.data_center.infrastructure import financial_capacity_seed_custody as custody
         from apps.data_center.infrastructure.financial_source_time_body_store import (
@@ -270,7 +297,7 @@ def test_cold_start_verifies_dual_originals_before_freezing(
         if defect == "custody_attestation":
             isolated = replace(isolated, isolation_attestation_sha256="8" * 64)
         original = digest
-        if defect == "custody_cli":
+        if defect == "custody_cli" or assembling:
             from io import StringIO
 
             from django.core.management import call_command
@@ -309,8 +336,65 @@ def test_cold_start_verifies_dual_originals_before_freezing(
                 lambda self, **kw: isolated,
             )
             output = StringIO()
+            if assembling:
+                report_raw = json.dumps(report).encode()
+                file_sha = hashlib.sha256(report_raw).hexdigest()
+                (folder / (file_sha + ".json")).write_bytes(
+                    report_raw + (b" " if defect == "custody_assemble_report" else b"")
+                )
+                if defect == "custody_assemble_universe":
+                    AssetMasterModel.objects.create(
+                        code="000002.SZ",
+                        name="other",
+                        short_name="other",
+                        asset_type="stock",
+                        exchange="SZSE",
+                        is_active=True,
+                    )
+                if defect == "custody_assemble_duplicate":
+                    duplicate = RawAuditModel.objects.first()
+                    duplicate.pk = None
+                    duplicate.save(force_insert=True)
+                if defect == "custody_assemble_changed_body":
+                    path = root / source_time_location_for(
+                        decision.source_time_witness.artifact_reference.capture_id
+                    )
+                    path.write_bytes(path.read_bytes() + b"x")
+                if defect == "custody_assemble_binding":
+                    isolated = replace(isolated, parser_sha256="e" * 64)
+                options.update(
+                    native_index_sha256=index_hash,
+                    scope_report_file_sha256=file_sha,
+                    source_run_id=[str(uuid4() if defect == "custody_assemble_missing" else run)],
+                )
+                if defect == "custody_assemble_extra_run":
+                    options["source_run_id"].append(str(uuid4()))
+                if defect == "custody_assemble_repeated_run":
+                    options["source_run_id"].append(str(run))
+                if defect != "custody_assemble_mixed":
+                    options.pop("seed_sha256")
+                if defect not in (
+                    "custody_assemble",
+                    "custody_assemble_isolated",
+                    "custody_assemble_existing",
+                ):
+                    with pytest.raises(CommandError):
+                        call_command("prepare_financial_seed_custody", **options)
+                    assert not list(folder.glob("*.audit"))
+                    assert set(folder.glob("*.json")) == {folder / (file_sha + ".json")}
+                    assert not FinancialFactModel.objects.exists() and len(runner.calls) == 2
+                    return
+                original = hashlib.sha256(custody._encode(payload)).hexdigest()
+                if defect == "custody_assemble_existing":
+                    prior = folder / (original + ".json")
+                    prior.write_bytes(custody._encode(payload))
+                    modified = prior.stat().st_mtime_ns
             call_command("prepare_financial_seed_custody", **options, stdout=output)
             digest = output.getvalue().strip().removeprefix("typed_seed_sha256=")
+            if assembling:
+                assert json.loads((folder / (original + ".json")).read_bytes()) == payload
+                if defect == "custody_assemble_existing":
+                    assert prior.stat().st_mtime_ns == modified
         else:
             digest = custody.prepare_seed_custody(
                 seed_digest=original, binding=isolated, provider=provider, runtime=cfg
@@ -337,6 +421,11 @@ def test_cold_start_verifies_dual_originals_before_freezing(
             duplicate.save(force_insert=True)
         if defect == "custody_file_changed":
             archive.write_bytes(archive.read_bytes() + b" ")
+        if defect == "custody_rehashed_suffix":
+            container["audit_archive_sha256"] = custody._append(
+                root, archive.read_bytes() + b"\n", ".audit"
+            )
+            digest = custody._append(root, custody._encode(container), ".json")
         if defect == "custody_ciphertext":
             path = root / source_time_location_for(
                 decision.source_time_witness.artifact_reference.capture_id
@@ -349,7 +438,12 @@ def test_cold_start_verifies_dual_originals_before_freezing(
             )
         if defect == "custody_unbound":
             digest = original
-        if defect not in ("custody_isolated", "custody_local_conflict", "custody_attestation"):
+        if defect not in (
+            "custody_isolated",
+            "custody_assemble_isolated",
+            "custody_local_conflict",
+            "custody_attestation",
+        ):
 
             def simulated_live_pairs(index):
                 return custody.SeedAuditArchive(
@@ -365,14 +459,6 @@ def test_cold_start_verifies_dual_originals_before_freezing(
                 provider, decision, expected_run_id=run
             )
     fixture._persist_reviews(report, typed_seed_sha256=digest, environment=environment)
-    AssetMasterModel.objects.create(
-        code="000001.SZ",
-        name="test",
-        short_name="test",
-        asset_type="stock",
-        exchange="SZSE",
-        is_active=True,
-    )
     pointers, reviews = fixture._pointer_services()
     prepared = prepare_financial_scope_manifest_pointer(
         review_source=reviews,
@@ -393,7 +479,16 @@ def test_cold_start_verifies_dual_originals_before_freezing(
             binding=binding,
         )
 
-    if defect in ("none", "production", "custody", "custody_isolated", "custody_cli"):
+    if defect in (
+        "none",
+        "production",
+        "custody",
+        "custody_isolated",
+        "custody_cli",
+        "custody_assemble",
+        "custody_assemble_isolated",
+        "custody_assemble_existing",
+    ):
         result = freeze()
         assert result == freeze()
         assert result.slices == (runtime.FinancialPublicationSlice("000001.SZ", date(2026, 8, 30)),)

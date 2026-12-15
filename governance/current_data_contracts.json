@@ -7069,6 +7069,7 @@
         "apps/data_center/infrastructure/financial_publication_capacity_runtime.py",
         "apps/data_center/infrastructure/financial_capacity_seed.py",
         "apps/data_center/infrastructure/financial_capacity_seed_custody.py",
+        "apps/data_center/infrastructure/financial_capacity_seed_assembly.py",
         "apps/data_center/management/commands/prepare_financial_seed_custody.py",
         "apps/data_center/infrastructure/financial_native_batch_inputs.py",
         "apps/data_center/migrations/0090_financial_publication_capacity_workflow.py",
@@ -7580,7 +7581,18 @@
           "decision.native_period_end != period",
           "validate_capacity_scope_input("
         ],
+        "apps/data_center/infrastructure/financial_capacity_seed_assembly.py": [
+          "def assemble_financial_seed(",
+          "parse_bound_financial_scope_report(",
+          "candidate.asset_codes != universe.get_active_asset_codes()",
+          "observed != set(runs)",
+          "financial[code].audit.run_id != times[code].audit.run_id",
+          "adapter._facts_from_retained_pair(",
+          "fact.period_end == native.period_end",
+          "_verified_row("
+        ],
         "apps/data_center/infrastructure/financial_capacity_seed_custody.py": [
+          "_decrypt_canonical(",
           "def prepare_seed_custody(",
           "raw_audit_content_hash(row) != row.content_hash",
           "def read_seed_custody(",
@@ -7593,6 +7605,7 @@
           "len(ids) != 2 * len(items)"
         ],
         "apps/data_center/management/commands/prepare_financial_seed_custody.py": [
+          "assemble_financial_seed(",
           "preflight_financial_capacity_isolation(",
           "DjangoFinancialScopeCapacityBindingSource(",
           "prepare_seed_custody("
@@ -10199,6 +10212,7 @@
           "return RetainedFinancialResponsePayload("
         ],
         "apps/data_center/infrastructure/financial_response_body_store.py": [
+          "_decrypt_canonical(self._fernet, encrypted)",
           "evidence.response_scope_basis.value",
           "response_scope_basis = FinancialResponseScopeBasis("
         ],
@@ -10221,6 +10235,11 @@
         ]
       },
       "required_tests": [
+        {
+          "case": "financial_response_rejects_noncanonical_ciphertext",
+          "test_file": "tests/unit/data_center/test_financial_response_body_store.py",
+          "test_function": "test_response_rejects_extra_ciphertext_bytes"
+        },
         {
           "case": "successful_response_binds_exact_asset_period_and_row_count",
           "test_file": "tests/unit/data_center/test_data02_provider_artifact_adoption.py",
@@ -10415,6 +10434,7 @@
           "audit.response_payload_hash == reference.body_sha256"
         ],
         "apps/data_center/infrastructure/financial_source_time_body_store.py": [
+          "_decrypt_canonical(self._fernet, encrypted)",
           "class FinancialSourceTimeBodyStore:",
           "financial_source_time_artifact",
           "hashlib.sha256(body).hexdigest() != reference.body_sha256"
@@ -10451,6 +10471,11 @@
           "case": "financial_source_time_exact_one_audit",
           "test_file": "tests/unit/data_center/test_financial_source_time_verifier.py",
           "test_function": "test_each_artifact_requires_exactly_one_raw_audit"
+        },
+        {
+          "case": "financial_source_time_rejects_noncanonical_ciphertext",
+          "test_file": "tests/unit/data_center/test_financial_source_time_body_store.py",
+          "test_function": "test_time_rejects_extra_ciphertext_bytes"
         },
         {
           "case": "financial_source_time_authenticated_body",

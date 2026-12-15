@@ -36,7 +36,10 @@ from apps.data_center.infrastructure.financial_first_batch_release import read_f
 from apps.data_center.infrastructure.financial_response_artifact_config import (
     FinancialResponseArtifactRuntimeConfig,
 )
-from apps.data_center.infrastructure.financial_response_body_store import _location_for
+from apps.data_center.infrastructure.financial_response_body_store import (
+    _decrypt_canonical,
+    _location_for,
+)
 from apps.data_center.infrastructure.financial_source_time_audit import (
     DjangoFinancialSourceTimeAuditReader,
 )
@@ -287,7 +290,7 @@ def read_seed_custody(
     if hashlib.sha256(encrypted).hexdigest() != archive:
         raise ValueError("changed audit archive")
     try:
-        raw = Fernet(runtime.encryption_key).decrypt(encrypted)
+        raw = _decrypt_canonical(Fernet(runtime.encryption_key), encrypted)
     except InvalidToken:
         raise ValueError("unreadable audit archive") from None
     doc: object = json.loads(raw)

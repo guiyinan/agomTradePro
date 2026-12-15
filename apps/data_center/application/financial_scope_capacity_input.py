@@ -237,23 +237,10 @@ def resolve_current_financial_scope_capacity_input(
         raise FinancialScopeCapacityInputError("FINANCIAL_CAPACITY_SCOPE_POINTER_MISSING")
     if pointer.environment != environment:
         raise FinancialScopeCapacityInputError("FINANCIAL_CAPACITY_SCOPE_ENVIRONMENT_MISMATCH")
-    candidate, report_sha256 = _parse_reviewable_report(
-        pointer.report_payload,
-        environment=environment,
+    candidate, report_sha256 = parse_bound_financial_scope_report(
+        pointer.report_payload, environment=environment, binding=binding
     )
-    if (
-        report_sha256 != pointer.report_sha256
-        or candidate.binding.candidate_sha != binding.candidate_sha
-        or candidate.binding.provider_id != binding.provider_id
-        or candidate.binding.provider_name != binding.provider_name
-        or candidate.binding.provider_identity_sha256 != binding.provider_identity_sha256
-        or candidate.binding.contract_id != binding.contract_id
-        or candidate.binding.contract_version != binding.contract_version
-        or candidate.binding.contract_sha256 != binding.contract_sha256
-        or candidate.binding.parser_id != binding.parser_id
-        or candidate.binding.parser_sha256 != binding.parser_sha256
-        or candidate.binding.deployment_region != binding.deployment_region
-    ):
+    if report_sha256 != pointer.report_sha256:
         raise FinancialScopeCapacityInputError("FINANCIAL_CAPACITY_SCOPE_BINDING_MISMATCH")
     try:
         reviews = review_source.get(
@@ -327,6 +314,31 @@ def validate_capacity_scope_input(
             or typed_record_id not in scoped_item.native_row_ids
         ):
             raise FinancialScopeCapacityInputError("FINANCIAL_CAPACITY_SCOPE_TYPED_FACT_MISMATCH")
+
+
+def parse_bound_financial_scope_report(
+    report: object,
+    *,
+    environment: Literal["isolated", "production"],
+    binding: FinancialCapacityBinding,
+) -> tuple[FinancialScopeDiscoveryCandidate, str]:
+    """Check discovery and runtime identity without approving or selecting a pointer."""
+    candidate, digest = _parse_reviewable_report(report, environment=environment)
+    if (
+        binding.environment != environment
+        or candidate.binding.candidate_sha != binding.candidate_sha
+        or candidate.binding.provider_id != binding.provider_id
+        or candidate.binding.provider_name != binding.provider_name
+        or candidate.binding.provider_identity_sha256 != binding.provider_identity_sha256
+        or candidate.binding.contract_id != binding.contract_id
+        or candidate.binding.contract_version != binding.contract_version
+        or candidate.binding.contract_sha256 != binding.contract_sha256
+        or candidate.binding.parser_id != binding.parser_id
+        or candidate.binding.parser_sha256 != binding.parser_sha256
+        or candidate.binding.deployment_region != binding.deployment_region
+    ):
+        raise FinancialScopeCapacityInputError("FINANCIAL_CAPACITY_SCOPE_BINDING_MISMATCH")
+    return candidate, digest
 
 
 def _parse_reviewable_report(
@@ -716,6 +728,7 @@ __all__ = [
     "FinancialScopeManifestCurrentPointer",
     "FinancialScopeManifestCurrentPointerSource",
     "install_financial_scope_manifest_pointer",
+    "parse_bound_financial_scope_report",
     "prepare_financial_scope_manifest_pointer",
     "resolve_current_financial_scope_capacity_input",
     "validate_capacity_scope_input",

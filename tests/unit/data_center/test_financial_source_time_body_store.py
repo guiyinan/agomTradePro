@@ -84,6 +84,16 @@ def test_store_rejects_reference_or_body_substitution(
         store.store(reference, BODY)
 
 
+def test_time_rejects_extra_ciphertext_bytes(tmp_path: Path) -> None:
+    store = _store(tmp_path, Fernet.generate_key())
+    reference = _reference()
+    store.store(reference, BODY)
+    path = tmp_path / reference.location
+    path.write_bytes(path.read_bytes() + b"\n")
+    with pytest.raises(FinancialSourceTimeArtifactError):
+        store.read(reference)
+
+
 def test_reader_rejects_another_key_and_truncated_ciphertext(tmp_path: Path) -> None:
     first = _store(tmp_path, Fernet.generate_key())
     reference = _reference()

@@ -191,6 +191,19 @@ Collecting new pairs requires a separately approved scope and physical request b
 
 ### First freeze with separate audit databases
 
+When a v1 document does not yet exist, use the isolated command below to rebuild it from completed acquisition runs. Keep the original discovery report at `capacity-seeds/<scope-report-file-sha256>.json` and mount the pending native index as above. The file digest pins the exact discovery bytes. The seed binds the canonical parsed report digest used by the review events.
+
+```bash
+python manage.py prepare_financial_seed_custody \
+  --candidate-sha <full-commit> --expected-database-name <isolated-db> \
+  --expected-database-host <isolated-host> --scope-report-file-sha256 <report-file-digest> \
+  --native-index-sha256 <index-digest> --source-run-id <acquisition-uuid>
+```
+
+Repeat `--source-run-id` only for distinct runs covering disjoint assets. Together they must cover the complete active universe exactly once per role. Each issuer needs two successful retained audits from the same acquisition run. A duplicate, extra row, missing original, split pair, foreign provider, mismatched period or changed universe blocks assembly. The reader rejects noncanonical encrypted files even when an otherwise valid envelope has trailing bytes. An identical v1 file can be reused after exact readback. Existing files are never overwritten.
+
+The command reads the retained financial and source-time bodies and derives witnesses in native plan order. It does not contact the provider, write business facts, approve the seed, or install a scope pointer. A discovery report alone cannot supply the two acquisition bodies. Native Main and Balance capture, numeric qualification and publication retain their own gates. The command returns the v2 digest for review.
+
 The `financial.capacity-typed-seed.v1` document requires both original RawAudit rows in the verifier's database. When the two environments have separate audit stores, prepare the following transfer **before** the isolated and production scope reviews. Start from the exact v1 document and the live isolated capture database. The command validates its isolated deployment, candidate and provider. It only reads existing captures and writes new content-addressed files under the configured artifact root.
 
 ```sh

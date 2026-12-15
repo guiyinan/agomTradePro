@@ -20,6 +20,7 @@ from apps.data_center.domain.financial_source_time_evidence import (
 from apps.data_center.infrastructure.financial_response_body_store import (
     _cleanup_partial,
     _decode_json_object,
+    _decrypt_canonical,
     _is_windows_reparse_point,
     _json_bytes,
     _publish_no_replace,
@@ -316,7 +317,7 @@ class FinancialSourceTimeBodyStore:
             encrypted = path.read_bytes()
             if len(encrypted) != declared_size:
                 raise ValueError("artifact token changed while reading")
-            plaintext = bytes(self._fernet.decrypt(encrypted))
+            plaintext = _decrypt_canonical(self._fernet, encrypted)
         except (InvalidToken, OSError, ValueError) as exc:
             raise FinancialSourceTimeArtifactError(
                 "financial source-time artifact cannot be authenticated"

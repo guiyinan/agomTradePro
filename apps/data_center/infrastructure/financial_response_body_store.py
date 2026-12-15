@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import ctypes
 import json
 import os
@@ -407,7 +408,7 @@ class FinancialResponseBodyStore:
                 encrypted = source.read(self._max_token_bytes + 1)
             if len(encrypted) > self._max_token_bytes or len(encrypted) != declared_size:
                 raise ValueError
-            plaintext = self._fernet.decrypt(encrypted)
+            plaintext = _decrypt_canonical(self._fernet, encrypted)
         except InvalidToken as exc:
             raise FinancialResponseArtifactIncompleteError(
                 "金融响应原件认证失败。", code="FINANCIAL_RESPONSE_ARTIFACT_CORRUPT"
@@ -617,6 +618,17 @@ def _reject_json_constant(value: str) -> NoReturn:
     """Reject non-standard JSON numeric constants in authenticated metadata."""
 
     raise ValueError(f"invalid JSON constant: {value}")
+
+
+def _decrypt_canonical(cipher: Fernet, encrypted: bytes) -> bytes:
+    """Accept only the exact URL-safe encoding emitted by the financial stores."""
+    try:
+        decoded = base64.b64decode(encrypted, altchars=b"-_", validate=True)
+    except ValueError as exc:
+        raise InvalidToken from exc
+    if base64.urlsafe_b64encode(decoded) != encrypted:
+        raise InvalidToken
+    return bytes(cipher.decrypt(encrypted))
 
 
 def _json_bytes(value: Mapping[str, object]) -> bytes:

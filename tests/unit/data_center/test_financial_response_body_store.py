@@ -326,6 +326,16 @@ def test_tampered_or_wrong_key_artifact_fails_closed(tmp_path: Path) -> None:
     assert wrong_key.value.code == "FINANCIAL_RESPONSE_ARTIFACT_CORRUPT"
 
 
+def test_response_rejects_extra_ciphertext_bytes(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    reference = store.store(_artifact(BODY))
+    path = next(tmp_path.rglob("*.frb"))
+    path.write_bytes(path.read_bytes() + b"\n")
+    with pytest.raises(FinancialResponseArtifactError) as caught:
+        store.read(reference)
+    assert caught.value.code == "FINANCIAL_RESPONSE_ARTIFACT_CORRUPT"
+
+
 def test_partial_file_is_not_a_complete_artifact(tmp_path: Path) -> None:
     """A leftover staging file cannot be read or adopted implicitly."""
 

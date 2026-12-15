@@ -9,6 +9,7 @@ from apps.data_center.composition import (
     get_provider_config_repository,
     preflight_financial_capacity_isolation,
 )
+from apps.data_center.infrastructure.financial_capacity_seed_assembly import assemble_financial_seed
 from apps.data_center.infrastructure.financial_capacity_seed_custody import prepare_seed_custody
 from apps.data_center.infrastructure.financial_publication_capacity_runtime import (
     DjangoFinancialScopeCapacityBindingSource,
@@ -30,9 +31,12 @@ class Command(BaseCommand):
             "candidate-sha",
             "expected-database-name",
             "expected-database-host",
-            "seed-sha256",
         ):
             parser.add_argument("--" + option, required=True)
+        parser.add_argument("--seed-sha256")
+        parser.add_argument("--scope-report-file-sha256")
+        parser.add_argument("--native-index-sha256")
+        parser.add_argument("--source-run-id", action="append")
 
     def handle(self, *args: object, **options: object) -> None:
         """Prepare files only after isolated preflight and before production approval."""
@@ -57,8 +61,33 @@ class Command(BaseCommand):
             providers = get_provider_config_repository().get_active_by_type("akshare")
             if runtime is None or len(providers) != 1:
                 raise CommandError("Expected one active provider and encrypted artifact store.")
+            runs = options.get("source_run_id")
+            if options.get("seed_sha256") is not None:
+                if any(
+                    options.get(k) is not None
+                    for k in ("scope_report_file_sha256", "native_index_sha256", "source_run_id")
+                ):
+                    raise CommandError(
+                        "Choose either an existing seed or the original source runs."
+                    )
+                seed_digest = required("seed_sha256")
+            else:
+                if (
+                    not isinstance(runs, list)
+                    or not runs
+                    or any(type(run) is not str for run in runs)
+                ):
+                    raise CommandError("Expected source run IDs.")
+                seed_digest = assemble_financial_seed(
+                    report_file_sha256=required("scope_report_file_sha256"),
+                    native_index_sha256=required("native_index_sha256"),
+                    source_run_ids=tuple(runs),
+                    binding=binding,
+                    provider=providers[0],
+                    runtime=runtime,
+                )
             digest = prepare_seed_custody(
-                seed_digest=required("seed_sha256"),
+                seed_digest=seed_digest,
                 binding=binding,
                 provider=providers[0],
                 runtime=runtime,

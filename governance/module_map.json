@@ -4852,6 +4852,7 @@
           "FinancialScopeManifestCurrentPointer",
           "FinancialScopeManifestCurrentPointerSource",
           "install_financial_scope_manifest_pointer",
+          "parse_bound_financial_scope_report",
           "prepare_financial_scope_manifest_pointer",
           "resolve_current_financial_scope_capacity_input",
           "validate_capacity_scope_input"
@@ -5937,7 +5938,7 @@
       "layers": {
         "application": 208,
         "domain": 73,
-        "infrastructure": 328,
+        "infrastructure": 329,
         "interface": 36,
         "management": 56,
         "root": 56
