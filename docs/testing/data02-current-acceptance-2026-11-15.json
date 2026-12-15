@@ -15887,5 +15887,73 @@
     "data02_exit_met": false,
     "data03_started": false,
     "next": "Keep supplier correction independent of engineering. Retain holds pending independently qualified field evidence, a fresh complete session witness and any separately authorized missing responses. Scope-specific capacity, release approvals, full frozen-universe coverage, same-candidate S6 and four-Publication reconciliation are still required."
+  },
+  "current_hundred_native_scope_review": {
+    "recorded_at_utc": "2026-12-15T16:41:51.644528+00:00",
+    "capture_candidate": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+    "offline_reader_commit": "793064a7f5558389276d7aa0ea283165a25fbd90",
+    "membership_sha256": "4aa8e87c52943e66cbea757f33e22ae5fe69716ca39677595718a3d7fe16f9b4",
+    "records_sha256": "5577512772c31b3db52baf59390e9df6fa04785b94c6f821c5210617d779b7a3",
+    "native_sha256": "78cabdb86301c2745666ce592fe4b42230d0f11b4c8c2a3d6ce56567f2e1f327",
+    "input_scope": "Same isolated hundred and same 200 reservations as current_hundred_isolated_source_review.",
+    "readback": {
+      "isolated_database_oid": 648584,
+      "prior_pid": 126361,
+      "native_pid": 127674,
+      "isolation": "repeatable read",
+      "read_only": "on",
+      "lease_required_before_and_after": true,
+      "market_digest_unchanged": "952547937a8ab305000e4b718a0130e66027693841f03fa9b06fa0a5c3da8305",
+      "audits": 200,
+      "main_verified": 100,
+      "balance_verified": 92,
+      "absent_balance": 8,
+      "native_parser_failures": 0
+    },
+    "pilot_dates": {
+      "asset_code": "001289.SZ",
+      "balance_notice_raw": "2026-10-30 00:00:00",
+      "main_notice_raw": "2026-10-28 00:00:00",
+      "main_update_raw": "2026-10-30 00:00:00",
+      "notice_gap_days": 2
+    },
+    "pair_counts": {
+      "aligned": 91,
+      "missing": 8,
+      "notice_conflict": 1
+    },
+    "held_fields": 1000,
+    "eligible_fields": 0,
+    "finding": "The independent native parser replay preserved each retained notice and value projection. The sole date conflict remains 001289.SZ Main. Its literal calendar date precedes the Balance notice by two days, before any time-zone conversion. UPDATE_DATE has no verified disclosure semantics. Keep its original notice quarantined. Eight Balance slots have no body. Stored caller-declared scope and the historical field bindings confer no new authority.",
+    "checks": "136 offline review tests and 34 native discovery and Balance tests passed. Black, isort, Ruff, incremental mypy and debt ceiling passed. Two offline roster builds were byte-identical. All 1000 field associations matched the original review.",
+    "evidence": {
+      "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck",
+      "sha256": {
+        "native-replay-11.log": "a04cec47cc3c7203f0efcd0ee6842b248d482a1057f66d04c8178cc8491052e4",
+        "scope-inputs.json": "63e7afc1dea215194a9947a7b515ea4cb8c32b8ff310e8ce8a9fc4649b3acae5",
+        "native-reopen-a-intent.json": "91484b64a387abe93a9cb1a41d07f2c21f8fccac8899ac5c7df10908630dabf1",
+        "native-reopen-a-result.json": "c81dec28d2580b28a709449e87e30ab8d69305edd90fd18aac1710f03300facb",
+        "native_reopen.py": "0e2c8415e66bc9bdc8ae64e10fe5fbe1e24e8fa7eb1e697b456aa2363c18f7c0",
+        "scope-v3.json": "40a5f919e4b7cfd0af6bac82ce5ede28eccf1bbeaafa7a7d1ba72c0282d0ee2a",
+        "scope-repeat-v3.json": "40a5f919e4b7cfd0af6bac82ce5ede28eccf1bbeaafa7a7d1ba72c0282d0ee2a",
+        "check_native_scope_pilot.py": "2701f488feef5933d36447cbebc562177005f67fe88c45bb271e46f09e1173b8",
+        "check_native_scope_pilot.log": "cfdf01c0e9821f45ee4f45282149aaad77571a74a591e2336bb0f1e409fb3a1e",
+        "np11final.log": "811d043e2002ff8ae4cb0125180cdb5f59e8f945ae32494f30172bba204308ec",
+        "np11-black.log": "42952929f98ff284b84ffc33f5fca4e517620f9b2ceb3fca1375e504affa8195",
+        "np11-lint.log": "a4443afdcfb6d7363adb285762515ccf7cf50473b1a05c20c1a50f6bed4d26b0",
+        "np11-isort.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "np11-regression.log": "1696369e79514135c6c84d87d82a0fc9c6a7026a4b6fda77e8a7e9b50eef135b",
+        "np11-ceiling.log": "def6c561b37227470bcda90c8450d9837ca85dd34af34d05e7d6af2afdf85ab1"
+      }
+    },
+    "new_provider_requests": 0,
+    "production_writes": 0,
+    "market_current_changed": false,
+    "must_not_use_for_decision": true,
+    "publication_authorized": false,
+    "capacity_release_passed": false,
+    "data02_exit_met": false,
+    "data03_started": false,
+    "next": "Keep engineering separate from any supplier correction. The roster cannot substitute for source authority, a verified session, native fact witnesses or the full frozen manifest. Scope-specific capacity and release, complete same-candidate S6 and four-Publication reconciliation remain open."
   }
 }
