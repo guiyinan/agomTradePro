@@ -77,6 +77,22 @@ For the bounded prebuilt upgrade, pass `-ReleaseRehearsalProfile first-financial
 
 The first batch exits only after actual production 10/10 writes, its separate batch Publication, independent value/unit/time/gap reconciliation and delivered audit evidence. The 100-security stage needs separate measured capacity, request authority and release implementation; this profile cannot authorize it. Full S6, full frozen coverage/history/freshness/metrics and four-Publication reconciliation remain mandatory for full-market activation and DATA-02 closure. Existing same-stage repeated-failure stop rules and request ledgers remain in force; this change allocates no new provider budget.
 
+### Offline selection of the next 100 issuers
+
+The Owner approved document research for 100 additional securities in ascending code order. The first ten and the separately completed E1 are excluded. The external request and production write budgets are both zero.
+
+From the repository root, use a new output path for each run.
+
+```console
+python -m scripts.screen_financial_expansion --evidence-root .tmp --output .tmp/next-hundred-screen.json
+```
+
+The command reads the pinned inputs in `current_first_hundred_preparation` and the original production readback digest in `current_first_ten_date_recovery` from `docs/testing/data02-current-acceptance-2026-11-15.json`. Retain the corresponding local evidence tree. Each historical S6 financial discovery receipt is checked against its own manifest, candidate, provider identities and report. The screen compares metadata across the three runs. It does not certify body retention or carry any historical release approval forward.
+
+Intersect the active-stock snapshot with all three histories. For this SZSE screen, require one native row for the original period and notice date, no quarantined or unavailable rows and matching availability and response digests. Remove the previously published securities before taking the first 100 codes. A shortfall stops the screen. The ordered membership digest covers the compact JSON array of codes.
+
+The output is a research list. It cannot be supplied as native batch inputs, a frozen release universe, a capacity measurement or an approval. Verify issuer originals, field-level qualifications, source times and Main/Balance evidence separately. The original date exception stays with the first ten. A new measured release and explicit request authority are still required.
+
 ## Full-market financial workflow
 
 The workflow has three explicit stages. `qualification` is the ordinary N=1 contract check: it freezes one deterministic asset/date pair only when the isolated database already contains typed AKShare source-time evidence written by the controlled S6 dual-capture path. It independently revalidates both retained bodies and their RawAudit links. Legacy `available_at` or `announced_at` values never qualify.

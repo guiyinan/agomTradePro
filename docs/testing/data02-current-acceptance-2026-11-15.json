@@ -15321,5 +15321,126 @@
         "readback": "96b9d4f149271e56d1e53e3d51bde099214ffaede37db9a02f58ec630c599adf"
       }
     }
+  },
+  "current_first_hundred_preparation": {
+    "owner_scope": "Offline preparation and development only. Screen 100 additional issuers in code order. Exclude the ten published issuers and E1. Do not extend first-ten-date-v1.",
+    "inputs": {
+      "histories": [
+        {
+          "directory": "data02-joint-9e36d150d-20261203",
+          "manifest_sha256": "a06874ee427fb236aed3c36003a35212be4f39a033ea85cffdb6e0768a90099a"
+        },
+        {
+          "directory": "data02-joint-801dd0180-post-delisting-20261205",
+          "manifest_sha256": "efb3a40e6ad98ba9297d6cc9b7bfec7327c763545059ee8f96806e2d302ac84e"
+        },
+        {
+          "directory": "data02-joint-9e36d150d-post-delisting-20261205",
+          "manifest_sha256": "e18ea701d9d65f589eb19e66674f6e0f1ca8d61e4fe6683cdaf686bdcb928455"
+        }
+      ],
+      "selection_path": "data02-s6-20261207/first-ten-selection.json",
+      "selection_sha256": "18f6e01f53fb6fe9cf8d63d1a8b1471b189f1a944bc8026233ed2e41ec7e712d",
+      "readback_path": "data02-date-lock-20261214/production/date-publication/readback.json",
+      "snapshot_path": "data02-capacity-review-20261215/raw-coverage-20261215T080937Z.json",
+      "snapshot_sha256": "690bf8ab66b17b6f30b00b4c83051ffe177734dcda7230af93dfc20c8e5e6b4f"
+    },
+    "baseline": {
+      "observed_at_utc": "2026-12-15T08:08:46.48658+00:00",
+      "candidate": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+      "active_stocks": 5582,
+      "market_current_sha256": "952547937a8ab305000e4b718a0130e66027693841f03fa9b06fa0a5c3da8305",
+      "production_authority_counts": {
+        "production_scope_pointers": 0,
+        "production_scope_imports": 0,
+        "scope_consumptions": 0
+      },
+      "coverage": [
+        {
+          "dataset": "equity.financial.fact",
+          "published": false,
+          "as_of": null,
+          "members": 0,
+          "active_covered": 0,
+          "active_missing": 5582,
+          "outside_active": 0,
+          "available_at_present": 0
+        },
+        {
+          "dataset": "equity.price.bar",
+          "published": true,
+          "as_of": "2026-09-30T07:00:00+00:00",
+          "members": 5561,
+          "active_covered": 5559,
+          "active_missing": 23,
+          "outside_active": 2,
+          "available_at_present": 0
+        },
+        {
+          "dataset": "equity.quote.snapshot",
+          "published": true,
+          "as_of": "2026-09-30T07:00:00+00:00",
+          "members": 5572,
+          "active_covered": 5566,
+          "active_missing": 16,
+          "outside_active": 6,
+          "available_at_present": 0
+        },
+        {
+          "dataset": "equity.valuation.fact",
+          "published": true,
+          "as_of": "2026-09-30T08:15:00+00:00",
+          "members": 5572,
+          "active_covered": 5566,
+          "active_missing": 16,
+          "outside_active": 6,
+          "available_at_present": 5572
+        }
+      ],
+      "limit": "Read-only repeatable-read membership and clock inventory. Active stocks are a diagnostic denominator. Counts do not establish a release universe, history, freshness or numeric reconciliation."
+    },
+    "recorded_at_utc": "2026-12-15T08:23:55+00:00",
+    "result": {
+      "purpose": "offline_document_research_only",
+      "period_end": "2026-09-30",
+      "notice_date": "2026-10-28",
+      "common_historical_assets": 5582,
+      "matching_single_row_szse": 521,
+      "excluded_prior": [
+        "000025.SZ",
+        "000034.SZ",
+        "000037.SZ",
+        "000048.SZ",
+        "000060.SZ",
+        "000158.SZ",
+        "000301.SZ",
+        "000421.SZ",
+        "000426.SZ",
+        "000428.SZ",
+        "000858.SZ"
+      ],
+      "matching_after_exclusion": 510,
+      "selected": 100,
+      "first": "000504.SZ",
+      "last": "002139.SZ",
+      "membership_sha256": "4aa8e87c52943e66cbea757f33e22ae5fe69716ca39677595718a3d7fe16f9b4",
+      "local_screen_path": "data02-capacity-review-20261215/screen.json",
+      "screen_sha256": "701bd2eee656ab16e35088c1fa1bd5dd436b1bd4edf47d48768083a2a228848b",
+      "local_csv_path": "data02-capacity-review-20261215/DATA-02-100.csv",
+      "csv_sha256": "842f263aca4e607727f8ac4a993f02e6136dc60e7309bce0a8d3dbd0f8616ed9",
+      "external_request_budget": 0,
+      "production_write_budget": 0,
+      "date_policy_extended": false,
+      "production_scope_frozen": false,
+      "publication_authorized": false
+    },
+    "limits": "Each historical report belongs to its own prior candidate. The encrypted artifact directories are absent from the three local bundles. Discovery metadata and the September market pointers do not prove issuer originals, Main/Balance body retention, source-time eligibility, independent valuation or measured capacity. The only live checks were read-only baseline observations before this offline stage.",
+    "checks": {
+      "command": "python -m scripts.screen_financial_expansion --evidence-root .tmp --output <new-local-file>",
+      "validation": "Three historical financial receipts recomputed independently. Two runs produced identical bytes. The ordered 100 matched a separate intersection of the source rows. The four-dataset read-only snapshot matched the published market digest.",
+      "tests": "70 passed across the screen, scope capacity receipt and first-batch release tests. Black, isort, Ruff, incremental mypy, full debt ceiling and module map passed.",
+      "retained_failures": "The first metadata query rejected the PostgreSQL JSON OID string. A separate type check confirmed the exact OID before an explicit SQL numeric cast. The initial test collection failed before the module existed. Logs retained beside the screen."
+    },
+    "next": "Verify original issuer filings, the two source responses, units, exact disclosure evidence and per-field qualifications under separate authority. Measure capacity in isolation before seeking any production request budget or release."
   }
 }
