@@ -5039,6 +5039,9 @@
         ],
         "apps/data_center/infrastructure/financial_native_capacity_publication.py": [
           "FinancialNumericVerificationPurpose.CURRENT_PUBLICATION",
+          "verify_native_cursor(run_id, len(output), item)",
+          "checkpoint.typed_evidence_count != run.stored",
+          "batch.validated != item.stored",
           "forecast_sha256=item.forecast_sha256",
           "matches_financial_response_body_digest(audit, ref)"
         ],
@@ -5098,6 +5101,11 @@
           "case": "native_formal_publication_requires_every_original_member_and_qualified_field",
           "test_file": "tests/component/data_center/test_financial_native_capacity_postgres.py",
           "test_function": "test_formal_runtime_uses_native_pair_commits_forecast_and_blocks_incomplete_publication"
+        },
+        {
+          "case": "native_writer_ordinal_requires_complete_forecast_and_settlement",
+          "test_file": "tests/unit/data_center/test_financial_native_batch_inputs.py",
+          "test_function": "test_publication_requires_settled_native_writer_ordinal"
         },
         {
           "case": "native_batch_reads_qualified_originals_under_the_committed_run_and_forecast",
@@ -7864,6 +7872,10 @@
           "in_flight_slice_index: int | None = None"
         ],
         "apps/data_center/infrastructure/financial_capacity_publisher_runtime.py": [
+          "native = self._native_selection(binding, intent, plan.manifest_sha256)",
+          "selected.main_audit.raw_audit_id != intent.financial_raw_audit_id",
+          "hashes.get(key) != member.fact_content_hash",
+          "self._validate_member_ingestion_lineage(members, plan.intent.run_id)",
           "prepare_candidate(",
           "stage_candidate_with_members(",
           "ActivateCanonicalPublicationUseCase(",
@@ -9723,6 +9735,11 @@
           "case": "target_price_scope_survives_current_group_activation",
           "test_file": "tests/component/data_center/test_quote_metric_publication_roundtrip.py",
           "test_function": "test_quote_metric_roundtrips_through_atomic_current_group_and_realtime_cache"
+        },
+        {
+          "case": "full_native_financial_activation_recovers_only_the_original_writer",
+          "test_file": "tests/component/data_center/test_financial_native_capacity_postgres.py",
+          "test_function": "test_full_native_activation_rechecks_writer_ledger"
         },
         {
           "case": "price_request_universe_validation",

@@ -15,9 +15,11 @@ from uuid import UUID, uuid4
 import pytest
 from django.core.management import call_command
 from django.core.management.base import CommandError
-from django.db import connection
+from django.db import connection, transaction
 from django.utils import timezone
 
+from apps.audit.infrastructure.system_audit_models import SystemAuditEventModel
+from apps.audit.infrastructure.system_audit_outbox_models import SystemAuditOutboxModel
 from apps.data_center.application.financial_capacity_contracts import _manifest_sha256
 from apps.data_center.application.financial_capacity_models import FinancialPublicationSlice
 from apps.data_center.application.financial_capacity_ports import (
@@ -115,6 +117,19 @@ pytestmark = pytest.mark.django_db(
 def test_formal_runtime_uses_native_pair_commits_forecast_and_blocks_incomplete_publication(
     case: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    _exercise_formal_runtime(case, tmp_path, monkeypatch)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_full_native_activation_rechecks_writer_ledger(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, batch_runtime_role
+) -> None:
+    """Use the constrained runtime role for activation and new-connection recovery."""
+    assert batch_runtime_role["runtime_acl_verified"]
+    _exercise_formal_runtime("activation", tmp_path, monkeypatch)
+
+
+def _exercise_formal_runtime(case: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _require_postgres()
     setup = _build_setup(batch_size=1, issuer_sha256="d" * 64)
     run_id = UUID(setup.run.run_id)
@@ -309,22 +324,8 @@ def test_formal_runtime_uses_native_pair_commits_forecast_and_blocks_incomplete_
     )
     stored = SyncRunRepository().get(str(run_id))
     assert stored is not None and stored.outcome == attempt.result.outcome and stored.finished_at
-    from apps.data_center.application.financial_capacity_models import _append_evidence_sha256
-
     saved = checkpoints.save(
-        replace(
-            checkpoint,
-            next_slice_index=1,
-            in_flight_claim_token=None,
-            in_flight_slice_index=None,
-            in_flight_claim_expires_at=None,
-            evidence_count=1,
-            evidence_append=evidence,
-            evidence_previous_sha256=checkpoint.evidence_sha256,
-            evidence_sha256=_append_evidence_sha256(
-                checkpoint.evidence_sha256, index=0, evidence=evidence
-            ),
-        ),
+        checkpoint.record_reconciled_slice(attempt),
         expected_revision=checkpoint.revision,
     )
     assert (
@@ -370,6 +371,96 @@ def test_formal_runtime_uses_native_pair_commits_forecast_and_blocks_incomplete_
         assert not CanonicalPublicationPointerModel.objects.filter(
             publication_id=plan.candidate_publication_id
         ).exists()
+        if case != "activation":
+            return
+        # A sealed candidate alone must not authorize an activation after writer ledger drift.
+        _patch_financial_capacity_activation_runtime(monkeypatch)
+        original_cursor = SyncCheckpointRepository().latest_for_batch(batch.batch_id)
+        assert original_cursor is not None
+        with monkeypatch.context() as drift:
+            drift.setattr(SyncCheckpointRepository, "latest_for_batch", Mock(return_value=None))
+            with pytest.raises(DataFetchError) as denied:
+                publisher.begin_activation(binding=binding, run_id=run_id, evidence=(evidence,))
+            assert denied.value.code == "financial_native_publication_incomplete"
+            with pytest.raises(DataFetchError) as denied:
+                publisher.stage(
+                    binding=binding,
+                    intent=intent,
+                    asset_codes=(item.asset_code,),
+                    manifest_sha256=inputs.manifest_sha256,
+                )
+            assert denied.value.code == "financial_native_publication_incomplete"
+        with pytest.raises(DataFetchError) as denied:
+            publisher.activate(binding=binding, plan=replace(plan, manifest_sha256="7" * 64))
+        assert denied.value.code == "financial_native_publication_incomplete"
+        for source, method, altered in (
+            (SyncCheckpointRepository, "latest_for_batch", None),
+            (SyncCheckpointRepository, "latest_for_batch", replace(original_cursor, processed=0)),
+            (SyncBatchRepository, "get_by_idempotency_key", replace(batch, validated=0)),
+            (SyncRunRepository, "get", None),
+            (SyncRunRepository, "get", replace(stored, trigger="other")),
+            (SyncRunRepository, "get", replace(stored, fetched=1)),
+            (type(checkpoints), "get", replace(saved, typed_evidence_count=0)),
+        ):
+            with monkeypatch.context() as drift:
+                drift.setattr(source, method, Mock(return_value=altered))
+                with pytest.raises(DataFetchError) as denied:
+                    publisher.activate(binding=binding, plan=plan)
+                assert denied.value.code == "financial_native_publication_incomplete"
+            assert not CanonicalPublicationPointerModel.objects.filter(
+                publication_id=plan.candidate_publication_id
+            ).exists()
+        assert publisher.activate(binding=binding, plan=plan) == plan.candidate_publication_hash
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT pg_backend_pid()")
+            writer_pid = cursor.fetchone()[0]
+        connection.close()
+        with transaction.atomic(durable=True):
+            with connection.cursor() as cursor:
+                cursor.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+                cursor.execute("SELECT pg_backend_pid(), current_setting('transaction_read_only')")
+                reader_pid, mode = cursor.fetchone()
+                assert reader_pid != writer_pid and mode == "on"
+            assert publisher.activate(binding=binding, plan=plan) == plan.candidate_publication_hash
+            pointer = CanonicalPublicationPointerModel.objects.get(
+                dataset_key="equity.financial.fact", publication_key="current"
+            )
+            assert str(pointer.publication_id) == plan.candidate_publication_id
+            assert pointer.publication_hash == plan.candidate_publication_hash
+            assert pointer.activation_id == str(intent.activation_id)
+            fact = FinancialFactModel.objects.get(
+                pk=member_row.fact_pk,
+                ingested_run_id=run_id,
+                asset_code=item.asset_code,
+                period_end=row.period_end,
+                metric_code=q.contract.metric_code,
+            )
+            assert fact.report_date == item.announcement_date
+            assert field.agrees_with_value(Decimal(fact.exact_value_text), fact.unit)
+            event = SystemAuditEventModel.objects.get(publication_id=plan.candidate_publication_id)
+            assert event.correlations["run_id"] == str(run_id)
+            assert event.correlations["ingested_run_id"] == str(run_id)
+            assert SystemAuditOutboxModel.objects.filter(event_id=event.event_id).count() == 1
+        with monkeypatch.context() as drift:
+            from apps.data_center.infrastructure import (
+                financial_capacity_publisher_runtime as publisher_runtime,
+            )
+
+            key = (member_row.fact_table, member_row.fact_pk)
+            drift.setattr(
+                publisher_runtime,
+                "publication_fact_content_hashes_and_ingested_runs",
+                Mock(return_value=({key: "f" * 64}, {key: str(run_id)})),
+            )
+            with pytest.raises(DataFetchError) as denied:
+                publisher.activate(binding=binding, plan=plan)
+            assert denied.value.code == "financial_capacity_fact_lineage_invalid"
+        with monkeypatch.context() as drift:
+            drift.setattr(SyncCheckpointRepository, "latest_for_batch", Mock(return_value=None))
+            with pytest.raises(DataFetchError) as denied:
+                publisher.activate(binding=binding, plan=plan)
+            assert denied.value.code == "financial_native_publication_incomplete"
+        assert collector.capture_capacity_pair.call_count == 1
 
 
 @pytest.fixture

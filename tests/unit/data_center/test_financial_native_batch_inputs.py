@@ -10,7 +10,7 @@ from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
-from uuid import uuid4
+from uuid import uuid4, uuid5
 
 import pytest
 
@@ -21,6 +21,8 @@ from apps.data_center.application.financial_capacity_models import (
 from apps.data_center.application.financial_capacity_ports import (
     InMemoryFinancialCapacityCheckpointRepository,
 )
+from apps.data_center.domain.control_plane import SyncBatch, SyncCheckpoint, SyncItemState
+from apps.data_center.infrastructure import financial_native_capacity_publication as publication
 from apps.data_center.infrastructure.financial_native_batch_inputs import (
     IssuerFieldValue,
     NativeBatchInputs,
@@ -31,7 +33,7 @@ from apps.data_center.infrastructure.financial_native_capacity_runtime import (
 from apps.data_center.infrastructure.financial_publication_capacity_runtime import (
     ControlledAkshareFinancialCapacitySliceRunner,
 )
-from core.exceptions import DataValidationError
+from core.exceptions import DataFetchError, DataValidationError
 from tests.unit.data_center.test_financial_e1_discovery_replay import _plan
 from tests.unit.data_center.test_financial_publication_capacity_workflow import (
     _binding,
@@ -40,6 +42,88 @@ from tests.unit.data_center.test_financial_publication_capacity_workflow import 
     _SliceRunner,
     _start_formal_replay_workflow,
 )
+
+
+@pytest.mark.parametrize(
+    "drift",
+    [
+        "none",
+        "forecast",
+        "cursor_batch",
+        "cursor_failed",
+        "cursor_state",
+        "batch_id",
+        "requested",
+        "succeeded",
+        "validated",
+        "quarantined",
+        "unfinished",
+    ],
+)
+def test_publication_requires_settled_native_writer_ordinal(monkeypatch, drift):
+    """The writer ordinal can differ from the immutable full-manifest ordinal."""
+    run = uuid4()
+    batch_id = uuid5(run, "financial-native:0")
+    item = NativeFinancialCapacityEvidence(
+        "001289.SZ",
+        date(2026, 10, 30),
+        NativeFinancialEndpointEvidence(str(uuid4()), str(uuid4()), "1" * 64, 4),
+        NativeFinancialEndpointEvidence(str(uuid4()), str(uuid4()), "2" * 64, 5),
+        "3" * 64,
+        "4" * 64,
+        (),
+        3,
+        10,
+        42,
+    )
+    cursor = SyncCheckpoint(
+        str(uuid5(batch_id, "prewrite-forecast")),
+        str(run),
+        str(batch_id),
+        "native-financial-prewrite",
+        item.forecast_sha256,
+        processed=3,
+    )
+    batch = SyncBatch(
+        str(batch_id),
+        str(run),
+        "equity.financial.fact",
+        "akshare",
+        f"native-financial-capture:{batch_id}",
+        state=SyncItemState.SUCCEEDED,
+        requested=3,
+        validated=3,
+        succeeded=3,
+        fetched=2,
+        stored=3,
+        finished_at=cursor.recorded_at,
+    )
+    if drift == "forecast":
+        cursor = replace(cursor, cursor_value="e" * 64)
+    elif drift == "cursor_batch":
+        cursor = replace(cursor, batch_id=str(uuid4()))
+    elif drift == "cursor_failed":
+        cursor = replace(cursor, failed=1)
+    elif drift == "cursor_state":
+        cursor = replace(cursor, state=SyncItemState.RUNNING)
+    elif drift == "batch_id":
+        batch = replace(batch, batch_id=str(uuid4()))
+    elif drift in {"requested", "succeeded", "validated", "quarantined"}:
+        batch = replace(batch, **{drift: 1})
+    elif drift == "unfinished":
+        batch = replace(batch, finished_at=None)
+    monkeypatch.setattr(
+        publication.SyncCheckpointRepository, "latest_for_batch", Mock(return_value=cursor)
+    )
+    monkeypatch.setattr(
+        publication.SyncBatchRepository, "get_by_idempotency_key", Mock(return_value=batch)
+    )
+    if drift == "none":
+        publication.verify_native_cursor(run, 0, item)
+        return
+    with pytest.raises(DataFetchError) as blocked:
+        publication.verify_native_cursor(run, 0, item)
+    assert blocked.value.code == "financial_native_publication_incomplete"
 
 
 def _pin(tmp_path: Path) -> tuple[dict[str, object], Path]:

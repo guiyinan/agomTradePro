@@ -226,14 +226,24 @@ def test_only_exact_approved_predecessor_pks_can_enter_batch(
     )
 
     def entry(asset, pk):
-        return SimpleNamespace(fact_table="financial", fact_pk=str(pk), natural_key=asset + ":eps")
+        return SimpleNamespace(
+            fact_table="financial",
+            fact_pk=str(pk),
+            natural_key=asset + ":eps",
+            fact_content_hash=str(pk) * 32,
+        )
 
     members = (entry("000025.SZ", 17), entry("000158.SZ", 18))
     owners = {("financial", "17"): str(old), ("financial", "18"): str(run)}
+    hashes = {(m.fact_table, m.fact_pk): m.fact_content_hash for m in members}
     monkeypatch.setattr(
-        publisher, "publication_fact_content_hashes_and_ingested_runs", lambda m: ({}, owners)
+        publisher, "publication_fact_content_hashes_and_ingested_runs", lambda m: (hashes, owners)
     )
     policy._validate_member_ingestion_lineage(members, run)
+    with monkeypatch.context() as drift:
+        drift.setitem(hashes, ("financial", "17"), "f" * 64)
+        with pytest.raises(DataFetchError):
+            policy._validate_member_ingestion_lineage(members, run)
     for changed in (members[1:], (entry("000158.SZ", 17), members[1])):
         with pytest.raises(DataFetchError):
             policy._validate_member_ingestion_lineage(changed, run)

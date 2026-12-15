@@ -25,7 +25,11 @@ from apps.data_center.application.financial_response_artifact import (
 from apps.data_center.application.financial_v3_e1_verification import (
     FinancialV3FactVerificationRequest,
 )
-from apps.data_center.domain.control_plane import PublicationFactReference
+from apps.data_center.domain.control_plane import (
+    PublicationFactReference,
+    SyncItemState,
+    SyncRunStatus,
+)
 from apps.data_center.domain.entities import RawAudit, raw_audit_content_hash
 from apps.data_center.domain.publication_lanes import FINANCIAL_BATCH_SECURITIES
 from apps.data_center.infrastructure.control_plane_repositories import (
@@ -117,6 +121,7 @@ class NativeFinancialPublicationSelection:
             or inputs.scope_import_id != checkpoint.scope_capacity_import_id
             or inputs.manifest_sha256 != checkpoint.manifest_sha256
             or run is None
+            or run.run_id != str(run_id)
             or run.trigger != NATIVE_FINANCIAL_BATCH_TRIGGER
             or run.finished_at is None
             or run.config_snapshot_hash != inputs.sha256
@@ -152,11 +157,31 @@ class NativeFinancialPublicationSelection:
             ):
                 raise _incomplete()
         elif (
-            run.outcome != "success"
+            checkpoint.status not in ("running", "success")
+            or checkpoint.in_flight_slice_index is not None
+            or checkpoint.workflow_id != inputs.workflow_id
+            or run.status is not SyncRunStatus.STORED
+            or run.outcome != "success"
+            or run.started_at != checkpoint.started_at
+            or run.provider_name != binding.provider_name
+            or run.contract_version != "financial.native-batch.v1"
             or run.failed
+            or run.quarantined
             or run.succeeded != run.requested
             or run.succeeded != checkpoint.manifest_count
             or len(evidence) != checkpoint.manifest_count
+            or checkpoint.requested != run.requested
+            or checkpoint.succeeded != run.succeeded
+            or checkpoint.failed
+            or checkpoint.stored != run.stored
+            or checkpoint.typed_evidence_count != run.stored
+            or run.validated != run.stored
+            or checkpoint.atomic_fact_write_count != len(evidence)
+            or checkpoint.raw_audit_count != 2 * len(evidence)
+            or checkpoint.raw_body_count != checkpoint.raw_audit_count
+            or run.fetched != checkpoint.raw_audit_count
+            or checkpoint.observed_provider_requests != checkpoint.raw_audit_count
+            or checkpoint.reserved_provider_requests != checkpoint.observed_provider_requests
             or (
                 checkpoint.governed_ceiling is not None
                 and checkpoint.governed_ceiling.batch_scope_sha256 is not None
@@ -182,8 +207,8 @@ class NativeFinancialPublicationSelection:
                 or member.item != FinancialPublicationSlice(item.asset_code, item.announcement_date)
             ):
                 raise _incomplete()
-            if scoped:
-                verify_native_cursor(run_id, len(output), item)
+            # Writer order may differ from the frozen universe's manifest order.
+            verify_native_cursor(run_id, len(output), item)
             last_main = _native_audits(item, member, binding, run_id)
             output[item.asset_code] = item
         if last_main is None or sum(item.stored for item in output.values()) != run.stored:
@@ -320,13 +345,24 @@ def verify_native_cursor(run_id: UUID, ordinal: int, item: NativeFinancialCapaci
     if (
         cursor is None
         or cursor.run_id != str(run_id)
+        or cursor.batch_id != str(batch_id)
+        or cursor.state is not SyncItemState.SUCCEEDED
+        or cursor.failed
+        or cursor.error_code
         or cursor.checkpoint_id != str(uuid5(batch_id, "prewrite-forecast"))
         or cursor.cursor_name != "native-financial-prewrite"
         or cursor.cursor_value != item.forecast_sha256
         or cursor.processed != item.stored
         or batch is None
+        or batch.batch_id != str(batch_id)
         or batch.run_id != str(run_id)
-        or batch.state.value != "succeeded"
+        or batch.state is not SyncItemState.SUCCEEDED
+        or batch.finished_at is None
+        or batch.requested != item.stored
+        or batch.validated != item.stored
+        or batch.succeeded != item.stored
+        or batch.quarantined
+        or batch.error_code
         or batch.stored != item.stored
         or batch.fetched != 2
         or batch.failed

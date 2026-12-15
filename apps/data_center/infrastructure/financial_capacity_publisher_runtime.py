@@ -14,9 +14,6 @@ from apps.data_center.application.current_publication_candidate import (
     CurrentPublicationCandidateSnapshot,
 )
 from apps.data_center.application.financial_capacity_models import NativeFinancialCapacityEvidence
-from apps.data_center.application.financial_e1_discovery_runner import (
-    NATIVE_FINANCIAL_BATCH_TRIGGER,
-)
 from apps.data_center.application.financial_publication_capacity import (
     FinancialCapacityActivationIntent,
     FinancialCapacityBinding,
@@ -42,7 +39,6 @@ from apps.data_center.domain.financial_batch_dates import FirstBatchDateContract
 from apps.data_center.infrastructure.catalog_runtime_repositories import (
     PublicationPolicyRepository,
 )
-from apps.data_center.infrastructure.control_plane_repositories import SyncRunRepository
 from apps.data_center.infrastructure.financial_native_capacity_publication import (
     NativeFinancialPublicationSelection,
 )
@@ -122,18 +118,27 @@ class AtomicFinancialPolicyV3Publisher(FinancialCapacityPublisher):
             self._PUBLICATION_KEY = "batch-" + _require_digest(batch_scope_sha256, "batch scope")
 
     def _native_selection(
-        self, binding: FinancialCapacityBinding, run_id: UUID
+        self,
+        binding: FinancialCapacityBinding,
+        intent: FinancialCapacityActivationIntent,
+        manifest_sha256: str,
     ) -> NativeFinancialPublicationSelection | None:
+        """A configured native publisher must retain its exact writer even on recovery."""
         if self._native_capacity is None:
             return None
-        run = SyncRunRepository().get(str(run_id))
-        if run is None or run.trigger != NATIVE_FINANCIAL_BATCH_TRIGGER:
-            if self._batch_scope is not None:
-                raise FinancialCapacityWorkflowError("The financial batch writer run is missing")
-            return None
-        return NativeFinancialPublicationSelection.verify(
-            self._native_capacity, binding, run_id, batch_scope_sha256=self._batch_scope
+        selected = NativeFinancialPublicationSelection.verify(
+            self._native_capacity, binding, intent.run_id, batch_scope_sha256=self._batch_scope
         )
+        if (
+            selected.inputs.manifest_sha256 != manifest_sha256
+            or selected.main_audit.raw_audit_id != intent.financial_raw_audit_id
+            or selected.main_audit.content_hash != intent.financial_raw_audit_content_hash
+        ):
+            raise DataFetchError(
+                "The native manifest or final audit differs from the publication intent.",
+                code="financial_native_publication_incomplete",
+            )
+        return selected
 
     def begin_activation(
         self,
@@ -278,6 +283,7 @@ class AtomicFinancialPolicyV3Publisher(FinancialCapacityPublisher):
                 intent=intent,
                 asset_codes=asset_codes,
             )
+            self._native_selection(binding, intent, manifest_sha256)
             self._validate_member_ingestion_lineage(members, intent.run_id)
             return FinancialCapacityPublicationPlan(
                 intent=intent,
@@ -312,6 +318,7 @@ class AtomicFinancialPolicyV3Publisher(FinancialCapacityPublisher):
             )
         _require_digest(manifest_sha256, "manifest_sha256")
         self._validate_activation_audit(intent, binding)
+        native = self._native_selection(binding, intent, manifest_sha256)
 
         matches = tuple(
             CanonicalPublicationModel._default_manager.filter(
@@ -348,7 +355,6 @@ class AtomicFinancialPolicyV3Publisher(FinancialCapacityPublisher):
                 member_manifest_sha256=member_hash,
             )
 
-        native = self._native_selection(binding, intent.run_id)
         if native is None:
             rebuild = build_current_publication_rebuild(
                 created_by="celery.financial_publication_capacity",
@@ -468,6 +474,7 @@ class AtomicFinancialPolicyV3Publisher(FinancialCapacityPublisher):
             plan=plan,
             member_hash=member_hash,
         )
+        native = self._native_selection(binding, intent, plan.manifest_sha256)
         pointer = self._read_current_pointer_with_activation_id()
         if (
             pointer.publication_id == plan.candidate_publication_id
@@ -498,7 +505,6 @@ class AtomicFinancialPolicyV3Publisher(FinancialCapacityPublisher):
             )
         self._validate_member_ingestion_lineage(members, intent.run_id)
 
-        native = self._native_selection(binding, intent.run_id)
         if native is not None:
             codes = tuple(sorted(native.evidence))
             current_refs = native.list_current_publication_candidates(codes)
@@ -810,7 +816,7 @@ class AtomicFinancialPolicyV3Publisher(FinancialCapacityPublisher):
     ) -> None:
         """Require the physical writer or the exact PK and issuer sealed in its continuation."""
 
-        _hashes, ingested_run_ids = publication_fact_content_hashes_and_ingested_runs(members)
+        hashes, ingested_run_ids = publication_fact_content_hashes_and_ingested_runs(members)
         retained: dict[str, tuple[str, str]] = {}
         if self._batch_scope is not None and self._native_capacity is not None:
             for prior in self._native_capacity.reused:
@@ -823,11 +829,13 @@ class AtomicFinancialPolicyV3Publisher(FinancialCapacityPublisher):
             )
         for member in members:
             asset = member.natural_key.split(":", 1)[0]
-            if (asset, ingested_run_ids.get((member.fact_table, member.fact_pk))) != retained.get(
-                member.fact_pk, (asset, str(run_id))
-            ):
+            key = (member.fact_table, member.fact_pk)
+            if hashes.get(key) != member.fact_content_hash or (
+                asset,
+                ingested_run_ids.get(key),
+            ) != retained.get(member.fact_pk, (asset, str(run_id))):
                 raise DataFetchError(
-                    "financial capacity candidate contains a foreign ingestion run",
+                    "Financial publication contains a changed fact or foreign ingestion run.",
                     code="financial_capacity_fact_lineage_invalid",
                 )
 
@@ -908,6 +916,10 @@ class AtomicFinancialPolicyV3Publisher(FinancialCapacityPublisher):
                 "financial capacity activated publication identity drifted",
                 code="financial_capacity_current_publication_verification_failed",
             )
+        # Legacy recovery acknowledges a committed pointer even after live facts change.
+        # Native publications additionally bind the original immutable writer ledger.
+        if self._native_capacity is not None:
+            self._validate_member_ingestion_lineage(members, plan.intent.run_id)
 
 
 @dataclass(frozen=True, slots=True)
