@@ -105,6 +105,20 @@ The command recomputes the hundred from the original evidence. It accepts a none
 
 The result covers only the supplied listing window as observed. The index binds retained files, and cannot independently prove that two HTTP requests occurred or that no subsequent correction exists. Capture times do not establish the exact publication instant. The review confers no date exception, field qualification, capacity approval or production authority.
 
+#### Reconcile the twelve retained exceptions
+
+The original 88-document report and all twelve stops remain immutable. The supplemental reviewer uses the same screen, the original receipt digest in `current_hundred_szse_review` and the separately pinned file inventory. Its input root is the directory containing `issuers`, `intents`, `summary` and `followup`.
+
+```console
+python -m scripts.reconcile_financial_issuer_holds --evidence-root .tmp --root <capture-root> --index-sha256 <followup-pins-digest> --output <new-local-file>
+```
+
+Reopen both listing passes in order, including the supplemental pages where necessary. Check every page count, announcement ID, stock and document link. Preserve lowercase paths for unrelated attachments exactly as supplied. Only a unique Chinese original can be selected. A narrowly identified meeting notice, financial officer change or same-day English edition must be a separate announcement. A competing original or possible financial amendment still blocks selection.
+
+Where a standalone cover omits the security code, require the same legal name and reporting period on both pages and a unique matching code and short name on the second page. The one multiple-code issuer also requires the separately listed redemption bulletin and prospectus. The stock code and issuer must agree and both additional code/name pairs must belong to the issuer's public bonds.
+
+The supplemental output describes document identity only. Keep the source notice date separate from the historical screen. Any date disagreement remains in `date_conflicts` and blocks use of that historical match. Neither a board signature nor an HTTP timestamp supplies the missing disclosure time. The report cannot be used to import facts or authorize a release.
+
 ## Full-market financial workflow
 
 The workflow has three explicit stages. `qualification` is the ordinary N=1 contract check: it freezes one deterministic asset/date pair only when the isolated database already contains typed AKShare source-time evidence written by the controlled S6 dual-capture path. It independently revalidates both retained bodies and their RawAudit links. Legacy `available_at` or `announced_at` values never qualify.

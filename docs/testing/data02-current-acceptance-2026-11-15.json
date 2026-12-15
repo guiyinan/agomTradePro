@@ -15538,5 +15538,65 @@
     "next": "Reconcile the date and identity conflicts, obtain complete paginated coverage under a separate request budget and finish the nine table reviews. Require independent source evidence, numeric qualifications, isolated capacity and a scoped release before production.",
     "data02_exit_met": false,
     "data03_started": false
+  },
+  "current_hundred_szse_followup": {
+    "as_of_shanghai": "2026-12-15",
+    "reader_git_blob": "df080da557500ca63eac78d2f1e2324a2a3af440",
+    "membership_sha256": "4aa8e87c52943e66cbea757f33e22ae5fe69716ca39677595718a3d7fe16f9b4",
+    "scope": "Supplemental issuer review of the same hundred. The original 398/400 ledger, twelve holds and raw responses are retained. No substitution or extension of the first-ten date contract.",
+    "additional_szse_http": {
+      "listing": 3,
+      "quarterly_pdf": 1,
+      "bond_pdfs": 2,
+      "auto_retries": 0,
+      "additional_total": 6,
+      "cumulative_total": 404
+    },
+    "identity": "88 prior matches plus 12 reconciled. Both listing passes for 001389.SZ returned the same 63 items. Two bond documents explain the additional codes on 000600.SZ. Two covers, four ancillary or parallel notices and three attachment suffix cases were checked against retained originals.",
+    "date_review": {
+      "agreed": 99,
+      "blocked": "001289.SZ",
+      "historical": "2026-10-28",
+      "board_signature": "2026-10-29",
+      "szse_listing": "2026-10-30",
+      "action": "Keep both sources and the eight direct values for review only. Block the historical join pending independent provider reconciliation."
+    },
+    "issuer_reference_only": {
+      "issuers": 100,
+      "fields_reviewed": 1000,
+      "direct_reopened": 798,
+      "including_date_blocked": 8,
+      "unconfirmed": 202,
+      "unconfirmed_by_field": {
+        "PARENTNETPROFITTZ": 1,
+        "ROEJQ": 2,
+        "ZCFZL": 99,
+        "ZZCJLL": 100
+      },
+      "balanced_statements": 100,
+      "notes": "Nine atypical layouts reviewed. 000917.SZ discloses its ratio in prose. 000890.SZ explicitly disclaims the displayed ROE. Keep total operating revenue labels on 000686.SZ and 000997.SZ distinct. No inferred figures or provider equivalence."
+    },
+    "evidence": {
+      "local_dir": ".tmp/data02-capacity-review-20261215/szse-public-20261215/followup",
+      "prior_receipts_sha256": "9c9057f51838f5ff6e61bcd4ab14e0bb9d7f34ab3e639240c6f35d68852fc362",
+      "result_sha256": "1020688dfbbec168b7307277e30286deb329ca3077591a1702388e6c78ed2117",
+      "sha256": {
+        "DATA-02-100-issuers.csv": "bc0b7c07268409f47ed2c91f2d0074f76f3313986b420ad548e45167a0fb7ed5",
+        "DATA-02-1000-fields.csv": "74fe31575729b276441d5d0906cf011a18086c4bb8c34acc5579cbfd69288d1f",
+        "pins.json": "547879a3f05c38ec0a16c20a967fbcd74d77c66f26ef19fd17b19b3dfef9b3e7",
+        "reconciled-3.json": "dfd0aff0399a99c347b0c4afed3961371cedfe59e0f1f7bb008635c69d691a51",
+        "field-index.json": "c36ad5f544de57d05593bb247679c15aed9780f3a2a4bb78852e97f459ba1a68"
+      }
+    },
+    "checks": "166 focused tests passed. Incremental mypy, zero-error debt ceiling, Black, isort and Ruff passed. Two final offline replays are byte-identical. Initial missing-attachment and merged bond title failures retained in verify-1.log and test-1.log.",
+    "provider_requests": 0,
+    "provider_qualified": 0,
+    "production_writes": 0,
+    "publication_authorized": false,
+    "market_current_changed": false,
+    "must_not_use_for_decision": true,
+    "next": "Reconcile the provider date and field definitions, verify Main and Balance evidence and measure isolated capacity under an independent scope before any release. Full coverage, S6 and reconciliation remain open.",
+    "data02_exit_met": false,
+    "data03_started": false
   }
 }
