@@ -16250,5 +16250,86 @@
     "data03_started": false,
     "handoff_gap": "Code review of tasks.py formal_start, the checkpoint repository and financial_scope_capacity_import_runtime.py found that the current S6 import stores the discovery authority only. It does not transfer the successful rehearsal checkpoint, ordered manifest and evidence, seed originals or RawAudit links. Separate databases require independently verified custody before formal start.",
     "remaining": "A local synthetic freeze does not qualify actual issuer or provider data. The full freeze needs separately governed originals, audits and issuer plans, exact source revision and authenticated approvals. Still require an isolated capacity ledger verifiable in production, measured full replay cost, same-candidate S6 and four-Publication reconciliation."
+  },
+  "current_financial_rehearsal_ledger_handoff": {
+    "checked_at_utc": "2026-12-15T18:57:23.936360+00:00",
+    "local_candidate": "990841c89f4776dfbc730a9643c9112e7e8b3658",
+    "change": "An isolated export verifies the active build, database and rehearsal approval. A separate production execution ceiling binds the exact read-only ledger hash. Formal start verifies the v3 receipt and complete ordered evidence without importing foreign workflow rows. Resume checks for revocation and file drift. The discovery import and first-ten authority remain separate.",
+    "validation": {
+      "postgresql_source_passed": 791,
+      "postgresql_independent_target_passed": 1,
+      "failed": 0,
+      "skipped": [
+        "test_bundle_reader_rejects_symlinked_artifact"
+      ],
+      "skip_reason": "Windows file symlink privilege unavailable.",
+      "focused_passed": 31,
+      "early_failures": "The initial test lacked the ledger implementation. Removed an unused test import reported by Ruff. The first evidence check preceded database shutdown and failed closed. It passed unchanged after shutdown completed. Logs retained.",
+      "static": "Black, isort, Ruff, incremental mypy, debt ceiling, Celery contracts, current data contracts and module map passed."
+    },
+    "two_database_test": {
+      "source_oid": 16384,
+      "target_oid": 123820,
+      "receipt_and_file_hashes_equal": true,
+      "source_workflow_copied": false,
+      "after_revocation": "financial_capacity_governed_ceiling_drift",
+      "scope": "Synthetic slices and S6 import authority fixture. Two physical disposable PostgreSQL databases, real checkpoint repositories, target execution approval and revocation records. No live provider, deployment, S6 or market activation."
+    },
+    "synthetic_ledger_cost": {
+      "synthetic": true,
+      "network_requests": 0,
+      "items": 5582,
+      "ledger_bytes": 4115106,
+      "export_readback_s": 1.7195,
+      "replay_s": [
+        0.2717,
+        0.2832,
+        0.1978
+      ]
+    },
+    "audit_transport_experiment": "The unmodified matcher reverified two encrypted fixture bodies against a full read-only audit projection. Missing key access, content drift, duplicate and wrong-run evidence blocked. This separate injection experiment used test wiring and did not enable a production audit reader.",
+    "evidence": {
+      "relative_to_tmp": ".",
+      "sha256": {
+        "data02-capacity-review-20261215/exit-recheck/ledger16/tree-final.json": "1248cdd1616c7cefeeda66b4e303bd2f640332c359cafca140e04c2fd0f92642",
+        "data02-capacity-review-20261215/exit-recheck/ledger16/qa-targets.txt": "396fb05986abd4b4848472dc874210ca772d630f9df6113dd7eec4cad3c1e466",
+        "data02-capacity-review-20261215/exit-recheck/ledger16/red.log": "8abe968ab2ee5868d5ade2a615792158d560d0ecfa21708ba7503d26bf29f826",
+        "data02-capacity-review-20261215/exit-recheck/ledger16/green.log": "1774dc0f6f0d495f61317ca29a28c10c7cb1e699c113c981c3f7a6a92191e465",
+        "data02-capacity-review-20261215/exit-recheck/ledger16/second.log": "e6864d10d141022bec45174e7cd7271a18fddb618deaa0dffe3f1fe0bf602764",
+        "data02-capacity-review-20261215/exit-recheck/ledger16/scale.log": "b9dd3d99f580c8c3bfb30d0fe7e634239287247d35e251ad06288f2bd311666b",
+        "data02-capacity-review-20261215/exit-recheck/ledger16/scale.json": "93f23b4b3b75abebe0620013562fbe3519cdcc0ce997641d5ac10f8412133419",
+        "data02-capacity-review-20261215/exit-recheck/ledger16/proto.log": "78a6f3d695b8fae954dc25f59fbf8234e3091d488005c3f78f69a6a4d4b0289c",
+        "data02-capacity-review-20261215/exit-recheck/ledger16/audit-shape.json": "8c1000b917b2ab5c99cf93d5d641c48e4b49407de48a3c9b2712113f07fe8137",
+        "data02-capacity-review-20261215/exit-recheck/ledger16/mypy.log": "6f4b7b751a9c7be4681f45c4b13e97d88f427e1aca7abb02a4665547f563f72e",
+        "data02-capacity-review-20261215/exit-recheck/ledger16/debt.log": "def6c561b37227470bcda90c8450d9837ca85dd34af34d05e7d6af2afdf85ab1",
+        "data02-capacity-review-20261215/exit-recheck/ledger16/current.log": "9d60024ca726d22326c0086838cb3684f791095f30b40bf3f121fe6192eed3c6",
+        "data02-capacity-review-20261215/exit-recheck/ledger16/celery.log": "94517fca5a7ce78326116154d0a83186868e72800eeaa949d53dc567a8d5b288",
+        "data02-capacity-review-20261215/exit-recheck/ledger16/module.log": "50ba91f9d0e2baa1aeda94701d7695e45116e1326f5651784377318792b43759",
+        "data02-capacity-review-20261215/exit-recheck/ledger16/black.log": "d1401d3c1e15c31b4e43c7505411f0ad940beb99726ea5639851f25796ee175e",
+        "data02-capacity-review-20261215/exit-recheck/ledger16/isort.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "data02-capacity-review-20261215/exit-recheck/ledger16/ruffa.log": "ae6fd82d21d4c48d3d1f19a8add005a572c850b9a31fcd151395475d77b0beda",
+        "data02-capacity-review-20261215/exit-recheck/ledger16/ruffb.log": "a4443afdcfb6d7363adb285762515ccf7cf50473b1a05c20c1a50f6bed4d26b0",
+        "data02-capacity-review-20261215/exit-recheck/ledger16/wire/source.json": "3b55a1792232fdddddc4c9c35694bc5a47726511edf6db27d6b963ab27788f3b",
+        "data02-capacity-review-20261215/exit-recheck/ledger16/wire/target.json": "63ce8d4a3d6a3f1fd3d7efa22e196f31312021414458768ff93c2f108e5676a4",
+        "data02-capacity-review-20261215/exit-recheck/prevalidate_v656.log": "3bd69953f3d0b16de5d3b3148f805cdf77162466023c5d3471fcefd28e201bb6",
+        "data02-capacity-review-20261215/exit-recheck/prevalidate_v656b.log": "a6472e1b17918cc4e7db5f30662193cd7abccce856e2d902b9262ffae6c18dce",
+        "data02-capacity-review-20261215/exit-recheck/test_two_databases16.py": "928fbc0e836b069972d985d9e68ebd9adba5c8e9a4ebada70eb1ee13204592fd",
+        "data02-capacity-review-20261215/exit-recheck/test_scale16.py": "0868fb57fb31642ac7638344e5ae8b09f6397dfc8c15a5b26c6d8c90ce5807ca",
+        "data02-capacity-review-20261215/exit-recheck/test_archive16.py": "bfb72e312f69936a7a0295076e7da7153c71e89449dfc68d0d3400930eb47e34",
+        "data02-capacity-review-20261215/exit-recheck/runner16.py": "f4909c449d8ce4f860b71ea9d00ac7b8f0c96497d1788de5eebac0f1885cf4f6",
+        "data02-capacity-review-20261215/exit-recheck/runner16.log": "1371c5c300f3cb021995227a18a6388f838e83776cf4d10d4a662c7ab21d1fee",
+        "data02-capacity-review-20261215/exit-recheck/financial_target16_settings.py": "a4cabd6cc47df9550b5994a2fef93ee66078c0e5db8fbbb44f79c4d2e8c218b7",
+        "fl16/result.xml": "7e7ca721fea31cfb4018f008d29277845538e7b2fb6346758ddb9983d6f546f2",
+        "fl16/pytest.log": "21f87b3d503ada8b64a4c9a9b10f48b72ff5467f1b0ca81afe19f6ac4ddbc570",
+        "fl16/target.xml": "618deefa36b3c2c41ff7e6fb9f4f44fc1552ef5ef1f1bff16920a70257dde707",
+        "fl16/target.log": "3de13374ee9f93fb209b843fb923db47047c4005f85ab5c85fd44e57d33cedc5"
+      }
+    },
+    "new_financial_capture_requests": 0,
+    "production_writes": 0,
+    "production_scope_frozen": false,
+    "data02_exit_met": false,
+    "data03_started": false,
+    "remaining": "Bind the typed seed to its cross-database original and audit custody. Verify genuine eligibility, budgets, full freeze and measured capacity on the same candidate. S6, four production Publications, independent readback and full reconciliation remain open."
   }
 }
