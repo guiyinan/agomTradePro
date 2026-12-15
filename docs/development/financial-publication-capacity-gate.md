@@ -93,6 +93,18 @@ Intersect the active-stock snapshot with all three histories. For this SZSE scre
 
 The output is a research list. It cannot be supplied as native batch inputs, a frozen release universe, a capacity measurement or an approval. Verify issuer originals, field-level qualifications, source times and Main/Balance evidence separately. The original date exception stays with the first ten. A new measured release and explicit request authority are still required.
 
+#### Offline review of retained SZSE originals
+
+After separately authorized collection, retain the original `<code>.source.json` per issuer, both listing reads under `listing-pages/<sha256>.json` and the report under `pdf/<sha256>.pdf`. The two reads may reference identical bytes. Keep a separately pinned `issuer-index.json` in that directory with the screen's `membership_sha256`, the exact query dates `start_on` and `end_on` and a `source_sha256` object mapping each available code to its source JSON digest. Supply the SHA-256 of the exact index bytes from the capture handoff.
+
+```console
+python -m scripts.review_financial_issuer_documents --evidence-root .tmp --issuer-root <retained-directory> --index-sha256 <pinned-digest> --as-of <YYYY-MM-DD> --output <new-local-file>
+```
+
+The command recomputes the hundred from the original evidence. It accepts a nonempty subset for incremental review and lists all missing codes in screen order. The query must start on the day after the reporting period ends. Supply the intended review date independently with `--as-of`. Both the end date and the Shanghai date of the listing observation must match it. Each listing pass must fit one complete page of at most 50 entries. The checker rebuilds both listing manifests, checks the unique third-quarter report against the notice date and inspects the PDF code and title. Pagination, conflicting versions, possible financial amendments or unmatched documents stop review before any output is written. Preserve the original inputs for investigation.
+
+The result covers only the supplied listing window as observed. The index binds retained files, and cannot independently prove that two HTTP requests occurred or that no subsequent correction exists. Capture times do not establish the exact publication instant. The review confers no date exception, field qualification, capacity approval or production authority.
+
 ## Full-market financial workflow
 
 The workflow has three explicit stages. `qualification` is the ordinary N=1 contract check: it freezes one deterministic asset/date pair only when the isolated database already contains typed AKShare source-time evidence written by the controlled S6 dual-capture path. It independently revalidates both retained bodies and their RawAudit links. Legacy `available_at` or `announced_at` values never qualify.

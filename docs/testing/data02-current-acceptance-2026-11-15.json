@@ -15441,6 +15441,17 @@
       "tests": "70 passed across the screen, scope capacity receipt and first-batch release tests. Black, isort, Ruff, incremental mypy, full debt ceiling and module map passed.",
       "retained_failures": "The first metadata query rejected the PostgreSQL JSON OID string. A separate type check confirmed the exact OID before an explicit SQL numeric cast. The initial test collection failed before the module existed. Logs retained beside the screen."
     },
+    "issuer_document_review": {
+      "reader": "scripts/review_financial_issuer_documents.py",
+      "reader_git_blob": "ffe32da563e185421178989d12ec9a0ae6c6894c",
+      "local_evidence": "data02-capacity-review-20261215/issuer-review/",
+      "verified": "149 offline regression tests passed. The retained-file reader matched the PDF digests and document IDs of ten historical controls. The CLI rejected an excluded first-ten member without creating a report.",
+      "negative_controls": "The initial title checks accepted a board resolution and contradictory years. The initial date checks accepted shortened listing windows. The final tests reject all four cases. Retain tests-header-red.log, tests-window-red.log and tests-final.log.",
+      "limits": "No screened issuer originals were acquired or verified. Review requires a separately pinned index, full listing coverage from the day after period end to the requested Shanghai observation date and a unique original. It cannot prove later revisions, separate HTTP sends or exact publication time.",
+      "screened_originals_verified": 0,
+      "external_requests": 0,
+      "production_writes": 0
+    },
     "next": "Verify original issuer filings, the two source responses, units, exact disclosure evidence and per-field qualifications under separate authority. Measure capacity in isolation before seeking any production request budget or release."
   }
 }
