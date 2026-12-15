@@ -14459,6 +14459,50 @@
         "market_current_changed": false,
         "data02_exit_met": false,
         "must_not_use_for_decision": true
+      },
+      "d1_price_session_scope_review": {
+        "recorded_at_utc": "2026-12-15T16:15:29.182258+00:00",
+        "date_boundary_test_commit": "8d31d666033c5fecde8af305a616b4f731df88a3",
+        "price_commit": "b2473122807c89718979c32af7124d42575af076",
+        "date_recheck": "Reopened the original hundred-issuer evidence offline. A Shanghai midnight on 30 October converts to 16:00 UTC on 29 October, never 28 October. This sensitivity check assigns no filing instant. Preserve Main as supplied and quarantined. 109 tests passed including the local date boundary.",
+        "price_finding": "The price row has no separate transport scope. Only the target-session audit, original retained daily table and exact stored values together support a batch response claim. Validate the requested code set including excluded securities, unique ingestion audit, provider, session, row identity and OHLC plus canonical shares and CNY amount on current candidate selection and scoped member readback. Require verified scope for every market price member even on failover. No legacy row or member hash migration.",
+        "first_native_attempt": "The first local PostgreSQL test cluster ran out of shared lock slots during market-sized upsert and database flush. Subsequent fixture collisions included duplicate keys and immutable payload conflicts. 31 failed, 272 passed, 32 errors. Shutdown exceeded the initial wait and completed cleanly. A separate fresh cluster with higher lock capacity ran the same suite without source changes. Both clusters confirmed stopped.",
+        "checks": {
+          "sqlite": "299 passed and 4 native-only skips",
+          "postgresql_16": "303 passed with a dedicated local cluster, including the four M1 batch tests",
+          "gates": "Ruff, isort, Black, incremental mypy, full debt ceiling, freshness contracts and module map passed"
+        },
+        "artifact_directory": ".tmp/data02-capacity-review-20261215/exit-recheck",
+        "sha256": {
+          "native-prices-2/server.log": "47248ae0f60c6bfab26f0d8cdda79642f920be4dfabe41e7b8e0fb27c717719c",
+          "native-prices-3/server.log": "8eb850c1a3c5afca9fbadfe303d4a52a3adb212e124c9f0401cbf94855b23792",
+          "native-prices-2/pytest.log": "ee4f59e2cd6dbb15bd8213b4335cb798276d19baaf74c26fec390ebcf3b1ab15",
+          "pg-bootstrap2.log": "5689d11a5526a7e275872b41cb9f9644066563b51b21ef7fcfc050890dc35b2a",
+          "verify_longyuan_tz.py": "8d849b265321cd788b62de01bc07ca9fba002fea89f21127d55ac34e4423a5b5",
+          "longyuan-timezone-review.json": "3061080af8753ca478b23b2e9c303150e830721d324d0a0bc1764bc6e4a1802a",
+          "midnight-tests.log": "abb830ab39cf27f3f1c27ae066d63a489f8b43a6617581c3ded62a2f73a76170",
+          "price-red.log": "7d223b9ea84e00bb8dd3fd09b3ae5c1ee4b0f2083e0cc3f782dc8895d5557fdf",
+          "price-full.log": "c117f2daf3e4821045b5af1e48d01f34380321367356c09f0005f7a0fd08d487",
+          "price-route-red.log": "3351ebd264d1775875a8a51b201fa497d35f34f8f40778640fb635544799b5b0",
+          "price-all-sqlite.log": "eb34e2d8397a17c72f09bf820458354e20b1f0e159d239918818419f71fa4b82",
+          "native-prices-3/pytest.log": "bba633827a89e1798c434900eb45768901a7a35d6a85e0a0d60e0c7f55bf4b0f",
+          "pg-bootstrap3.log": "f4a098c2e1d7c86d43206866f369ab2fb4c9117259306fca31e1cdca6d4d23ad",
+          "p10-final-ruff.log": "a4443afdcfb6d7363adb285762515ccf7cf50473b1a05c20c1a50f6bed4d26b0",
+          "p10-final-sort.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "p10-final-black.log": "5efde861a61fde27ca17e81acf6d53f6dacf53b7a9626782f1232d35908bf237",
+          "p10-final-mypy.log": "3efee26fd1f446afb5a3190aaa5fed3ebe0cf82a47b8b307a39f7e34d4080737",
+          "p10-final-debt.log": "def6c561b37227470bcda90c8450d9837ca85dd34af34d05e7d6af2afdf85ab1",
+          "p10-final-contracts.log": "9d60024ca726d22326c0086838cb3684f791095f30b40bf3f121fe6192eed3c6",
+          "p10-final-map.log": "50ba91f9d0e2baa1aeda94701d7695e45116e1326f5651784377318792b43759"
+        },
+        "production_writes": 0,
+        "financial_provider_requests": 0,
+        "market_current_changed": false,
+        "production_rollout": false,
+        "publication_authorized": false,
+        "data02_exit_met": false,
+        "must_not_use_for_decision": true,
+        "remaining": "The running production snapshot retains its 11133 insufficient original scopes. No new live market was acquired. Full-universe coverage, capacity qualification, governed numeric comparison, independent production readback and complete same-candidate S6 remain open."
       }
     }
   ],
