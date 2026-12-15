@@ -16954,6 +16954,42 @@
     "production_scope_frozen": false,
     "data02_exit_met": false,
     "data03_started": false,
-    "remaining": "Require a separately approved, independently verified full-market time contract or genuine exact release times. Resolve occupied targets without overwrites or extending the ten-security grant. Obtain scoped acquisition authority and complete originals, capacity, same-candidate S6, four market Publications, independent readback and tolerance reconciliation."
+    "remaining": "Require a separately approved, independently verified full-market time contract or genuine exact release times. Resolve occupied targets without overwrites or extending the ten-security grant. Obtain scoped acquisition authority and complete originals, capacity, same-candidate S6, four market Publications, independent readback and tolerance reconciliation.",
+    "source_time_crosscheck": {
+      "checked_at_utc": "2026-12-15T22:52:23.969705+00:00",
+      "review_commit": "2c824dd981b6c7a1d755bf54b809be03344aaf64",
+      "scope": "The first ten approved PDFs and the hundred separate issuer originals. Reopened both SZSE listing passes by digest. E1 had a separately checked CNINFO PDF and was excluded from the 110 listing count.",
+      "check": {
+        "checked_documents": 110,
+        "distinct_pages": 111,
+        "e1_pdf_hash_verified": true,
+        "first_ten_fact_matches": 79,
+        "listing_rows": 1709,
+        "matched_non_midnight": 0,
+        "non_midnight": 53,
+        "parser_non_midnight_preserved": 53,
+        "raw_midnight": 1656,
+        "verified_a_share_release_instants": 0
+      },
+      "selected_by_day": {
+        "2026-10-28": 109,
+        "2026-10-30": 1
+      },
+      "finding": "All 110 selected records contain a literal midnight. None of the 53 records with other times matched a selected listing ID, announcement ID or PDF identifier. The production parser preserved all 53 non-midnight controls. Longyuan shows October 30. Neither midnight nor an adjacent announcement proves a publication instant. There is no evidence here for relaxing policy 3.",
+      "limits": "Historical archive only. The first standalone check lacked Django app initialization. Its unchanged assertions passed under pytest with network access disabled during the check. No new financial requests, production changes or release authorization.",
+      "local_evidence_sha256": {
+        "data02-capacity-review-20261215/exit-recheck/instant21/szse-time.json": "b74fe51e378c6f0a19def8ff052f5330aed4a2f48fdcc9dc438acc5c15ad1673",
+        "data02-capacity-review-20261215/exit-recheck/instant21/others.json": "867c9078b3dbbdb0006965a41c55c3e0c5c98d3059813b3e278280a64fee67cd",
+        "data02-capacity-review-20261215/exit-recheck/instant21/independent.json": "da3e4276c265bbe8ab135a0e197602625f2c2f36317a3c76b299cc4f6d732f97",
+        "data02-capacity-review-20261215/exit-recheck/instant21/check1.log": "df31ad65b15a7640afcc8825628229a6632951c529fa94b5aec8c38572017783",
+        "data02-capacity-review-20261215/exit-recheck/szse_times21.py": "5f5ff449b59aed7e8f94a33fea1f67cfc0e5cd5a0c87831c2c9a04c981e6ccf5",
+        "data02-capacity-review-20261215/exit-recheck/szse_times21.log": "c96a2da9e35efe0ffe03e3cb3aa158a9e97d1bdfdaeccf8b781ff9b13f2cf24e",
+        "data02-capacity-review-20261215/exit-recheck/szse_other21.py": "8f9da7e7b1c7f67bfe174c2506d3fc86f15aecc0dae58753b63b4e0fc187c3fd",
+        "data02-capacity-review-20261215/exit-recheck/szse_other21.log": "6ca7916251cf2554b41aae0188d767290fc4df559fcc7c2cb8a83b21dac559fe",
+        "data02-capacity-review-20261215/exit-recheck/independent21.py": "49bfdc07111e9013b6d83b2b6dc5f81769783c941339d88a78219e0d21e093b9",
+        "data02-capacity-review-20261215/exit-recheck/independent21.log": "290be539b028c4a48d47f3c9435bcd9b58796867378b94df5ee9c5aa98e4d805",
+        "data02-capacity-review-20261215/exit-recheck/test_sourcetime21.py": "6647d569ad902e98c0bab9d99a082f22ec6926499671c6df1f9fdd1d495f793c"
+      }
+    }
   }
 }

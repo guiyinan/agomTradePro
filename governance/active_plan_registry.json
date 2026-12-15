@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-16.v660",
+  "version": "2026-12-16.v661",
   "updated_at": "2026-12-15",
   "execution_focus": {
     "unit_id": "DATA-18",
@@ -965,7 +965,8 @@
             "Isolated seed audit custody and replay passed on separate disposable databases. See current_financial_seed_audit_custody in docs/testing/data02-current-acceptance-2026-11-15.json. Actual source qualification, full capacity, S6 and production acceptance remain open.",
             "Retained-run assembly and separate database replay passed on fixtures. Eight identified isolated databases and production yielded no eligible source-time pairs. See current_financial_seed_assembly in docs/testing/data02-current-acceptance-2026-11-15.json. Live full-scope evidence, capacity, S6 and production acceptance remain open.",
             "See current_financial_capacity_governance_validation in docs/testing/data02-current-acceptance-2026-11-15.json for the candidate CI and independent PostgreSQL readback. The 5,582-issuer simulation is diagnostic only. Real full-market qualification and production acceptance remain open.",
-            "Formal native start and resume reject incompatible source-time policies before acquisition. Production requires a publication instant and has 89 existing Q3 keys across eleven issuers. See current_financial_formal_policy_preflight in docs/testing/data02-current-acceptance-2026-11-15.json. Full-market eligibility and production acceptance remain open."
+            "Formal native start and resume reject incompatible source-time policies before acquisition. Production requires a publication instant and has 89 existing Q3 keys across eleven issuers. See current_financial_formal_policy_preflight in docs/testing/data02-current-acceptance-2026-11-15.json. Full-market eligibility and production acceptance remain open.",
+            "Source-time cross-check under current_financial_formal_policy_preflight: all 110 selected SZSE filings had midnight values. The parser preserved 53 other non-midnight listings. No independently verified exact A-share release instant was established."
           ],
           "authorization_required": [
             "Start, retry or alter a production backfill, delete/correct production rows or change governed tolerances."
