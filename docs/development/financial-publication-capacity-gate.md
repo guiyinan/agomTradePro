@@ -119,6 +119,20 @@ Where a standalone cover omits the security code, require the same legal name an
 
 The supplemental output describes document identity only. Keep the source notice date separate from the historical screen. Any date disagreement remains in `date_conflicts` and blocks use of that historical match. Neither a board signature nor an HTTP timestamp supplies the missing disclosure time. The report cannot be used to import facts or authorize a release.
 
+#### Check notice dates after the isolated hundred-issuer review
+
+The separate diagnostic budget covers one Main and one Balance request per screened issuer. The previously disputed issuer comes first. Keep the original screen and the first-ten contract unchanged. Preserve the first Main response, its original request ID and its audit even if the receipt writer stops. Reopening a saved response consumes no send. A pending request without an authenticated original and matching audit remains unresolved.
+
+The twentieth reservation ended at DNS resolution. The isolated audit must confirm a single blocked attempt without a body. Keep this slot spent. Verify each earlier intent and audit before resuming at the twenty-first slot. A DNS failure cannot provide dates, fields or a receipt for a successful response.
+
+After the isolated job finishes, open the encrypted originals and corresponding egress audits from a different process in a read-only repeatable-read transaction. Keep its result separate from the capture output. In the review directory, `date-inputs.json` maps seven files directly to their SHA-256 digests. Include the two failed jobs (`pilot-result.json`, `remaining-result.json`), the earlier audit (`audit-through-20.json`), the preflight (`preflight1-result.json`), the two continuations (`recover-result.json`, `suffix20-result.json`) and the readback (`independent-result.json`). Pin the index separately.
+
+```console
+python -m scripts.reconcile_financial_source_dates --evidence-root .tmp --filings <capture-root> --root <review-directory> --index-sha256 <date-inputs-digest> --output <new-local-file>
+```
+
+The reader checks the pilot pair, the 20 audited reservations before the second interruption, the final 180 reservations, the ordered request schedule and the independent projection digest. Each notice is compared separately with the exchange filing. Review both `source_disagreements` and `unverified` in the result. A successful replay can report conflicts. Never substitute the board signature, another endpoint's notice, a majority vote or an assumed midnight for a missing or conflicting publication time. The original dates and calculated historical availability remain evidence only. The report grants no source qualification, capacity receipt, write budget or publication authority.
+
 ## Full-market financial workflow
 
 The workflow has three explicit stages. `qualification` is the ordinary N=1 contract check: it freezes one deterministic asset/date pair only when the isolated database already contains typed AKShare source-time evidence written by the controlled S6 dual-capture path. It independently revalidates both retained bodies and their RawAudit links. Legacy `available_at` or `announced_at` values never qualify.
