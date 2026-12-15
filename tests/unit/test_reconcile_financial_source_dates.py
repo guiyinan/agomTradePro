@@ -215,3 +215,75 @@ def test_resuming_requires_the_original_failed_slot_and_all_prior_audits():
     journal["last"]["request_id"] = str(uuid4())
     with pytest.raises(ValueError):
         review._verify_interruption(journal, rows, binding, 5)
+
+
+def test_transport_timeout_is_spent_but_not_a_response_or_dns_block():
+    rows, binding = dns_block()
+    rows[1]["egress_error"] = "EGRESS_TIMEOUT"
+    (result,) = checked(rows, binding)
+    assert result["balance_notice"] is None and result["unverified"] == ["Balance"]
+    for key, val in [
+        ("notice", OFFICIAL),
+        ("body_sha256", "c" * 64),
+        ("values", {}),
+        ("attempts", 2),
+    ]:
+        altered = deepcopy(rows)
+        altered[1][key] = val
+        with pytest.raises(ValueError):
+            checked(altered, binding)
+
+
+def test_second_resume_proves_all_attempts_and_does_not_rename_timeouts():
+    rows = []
+    audits = []
+    routes = {"Main": [11], "Balance": [10]}
+    for i in range(180):
+        r = pair()[0][i % 2]
+        r.update(slot=i, audit=500 + i)
+        error = ""
+        outcome = "success"
+        if i in (19, 49, 107, 121, 141, 151, 163, 179):
+            error = "EGRESS_TIMEOUT" if i == 179 else "EGRESS_DNS_TIMEOUT"
+            outcome = "failed" if i == 179 else "blocked"
+            for key in ("notice", "body_sha256", "ciphertext_sha256"):
+                r.pop(key)
+            r.update(blocked=True, egress_error=error)
+        rows.append(r)
+        audits.append(
+            {
+                "id": r["audit"],
+                "request_id": r["request_id"],
+                "attempt": 1,
+                "provider_id": 3,
+                "dataset_key": "equity.financial.fact",
+                "rule_id": routes[r["role"]][0],
+                "outcome": outcome,
+                "error_code": error,
+                "created_at": r["completed"],
+            }
+        )
+    last = {
+        k: rows[-1][k]
+        for k in ("slot", "role", "asset", "params_sha256", "request_id", "began", "binding")
+    }
+    journal = {"counts": [180, 172, 172], "last": last, "audits": audits}
+    binding = {"routes": routes}
+    review._verify_interruption(journal, rows, binding, 3, length=180)
+    for pos, key, value in (
+        (179, "error_code", "EGRESS_DNS_TIMEOUT"),
+        (179, "outcome", "blocked"),
+        (27, "attempt", 2),
+        (49, "outcome", "success"),
+        (163, "rule_id", 11),
+    ):
+        altered = deepcopy(journal)
+        altered["audits"][pos][key] = value
+        with pytest.raises(ValueError):
+            review._verify_interruption(altered, rows, binding, 3, length=180)
+    with pytest.raises(ValueError):
+        review._verify_interruption(
+            {**journal, "counts": [180, 173, 173]}, rows, binding, 3, length=180
+        )
+    with pytest.raises(ValueError):
+        review._verify_interruption(journal, rows[:-1], binding, 3, length=180)

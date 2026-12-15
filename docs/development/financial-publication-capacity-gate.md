@@ -125,13 +125,19 @@ The separate diagnostic budget covers one Main and one Balance request per scree
 
 The twentieth reservation ended at DNS resolution. The isolated audit must confirm a single blocked attempt without a body. Keep this slot spent. Verify each earlier intent and audit before resuming at the twenty-first slot. A DNS failure cannot provide dates, fields or a receipt for a successful response.
 
-After the isolated job finishes, open the encrypted originals and corresponding egress audits from a different process in a read-only repeatable-read transaction. Keep its result separate from the capture output. In the review directory, `date-inputs.json` maps seven files directly to their SHA-256 digests. Include the two failed jobs (`pilot-result.json`, `remaining-result.json`), the earlier audit (`audit-through-20.json`), the preflight (`preflight1-result.json`), the two continuations (`recover-result.json`, `suffix20-result.json`) and the readback (`independent-result.json`). Pin the index separately.
+The 180th reservation ended in a request timeout after dispatch. Keep it separate from a DNS denial and keep all attempts spent. The next preflight also timed out during DNS resolution, before a new reservation. Check that the second audit still matches all 180 reservations and 172 originals. The last process may only consume slots 181 through 200.
+
+After the isolated job finishes, reopen encrypted originals and corresponding egress audits from a separate process in a read-only repeatable-read transaction. Keep its result separate. Pin the SHA-256 of each of these files by name in `date-inputs.json` and pin the index separately.
+
+- Preserve the pilot and first interruption in `preflight1-result.json`, `pilot-result.json`, `recover-result.json`, `remaining-result.json` and `audit-through-20.json`.
+- Preserve the second interruption and preflight in `suffix20-result.json`, `audit-through-180.json`, `suffix180-intent.json`, `suffix180-result.json` and `reaudit-through-180.json`.
+- Bind the final continuation and independent read in `last20-intent.json`, `last20-result.json` and `independent-result.json`.
 
 ```console
 python -m scripts.reconcile_financial_source_dates --evidence-root .tmp --filings <capture-root> --root <review-directory> --index-sha256 <date-inputs-digest> --output <new-local-file>
 ```
 
-The reader checks the pilot pair, the 20 audited reservations before the second interruption, the final 180 reservations, the ordered request schedule and the independent projection digest. Each notice is compared separately with the exchange filing. Review both `source_disagreements` and `unverified` in the result. A successful replay can report conflicts. Never substitute the board signature, another endpoint's notice, a majority vote or an assumed midnight for a missing or conflicting publication time. The original dates and calculated historical availability remain evidence only. The report grants no source qualification, capacity receipt, write budget or publication authority.
+The reader checks the pilot pair, both interrupted ledgers, the final 20 reservations, the ordered request schedule and the independent projection digest. Each notice is compared separately with the exchange filing. Review both `source_disagreements` and `unverified` in the result. A successful replay can report conflicts. Never substitute the board signature, another endpoint's notice, a majority vote or an assumed midnight for a missing or conflicting publication time. The original dates and calculated historical availability remain evidence only. The report grants no source qualification, capacity receipt, write budget or publication authority.
 
 #### Isolated notice rule for the separate hundred
 

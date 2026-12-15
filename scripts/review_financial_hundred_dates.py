@@ -317,7 +317,7 @@ def review(evidence: Path, index_sha256: str) -> dict[str, object]:
     pin = _hash(inputs["date-inputs.json"])
     report = reconcile(root, evidence, filings, pin)
     pins = read_first_batch_json(root, "date-inputs.json", pin)
-    data = _response(root, pins, "suffix20-result.json")
+    data = _response(root, pins, "last20-result.json")
     records = [_obj(r) for r in _seq(data["records"])]
     _require(canonical_sha256(records) == report["records_sha256"], "Projection drift")
     pairs = [_obj(r) for r in _seq(report["pairs"])]
@@ -380,6 +380,13 @@ def review(evidence: Path, index_sha256: str) -> dict[str, object]:
     )
     suffix = read_first_batch_json(
         root, "suffix20-intent.json", _hash(inputs["suffix20-intent.json"])
+    )
+    resumed = read_first_batch_json(root, "last20-intent.json", _hash(pins["last20-intent.json"]))
+    original_step = _obj(suffix["step"])
+    _require(
+        _obj(resumed["step"])
+        == {**original_step, "interruption180": _obj(resumed["step"])["interruption180"]},
+        "Resume scope drift",
     )
     _check_intents(
         _obj(suffix["step"]),
