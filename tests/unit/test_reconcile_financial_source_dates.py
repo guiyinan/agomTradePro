@@ -287,3 +287,35 @@ def test_second_resume_proves_all_attempts_and_does_not_rename_timeouts():
         )
     with pytest.raises(ValueError):
         review._verify_interruption(journal, rows[:-1], binding, 3, length=180)
+
+
+@pytest.mark.parametrize(
+    "completed, accepted",
+    [
+        ("2026-10-29T15:59:59.999999+00:00", False),
+        ("2026-10-29T16:00:00+00:00", True),
+        ("2026-10-30T00:00:00+00:00", True),
+    ],
+)
+def test_shanghai_midnight_bounds_observation_without_shifting_disclosures(
+    completed: str, accepted: bool
+) -> None:
+    rows, binding = pair()
+    rows[0].update(
+        notice=HISTORY,
+        began="2026-10-29T15:59:56+00:00",
+        completed="2026-10-29T15:59:57+00:00",
+    )
+    rows[1].update(began="2026-10-29T15:59:58+00:00", completed=completed)
+    original = deepcopy(rows)
+    if accepted:
+        (result,) = checked(rows, binding)
+        assert result["main_notice"] == HISTORY
+        assert result["balance_notice"] == result["issuer_notice"] == OFFICIAL
+        assert result["disagreements"] == ["historical", "Main"]
+        assert result["historical_available_at_reusable"] is False
+        assert "available_at" not in result
+    else:
+        with pytest.raises(ValueError, match="Notice outside observation"):
+            checked(rows, binding)
+    assert rows == original
