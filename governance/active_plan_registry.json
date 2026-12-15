@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-16.v658",
+  "version": "2026-12-16.v659",
   "updated_at": "2026-12-15",
   "execution_focus": {
     "unit_id": "DATA-18",
@@ -963,7 +963,8 @@
             "Full-scope typed evidence replay passed local verification. See current_financial_capacity_seed_review in docs/testing/data02-current-acceptance-2026-11-15.json. No new financial requests or production writes. Full capacity and production acceptance remain open.",
             "Independent read-only rehearsal ledger verification passed on separate disposable PostgreSQL databases. See current_financial_rehearsal_ledger_handoff in docs/testing/data02-current-acceptance-2026-11-15.json. Seed audit custody, real full-scope approval, capacity and production acceptance remain open.",
             "Isolated seed audit custody and replay passed on separate disposable databases. See current_financial_seed_audit_custody in docs/testing/data02-current-acceptance-2026-11-15.json. Actual source qualification, full capacity, S6 and production acceptance remain open.",
-            "Retained-run assembly and separate database replay passed on fixtures. Eight identified isolated databases and production yielded no eligible source-time pairs. See current_financial_seed_assembly in docs/testing/data02-current-acceptance-2026-11-15.json. Live full-scope evidence, capacity, S6 and production acceptance remain open."
+            "Retained-run assembly and separate database replay passed on fixtures. Eight identified isolated databases and production yielded no eligible source-time pairs. See current_financial_seed_assembly in docs/testing/data02-current-acceptance-2026-11-15.json. Live full-scope evidence, capacity, S6 and production acceptance remain open.",
+            "See current_financial_capacity_governance_validation in docs/testing/data02-current-acceptance-2026-11-15.json for the candidate CI and independent PostgreSQL readback. The 5,582-issuer simulation is diagnostic only. Real full-market qualification and production acceptance remain open."
           ],
           "authorization_required": [
             "Start, retry or alter a production backfill, delete/correct production rows or change governed tolerances."
