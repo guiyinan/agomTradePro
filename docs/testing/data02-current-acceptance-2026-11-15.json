@@ -15054,8 +15054,8 @@
     }
   },
   "current_first_ten_date_recovery": {
-    "recorded_at_utc": "2026-12-15T01:37:04+00:00",
-    "status": "isolated_restores_verified_zero_request_trial_in_progress",
+    "recorded_at_utc": "2026-12-15T06:01:57+00:00",
+    "status": "isolated_date_publication_verified_first_batch_bundle_staged",
     "candidate_sha": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
     "candidate_scope_sha256": "73aad4889524626698afd774e7117da2e1d7726567d9be5c9a2cb7c32202f99a",
     "candidate_input_index_sha256": "63c325babcf77c3f33267927158bb5a76c4a958f9c95d76784e11f181557144a",
@@ -15151,13 +15151,13 @@
     },
     "prior_collection_approval": "Expired at 2026-12-14T17:22:13.250362Z. Historical evidence only.",
     "new_request_budget": 0,
-    "isolated_publication_verified": false,
+    "isolated_publication_verified": true,
     "new_production_approval": false,
     "production_publication_verified": false,
     "production_qualified": false,
     "data02_exit_met": false,
     "data03_started": false,
-    "next": "Verify the isolated trial and the separate restored publication, audit delivery and readback. Recheck the qualification window and both release identities before a new production approval.",
+    "next": "Verify the production backup, deployment, live inputs and source qualifications. Obtain a new zero-request approval, publish only the original batch, verify audit delivery and independently read the same membership without changing market current.",
     "space_check_before_offload": {
       "checked_at_utc": "2026-12-14T17:49:19.254204+00:00",
       "free_bytes": 15315337216,
@@ -15192,7 +15192,33 @@
           40
         ],
         "historical_approvals": 3,
-        "runtime_acl_verified": true
+        "runtime_acl_verified": true,
+        "publication": {
+          "approval_sha256": "2255aebcebdb87473141c479827cb3940f17d611eedd06e2e45dcb44a305d3e8",
+          "rehearsal_sha256": "707d55cdabc0b65b418d06ddab54823829cf169568fff335a6d071e66a9a3e48",
+          "readback_sha256": "5727f68a3314c3d6b28eb04503638129ede6f087c37fc85ae12d930e17dbdb73",
+          "publication_id": "df0f2231-e4c9-5bf0-af1b-6ce8f83fc03e",
+          "publication_hash": "184e78fdc2c50a4c4a9ba33d4939d3a183cf2c90fcd2ab7c0e6889ea8cffb040",
+          "fact_membership_sha256": "1fff87cbc479613d731d5043f91128bad148605630dd1dd674fff4c781b39fd5",
+          "date_contract_sha256": "a508d959e3e23d0e9cbf978e8fcbb1132a7cb213d1ae0db124e27bd0c5633d50",
+          "securities": 10,
+          "published_fields": 79,
+          "missing_fields": 21,
+          "new_request_budget": 0,
+          "delivered": 1,
+          "attempts": 1,
+          "delivery_sha256": "d41ce1a6f59aa0a75bfa508f3cf156b20789b74138dbb8150ed959173717e855",
+          "publisher_backend_pid": 115351,
+          "locked_reader_pid": 116737,
+          "snapshot_reader_pid": 117125,
+          "snapshot_read_only": true,
+          "market_current_unchanged": true,
+          "retained_failure": {
+            "receipt_sha256": "b88ef7b29977bfa4b538cede7155d20fad4d64f488214f64d8504b9218488bf6",
+            "reason": "Restore omitted function ACLs. Activation stopped before any pointer was assigned. After backup and exact restoration of both authority function grants in the isolated database, the same approval and sealed members were verified and activated.",
+            "repair_evidence_sha256": "35e21c5755720080ea4e3bb8665e89cfc03c5c25800e490eaaded52e81a88e0d"
+          }
+        }
       },
       "prewrite": {
         "oid": 691434,
@@ -15204,8 +15230,25 @@
         "securities": 10,
         "trial_intent_at": "2026-12-15T01:33:50.297517+00:00",
         "prior_requests": 20,
-        "additional_request_budget": 0
+        "additional_request_budget": 0,
+        "verified_trial": {
+          "run_id": "97b6db75-62eb-5d85-a508-074dfdca03b9",
+          "receipt_sha256": "ff5dd0432eb5ab395eae7e5535b787c191a2ac5a00f0cddfa75e144d0f5c211a",
+          "reused_responses": 20,
+          "physical_requests": 0,
+          "backup_restore_matches": 79
+        }
       }
+    },
+    "bounded_release": {
+      "profile": "first-financial-batch",
+      "reports": 5,
+      "manifest_sha256": "c88b6d29ff1174d807b136077c784a2a62d7f0f6df2fc92b661ffdf1f0f7fba7",
+      "valid_until": "2026-12-15T15:58:15+00:00",
+      "standby_candidate_sha": "f678b675187d5443b9a6402ed679765de63e2d3b",
+      "standby_compatibility_sha256": "de37f4819c3da1d8f1789a09179d4f2185d641fa0c47caf3ea85a71e7467823f",
+      "stage_receipt_sha256": "b7bf317d9ae1c0c794eb154673295768ec6eebb0408f1fe514f3ed48d2504e77",
+      "appuser_files": 32
     }
   }
 }
