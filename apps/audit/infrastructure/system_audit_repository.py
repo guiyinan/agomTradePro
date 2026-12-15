@@ -41,6 +41,8 @@ from apps.audit.infrastructure.system_audit_models import (
     _claim_system_audit_insert,
 )
 
+_CALENDAR_EVENT_TYPES = (CALENDAR_PUBLICATION_PUBLISHED_EVENT, CALENDAR_PUBLICATION_BLOCKED_EVENT)
+
 
 class SystemAuditUnavailable(Exception):
     """The requested audit event is absent or not knowable at the PIT."""
@@ -374,16 +376,12 @@ class DjangoSystemAuditEventRepository:
         except CalendarPublicationAuditContractError as error:
             raise SystemAuditUnavailable("calendar audit selector is invalid") from error
 
-        calendar_event_types = (
-            CALENDAR_PUBLICATION_PUBLISHED_EVENT,
-            CALENDAR_PUBLICATION_BLOCKED_EVENT,
-        )
         rows = (
             SystemAuditEventModel._default_manager.using(self._using)
             .filter(
                 Q(stream_id=expected_stream)
                 | (
-                    Q(event_type__in=calendar_event_types)
+                    Q(event_type__in=_CALENDAR_EVENT_TYPES)
                     & Q(dataset_key=dataset_key)
                     & Q(detail__exchange=exchange)
                 ),
@@ -394,10 +392,7 @@ class DjangoSystemAuditEventRepository:
         selected_state: list[_StateRow] = []
         for row in rows:
             event = self._restore(row)
-            if event.event_type in {
-                CALENDAR_PUBLICATION_PUBLISHED_EVENT,
-                CALENDAR_PUBLICATION_BLOCKED_EVENT,
-            }:
+            if event.event_type in _CALENDAR_EVENT_TYPES:
                 self._validate_calendar_row(event)
                 event_exchange = event.detail.get("exchange")
                 if (
@@ -557,10 +552,7 @@ class DjangoSystemAuditEventRepository:
         calendar_streams: set[str] = set()
         for item in self._state():
             event = item.event
-            if event.event_type in (
-                CALENDAR_PUBLICATION_PUBLISHED_EVENT,
-                CALENDAR_PUBLICATION_BLOCKED_EVENT,
-            ):
+            if event.event_type in _CALENDAR_EVENT_TYPES:
                 self._validate_calendar_row(event)
                 if window_started_at <= event.recorded_at < window_ended_at:
                     raise SystemAuditUnavailable("archive window encountered a missing scope")
