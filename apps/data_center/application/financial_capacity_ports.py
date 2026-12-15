@@ -26,7 +26,10 @@ from apps.data_center.application.financial_capacity_models import (
     GovernedFinancialQualificationCeiling,
     NativeFinancialCapacityEvidence,
     _append_evidence_sha256,
+    _evidence_manifest_sha256,
+    _manifest_sha256,
 )
+from core.exceptions import DataFetchError, DataValidationError
 
 
 class FinancialFormalSliceSelector(Protocol):
@@ -390,6 +393,73 @@ def _valid_attempt(
             )
         )
     )
+
+
+def _receipt_ledger_block_reason(
+    receipt: FinancialCapacityReceipt,
+    ceiling: GovernedFinancialProductionCeiling | None,
+    *,
+    checkpoints: FinancialCapacityCheckpointRepository,
+    rehearsal_ledger: FinancialRehearsalLedgerSource | None,
+) -> str | None:
+    """Verify the rehearsal's immutable manifest/evidence ledger before formal use."""
+
+    source_checkpoint = checkpoints.get(receipt.workflow_id)
+    transferred = ceiling is not None and ceiling.rehearsal_ledger_sha256 is not None
+    if transferred and ceiling is not None:
+        if source_checkpoint is not None or rehearsal_ledger is None:
+            return "financial_capacity_receipt_ledger_invalid"
+        try:
+            digest, source_checkpoint = rehearsal_ledger.load(receipt.workflow_id)
+        except (
+            DataFetchError,
+            DataValidationError,
+            OSError,
+            RuntimeError,
+            TypeError,
+            ValueError,
+        ):
+            return "financial_capacity_receipt_ledger_invalid"
+        if (
+            digest != ceiling.rehearsal_ledger_sha256
+            or source_checkpoint.finished_at is None
+            or source_checkpoint.finished_at > ceiling.approved_at
+        ):
+            return "financial_capacity_receipt_ledger_invalid"
+    if (
+        source_checkpoint is None
+        or source_checkpoint.workflow_id != receipt.workflow_id
+        or source_checkpoint.stage != "capacity_rehearsal"
+        or source_checkpoint.status != "success"
+        or source_checkpoint.capacity_receipt != receipt
+        or source_checkpoint.manifest_sha256 != receipt.manifest_sha256
+        or source_checkpoint.source_revision_sha256 != receipt.source_revision_sha256
+        or source_checkpoint.manifest_count != receipt.manifest_count
+        or source_checkpoint.evidence_count != receipt.evidence_count
+        or source_checkpoint.evidence_sha256 != receipt.evidence_sha256
+    ):
+        return "financial_capacity_receipt_ledger_missing_or_drifted"
+    try:
+        manifest = (
+            source_checkpoint.manifest
+            if transferred
+            else checkpoints.stream_manifest(receipt.workflow_id)
+        )
+        evidence = (
+            source_checkpoint.evidence
+            if transferred
+            else checkpoints.stream_evidence(receipt.workflow_id)
+        )
+    except (FinancialCapacityWorkflowError, OSError, RuntimeError, TypeError, ValueError):
+        return "financial_capacity_receipt_ledger_invalid"
+    if (
+        len(manifest) != receipt.manifest_count
+        or _manifest_sha256(manifest) != receipt.manifest_sha256
+        or len(evidence) != receipt.evidence_count
+        or _evidence_manifest_sha256(evidence) != receipt.evidence_sha256
+    ):
+        return "financial_capacity_receipt_ledger_invalid"
+    return None
 
 
 def _ceiling_matches(

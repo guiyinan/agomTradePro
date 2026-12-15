@@ -4710,7 +4710,6 @@
           "FinancialCapacityReceipt",
           "FinancialCapacitySliceAttempt",
           "FinancialCapacitySliceEvidence",
-          "FinancialCapacityWorkflowError",
           "FinancialCapacityWorkflowResult",
           "FinancialPublicationSlice",
           "GovernedFinancialCapacityRehearsalCeiling",
@@ -4744,6 +4743,9 @@
         ],
         "application/financial_capacity_task_entry.py": [
           "formal_scope_import_input_failure"
+        ],
+        "application/financial_capacity_validation.py": [
+          "FinancialCapacityWorkflowError"
         ],
         "application/financial_capacity_workflow_base.py": [
           "FinancialCapacityWorkflowBase"
@@ -5936,7 +5938,7 @@
         ]
       },
       "layers": {
-        "application": 208,
+        "application": 209,
         "domain": 73,
         "infrastructure": 329,
         "interface": 36,

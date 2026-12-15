@@ -39,7 +39,7 @@
   "counts": {
     "approved_non_data_http_imports": 5,
     "cross_app_orm_imports": 47,
-    "current_surface_references": 7902,
+    "current_surface_references": 7903,
     "data_write_task_decorators": 66,
     "direct_data_center_imports_outside_data_center": 0,
     "external_http_imports_for_review": 0,
@@ -15425,6 +15425,10 @@
     {
       "path": "apps/data_center/management/commands/backfill_historical_a_share_market_facts.py",
       "text": "summary = {"
+    },
+    {
+      "path": "apps/data_center/management/commands/export_financial_capacity_rehearsal.py",
+      "text": "\"\"\"Recheck the current authorities and emit only reviewable digests.\"\"\""
     },
     {
       "path": "apps/data_center/management/commands/import_financial_scope_capacity_receipt.py",

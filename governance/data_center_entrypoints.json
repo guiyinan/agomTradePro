@@ -11,32 +11,32 @@
       "compatibility_facade": 95,
       "current_data_surface": 124,
       "dynamic_import_edge": 15,
-      "management_command": 63,
+      "management_command": 65,
       "management_command_edge": 67,
       "mcp_tool": 40,
       "migration_evidence": 14,
       "operational_dispatch_edge": 76,
-      "operational_script": 42,
+      "operational_script": 48,
       "orchestration_entry": 22,
       "public_port": 99,
       "rest_url": 95,
       "runbook": 7,
       "runtime_config_key": 52,
       "scheduler_writer": 18,
-      "script": 23,
+      "script": 29,
       "sdk": 57,
       "terminal_tui": 32,
       "test_evidence": 174,
       "workflow_step": 18
     },
     "by_status": {
-      "active_public": 968,
+      "active_public": 976,
       "adjacent_operational": 351,
-      "candidate-review": 93,
+      "candidate-review": 99,
       "compatibility": 140,
       "retired_blocked": 0
     },
-    "total": 1552
+    "total": 1566
   },
   "entries": [
     {
@@ -5421,7 +5421,7 @@
     },
     {
       "category": "current_data_surface",
-      "evidence": "governed current-data contract; source_files=180",
+      "evidence": "governed current-data contract; source_files=189",
       "id": "current_data_surface:governance/current_data_contracts.json:data_center.core_current_publication_rebuild:Active A-share quote/price/valuation/financial full-universe current publication rebuild and fact remediation",
       "locator": "Active A-share quote/price/valuation/financial full-universe current publication rebuild and fact remediation",
       "path": "governance/current_data_contracts.json",
@@ -5671,7 +5671,7 @@
     },
     {
       "category": "current_data_surface",
-      "evidence": "governed current-data contract; source_files=48",
+      "evidence": "governed current-data contract; source_files=49",
       "id": "current_data_surface:governance/current_data_contracts.json:data_center.publication_writer_atomicity:Canonical publication writer and member snapshot commit",
       "locator": "Canonical publication writer and member snapshot commit",
       "path": "governance/current_data_contracts.json",
@@ -6712,6 +6712,16 @@
     {
       "category": "management_command",
       "evidence": "Data Center-owned Django command",
+      "id": "management_command:apps/data_center/management/commands/export_financial_capacity_rehearsal.py:export_financial_capacity_rehearsal:",
+      "locator": "",
+      "path": "apps/data_center/management/commands/export_financial_capacity_rehearsal.py",
+      "status": "active_public",
+      "symbol": "export_financial_capacity_rehearsal",
+      "target": ""
+    },
+    {
+      "category": "management_command",
+      "evidence": "Data Center-owned Django command",
       "id": "management_command:apps/data_center/management/commands/export_provider_settings_snapshot.py:export_provider_settings_snapshot:",
       "locator": "",
       "path": "apps/data_center/management/commands/export_provider_settings_snapshot.py",
@@ -6857,6 +6867,16 @@
       "path": "apps/data_center/management/commands/preflight_s6_stage_environment.py",
       "status": "active_public",
       "symbol": "preflight_s6_stage_environment",
+      "target": ""
+    },
+    {
+      "category": "management_command",
+      "evidence": "Data Center-owned Django command",
+      "id": "management_command:apps/data_center/management/commands/prepare_financial_seed_custody.py:prepare_financial_seed_custody:",
+      "locator": "",
+      "path": "apps/data_center/management/commands/prepare_financial_seed_custody.py",
+      "status": "active_public",
+      "symbol": "prepare_financial_seed_custody",
       "target": ""
     },
     {
@@ -9401,6 +9421,16 @@
     },
     {
       "category": "operational_script",
+      "evidence": "Offline replay of retained discovery inputs and issuer documents. These commands produce screening and reconciliation reports only. They grant no network, ingestion, approval or publication authority.",
+      "id": "operational_script:scripts/prepare_financial_hundred_scope.py:__main__:",
+      "locator": "",
+      "path": "scripts/prepare_financial_hundred_scope.py",
+      "status": "active_public",
+      "symbol": "__main__",
+      "target": "DATA-02 isolated financial expansion and disclosure evidence review"
+    },
+    {
+      "category": "operational_script",
       "evidence": "planner v3-bound fresh S6 preparation with default-false isolated market graph opt-in; exporter calls reverify the sealed candidate source receipt before each mode",
       "id": "operational_script:scripts/prepare_release_rehearsal_attempt.sh:__main__:",
       "locator": "",
@@ -9418,6 +9448,26 @@
       "status": "active_public",
       "symbol": "__main__",
       "target": "fresh S6 candidate snapshot and prepare receipt validation"
+    },
+    {
+      "category": "operational_script",
+      "evidence": "Offline replay of retained discovery inputs and issuer documents. These commands produce screening and reconciliation reports only. They grant no network, ingestion, approval or publication authority.",
+      "id": "operational_script:scripts/reconcile_financial_issuer_holds.py:__main__:",
+      "locator": "",
+      "path": "scripts/reconcile_financial_issuer_holds.py",
+      "status": "active_public",
+      "symbol": "__main__",
+      "target": "DATA-02 isolated financial expansion and disclosure evidence review"
+    },
+    {
+      "category": "operational_script",
+      "evidence": "Offline replay of retained discovery inputs and issuer documents. These commands produce screening and reconciliation reports only. They grant no network, ingestion, approval or publication authority.",
+      "id": "operational_script:scripts/reconcile_financial_source_dates.py:__main__:",
+      "locator": "",
+      "path": "scripts/reconcile_financial_source_dates.py",
+      "status": "active_public",
+      "symbol": "__main__",
+      "target": "DATA-02 isolated financial expansion and disclosure evidence review"
     },
     {
       "category": "operational_script",
@@ -9471,6 +9521,26 @@
     },
     {
       "category": "operational_script",
+      "evidence": "Offline replay of retained discovery inputs and issuer documents. These commands produce screening and reconciliation reports only. They grant no network, ingestion, approval or publication authority.",
+      "id": "operational_script:scripts/review_financial_hundred_dates.py:__main__:",
+      "locator": "",
+      "path": "scripts/review_financial_hundred_dates.py",
+      "status": "active_public",
+      "symbol": "__main__",
+      "target": "DATA-02 isolated financial expansion and disclosure evidence review"
+    },
+    {
+      "category": "operational_script",
+      "evidence": "Offline replay of retained discovery inputs and issuer documents. These commands produce screening and reconciliation reports only. They grant no network, ingestion, approval or publication authority.",
+      "id": "operational_script:scripts/review_financial_issuer_documents.py:__main__:",
+      "locator": "",
+      "path": "scripts/review_financial_issuer_documents.py",
+      "status": "active_public",
+      "symbol": "__main__",
+      "target": "DATA-02 isolated financial expansion and disclosure evidence review"
+    },
+    {
+      "category": "operational_script",
       "evidence": "canonical migration, isolated PostgreSQL restore, and release rehearsal verification tooling",
       "id": "operational_script:scripts/run_release_rehearsal.py:__main__:",
       "locator": "",
@@ -9498,6 +9568,16 @@
       "status": "active_public",
       "symbol": "__main__",
       "target": "S6 isolated market graph receipt verification"
+    },
+    {
+      "category": "operational_script",
+      "evidence": "Offline replay of retained discovery inputs and issuer documents. These commands produce screening and reconciliation reports only. They grant no network, ingestion, approval or publication authority.",
+      "id": "operational_script:scripts/screen_financial_expansion.py:__main__:",
+      "locator": "",
+      "path": "scripts/screen_financial_expansion.py",
+      "status": "active_public",
+      "symbol": "__main__",
+      "target": "DATA-02 isolated financial expansion and disclosure evidence review"
     },
     {
       "category": "operational_script",
@@ -12592,9 +12672,39 @@
     {
       "category": "script",
       "evidence": "static Data Center reference; explicit owner review required",
+      "id": "script:scripts/prepare_financial_hundred_scope.py:__main__:",
+      "locator": "",
+      "path": "scripts/prepare_financial_hundred_scope.py",
+      "status": "candidate-review",
+      "symbol": "__main__",
+      "target": ""
+    },
+    {
+      "category": "script",
+      "evidence": "static Data Center reference; explicit owner review required",
       "id": "script:scripts/prepare_s6_candidate_source_snapshot.py:__main__:",
       "locator": "",
       "path": "scripts/prepare_s6_candidate_source_snapshot.py",
+      "status": "candidate-review",
+      "symbol": "__main__",
+      "target": ""
+    },
+    {
+      "category": "script",
+      "evidence": "static Data Center reference; explicit owner review required",
+      "id": "script:scripts/reconcile_financial_issuer_holds.py:__main__:",
+      "locator": "",
+      "path": "scripts/reconcile_financial_issuer_holds.py",
+      "status": "candidate-review",
+      "symbol": "__main__",
+      "target": ""
+    },
+    {
+      "category": "script",
+      "evidence": "static Data Center reference; explicit owner review required",
+      "id": "script:scripts/reconcile_financial_source_dates.py:__main__:",
+      "locator": "",
+      "path": "scripts/reconcile_financial_source_dates.py",
       "status": "candidate-review",
       "symbol": "__main__",
       "target": ""
@@ -12672,6 +12782,26 @@
     {
       "category": "script",
       "evidence": "static Data Center reference; explicit owner review required",
+      "id": "script:scripts/review_financial_hundred_dates.py:__main__:",
+      "locator": "",
+      "path": "scripts/review_financial_hundred_dates.py",
+      "status": "candidate-review",
+      "symbol": "__main__",
+      "target": ""
+    },
+    {
+      "category": "script",
+      "evidence": "static Data Center reference; explicit owner review required",
+      "id": "script:scripts/review_financial_issuer_documents.py:__main__:",
+      "locator": "",
+      "path": "scripts/review_financial_issuer_documents.py",
+      "status": "candidate-review",
+      "symbol": "__main__",
+      "target": ""
+    },
+    {
+      "category": "script",
+      "evidence": "static Data Center reference; explicit owner review required",
       "id": "script:scripts/run_cal03_snapshot_walk_forward.py:__main__:",
       "locator": "",
       "path": "scripts/run_cal03_snapshot_walk_forward.py",
@@ -12725,6 +12855,16 @@
       "id": "script:scripts/s6_isolated_market_graph_receipt.py:__main__:",
       "locator": "",
       "path": "scripts/s6_isolated_market_graph_receipt.py",
+      "status": "candidate-review",
+      "symbol": "__main__",
+      "target": ""
+    },
+    {
+      "category": "script",
+      "evidence": "static Data Center reference; explicit owner review required",
+      "id": "script:scripts/screen_financial_expansion.py:__main__:",
+      "locator": "",
+      "path": "scripts/screen_financial_expansion.py",
       "status": "candidate-review",
       "symbol": "__main__",
       "target": ""
@@ -15573,7 +15713,7 @@
     "celery_tasks": 96,
     "current_data_contracts": 124,
     "legacy_entrypoints_and_wrappers": 0,
-    "operational_governance_rules": 46,
+    "operational_governance_rules": 47,
     "runtime_config_keys": 52
   },
   "source_contracts": [

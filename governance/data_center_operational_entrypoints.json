@@ -95,6 +95,20 @@
     },
     {
       "category": "operational_script",
+      "evidence": "Offline replay of retained discovery inputs and issuer documents. These commands produce screening and reconciliation reports only. They grant no network, ingestion, approval or publication authority.",
+      "path": [
+        "scripts/screen_financial_expansion.py",
+        "scripts/review_financial_issuer_documents.py",
+        "scripts/reconcile_financial_issuer_holds.py",
+        "scripts/reconcile_financial_source_dates.py",
+        "scripts/review_financial_hundred_dates.py",
+        "scripts/prepare_financial_hundred_scope.py"
+      ],
+      "status": "active_public",
+      "target": "DATA-02 isolated financial expansion and disclosure evidence review"
+    },
+    {
+      "category": "operational_script",
       "evidence": "candidate-bound S6 release evidence manifest builder; script import remains under candidate review",
       "path": "scripts/build_release_rehearsal_manifest.py",
       "status": "active_public",

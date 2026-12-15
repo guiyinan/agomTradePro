@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 from apps.data_center.application.financial_capacity_contracts import (
+    _SLICE_REQUESTS,
+    FinancialCapacityBinding,
     FinancialCapacityReceipt,
     FinancialCapacityWorkflowError,
     FinancialCapacityWorkflowResult,
+    FinancialPublicationSlice,
     GovernedFinancialProductionCeiling,
     _freeze_manifest,
     _manifest_sha256,
@@ -148,3 +151,50 @@ class FinancialCapacityFormalPublicationWorkflow(FinancialCapacityWorkflowBase):
         if checkpoint.status != "running":
             return self._result(checkpoint)
         return self._run_slices(checkpoint, max_slices=max_slices, formal=True)
+
+    def _formal_start_block_reason(
+        self,
+        *,
+        candidate_sha: str,
+        binding: FinancialCapacityBinding,
+        manifest: tuple[FinancialPublicationSlice, ...],
+        source_revision_sha256: str,
+        receipt: FinancialCapacityReceipt,
+        ceiling: GovernedFinancialProductionCeiling | None,
+    ) -> str | None:
+        if binding.environment != "production" or binding.candidate_sha != candidate_sha:
+            return "financial_capacity_production_candidate_binding_invalid"
+        if receipt.outcome != "success" or receipt.review_status != "pending_review":
+            return "financial_capacity_receipt_not_qualified"
+        if receipt.stage != "capacity_rehearsal":
+            return "financial_capacity_receipt_stage_not_eligible"
+        manifest_sha256 = _manifest_sha256(manifest)
+        if manifest_sha256 != receipt.manifest_sha256:
+            return "financial_capacity_scope_drift"
+        if source_revision_sha256 != receipt.source_revision_sha256:
+            return "financial_capacity_scope_drift"
+        if ceiling is None:
+            return "financial_capacity_production_ceiling_not_approved"
+        if not ceiling.approved:
+            return "financial_capacity_production_ceiling_not_approved"
+        now = self._clock()
+        if ceiling.approved_at > now:
+            return "financial_capacity_production_ceiling_approval_not_yet_effective"
+        if ceiling.expires_at <= now:
+            return "financial_capacity_production_ceiling_expired"
+        if ceiling.receipt_sha256 != receipt.sha256:
+            return "financial_capacity_receipt_digest_mismatch"
+        if ceiling.binding != binding:
+            return "financial_capacity_runtime_identity_drift"
+        if manifest_sha256 != ceiling.manifest_sha256:
+            return "financial_capacity_scope_drift"
+        if (
+            not ceiling.covers(len(manifest))
+            or (ceiling.batch_scope_sha256 is not None and self._formal_slice_selector is None)
+            or receipt.provider_requests != len(manifest) * _SLICE_REQUESTS
+            or receipt.manifest_count != len(manifest)
+        ):
+            return "financial_capacity_approved_ceiling_does_not_cover_exact_workload"
+        if receipt.binding.for_environment("production") != binding:
+            return "financial_capacity_runtime_identity_drift"
+        return None

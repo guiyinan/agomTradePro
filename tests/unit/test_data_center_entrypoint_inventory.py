@@ -188,14 +188,33 @@ def test_data_center_script_imports_remain_candidate_review_after_registration(
     assert [entry["path"] for entry in candidate_script_entries] == [
         "scripts/build_first_financial_batch_report.py",
         "scripts/build_release_rehearsal_manifest.py",
+        "scripts/prepare_financial_hundred_scope.py",
         "scripts/prepare_s6_candidate_source_snapshot.py",
+        "scripts/reconcile_financial_issuer_holds.py",
+        "scripts/reconcile_financial_source_dates.py",
         "scripts/refresh_s6_isolated_market_graph.py",
         "scripts/replay_ref05_public_evidence.py",
+        "scripts/review_financial_hundred_dates.py",
+        "scripts/review_financial_issuer_documents.py",
         "scripts/run_cal03_snapshot_walk_forward.py",
         "scripts/run_cal03_synthetic_walk_forward.py",
         "scripts/s6_isolated_market_graph_receipt.py",
+        "scripts/screen_financial_expansion.py",
         "scripts/validate_release_rehearsal.py",
     ]
+    for path in (
+        "scripts/prepare_financial_hundred_scope.py",
+        "scripts/reconcile_financial_issuer_holds.py",
+        "scripts/reconcile_financial_source_dates.py",
+        "scripts/review_financial_hundred_dates.py",
+        "scripts/review_financial_issuer_documents.py",
+        "scripts/screen_financial_expansion.py",
+    ):
+        assert [
+            entry["status"]
+            for entry in payload["entries"]
+            if entry["path"] == path and entry["category"] == "operational_script"
+        ] == ["active_public"]
     for path in (
         "scripts/build_first_financial_batch_report.py",
         "scripts/build_release_rehearsal_manifest.py",

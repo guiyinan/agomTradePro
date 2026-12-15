@@ -37,7 +37,6 @@ from apps.data_center.application.financial_capacity_contracts import (
     _capacity_rehearsal_ceiling_matches,
     _ceiling_matches,
     _empty_evidence_sha256,
-    _evidence_manifest_sha256,
     _freeze_manifest,
     _manifest_sha256,
     _qualification_ceiling_matches,
@@ -48,6 +47,7 @@ from apps.data_center.application.financial_capacity_contracts import (
 from apps.data_center.application.financial_capacity_ports import (
     FinancialFormalSliceSelector,
     FinancialRehearsalLedgerSource,
+    _receipt_ledger_block_reason,
 )
 from core.exceptions import DataFetchError, DataValidationError, InvalidInputError
 
@@ -731,109 +731,9 @@ class FinancialCapacityWorkflowBase:
     ) -> str | None:
         """Verify the rehearsal's immutable manifest/evidence ledger before formal use."""
 
-        source_checkpoint = self._checkpoints.get(receipt.workflow_id)
-        transferred = ceiling is not None and ceiling.rehearsal_ledger_sha256 is not None
-        if transferred and ceiling is not None:
-            if source_checkpoint is not None or self._rehearsal_ledger is None:
-                return "financial_capacity_receipt_ledger_invalid"
-            try:
-                digest, source_checkpoint = self._rehearsal_ledger.load(receipt.workflow_id)
-            except (
-                DataFetchError,
-                DataValidationError,
-                OSError,
-                RuntimeError,
-                TypeError,
-                ValueError,
-            ):
-                return "financial_capacity_receipt_ledger_invalid"
-            if (
-                digest != ceiling.rehearsal_ledger_sha256
-                or source_checkpoint.finished_at is None
-                or source_checkpoint.finished_at > ceiling.approved_at
-            ):
-                return "financial_capacity_receipt_ledger_invalid"
-        if (
-            source_checkpoint is None
-            or source_checkpoint.workflow_id != receipt.workflow_id
-            or source_checkpoint.stage != "capacity_rehearsal"
-            or source_checkpoint.status != "success"
-            or source_checkpoint.capacity_receipt != receipt
-            or source_checkpoint.manifest_sha256 != receipt.manifest_sha256
-            or source_checkpoint.source_revision_sha256 != receipt.source_revision_sha256
-            or source_checkpoint.manifest_count != receipt.manifest_count
-            or source_checkpoint.evidence_count != receipt.evidence_count
-            or source_checkpoint.evidence_sha256 != receipt.evidence_sha256
-        ):
-            return "financial_capacity_receipt_ledger_missing_or_drifted"
-        try:
-            manifest = (
-                source_checkpoint.manifest
-                if transferred
-                else self._checkpoints.stream_manifest(receipt.workflow_id)
-            )
-            evidence = (
-                source_checkpoint.evidence
-                if transferred
-                else self._checkpoints.stream_evidence(receipt.workflow_id)
-            )
-        except (FinancialCapacityWorkflowError, OSError, RuntimeError, TypeError, ValueError):
-            return "financial_capacity_receipt_ledger_invalid"
-        if (
-            len(manifest) != receipt.manifest_count
-            or _manifest_sha256(manifest) != receipt.manifest_sha256
-            or len(evidence) != receipt.evidence_count
-            or _evidence_manifest_sha256(evidence) != receipt.evidence_sha256
-        ):
-            return "financial_capacity_receipt_ledger_invalid"
-        return None
-
-    def _formal_start_block_reason(
-        self,
-        *,
-        candidate_sha: str,
-        binding: FinancialCapacityBinding,
-        manifest: tuple[FinancialPublicationSlice, ...],
-        source_revision_sha256: str,
-        receipt: FinancialCapacityReceipt,
-        ceiling: GovernedFinancialProductionCeiling | None,
-    ) -> str | None:
-        if binding.environment != "production" or binding.candidate_sha != candidate_sha:
-            return "financial_capacity_production_candidate_binding_invalid"
-        if receipt.outcome != "success" or receipt.review_status != "pending_review":
-            return "financial_capacity_receipt_not_qualified"
-        if receipt.stage != "capacity_rehearsal":
-            return "financial_capacity_receipt_stage_not_eligible"
-        manifest_sha256 = _manifest_sha256(manifest)
-        if manifest_sha256 != receipt.manifest_sha256:
-            return "financial_capacity_scope_drift"
-        if source_revision_sha256 != receipt.source_revision_sha256:
-            return "financial_capacity_scope_drift"
-        if ceiling is None:
-            return "financial_capacity_production_ceiling_not_approved"
-        if not ceiling.approved:
-            return "financial_capacity_production_ceiling_not_approved"
-        now = self._clock()
-        if ceiling.approved_at > now:
-            return "financial_capacity_production_ceiling_approval_not_yet_effective"
-        if ceiling.expires_at <= now:
-            return "financial_capacity_production_ceiling_expired"
-        if ceiling.receipt_sha256 != receipt.sha256:
-            return "financial_capacity_receipt_digest_mismatch"
-        if ceiling.binding != binding:
-            return "financial_capacity_runtime_identity_drift"
-        if manifest_sha256 != ceiling.manifest_sha256:
-            return "financial_capacity_scope_drift"
-        if (
-            not ceiling.covers(len(manifest))
-            or (ceiling.batch_scope_sha256 is not None and self._formal_slice_selector is None)
-            or receipt.provider_requests != len(manifest) * _SLICE_REQUESTS
-            or receipt.manifest_count != len(manifest)
-        ):
-            return "financial_capacity_approved_ceiling_does_not_cover_exact_workload"
-        if receipt.binding.for_environment("production") != binding:
-            return "financial_capacity_runtime_identity_drift"
-        return None
+        return _receipt_ledger_block_reason(
+            receipt, ceiling, checkpoints=self._checkpoints, rehearsal_ledger=self._rehearsal_ledger
+        )
 
     def _build_receipt(
         self,
