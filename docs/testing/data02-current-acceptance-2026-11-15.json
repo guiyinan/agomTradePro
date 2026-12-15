@@ -16004,5 +16004,116 @@
     "data02_exit_met": false,
     "data03_started": false,
     "remaining": "Full active typed source coverage, independent scope release and approved workload, complete same-candidate S6 and governed reconciliation of the four production Publications remain unverified."
+  },
+  "current_financial_discovery_date_boundary": {
+    "checked_at_utc": "2026-12-15T17:40:52.771646+00:00",
+    "local_candidate": "251fe9c0a2460fdc9c9e8793841e44edc346aae6",
+    "parser_sha256": "87e38e8e11510cee72d62b1b5cee6962e79538f290a0e3438263718010b7f020",
+    "contract_sha256": "2c994bbffdba974b647224e04aafc3b94da7daf7c2fc9b4df0ac867284b195cc",
+    "finding": "001289.SZ Main reported 2026-10-28 before parsing. The board approved the third-quarter report on 2026-10-29. The A-share filing and Balance notice both give 2026-10-30. All three historical screens selected the same early date for this issuer alone among the hundred. The provider-internal cause remains unknown. The update date is not a disclosure timestamp.",
+    "public_crosscheck": [
+      "https://static.cninfo.com.cn/finalpage/2026-10-30/1225645103.PDF",
+      "https://static.cninfo.com.cn/finalpage/2026-10-30/1225645101.PDF"
+    ],
+    "isolated_regression": {
+      "postgresql_passed": 356,
+      "failed": 0,
+      "skipped": [
+        "test_bundle_reader_rejects_symlinked_artifact requires filesystem symlink privilege unavailable on this Windows host."
+      ],
+      "original_column_probe": "One additional test passed with the retained Main columns in a synthetic response envelope. The new parser preserved October 28. Two standalone setup attempts failed on Windows offline event-loop initialization and app registry startup before the test ran under pytest.",
+      "before_fix": "Ten failures on malformed midnight strings and numeric date values. Neither defect explains the canonical literal in the original Main row.",
+      "after_fix": "Strict whole-date parsing, exact JSON numeric hashing, independent retention of valid rows and hard failure on unencodable identity. Static gates passed. The historical roster reproduced byte for byte using the original candidate evidence.",
+      "historical_pair_counts": {
+        "aligned": 91,
+        "missing": 8,
+        "notice_conflict": 1
+      }
+    },
+    "production_read_only": {
+      "at": "2026-12-15T17:24:39.47048+00:00",
+      "candidate": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+      "active_stocks": 5582,
+      "counts": {
+        "historical": {
+          "assets": 5528,
+          "rows": 487096
+        },
+        "v2": {
+          "assets": 0,
+          "rows": 0
+        },
+        "due_v2": {
+          "assets": 0,
+          "rows": 0
+        },
+        "due_v3": {
+          "assets": 11,
+          "rows": 89
+        },
+        "q3": {
+          "assets": 11,
+          "rows": 89
+        }
+      },
+      "hundred": {
+        "historical": {
+          "assets": 100,
+          "rows": 8924
+        },
+        "v2": {
+          "assets": 0,
+          "rows": 0
+        },
+        "due_v2": {
+          "assets": 0,
+          "rows": 0
+        },
+        "due_v3": {
+          "assets": 0,
+          "rows": 0
+        },
+        "q3": {
+          "assets": 0,
+          "rows": 0
+        }
+      },
+      "authority_unchanged": true,
+      "market_pointers_unchanged": true,
+      "finding": "The capacity reader requires available akshare decision evidence v2 on every active stock. The 89 due v3 facts belong to E1 and the first ten. Discovery audits, earlier qualifications and those v3 facts cannot seed that reader."
+    },
+    "evidence": {
+      "relative_to_tmp": ".",
+      "sha256": {
+        "data02-capacity-review-20261215/exit-recheck/manifest13/read-result.json": "a741413b3bcf5a48ecc47148903a9407d53e5fa650eb486426828b1f004c2d1a",
+        "data02-capacity-review-20261215/exit-recheck/manifest13/cohort13.json": "a313921cbd176d55646dbf974cb43bca74e9718fa35e645782fa08d348347d62",
+        "data02-capacity-review-20261215/exit-recheck/manifest13/roster-repeat.json": "40a5f919e4b7cfd0af6bac82ce5ede28eccf1bbeaafa7a7d1ba72c0282d0ee2a",
+        "data02-capacity-review-20261215/exit-recheck/manifest13/red.log": "4d5f0ba87c66bebd03a1ed99b0dda066af86e8327ea273722aa73c03ac519880",
+        "data02-capacity-review-20261215/exit-recheck/manifest13/mypy.log": "1696369e79514135c6c84d87d82a0fc9c6a7026a4b6fda77e8a7e9b50eef135b",
+        "data02-capacity-review-20261215/exit-recheck/manifest13/debt.log": "def6c561b37227470bcda90c8450d9837ca85dd34af34d05e7d6af2afdf85ab1",
+        "data02-capacity-review-20261215/exit-recheck/manifest13/contracts.log": "9d60024ca726d22326c0086838cb3684f791095f30b40bf3f121fe6192eed3c6",
+        "data02-capacity-review-20261215/exit-recheck/manifest13/module.log": "50ba91f9d0e2baa1aeda94701d7695e45116e1326f5651784377318792b43759",
+        "data02-capacity-review-20261215/exit-recheck/manifest13/black-final.log": "42952929f98ff284b84ffc33f5fca4e517620f9b2ceb3fca1375e504affa8195",
+        "data02-capacity-review-20261215/exit-recheck/manifest13/isort-final.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "data02-capacity-review-20261215/exit-recheck/manifest13/ruff-final.log": "a4443afdcfb6d7363adb285762515ccf7cf50473b1a05c20c1a50f6bed4d26b0",
+        "data02-capacity-review-20261215/exit-recheck/snapshot_typed13.py": "328a312fc7dfadef5a7a20b24e377caea85a4c264fc682897e7c757c7f1365d9",
+        "data02-capacity-review-20261215/exit-recheck/cohort13.py": "5dce5fec6ebb150cef4e893658ca1ae75d56a2a9c7b875687fa26e8484222c56",
+        "data02-capacity-review-20261215/exit-recheck/repeat13.py": "419969ced0473ea6942f27d8160ade9f3c7ae90c7a22bbf0dc757f7b350d0fcd",
+        "data02-capacity-review-20261215/exit-recheck/pins13.py": "19a21b2e4d75359f5f21608e09804d4bb5d3b0315ae6aedbb1e23f7bb8214c45",
+        "data02-capacity-review-20261215/exit-recheck/runner13.py": "9f210343ce6c2d7b45f259db9fe79a504f2df3f339e7f5a85c7e4ee84f9410aa",
+        "data02-capacity-review-20261215/exit-recheck/runner13.log": "f4a098c2e1d7c86d43206866f369ab2fb4c9117259306fca31e1cdca6d4d23ad",
+        "data02-capacity-review-20261215/exit-recheck/production-coverage-4.json": "d37dbbcbd84406fe43a5f84343cd604572c79613b81bae1eb1dad91f44939943",
+        "data02-capacity-review-20261215/exit-recheck/pilot13c.log": "cabbe6e1bf8de2fb70660b1fee895f96c7c5be46c9f7d7dff9bfcbd2a891f963",
+        "data02-capacity-review-20261215/exit-recheck/pilot13c.py": "420893ef5a5c66d26e2102b69e4ebb1ba24f8e5e4d58d80a18a91e6cba418829",
+        "fl13/result.xml": "6353b53f0ac4ec976747a2f03724b9169b1210f8966511b45436657bab304623",
+        "fl13/pytest.log": "39d7a2ebcd590112407c19becd865ed2f0e429755944e80facb359caaeaeea3b"
+      }
+    },
+    "new_financial_capture_requests": 0,
+    "production_writes": 0,
+    "production_scope_frozen": false,
+    "data02_exit_met": false,
+    "data03_started": false,
+    "remaining": "Eight isolated Balance gaps, source, unit and availability qualification, a governed typed-fact bootstrap, separately approved workloads and complete same-candidate S6 and production reconciliation remain open."
   }
 }
