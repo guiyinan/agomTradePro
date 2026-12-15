@@ -48,6 +48,19 @@ def _require_token(value: object, field: str) -> None:
         raise SystemAuditArchiveCorruption(f"{field}_invalid")
 
 
+def _require_stream_id(value: str, field: str) -> None:
+    """Preserve internal spaces in provider names without relaxing other tokens."""
+    if (
+        type(value) is str
+        and len(value) <= 256
+        and re.fullmatch(
+            r"data\.provider:[A-Za-z0-9_.-]+(?: [A-Za-z0-9_.-]+)+:[A-Za-z0-9_.-]+", value
+        )
+    ):
+        return
+    _require_token(value, field)
+
+
 def _require_digest(value: object, field: str) -> None:
     if type(value) is not str or _DIGEST_RE.fullmatch(value) is None:
         raise SystemAuditArchiveCorruption(f"{field}_invalid")
@@ -132,7 +145,7 @@ class SystemAuditArchiveStreamAnchor:
     replay_sha256: str
 
     def __post_init__(self) -> None:
-        _require_token(self.stream_id, "archive_stream_id")
+        _require_stream_id(self.stream_id, "archive_stream_id")
         if (
             type(self.first_sequence_no) is not int
             or type(self.last_sequence_no) is not int
@@ -411,7 +424,7 @@ class RestoreSystemAuditArchiveCommand:
         if not isinstance(self.reader, SystemAuditReaderContext):
             raise SystemAuditArchiveCorruption("archive_restore_reader_invalid")
         _require_aware(self.as_of, "archive_restore_as_of")
-        _require_token(self.replay_stream_id, "archive_restore_stream_id")
+        _require_stream_id(self.replay_stream_id, "archive_restore_stream_id")
 
 
 @dataclass(frozen=True, slots=True)
@@ -448,7 +461,7 @@ class RestoreSystemAuditArchiveResult:
             raise SystemAuditArchiveCorruption("archive_restore_member_count_invalid")
         if type(self.replay_member_count) is not int or self.replay_member_count < 1:
             raise SystemAuditArchiveCorruption("archive_restore_replay_count_invalid")
-        _require_token(self.replay_stream_id, "archive_restore_result_stream_id")
+        _require_stream_id(self.replay_stream_id, "archive_restore_result_stream_id")
         if (
             self.outcome != "success"
             or self.isolation_mode != "memory_only"
@@ -585,6 +598,13 @@ def _validate_events(
             raise SystemAuditArchiveCorruption("archive_event_type_invalid")
         if event.scope != scope:
             raise SystemAuditArchiveCorruption("archive_scope_substitution")
+        if " " in event.stream_id and (
+            event.event_type not in ("data.provider.circuit_opened", "data.provider.recovered")
+            or not event.provider_key
+            or not event.capability
+            or event.stream_id != f"data.provider:{event.provider_key}:{event.capability}"
+        ):
+            raise SystemAuditArchiveCorruption("archive_stream_id_invalid")
         if not window_started_at <= event.recorded_at < window_ended_at:
             raise SystemAuditArchiveCorruption("archive_window_substitution")
         try:

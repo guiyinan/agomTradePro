@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 from collections.abc import Iterator
 from contextlib import AbstractContextManager, contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from uuid import uuid4
 
@@ -62,9 +62,11 @@ from apps.audit.infrastructure.system_audit_repository import (
     DjangoSystemAuditEventRepository,
     SystemAuditConflict,
     SystemAuditCorruption,
+    SystemAuditUnavailable,
 )
 from core.exceptions import AuthorizationError
 from tests.support.isolated_schema import isolated_schema
+from tests.unit.audit.test_system_audit_event import make_event
 
 pytestmark = pytest.mark.django_db(
     transaction=True,
@@ -243,6 +245,80 @@ def test_calendar_append_is_exact_pair_and_generic_null_scope_stays_closed() -> 
     outbox = SystemAuditOutboxModel._default_manager.get()
     assert outbox.event_id == first.event.event_id
     assert outbox.payload_hash == first.event.content_hash
+
+
+def test_archive_excludes_only_valid_disjoint_calendar_streams() -> None:
+    repository = DjangoSystemAuditEventRepository()
+    scope = _dispatch_authority(NOW).scope
+    scoped = make_event(scope=scope)
+    with repository.atomic():
+        repository.append(scoped, expected_predecessor_hash=None, recorded_at=scoped.recorded_at)
+    coordinator = DjangoSystemAuditEventOutboxCoordinator()
+    calendar = _append_published(coordinator, _published_observation()).event
+    _append_blocked(coordinator, request_id="blocked-1", recorded_at=NOW + timedelta(seconds=1))
+    cutoff = NOW + timedelta(seconds=2)
+    assert repository.list_archive_window(
+        window_started_at=scoped.recorded_at,
+        window_ended_at=NOW,
+        as_of=cutoff,
+        scope=scope,
+        limit=2,
+    ) == (scoped,)
+    with pytest.raises(SystemAuditUnavailable, match="missing scope"):
+        repository.list_archive_window(
+            window_started_at=NOW, window_ended_at=cutoff, as_of=cutoff, scope=scope, limit=2
+        )
+    with pytest.raises(SystemAuditUnavailable, match="missing scope"):
+        repository.list_events(stream_id=calendar.stream_id, as_of=cutoff, scope=scope)
+
+
+def test_archive_rejects_unregistered_null_scope_even_outside_window(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repository = DjangoSystemAuditEventRepository()
+    _append_published(DjangoSystemAuditEventOutboxCoordinator(), _published_observation())
+    monkeypatch.setattr(
+        DjangoSystemAuditEventRepository, "_restore", lambda self, row: make_event(scope=None)
+    )
+    with pytest.raises(SystemAuditUnavailable, match="missing scope"):
+        repository.list_archive_window(
+            window_started_at=NOW,
+            window_ended_at=NOW + timedelta(seconds=1),
+            as_of=NOW + timedelta(seconds=2),
+            scope=_dispatch_authority(NOW).scope,
+            limit=2,
+        )
+
+
+@pytest.mark.parametrize("mixed", [False, True])
+def test_archive_validates_calendar_contract_and_stream_before_exclusion(
+    monkeypatch: pytest.MonkeyPatch, mixed: bool
+) -> None:
+    repository = DjangoSystemAuditEventRepository()
+    coordinator = DjangoSystemAuditEventOutboxCoordinator()
+    first = _append_published(coordinator, _published_observation()).event
+    second = _append_blocked(
+        coordinator, request_id="blocked-2", recorded_at=NOW + timedelta(seconds=1)
+    ).event
+    # Inject after decoding to exercise the archive-specific checks independently.
+    invalid = (
+        replace(second, event_type="data.fetch.completed", scope=_dispatch_authority(NOW).scope)
+        if mixed
+        else replace(second, owner="unexpected")
+    )
+    monkeypatch.setattr(
+        DjangoSystemAuditEventRepository,
+        "_restore",
+        lambda self, row: first if row.sequence_no == 1 else invalid,
+    )
+    with pytest.raises(SystemAuditCorruption, match="foreign event" if mixed else "contract"):
+        repository.list_archive_window(
+            window_started_at=NOW - timedelta(seconds=1),
+            window_ended_at=NOW,
+            as_of=NOW + timedelta(seconds=2),
+            scope=_dispatch_authority(NOW).scope,
+            limit=2,
+        )
 
 
 def test_calendar_exact_replay_returns_original_pair_and_missing_outbox_fails_closed() -> None:

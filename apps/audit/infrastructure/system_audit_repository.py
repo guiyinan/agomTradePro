@@ -551,10 +551,25 @@ class DjangoSystemAuditEventRepository:
             raise SystemAuditUnavailable("archive window limit is invalid")
         if not isinstance(scope, AuditScopeRef):
             raise SystemAuditUnavailable("archive window scope is invalid")
-        visible = self._scope_visible(
-            tuple(item.event for item in self._state()),
-            scope=scope,
-        )
+        # Validate the full ledger before separating registered, scope-free
+        # calendar streams. Never use a window predicate to hide legacy NULLs.
+        scoped: list[SystemAuditEvent] = []
+        calendar_streams: set[str] = set()
+        for item in self._state():
+            event = item.event
+            if event.event_type in (
+                CALENDAR_PUBLICATION_PUBLISHED_EVENT,
+                CALENDAR_PUBLICATION_BLOCKED_EVENT,
+            ):
+                self._validate_calendar_row(event)
+                if window_started_at <= event.recorded_at < window_ended_at:
+                    raise SystemAuditUnavailable("archive window encountered a missing scope")
+                calendar_streams.add(event.stream_id)
+            else:
+                scoped.append(event)
+        if any(event.stream_id in calendar_streams for event in scoped):
+            raise SystemAuditCorruption("calendar audit stream contains a foreign event")
+        visible = self._scope_visible(tuple(scoped), scope=scope)
         selected = tuple(
             event for event in visible if window_started_at <= event.recorded_at < window_ended_at
         )

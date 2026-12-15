@@ -8,6 +8,10 @@ from pathlib import Path
 
 import pytest
 
+from apps.audit.application.data_provider_health_audit import (
+    DataProviderHealthAuditObservation,
+    build_data_provider_health_audit_event,
+)
 from apps.audit.application.system_audit_archive import (
     BuildSystemAuditArchiveCommand,
     BuildSystemAuditArchiveUseCase,
@@ -19,7 +23,7 @@ from apps.audit.application.system_audit_archive import (
     SystemAuditArchiveUnavailable,
 )
 from apps.audit.application.system_audit_query import SystemAuditReaderContext
-from apps.audit.domain.system_audit_event import AuditScopeRef, SystemAuditEvent
+from apps.audit.domain.system_audit_event import AuditOutcome, AuditScopeRef, SystemAuditEvent
 from apps.audit.infrastructure.system_audit_archive_codec import (
     AppendOnlySystemAuditArchiveStore,
     CanonicalSystemAuditArchiveCodec,
@@ -348,6 +352,54 @@ def test_codec_rejects_duplicate_json_keys() -> None:
     codec = CanonicalSystemAuditArchiveCodec()
     with pytest.raises(SystemAuditArchiveCorruption, match="duplicate_json_key"):
         codec.decode(b'{"events":[],"events":[],"manifest":{},"schema_version":"x"}')
+
+
+def test_archive_preserves_exact_provider_display_name_during_replay() -> None:
+    observation = DataProviderHealthAuditObservation(
+        provider_key="Example Source",
+        capability="quote",
+        dataset_key="market.quote",
+        run_id="run-1",
+        ingested_run_id="ingest-1",
+        provider_health_snapshot_id="snapshot-1",
+        provider_health_snapshot_version="1",
+        provider_health_snapshot_hash="a" * 64,
+        transition="recovered",
+        reason_code="provider_recovered",
+        outcome=AuditOutcome.RECOVERED,
+        occurred_at=NOW,
+        recorded_at=NOW,
+        scope=SCOPE,
+    )
+    event = build_data_provider_health_audit_event(
+        observation, sequence_no=1, predecessor_hash=None
+    )
+    bundle, _, _ = _build((event,))
+    codec = CanonicalSystemAuditArchiveCodec()
+    result = RestoreSystemAuditArchiveUseCase(
+        codec=codec, candidate_provider=_CandidateProvider()
+    ).execute(
+        RestoreSystemAuditArchiveCommand(
+            codec.encode(bundle), CANDIDATE, _reader(), NOW + timedelta(minutes=3), event.stream_id
+        )
+    )
+    assert result.replay_stream_id == "data.provider:Example Source:quote"
+    assert result.replay_sha256 == bundle.manifest.streams[0].replay_sha256
+
+
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        "stream:two words",
+        "data.provider:Example Source:quote",
+        "data.provider:Example  Source:quote",
+        "data.provider:Example\nSource:quote",
+    ],
+)
+def test_non_provider_event_cannot_use_spaced_stream(invalid: str) -> None:
+    event = _event(stream_id=invalid, sequence_no=1, recorded_at=NOW, predecessor_hash=None)
+    with pytest.raises(SystemAuditArchiveCorruption, match="stream_id"):
+        _build((event,))
 
 
 def test_isolated_restore_replays_exact_stream_without_production_claim() -> None:
