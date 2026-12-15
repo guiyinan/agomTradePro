@@ -155,6 +155,18 @@ Use consolidated total revenue for the Main total. A summary growth rate for ope
 
 This review checks two read-only snapshots of the same production database for the absence of matching source qualifications. Changed inventory requires separate verification. Individual fields remain held without an authoritative source contract and an independently validated live trading session. The output cannot serve as a capacity receipt, approval, publication, availability timestamp or market input.
 
+#### Rebuild the isolated roster after a native parser readback
+
+Keep the original capture and the first independent readback. On a different backend, reopen each retained body in a read-only repeatable-read snapshot of the same isolated database. Check the audit lease before and after the snapshot. Run the native Main and Balance scope checks, compare the selected row and values with the original projection, and preserve the original scope basis. Parser field bindings confer no qualification. A failed transport keeps its slot and audit link without a body.
+
+Under `exit-recheck`, pin the SHA-256 of `review-inputs.json`, `native-reopen-a-intent.json` and `native-reopen-a-result.json` by file name in `scope-inputs.json`. Supply the independently recorded index digest.
+
+```bash
+python -m scripts.prepare_financial_hundred_scope --evidence-root .tmp --index-sha256 <scope-inputs-digest> --output <new-isolated-roster>
+```
+
+The offline command replays the original review and checks the saved native result against the ordered ledger of successful slots. Each entry binds the slot, role, security, audit, request, body digest, original notice and parser result. The output sorts by security code and preserves request order through the slot numbers. Inspect both endpoints for each issuer. An aligned date does not resolve field holds. Keep missing responses and conflicts separate, never substitute an update date, and leave availability unset. This roster cannot authorize egress, seed production facts, replace a full capacity manifest or activate market current.
+
 ## Full-market financial workflow
 
 The workflow has three explicit stages. `qualification` is the ordinary N=1 contract check: it freezes one deterministic asset/date pair only when the isolated database already contains typed AKShare source-time evidence written by the controlled S6 dual-capture path. It independently revalidates both retained bodies and their RawAudit links. Legacy `available_at` or `announced_at` values never qualify.
