@@ -15598,5 +15598,197 @@
     "next": "Reconcile the provider date and field definitions, verify Main and Balance evidence and measure isolated capacity under an independent scope before any release. Full coverage, S6 and reconciliation remain open.",
     "data02_exit_met": false,
     "data03_started": false
+  },
+  "current_hundred_isolated_source_review": {
+    "recorded_at_utc": "2026-12-15T15:05:20.024284+00:00",
+    "owner_scope": "Independent isolated diagnostic on the screened hundred only. Check 001289.SZ first, then the other 99 in code order. One Main and one Balance reservation per issuer, no automatic retry. The separate notice review permits no additional provider requests or production writes.",
+    "membership_sha256": "4aa8e87c52943e66cbea757f33e22ae5fe69716ca39677595718a3d7fe16f9b4",
+    "period_end": "2026-09-30",
+    "capture_candidate": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+    "offline_reader_commits": [
+      "96d0a577a892d7fb63ff3941d1d3f8643017538c",
+      "70d457ca33451d3305d2f11733cfffb1ebb0ff2a",
+      "6d142e2838f2fa8502709a3efc88fb07d3d49679"
+    ],
+    "isolated_capture": {
+      "database_oid": 648584,
+      "backup_sha256": "3f29c5fef0cda0f70429b7ac9417ad5fe50242af096a95768a54d7e0cc3fada8",
+      "budget": 200,
+      "spent": 200,
+      "distinct_request_ids": 200,
+      "audits": 200,
+      "retained_bodies": 192,
+      "main_bodies": 100,
+      "balance_bodies": 92,
+      "repeated_reservations": 0,
+      "missing_balance": [
+        {
+          "position": 20,
+          "asset": "000565.SZ",
+          "audit_id": 589,
+          "reason": "EGRESS_DNS_TIMEOUT"
+        },
+        {
+          "position": 50,
+          "asset": "000707.SZ",
+          "audit_id": 619,
+          "reason": "EGRESS_DNS_TIMEOUT"
+        },
+        {
+          "position": 108,
+          "asset": "000968.SZ",
+          "audit_id": 677,
+          "reason": "EGRESS_DNS_TIMEOUT"
+        },
+        {
+          "position": 122,
+          "asset": "001231.SZ",
+          "audit_id": 691,
+          "reason": "EGRESS_DNS_TIMEOUT"
+        },
+        {
+          "position": 142,
+          "asset": "001335.SZ",
+          "audit_id": 711,
+          "reason": "EGRESS_DNS_TIMEOUT"
+        },
+        {
+          "position": 152,
+          "asset": "001396.SZ",
+          "audit_id": 721,
+          "reason": "EGRESS_DNS_TIMEOUT"
+        },
+        {
+          "position": 164,
+          "asset": "002010.SZ",
+          "audit_id": 733,
+          "reason": "EGRESS_DNS_TIMEOUT"
+        },
+        {
+          "position": 180,
+          "asset": "002081.SZ",
+          "audit_id": 749,
+          "reason": "EGRESS_TIMEOUT"
+        }
+      ],
+      "interruptions": "The pilot writer treated an opaque location as a path. Reopened the original and audit 570 without resending. Position 20 stopped at DNS resolution and position 180 timed out after dispatch. Two matching 180-attempt ledgers across an additional DNS preflight failure proved no new reservation. Resumed at 21 and 181. Retained all failed jobs.",
+      "last_record_at": "2026-12-15T14:54:58.026835+00:00",
+      "records_sha256": "5577512772c31b3db52baf59390e9df6fa04785b94c6f821c5210617d779b7a3",
+      "readback": {
+        "backend_pid": 126361,
+        "read_only": true,
+        "isolation": "repeatable read",
+        "lease_before_and_after": [
+          "required",
+          true,
+          "2026-12-26T10:16:36.904049+00:00"
+        ],
+        "diagnosis": "The first readback requested the audit lease inside REPEATABLE READ. The account authority reader requires READ COMMITTED. Reproduced on one connection, archived the failure and verified the same required lease in read-only autocommit before and after the read-only evidence snapshot."
+      }
+    },
+    "issuer_notice_review": {
+      "matching_filing_main_balance": 91,
+      "unverified_pairs": 8,
+      "disagreements": [
+        "001289.SZ"
+      ],
+      "longyuan": {
+        "asset": "001289.SZ",
+        "issuer_announcement_id": "1225645101",
+        "board_resolution": "https://static.cninfo.com.cn/finalpage/2026-10-30/1225645103.PDF",
+        "original": "https://static.cninfo.com.cn/finalpage/2026-10-30/1225645101.PDF",
+        "approved_by_board_on": "2026-10-29",
+        "szse_notice": "2026-10-30",
+        "org_code": "10135269",
+        "main_notice": "2026-10-28 00:00:00",
+        "main_update": "2026-10-30 00:00:00",
+        "balance_notice": "2026-10-30 00:00:00",
+        "historical_main_captures": 6,
+        "distinct_historical_body_digests": 1,
+        "historical_body_sha256": "0c6b8e6eab38ea825bbe20d3b32099c3a168420d4d20087a173aec19299d4bed",
+        "finding": "Both historical dataset roles used the same RPT_F10_FINANCE_MAINFINADATA projection. The isolated full Main row still contains the earlier NOTICE_DATE before parsing. The two endpoints agree on issuer and period. Neither a local time-zone conversion nor report selection accounts for the two-day discrepancy. No evidence identifies the provider's internal cause or a scheduled disclosure date.",
+        "handling": "Keep all original dates. Quarantine the historical availability and the seven Main fields. Do not substitute UPDATE_DATE, Balance or the board date. All ten fields lack a verified session after the official notice. Eight comparable figures agree."
+      }
+    },
+    "field_comparison": {
+      "total": 1000,
+      "source_numeric_values": 974,
+      "comparable_issuer_values": 794,
+      "results": {
+        "exact_amount": 476,
+        "printed_precision": 294,
+        "no_issuer_value": 206,
+        "no_source_value": 24
+      },
+      "numeric_conflicts": 0,
+      "balanced_statements": 92,
+      "basis": "Use consolidated total revenue. Four operating growth disclosures lack matching total bases (000630.SZ, 000735.SZ, 001696.SZ, 002010.SZ). Retain 93 equal-base summary growth comparisons for numerical diagnostics only. No derived rates.",
+      "overlapping_holds": {
+        "calendar_expired": 1000,
+        "currency_unverified": 300,
+        "live_session_witness_absent": 1000,
+        "next_session_unverified": 10,
+        "no_issuer_value": 206,
+        "no_source_value": 24,
+        "numeric_comparison_only": 93,
+        "source_notice_conflict": 7,
+        "source_qualification_absent": 1000,
+        "source_unverified": 24
+      },
+      "eligible_fields": 0,
+      "calendar": "Historical SZSE reference covers October 27 through 30. It expired before review. The next open day after October 30 is outside coverage. A date does not establish an exact publication instant.",
+      "qualification": "The two pinned read-only inventories show no qualified source entries for these issuers. The 92 Balance originals do not attest currency in the CURRENCY field."
+    },
+    "market_diagnostic": {
+      "as_of_utc": "2026-12-15T11:06:42.923427+00:00",
+      "active_snapshot": 5582,
+      "historical_target": "2026-09-30",
+      "quote_and_valuation_each": 5566,
+      "price": 5559,
+      "financial_current_members": 0,
+      "post_target_listings": 16,
+      "active_full_day_suspensions": 7,
+      "q3_facts": 89,
+      "fact_issuers": 11,
+      "new_hundred_facts": 0,
+      "four_dataset_reconciliation_rows": 0,
+      "reopened_archives": "Verified 600 original Main projections for the hundred and 486 retained records for 81 discovery exceptions. Two issuers had no Q3 row, 28 had other periods alongside Q3 and 51 had older quarantined rows. This historical comparison does not freeze a release universe."
+    },
+    "evidence": {
+      "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck",
+      "sha256": {
+        "review-inputs.json": "489b860d4df4b041c19dcef2a63973d146d965db43c385f96042f2ca85b983ff",
+        "date-inputs.json": "ec61b36bf07aa9d8262a5d81956936ee50da1f42ed1930d5370b7d58b219ccb6",
+        "source-date-proof.json": "506f47724b1124390e00649849607848afd42a888f27d51240b6748c75969faa",
+        "hundred-review.json": "d13129859bcd665d5301eea9802e3b5d14b460b1ce60411a3f0a6364b95f027c",
+        "checked-final-comparison.csv": "da5bea20043a33a2b119784474986ff1e14307e85a08253c41bd924e3277f573",
+        "checked-final-issuers.csv": "382496854119fb48a6e0e3e01632655878074ad101d53ad191033876d7d2ff72",
+        "checked-final-audit.json": "a316b46c4619702383d09f84e705ca068a0bc6dbb7d6b397f147874e5aaa5bbe",
+        "retained-600-v1.json": "60fcce3bb6d7170909f98e0416c78c64ce759e2e59cc6dddd152eb8e09232fd4",
+        "crosscheck-v3.json": "b822845f58d77ddaa0e537b54c75940905bc591387811839e04432ce0f183f84",
+        "archived-exceptions.json": "1490d77892c993f8145c56328ce257f5dd4fb117412bc6fe35b50abfe0678745",
+        "market-accounting.json": "e03f7f9fd131fed6d40e9873e7bbb7d7e5aaae91c0780431b61c5059bef84ec1",
+        "revenue-source-basis.csv": "9162cfa95301d4474bc97c53d58b3d468fa0285c4c288af1ec85c0337ef9c784",
+        "lease-diagnostic-result.json": "91e3c336baf1ba342b86e389960eeffc5b295c28f07b3f3b157eac75352e4496",
+        "independent-lease-failure/independent-result.json": "10029c39ff44f42f18158bbff7e3c838f183e358e3f92d35751d25c79e5a8c39",
+        "independent-intent.json": "9078c7a49395ee6a1a5c5a63d69959b18e576f74220d3961aa2140622c0cdee4",
+        "independent-result.json": "ccfe628b05f486f355a3a42f182e31529914ddaf6b0c544b6e802b7d78586a26",
+        "snapshot-result.json": "faedb69927ae314ca88631ced1e3990d516c3a2afdd69221d4d477800fdc5782",
+        "independent6.py": "beadffa63547708dd8ecaff8c7a96cd246f66e77fb07a288df08078fe3333eb2",
+        "compare7.py": "8a67f088047b1ff7fe69ebdf20ddb816f92cce2230d4c3e7de225223932b4f82",
+        "cross_final.py": "2d730e4ca28e2ee68d41c43762e0fe65424145f2fefd5cee7f0346ce7ba98e57"
+      }
+    },
+    "checks": "329 focused tests passed. The combined mypy invocation reported duplicate module names. Both files passed individual incremental checks and the full debt ceiling stayed at zero. Black, isort, Ruff, module map and staged secret scan passed. Two offline replays were byte-identical. Independent CSV comparison agreed on all 1000 field outcomes.",
+    "market_current_sha256": "952547937a8ab305000e4b718a0130e66027693841f03fa9b06fa0a5c3da8305",
+    "market_current_changed": false,
+    "production_writes": 0,
+    "publication_authorized": false,
+    "must_not_use_for_decision": true,
+    "isolated_diagnostic_completed": true,
+    "capacity_release_passed": false,
+    "data02_exit_met": false,
+    "data03_started": false,
+    "next": "Keep supplier correction independent of engineering. Retain holds pending independently qualified field evidence, a fresh complete session witness and any separately authorized missing responses. Scope-specific capacity, release approvals, full frozen-universe coverage, same-candidate S6 and four-Publication reconciliation are still required."
   }
 }
