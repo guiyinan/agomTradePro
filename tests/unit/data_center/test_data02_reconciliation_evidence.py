@@ -339,3 +339,24 @@ def test_recorder_modules_have_no_network_or_orm_imports() -> None:
         }
         assert imported.isdisjoint({"django", "psycopg", "paramiko", "requests", "redis"})
         assert ".objects" not in path.read_text(encoding="utf-8")
+
+
+def test_utc_quote_can_be_classified_without_rewriting_either_snapshot() -> None:
+    payload = _payload()
+    key = "000002.SZ:2026-08-01T07:00:00+00:00:tushare"
+    payload.update(
+        dataset_key="equity.quote.snapshot", expected_difference_keys=[], code_defect_keys=[key]
+    )
+    for name, price in (("legacy", 10), ("canonical", 11)):
+        payload[name] = {
+            "observed_at": "2026-08-23T08:00:00.000000Z",
+            "records": {key: {"current_price": price}},
+            "source": name,
+        }
+    report = parse_data02_reconciliation_snapshot(_payload_bytes(payload))
+    assert report.export.report.counts["code_defect"] == 1
+    assert not report.production_ready
+    with pytest.raises(Data02ReconciliationEvidenceError):
+        parse_data02_reconciliation_snapshot(
+            _payload_bytes({**payload, "dataset_key": "equity.price.bar"})
+        )

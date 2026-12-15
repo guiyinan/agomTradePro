@@ -22,6 +22,7 @@ from apps.data_center.application.reconciliation import (
     ReconciliationSnapshotExport,
     export_reconciliation_snapshot,
 )
+from apps.data_center.domain.numeric_tolerance import valid_reconciliation_key
 
 
 class Data02ReconciliationEvidenceError(ValueError):
@@ -29,7 +30,6 @@ class Data02ReconciliationEvidenceError(ValueError):
 
 
 _TOKEN_RE: Final[re.Pattern[str]] = re.compile(r"^[A-Za-z0-9_.:/-]{1,256}$")
-_NATURAL_KEY_RE: Final[re.Pattern[str]] = re.compile(r"^[A-Za-z0-9_.:/|=-]{1,512}$")
 _COMMIT_RE: Final[re.Pattern[str]] = re.compile(r"^[0-9a-f]{40}$")
 _SHA256_RE: Final[re.Pattern[str]] = re.compile(r"^[0-9a-f]{64}$")
 _TOP_LEVEL_KEYS: Final[frozenset[str]] = frozenset(
@@ -131,7 +131,7 @@ def _record_map(value: object, field_name: str) -> dict[str, object]:
     return records
 
 
-def _string_list(value: object, field_name: str) -> tuple[str, ...]:
+def _string_list(value: object, field_name: str, *, dataset_key: str) -> tuple[str, ...]:
     """Validate a sorted, unique list of natural keys."""
 
     if not isinstance(value, list):
@@ -139,7 +139,7 @@ def _string_list(value: object, field_name: str) -> tuple[str, ...]:
     items: tuple[str, ...] = tuple(
         (
             item
-            if type(item) is str and _NATURAL_KEY_RE.fullmatch(item) is not None
+            if type(item) is str and valid_reconciliation_key(item, dataset_key=dataset_key)
             else (_raise_invalid_natural_key(field_name))
         )
         for item in value
@@ -265,8 +265,10 @@ def parse_data02_reconciliation_snapshot(
         if captured.observed_at > cutoff:
             raise Data02ReconciliationEvidenceError(f"{name}.observed_at is from the future")
 
-    expected = _string_list(raw["expected_difference_keys"], "expected_difference_keys")
-    defects = _string_list(raw["code_defect_keys"], "code_defect_keys")
+    expected = _string_list(
+        raw["expected_difference_keys"], "expected_difference_keys", dataset_key=dataset_key
+    )
+    defects = _string_list(raw["code_defect_keys"], "code_defect_keys", dataset_key=dataset_key)
     all_keys = set(snapshots["legacy"].records) | set(snapshots["canonical"].records)
     unknown_expected = sorted(set(expected) - all_keys)
     unknown_defects = sorted(set(defects) - all_keys)

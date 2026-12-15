@@ -212,3 +212,73 @@ def test_v2_cannot_hide_an_entire_metric_or_one_incomplete_report(entire_column)
     _refresh_snapshot_hashes(financial)
     with pytest.raises(Data02PublicationToleranceEvidenceError, match="omits governed metrics"):
         parse(payload, registry)
+
+
+def _with_quote_keys():
+    payload, registry = prepared()
+    quote = next(d for d in payload["datasets"] if d["dataset_key"] == "equity.quote.snapshot")
+    for member, comparison in zip(quote["members"], quote["comparisons"], strict=True):
+        code = member["natural_key"].split(":")[0]
+        key = f"{code}:{member['observed_at']}:{member['source']}"
+        member["natural_key"] = member["source_record_id"] = comparison["natural_key"] = key
+    _refresh_publication_identity(quote)
+    _refresh_snapshot_hashes(quote)
+    return payload, registry, quote
+
+
+def test_real_quote_utc_shape_survives_all_four_reconciliation_hashes():
+    payload, registry, quote = _with_quote_keys()
+    before = _payload_bytes(payload)
+    report = parse(payload, registry)
+    result = next(d for d in report.datasets if d.dataset_key == "equity.quote.snapshot")
+    assert report.reconciliation_passed and not report.to_dict()["production_ready"]
+    assert _payload_bytes(payload) == before
+    assert result.publication_hash == quote["publication"]["publication_hash"]
+    assert result.members[0].source_record_id == result.comparisons[0].natural_key
+    assert result.members[0].natural_key == quote["members"][0]["natural_key"]
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "later",
+        "provider",
+        "offset",
+        "negative",
+        "naive",
+        "utc_alias",
+        "record",
+        "empty_scope",
+        "different_dataset",
+        "extra_plus",
+    ],
+)
+def test_quote_offset_is_bound_to_observation_and_source_even_after_rehash(fault):
+    payload, registry, quote = _with_quote_keys()
+    if fault == "different_dataset":
+        quote = next(d for d in payload["datasets"] if d["dataset_key"] == "equity.valuation.fact")
+    member = quote["members"][0]
+    key = member["natural_key"]
+    if fault == "later":
+        key = key.replace("15:01:00", "15:01:01")
+    elif fault == "provider":
+        key = key.rsplit(":", 1)[0] + ":other"
+    elif fault == "offset":
+        key = key.replace("+00:00", "+08:00")
+    elif fault in ("negative", "naive", "utc_alias"):
+        key = key.replace("+00:00", {"negative": "-08:00", "naive": "", "utc_alias": "Z"}[fault])
+    elif fault == "record":
+        member["source_record_id"] = quote["members"][1]["natural_key"]
+    elif fault == "empty_scope":
+        member["raw_payload_scope"] = ""
+    elif fault == "different_dataset":
+        key = f"000001.SZ:{member['observed_at']}:{member['source']}"
+    elif fault == "extra_plus":
+        key = key + "+"
+    if key != member["natural_key"]:
+        member["natural_key"] = quote["comparisons"][0]["natural_key"] = key
+        member["source_record_id"] = "independent-source-id"
+    _refresh_publication_identity(quote)
+    _refresh_snapshot_hashes(quote)
+    with pytest.raises(Data02PublicationToleranceEvidenceError):
+        parse(payload, registry)

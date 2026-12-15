@@ -28,6 +28,7 @@ from apps.data_center.domain.numeric_tolerance import (
     NumericTolerancePolicyV2,
     compare_numeric_value,
     numeric_unit_text_v2,
+    valid_reconciliation_key,
 )
 from apps.data_center.domain.publication_evidence import validate_publication_evidence
 
@@ -48,7 +49,6 @@ _CORE_DATASETS: Final[tuple[str, ...]] = (
     "equity.valuation.fact",
 )
 _TOKEN_RE: Final[re.Pattern[str]] = re.compile(r"^[A-Za-z0-9_.:/|-]{1,256}$")
-_NATURAL_KEY_RE: Final[re.Pattern[str]] = re.compile(r"^[A-Za-z0-9_.:/|=-]{1,512}$")
 _COMMIT_RE: Final[re.Pattern[str]] = re.compile(r"^[0-9a-f]{40}$")
 _SHA256_RE: Final[re.Pattern[str]] = re.compile(r"^[0-9a-f]{64}$")
 _TOP_LEVEL_KEYS: Final[frozenset[str]] = frozenset(
@@ -186,8 +186,17 @@ def _token(value: object, field_name: str) -> str:
     return value
 
 
-def _natural_key(value: object, field_name: str) -> str:
-    if type(value) is not str or _NATURAL_KEY_RE.fullmatch(value) is None:
+def _natural_key(
+    value: object,
+    field_name: str,
+    *,
+    dataset_key: str,
+    source: str | None = None,
+    observed_at: datetime | None = None,
+) -> str:
+    if type(value) is not str or not valid_reconciliation_key(
+        value, dataset_key=dataset_key, source=source, observed_at=observed_at
+    ):
         raise Data02PublicationToleranceEvidenceError(f"{field_name} must be a bounded natural key")
     return value
 
@@ -279,12 +288,26 @@ def _parse_members(value: object, *, dataset_key: str) -> tuple[PublicationFactR
         observed_at = _member_time(raw["observed_at"], "member.observed_at")
         if observed_at is None:
             raise Data02PublicationToleranceEvidenceError("member.observed_at is required")
+        source = _token(raw["source"], "member.source")
+        natural_key = _natural_key(
+            raw["natural_key"],
+            "member.natural_key",
+            dataset_key=dataset_key,
+            source=source,
+            observed_at=observed_at,
+        )
+        # The quote writer falls back to the full natural key when no external ID exists.
+        source_record_id = (
+            natural_key
+            if "+" in natural_key and raw["source_record_id"] == natural_key
+            else _token(raw["source_record_id"], "member.source_record_id")
+        )
         try:
             members.append(
                 PublicationFactReference(
-                    natural_key=_natural_key(raw["natural_key"], "member.natural_key"),
-                    source=_token(raw["source"], "member.source"),
-                    source_record_id=_token(raw["source_record_id"], "member.source_record_id"),
+                    natural_key=natural_key,
+                    source=source,
+                    source_record_id=source_record_id,
                     fact_table=_token(raw["fact_table"], "member.fact_table"),
                     fact_pk=_token(raw["fact_pk"], "member.fact_pk"),
                     observed_at=observed_at,
@@ -821,7 +844,9 @@ def _parse_dataset(
     for index, comparison_value in enumerate(comparisons_raw):
         comparison_raw = _mapping(comparison_value, f"comparisons[{index}]")
         _exact_keys(comparison_raw, _COMPARISON_KEYS, f"comparisons[{index}]")
-        natural_key = _natural_key(comparison_raw["natural_key"], "comparison.natural_key")
+        natural_key = _natural_key(
+            comparison_raw["natural_key"], "comparison.natural_key", dataset_key=dataset_key
+        )
         field_name = _token(comparison_raw["field_name"], "comparison.field_name")
         tolerance = tolerance_by_field.get(field_name)
         if tolerance is None:

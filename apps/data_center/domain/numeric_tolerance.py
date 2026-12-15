@@ -7,7 +7,7 @@ import json
 import re
 import unicodedata
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation, localcontext
 from typing import Final
 
@@ -50,8 +50,53 @@ def _bounded_token(value: str, field_name: str) -> str:
     return value
 
 
+_QUOTE_UTC_KEY: Final[re.Pattern[str]] = re.compile(
+    r"([0-9]{6}\.[A-Z]{2}):([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
+    r"(?:\.[0-9]{6})?\+00:00):([A-Za-z0-9_.-]{1,100})"
+)
+
+
+def _is_utc_quote_key(
+    value: str, *, source: str | None = None, observed_at: datetime | None = None
+) -> bool:
+    """Recognize the quote writer's exact asset, UTC isoformat and source identity."""
+    match = _QUOTE_UTC_KEY.fullmatch(value)
+    if match is None:
+        return False
+    _, stamp, provider = match.groups()
+    try:
+        parsed = datetime.fromisoformat(stamp)
+    except ValueError:
+        return False
+    return (
+        parsed.isoformat() == stamp
+        and (source is None or source == provider)
+        and (observed_at is None or observed_at == parsed)
+    )
+
+
+def valid_reconciliation_key(
+    value: str,
+    *,
+    dataset_key: str | None = None,
+    source: str | None = None,
+    observed_at: datetime | None = None,
+) -> bool:
+    """Keep legacy tokens and recognize the exact UTC quote identity without normalizing it."""
+    if type(value) is not str or not 1 <= len(value) <= 512:
+        return False
+    quote = dataset_key == "equity.quote.snapshot"
+    # A timestamp-shaped quote cannot fall back to the legacy grammar for a
+    # negative offset, a missing offset or an equivalent but non-writer spelling.
+    if "+" in value or (quote and re.match(r"^[^:]+:[0-9]{4}-[0-9]{2}-[0-9]{2}T", value)):
+        return (dataset_key is None or quote) and _is_utc_quote_key(
+            value, source=source, observed_at=observed_at
+        )
+    return _NATURAL_KEY_RE.fullmatch(value) is not None
+
+
 def _natural_key_token(value: str) -> str:
-    if type(value) is not str or _NATURAL_KEY_RE.fullmatch(value) is None:
+    if not valid_reconciliation_key(value):
         raise ValueError("natural_key must be a bounded token")
     return value
 
@@ -261,7 +306,9 @@ class NumericTolerancePolicyV2:
     ) -> tuple[NumericToleranceFieldV2, ...]:
         """Select one financial metric only from its exact canonical member key."""
 
-        key = _natural_key_token(natural_key)
+        if not valid_reconciliation_key(natural_key, dataset_key=self.dataset_key, source=source):
+            raise ValueError("invalid natural_key for dataset or provider")
+        key = natural_key
         if self.selector == "all_fields_per_member":
             return self.fields
         parts = key.split(":")
@@ -379,4 +426,5 @@ __all__ = [
     "numeric_unit_text_v2",
     "canonical_decimal_text",
     "compare_numeric_value",
+    "valid_reconciliation_key",
 ]

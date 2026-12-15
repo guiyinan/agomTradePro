@@ -186,3 +186,39 @@ def test_financial_matrix_requires_all_metrics_for_every_report_group():
         configured.validate_member_coverage(((revenue, "akshare"), (revenue, "akshare")))
     with pytest.raises(ValueError, match="empty"):
         configured.validate_member_coverage(())
+
+
+@pytest.mark.parametrize("stamp", ["2026-09-30T07:00:00+00:00", "2026-09-30T07:00:00.123456+00:00"])
+def test_utc_quote_natural_key_keeps_literal_offset(stamp):
+    key = f"000001.SZ:{stamp}:tushare"
+    rule = replace(policy(), dataset_key="equity.quote.snapshot", selector="all_fields_per_member")
+    rule.validate_member_coverage(((key, "tushare"),))
+    result = numeric.compare_numeric_value(
+        natural_key=key, tolerance=field(), unit="元", canonical_value="1", observed_value="1.0001"
+    )
+    assert result.natural_key == key and result.breached
+    with pytest.raises(ValueError):
+        rule.fields_for_member(key, source="other")
+    with pytest.raises(ValueError):
+        replace(rule, dataset_key="equity.price.bar").fields_for_member(key, source="tushare")
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "2026-02-30T07:00:00+00:00",
+        "2026-09-30T07:00:00+08:00",
+        "2026-09-30T07:00:00.000000+00:00",
+        "2026-09-30T07:00:00+00:00+",
+        "other+thing",
+    ],
+)
+def test_plus_is_not_a_general_numeric_key_character(bad):
+    with pytest.raises(ValueError):
+        numeric.compare_numeric_value(
+            natural_key=f"000001.SZ:{bad}:tushare",
+            tolerance=field(),
+            unit="元",
+            canonical_value="1",
+            observed_value="1",
+        )
