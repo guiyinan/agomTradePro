@@ -18295,7 +18295,7 @@
     }
   },
   "current_personal_daily_research_l1": {
-    "checked_at_utc": "2026-12-16T12:25:56.100982+00:00",
+    "checked_at_utc": "2026-12-16T14:20:45.527925+00:00",
     "owner_standard_commit": "b053326efd43a46793c649edad8a8f8de683ba69",
     "status": "personal_scope_blocked",
     "scope": {
@@ -18473,7 +18473,119 @@
         "data02-capacity-review-20261215/exit-recheck/personalL1/read40.py": "ff2479f2a82f55df8e2c7d156f77b060475d67fff55f4ed8c02a544ee5fd9579",
         "data02-capacity-review-20261215/exit-recheck/personalL1/trial40/selected.list": "3249666a54791c355a33831d869ad797f356cab9ef7480e2e5cdc8fd2b92cc3e",
         "data02-capacity-review-20261215/exit-recheck/personalL1/trial40/diagnostic.json": "0b6ba7d59d75e8dcf56514affdde559a46da8f5daae20a2935b210e01acf8767",
-        "data02-capacity-review-20261215/exit-recheck/personalL1/trial40/server.log": "33da2b14a557fc4d14f911d115e37915ed095b7f2858e3022ad15462ceddb066"
+        "data02-capacity-review-20261215/exit-recheck/personalL1/trial40/server.log": "33da2b14a557fc4d14f911d115e37915ed095b7f2858e3022ad15462ceddb066",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/fund41c.py": "03501594da8e5dd31f1c29936797a1cb835c1e53c59083eabdbef725b1b682e0",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/fund41.json": "caca18703f319e41ce2aceab3cb7461716431cbb59ceef4dda318143ef14318d",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/verify41.py": "fec15a7e34786114027da6b61cc51c1a71952c142029300d2b51034827049898",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/pgRun41.py": "5d9b9216babda2e3a12e1ff1c89f61f24814764ed1c4008fc345d92a39a3d1af",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/path41.py": "b33da75618f80c6121981913dc10b5498e60c81b1e4067fc2a63c8632d21e711",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/read41.py": "f77a65244f7686baf2f7c7ebd765404d8dc62d21427cbae3fafb9639def09c62",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/trial41/diagnostic.json": "80708158cee9fa0387758824cc02d888b08a7785837cfa1149b3d298355fab10",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/trial41/server.log": "0beff060e0de9c95bb7ab6c3ae4b7ddcd060defd153d846ce8e0f6cfed330785",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/trial41/selected.list": "3249666a54791c355a33831d869ad797f356cab9ef7480e2e5cdc8fd2b92cc3e",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/compare41.json": "0c71ab941d3503814804932cb74097b2eb283f4dc75656ba57f34ffdca8968fb",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/compare41.py": "7c83d59d06b0c852b4a82b2df9d5fe0841f15df1ce637f976040bd8cdcec23f9",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/generated41.yaml": "d87d51c45a1f67af777f987529e46f5e665a0c1b49a8f8b8f5fa0805d59e878d",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/push41/success.json": "f479889942755a438a7b1a8fcb7197d29bba62f8ffe13cda0628cb60ddadc271",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/identity-red41.xml": "46c2c7cc2019231a82fc0f9a2b65e2de00a2d59da2bcca6c5444dfe6dd0cf1d3",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/identity-green41.xml": "641c463c051bcea9242de08ca22a3016eae70c375e48dd1e7322f5d219517142",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/identity-green41b.xml": "4bed58e543795d3100655d3d5f8bd6d09a02c1c9a5b4aeb3dfdccd37258ce5b7",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/aggregate41.xml": "42def281c8f20038a38a728396ea4c875a1084a9f583c44c3821a6c0403294ac",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/sdk41.xml": "c40069e37a3966aeee650afd7845ca886a2bfbb4eef811cf454a0bd0963b188d",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/isolated-check41.log": "8c579bd7c76b70fbaa1e4f1965b93f9fc364f3028f941e70d55ab96acb58cc1e",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/isolated41.log": "84bee4e71bd53b0169fdbba67fbad60a7b089bb1b41a18a9b4dbc7a7a6dacfca",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/identity-red41.log": "35e297586ab8cf62a126c1633ebd228b16e1889f1f1dd7ab1b3823b6c095b366",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/identity-green41.log": "c49b6f223a07fc8520182023f55d32944daea46301702adc91c98a17484e4f18",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/identity-green41b.log": "22f49f537e8ac7919d9bedb5aa30bf2e56c64c54375ec9c57d19d67b81f80397",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/aggregate41.log": "500bcde16c34bc29d286acb24e305b960d51edd36bcc8a5fb301fc25f2de6c23",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/sdk41.log": "2997b569b4c511d2825732747e5d3cfc2fe11861212c3e4fa8f1424b69be0569",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/current41.log": "9d60024ca726d22326c0086838cb3684f791095f30b40bf3f121fe6192eed3c6",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/map-check41.log": "5467f48e9bab35d00490fcec06c8bba94d9b5bebe9cad226a98a5b96e95d0ec9",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/map-build41.log": "9f0b6e0bc5060c1f3cb1b97bb8401a0a428193c67fcf976a694b23836eb7af4c",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/map-verify41.log": "50ba91f9d0e2baa1aeda94701d7695e45116e1326f5651784377318792b43759",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/black-verify41.log": "ab81d49758ee3d83e73f7d022b92772c8d7969bfd4d6680c5baf6a23890a301f",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/isort-verify41.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/ruff-verify41.log": "a4443afdcfb6d7363adb285762515ccf7cf50473b1a05c20c1a50f6bed4d26b0",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/mypy41.log": "1696369e79514135c6c84d87d82a0fc9c6a7026a4b6fda77e8a7e9b50eef135b",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/debt41.log": "def6c561b37227470bcda90c8450d9837ca85dd34af34d05e7d6af2afdf85ab1",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/tui-identity41.log": "a774d8fc61be552af6717ade7ad9dfdf30f9b1f94b205b048c7b3d44cb0d80f1",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/watch41.log": "b14b5def3c8dfd71d356d0a097bd472299511dd1a7a8240290a6102ef211417b",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/ash05-artifact43.json": "277a9f5b768b496ab48f5e81ba95c81a74eda859c8c93f85dc9d7de2c87eb77f",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/ash05-43.zip": "f00a2c820ee1a93c1faa7bf0d58910154feb771efe9a3abd51deca2007e81a7e",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/ash43.py": "4f73d33a97effa4e3f68d84ba1cfbb8a8258d38833a790ed0403c435931a989d",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/verify42.py": "e6c66e10eab57fc33027ad8ac8bdd307748433499f7356008638b7f4351e670b",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/pgRun42.py": "849f9eff786adebabad2c23a52afff3e227ed42d9f0d2ec0e1c7e03c2b6db306",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/path42.py": "300d038b02b885258e47f6ceb434d9dce462a761e719bd9765ddeecb1b87661e",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/read42.py": "0693f38614b75034919869c321fdf74acde3142a593bc9bfbe55719c590efd17",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/trial42/diagnostic.json": "31e34ee451c1ea61f6a4d38dde4107f48c00fc86721b4a22400d36c47882f4aa",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/trial42/server.log": "ea9c3414b56e7973a66119e93478243c008445898787ef6b97315f36e1c1ae62",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/trial42/selected.list": "3249666a54791c355a33831d869ad797f356cab9ef7480e2e5cdc8fd2b92cc3e",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/push43/final.json": "3ea58f88529c93c1a3dfe4e803b7c3ff3f405b0f154b4214ea766cd5fcaacd2d",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/red42.xml": "5e530d404c7abd830e3440e1a1fb819e63ea97f6c5acc4612b6f0b90b843b657",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/aggregate42.xml": "fa895d6d8dc75cbdf82608a022324f703c7d7242c479cd0a1faa51264ec90a69",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/aggregate42b.xml": "42b90f58e7cef3c22ae42b149af90439c6171bc6631cefb6fcf3e7c63956e0ae",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/isolated-check42.log": "8c579bd7c76b70fbaa1e4f1965b93f9fc364f3028f941e70d55ab96acb58cc1e",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/isolated42.log": "84bee4e71bd53b0169fdbba67fbad60a7b089bb1b41a18a9b4dbc7a7a6dacfca",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/red42.log": "758b88667ba952ccc20a316c4f7945cba1999644118f2b900e38b0a058dd0267",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/aggregate42.log": "25beae29ef92324e984174ac7fbbc2fa6ea89b3ffd95f40c66a7c73ca00d75db",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/aggregate42b.log": "e19fa5e921aa6a666b89d6b2cce73e92db1755ed16361077c5c758ec56a94cf0",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/current42.log": "9d60024ca726d22326c0086838cb3684f791095f30b40bf3f121fe6192eed3c6",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/black42b.log": "42952929f98ff284b84ffc33f5fca4e517620f9b2ceb3fca1375e504affa8195",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/isort42b.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/ruff42b.log": "a4443afdcfb6d7363adb285762515ccf7cf50473b1a05c20c1a50f6bed4d26b0",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/mypy42.log": "5ba4fad13a81b04a0a55439e46f84ebb25f1dcefaf8a0f67d0e71ba1266e2e69",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/debt42.log": "def6c561b37227470bcda90c8450d9837ca85dd34af34d05e7d6af2afdf85ab1",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/build42.log": "210a1aebd622382b30dc40dec43ef430c1029db94f061f29458446c53ea5d095",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/check-tui42.log": "a774d8fc61be552af6717ade7ad9dfdf30f9b1f94b205b048c7b3d44cb0d80f1",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/js42.log": "1b8a2fbe71091929eecf5836adc1096384b33af0e2f88dc5ddea73602914444b",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/watch42.log": "56638c098db14a5fd0e3e07b46a7920d334c3aa091bfcca52dde5f73060f8b12",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/push42/final.json": "288cb2d4b357e60e2f8675f0f7e6a4abeda769f865695e406996905ef24791c3",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/quality42.log": "d259d6754660b334fb9792eb2035aecc77af839916d4801c7945ca84c0cd8a62",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/cancelledFast42.json": "ab36157df40abc19fc082689900323363b4adb812d8870f11d427b602cd132ee",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/verify43.py": "eafa88e149cc87ff059b9da4981cce5d898410dc43f297a00b47c8197fc6f332",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/pgRun43.py": "652b4bc5dc40ed42e916d833536f644455785da78142823b1494cf423755c892",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/path43.py": "c0468c379e961a2dc63c2f8234453b12a241f3eed22a0a0de1e6bdde61b5c4e1",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/read43.py": "39d7a58027db2282a090a48aca3d97fef0b9ee8a89d50dce11c736777d785d40",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/trial43/diagnostic.json": "3162ebe5ee8f880d4640a221837b7455fa78fca5519186a3e95260cb1adc33d9",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/trial43/server.log": "0c3ee1b9427190918a03502e37fbdd705b9d73f13ad95285f49778b6704262a2",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/trial43/selected.list": "3249666a54791c355a33831d869ad797f356cab9ef7480e2e5cdc8fd2b92cc3e",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/aggregate43.xml": "26e93d9fd7d8fc303313f43799fb46645090ee1345cbe50f8acf6c48baa5f90d",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/isolated-check43.log": "8c579bd7c76b70fbaa1e4f1965b93f9fc364f3028f941e70d55ab96acb58cc1e",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/isolated43.log": "84bee4e71bd53b0169fdbba67fbad60a7b089bb1b41a18a9b4dbc7a7a6dacfca",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/aggregate43.log": "bfd05793f7ceefd81cf05a2ecaa0ec851d3cb957b479b41e9dff7a10edbbf052",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/current43.log": "9d60024ca726d22326c0086838cb3684f791095f30b40bf3f121fe6192eed3c6",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/black43b.log": "42952929f98ff284b84ffc33f5fca4e517620f9b2ceb3fca1375e504affa8195",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/isort43.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/ruff43.log": "a4443afdcfb6d7363adb285762515ccf7cf50473b1a05c20c1a50f6bed4d26b0",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/mypy43.log": "5ba4fad13a81b04a0a55439e46f84ebb25f1dcefaf8a0f67d0e71ba1266e2e69",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/debt43.log": "def6c561b37227470bcda90c8450d9837ca85dd34af34d05e7d6af2afdf85ab1",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/build43.log": "210a1aebd622382b30dc40dec43ef430c1029db94f061f29458446c53ea5d095",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/check-tui43.log": "a774d8fc61be552af6717ade7ad9dfdf30f9b1f94b205b048c7b3d44cb0d80f1",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/js43.log": "e36b4bd9af5b08875e159fe0027d88c3bf994cbc38c57e6225ac3b4538dddcf4",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/watch43.log": "1b2cdeb22157e3b628f7c1464e68b4dad50d3fca25c915204072c517a8e94e65",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/map-verify43.log": "50ba91f9d0e2baa1aeda94701d7695e45116e1326f5651784377318792b43759",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/size43.log": "ead09b278b10114ebca8bb6e8bec7f09e53ec34195d9b68fcee57c7b4ebaef14",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/sizecombined43.log": "f2bb4033e737dcf4d48e6cbf88b249774fbf3dad5d353dfd55f971a4bb7127cd",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/push44/success.json": "104b1f1e124b529167b8ae95c3b307488cbe6f8f86e508d1a9c42fd92d303841",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/verify44.py": "3bb1f9ba1d26c64c7e37b2867b1658606fa2592be555f0ea76a7c9fbe015d1ca",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/pgRun44.py": "c49aefcb366928823d0d99a0d9c024a5c0c88fc7e52dc431fac93dfe8bf8e367",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/path44.py": "985917d6f5d9608388ca5785c3a6fd9bb7c4fa610db8b9b49e1a3cfee685b542",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/read44.py": "9fc59820850627deedc73d28034c8283e67f05f7c06cc9c2ba76a475f8a8190c",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/trial44/diagnostic.json": "e0f4d5375d4bac4795b867f602026248ab5717d63117b1fe37f672d3c6b57f1a",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/trial44/server.log": "2c019e00a7bba53b8bbae5554f44da6f53ff895f525e3aa397ee9bb146ee4326",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/trial44/selected.list": "3249666a54791c355a33831d869ad797f356cab9ef7480e2e5cdc8fd2b92cc3e",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/fast43.json": "44a435d3237345884978f5f71d90cf12efa447d7a4c58789a6505e530c421ea6",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/consist43.json": "f7a606acf5aaa4d9af7f5d90d3686dfe6e8a8834b8ca0e47dc460205d929618c",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/isolated-check44.log": "8c579bd7c76b70fbaa1e4f1965b93f9fc364f3028f941e70d55ab96acb58cc1e",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/isolated44.log": "84bee4e71bd53b0169fdbba67fbad60a7b089bb1b41a18a9b4dbc7a7a6dacfca",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/fast43.log": "b0e52bf3655c26ed073c7e4560e07f82ca75d27cf49f4a41fde65d4b792eb533",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/consist43.log": "905a48eaf390be1e86896ee670b41085c649fd8c6c4af05a22da5fc70f3cfd0f",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/draftarch44.log": "3091dbdf124d26a5fc4f8e2191f6c121f567fdaf018a21a49f9ea2e3a552cae4",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/draftentry44.log": "7fc066c97c4f79fd68a14e49a19460073a0bb95a61f5fffe2b05f2891fa5ae30",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/projections44.log": "92afe7035f4ba320b165ccc10d39442f57224b08f2ea421355b45da290231683",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/watch44.log": "b49f47f1563fa501205ec39f01a6a839263ff99ebece9612808660fb8873a72a",
+        "strat01-star50-exchange-20261129/raw/fundlist_data.bin": "b1f8f4ce6e97fc5c2c81732f5ec8248628316200b221ea40bfc7d2f2d3959228",
+        "strat01-star50-exchange-20261129/raw/fundlist_data.json": "cbe60e2416e998993eeb8256180aad2b373cabfa838d92cac16ea23806d0f2e5"
       },
       "protected_local_files": [
         {
@@ -18495,6 +18607,43 @@
           "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/trial40/statuses.dpapi",
           "size_bytes": 5212,
           "ciphertext_sha256": "ec0762c87d5a7dd4282eb45d634bd735041ebc6bbc8c49951917fc04d88f0e00"
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/trial41/statuses.dpapi",
+          "size_bytes": 5004,
+          "ciphertext_sha256": "4e5f12d2e35237a6b5b68ee84892c3d98327b337cfc4541e789204c4470b45bd"
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/trial42/statuses.dpapi",
+          "size_bytes": 5004,
+          "ciphertext_sha256": "b7c6204d63bfdbe91c9e929321be97a80f543e6eff283880553d22548f072ebd"
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/trial43/statuses.dpapi",
+          "size_bytes": 5004,
+          "ciphertext_sha256": "4e93cdf426f1385ed12f529311072baabcc61d8b445beebbaa44df73005aa9bd"
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/trial44/statuses.dpapi",
+          "size_bytes": 5004,
+          "ciphertext_sha256": "2b2bcf6171e3b064c733ff34b92701bbe85d1a477dd12ffbdb636a81ab7e334f"
+        }
+      ],
+      "schema_generation_logs": [
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/openapi41.log",
+          "size_bytes": 258,
+          "sha256": "02f0dd34a2c0771739f3d37c561afa53e5e8b24a4c27737cc009318a234ce5fd"
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/openapi-check41.log",
+          "size_bytes": 259,
+          "sha256": "39634cd65233756cd91bd7233ed180c05f38d649d1bd201ed2affdb8a0e8d214"
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/baseline-api41.log",
+          "size_bytes": 268,
+          "sha256": "678b44e81ece8860bd9c339d765c2f4e53d7936e8e2ca49f72398aa149a22010"
         }
       ]
     },
@@ -18687,6 +18836,227 @@
         "prior": "ASH05 on the earlier row-check commit was cancelled. The manifest failure was corrected in the combined push.",
         "release_authorized": false
       }
+    },
+    "identity_quarantine": {
+      "candidate": "2d7016525e04b8a04f153fe8721120a63cb692d5",
+      "observed_at": "2026-12-16T13:52:23.579041+00:00",
+      "snapshot_change": {
+        "candidate": "77c182a8c76e91ef4e5ffca80779ae41979fc547",
+        "observed_at": "2026-12-16T12:58:49.881222+00:00",
+        "checks": [
+          49801435425,
+          49801434894,
+          49801434993,
+          49801435006,
+          49801435369
+        ],
+        "result": "Five push checks passed. The targeted HTTP/TUI suite overlapped 621 application and regression cases. Also verified 203 SDK/MCP cases. This version did not suppress the valuation link."
+      },
+      "intermediate_change": {
+        "candidate": "09349ab5573e47a9dcedca4dbd4aa9b22aa129b4",
+        "observed_at": "2026-12-16T13:14:45.192301+00:00",
+        "result": "660 tests passed locally and all 24 blocked outcomes were replayed with the TUI. CI Fast Feedback 49804503735 was cancelled with a failed file-size job 153445115985 (1009 to 1014 non-empty lines). ASH05 49804503938 was cancelled on the next TUI push. Neither counts as passed. The final candidate extracted the navigation rules, leaving 961 non-empty lines. Both file-size checks passed."
+      },
+      "navigation_change": {
+        "candidate": "80f1d32aa9901e4a2a2a220f5410297f1ea95f12",
+        "observed_at": "2026-12-16T13:35:45.604974+00:00",
+        "push_checks": [
+          {
+            "name": "Security Scan",
+            "run_id": 49808832548,
+            "attempt": 1,
+            "conclusion": "success"
+          },
+          {
+            "name": "Architecture Layer Guard",
+            "run_id": 49808832620,
+            "attempt": 1,
+            "conclusion": "success"
+          },
+          {
+            "name": "CI Fast Feedback",
+            "run_id": 49808832695,
+            "attempt": 1,
+            "conclusion": "failure"
+          },
+          {
+            "name": "Engineering progress dashboard",
+            "run_id": 49808832567,
+            "attempt": 1,
+            "conclusion": "success"
+          },
+          {
+            "name": "Consistency Check",
+            "run_id": 49808832576,
+            "attempt": 1,
+            "conclusion": "failure"
+          },
+          {
+            "name": "ASH05 ordinary owner goldens",
+            "run_id": 49808832747,
+            "attempt": 1,
+            "conclusion": "failure"
+          }
+        ],
+        "result": "Consistency and Fast Feedback both rejected stale projections. The navigation module added one contract source. An intervening ETF research change added a current reference. Regenerated both inventories, then verified architecture, entrypoints and module map. No release credit for this run.",
+        "failed_check": {
+          "job": 153460312421,
+          "failed": 1,
+          "total": 26,
+          "actual_announcements": 2,
+          "expected": 0,
+          "reason": "The ASH05 live official empty-window assertion failed. Counts from the digest-verified JUnit artifact do not independently establish the underlying dates. No fixture, threshold or live-window selection changed."
+        }
+      },
+      "presentation": {
+        "verified": {
+          "projected": 24,
+          "identity_navigation_suppressed": 8,
+          "disputed_type_marked": 1
+        },
+        "result": "The final candidate preserved all 24 blocked outcomes in the TUI projection with a valuation target supplied. No follow-up for seven unresolved identities or the disputed type. The latter shows a pending type, retains the code for review and leaves the source response unchanged."
+      },
+      "scope": "Offline replay only. Same frozen pool, archive and 23 data tables as the preceding isolated readback. Read-only transaction, no restored credentials, no external retrieval or production change.",
+      "identity_result": "One legacy futures classification contradicts an explicit ETF label. Only this member changed result. The snapshot retains the identity, blocks with equity_identity_type_conflict and returns no research sections. Seven identities remain unresolved. Separate NAV checks still cover all ten ETFs.",
+      "archived_readback": {
+        "blocked_members": 24,
+        "counts": [
+          [
+            "etf",
+            "financials",
+            "canonical_publication_missing",
+            2
+          ],
+          [
+            "etf",
+            "fund_nav",
+            "canonical_publication_missing",
+            10
+          ],
+          [
+            "etf",
+            "latest_quote",
+            "canonical_publication_stale",
+            2
+          ],
+          [
+            "etf",
+            "price_history",
+            "canonical_publication_members_missing",
+            2
+          ],
+          [
+            "etf",
+            "root",
+            "decision_readiness_blocked",
+            2
+          ],
+          [
+            "etf",
+            "root",
+            "equity_identity_type_conflict",
+            1
+          ],
+          [
+            "etf",
+            "root",
+            "equity_identity_unresolved",
+            7
+          ],
+          [
+            "etf",
+            "valuation",
+            "canonical_publication_members_missing",
+            2
+          ],
+          [
+            "stock",
+            "financials",
+            "canonical_publication_missing",
+            14
+          ],
+          [
+            "stock",
+            "latest_quote",
+            "canonical_publication_stale",
+            14
+          ],
+          [
+            "stock",
+            "price_history",
+            "canonical_publication_stale",
+            14
+          ],
+          [
+            "stock",
+            "root",
+            "decision_readiness_blocked",
+            14
+          ],
+          [
+            "stock",
+            "valuation",
+            "canonical_publication_stale",
+            14
+          ]
+        ],
+        "required_field_checks": {
+          "latest_quote": 48,
+          "price_history": 168,
+          "valuation": 56,
+          "financials": 140,
+          "fund_nav": 30
+        },
+        "required_total": 442,
+        "eligible_field_checks": 0,
+        "days_credited": 0,
+        "basis": "No field can count through a blocked member. Counts describe eligibility, not the number of values physically missing or inspected."
+      },
+      "local_reference": {
+        "source": "SSE ETF directory, retrieved 2026-11-28 UTC",
+        "same_market_code_matches": 6,
+        "potential_missing_master_matches": 4,
+        "accepted": 0,
+        "limit": "Directory does not attest active listing, classification, expiry or published NAV at the L1 cutoff."
+      },
+      "checks": [
+        "669 application and regression cases, 241 JS tests on 80f1d32aa. Only governance files changed through 2d7016525, which independently replayed all 24 members. The initial UI check exposed a valuation link. A subsequent failing test expected a standalone type field. The corrected test checks the combined security label.",
+        "Incremental mypy, debt ceiling, format, lint, TUI check, module map and 124 current-data contracts passed. For the equity change, generated OpenAPI agrees byte-for-byte with a fresh export of its parent. Existing file drift is outside this change."
+      ],
+      "push_checks": [
+        {
+          "name": "Engineering progress dashboard",
+          "run_id": 49811880441,
+          "attempt": 1,
+          "conclusion": "success"
+        },
+        {
+          "name": "Consistency Check",
+          "run_id": 49811880545,
+          "attempt": 1,
+          "conclusion": "success"
+        },
+        {
+          "name": "Architecture Layer Guard",
+          "run_id": 49811880472,
+          "attempt": 1,
+          "conclusion": "success"
+        },
+        {
+          "name": "Security Scan",
+          "run_id": 49811880400,
+          "attempt": 1,
+          "conclusion": "success"
+        },
+        {
+          "name": "CI Fast Feedback",
+          "run_id": 49811880415,
+          "attempt": 1,
+          "conclusion": "success"
+        }
+      ],
+      "push_passed": true,
+      "limit": "Five checks on the projection commit do not cover ASH05. No release approval or qualifying daily observation."
     }
   }
 }
