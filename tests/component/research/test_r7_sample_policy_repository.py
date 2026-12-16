@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from unittest.mock import patch
 
@@ -21,6 +21,7 @@ from apps.research.application.r7_sample_policy import (
     RegisterR7SamplePolicyCommand,
 )
 from apps.research.domain.r7_sample_policy import R7SamplePolicyAuthorization
+from apps.research.domain.scenario_probability_contracts import ScenarioResearchScope
 from apps.research.infrastructure.r7_sample_policy_codec import R7SamplePolicyCodecError
 from apps.research.infrastructure.r7_sample_policy_models import (
     R7SamplePolicyApprovalReceiptModel,
@@ -40,6 +41,7 @@ from tests.unit.research.r7_sample_policy_factories import (
     RECORDED_AT,
     make_authorization,
     make_draft,
+    make_policy_definition,
 )
 
 
@@ -396,5 +398,93 @@ def test_policy_insert_failure_rolls_back_approval_receipt() -> None:
     ):
         fixture.runtime.register.execute(_command(fixture))
 
+    assert R7SamplePolicyApprovalReceiptModel._default_manager.count() == 0
+    assert R7SamplePolicyModel._default_manager.count() == 0
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("change", ["missing", "threshold", "scope", "revoked", "replaced"])
+def test_registration_rechecks_current_definition_and_approval_before_append(change: str) -> None:
+    fixture = _runtime()
+    fixture.clock.value = RECORDED_AT + timedelta(minutes=1)
+    draft = fixture.draft
+    current: R7SamplePolicyRegistrationDraft | None = draft
+    if change == "missing":
+        current = None
+    elif change == "threshold":
+        current = replace(
+            draft, policy_definition=make_policy_definition(minimum_historical_analogies=9)
+        )
+    elif change == "scope":
+        current = replace(
+            draft,
+            scope=ScenarioResearchScope.create(
+                scope_version="revised",
+                scenario_set_revision_id=draft.scope.scenario_set_revision_id,
+                scenario_revision_ids=draft.scope.scenario_revision_ids,
+                forecast_horizon=draft.scope.forecast_horizon,
+                censoring_rule_version=draft.scope.censoring_rule_version,
+                path_horizon_periods=draft.scope.path_horizon_periods,
+                path_initial_state_revision_ids=draft.scope.path_initial_state_revision_ids,
+            ),
+        )
+    item = fixture.authorization.authorization
+    original = fixture.authorization.get_exact(
+        authorization_id=item.authorization_id,
+        authorization_version=item.authorization_version,
+        policy_id=item.policy_id,
+        policy_version=item.policy_version,
+        scope_content_hash=item.scope_content_hash,
+        policy_definition_hash=item.policy_definition_hash,
+        as_of=fixture.clock.value,
+    )
+    assert original is not None
+    latest = None if change == "revoked" else replace(original, owner_record_hash="b" * 64)
+    if change not in {"revoked", "replaced"}:
+        latest = original
+    with (
+        patch.object(DefinitionProvider, "get_exact", side_effect=[draft, current]) as definitions,
+        patch.object(fixture.authorization, "get_exact", side_effect=[original, latest]),
+        pytest.raises(R7SamplePolicyUnavailable),
+    ):
+        fixture.runtime.register.execute(_command(fixture))
+    assert [call.kwargs["as_of"] for call in definitions.call_args_list] == [
+        RECORDED_AT,
+        fixture.clock.value,
+    ]
+    assert R7SamplePolicyApprovalReceiptModel._default_manager.count() == 0
+    assert R7SamplePolicyModel._default_manager.count() == 0
+
+
+@pytest.mark.django_db
+def test_unchanged_registration_uses_final_server_time_without_outcome_history() -> None:
+    fixture = _runtime()
+    final_time = RECORDED_AT + timedelta(seconds=1)
+    with patch.object(fixture.clock, "now", side_effect=[RECORDED_AT, final_time]):
+        record = fixture.runtime.register.execute(_command(fixture))
+    assert record.recorded_at == final_time
+    assert record.authorization.approved_by == fixture.authorization.authorization.approved_by
+    assert R7SamplePolicyApprovalReceiptModel._default_manager.count() == 1
+    assert R7SamplePolicyModel._default_manager.count() == 1
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "final_time",
+    [
+        RECORDED_AT - timedelta(microseconds=1),
+        RECORDED_AT.replace(tzinfo=None),
+        RECORDED_AT + timedelta(days=1),
+    ],
+)
+def test_registration_rejects_invalid_final_clock_or_expired_permission(
+    final_time: datetime,
+) -> None:
+    fixture = _runtime()
+    with (
+        patch.object(fixture.clock, "now", side_effect=[RECORDED_AT, final_time]),
+        pytest.raises(R7SamplePolicyUnavailable, match="clock or approval"),
+    ):
+        fixture.runtime.register.execute(_command(fixture))
     assert R7SamplePolicyApprovalReceiptModel._default_manager.count() == 0
     assert R7SamplePolicyModel._default_manager.count() == 0

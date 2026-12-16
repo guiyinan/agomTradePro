@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 
 from django.db import IntegrityError
 
@@ -11,6 +12,7 @@ from apps.research.application.r7_sample_policy import (
     ExactR7SamplePolicyDefinitionProvider,
     GetExactR7SamplePolicy,
     R7SamplePolicyConflict,
+    R7SamplePolicyOwnerApproval,
     R7SamplePolicyUnavailable,
     RegisterR7SamplePolicy,
     RegisterR7SamplePolicyCommand,
@@ -83,17 +85,19 @@ class _R7SamplePolicyRegistrationWriter:
                     scope=draft.scope,
                     policy=draft.policy_definition,
                 )
-                owner_approval = self._authorization_provider.get_exact(
-                    authorization_id=command.authorization_id,
-                    authorization_version=command.authorization_version,
-                    policy_id=command.policy_id,
-                    policy_version=command.policy_version,
-                    scope_content_hash=draft.scope.content_hash,
-                    policy_definition_hash=definition_hash,
-                    # Owner authority is reread at the Research server clock;
-                    # a caller PIT cannot backdate a newly registered approval.
-                    as_of=recorded_at,
-                )
+
+                def approval_at(as_of: datetime) -> R7SamplePolicyOwnerApproval | None:
+                    return self._authorization_provider.get_exact(
+                        authorization_id=command.authorization_id,
+                        authorization_version=command.authorization_version,
+                        policy_id=command.policy_id,
+                        policy_version=command.policy_version,
+                        scope_content_hash=draft.scope.content_hash,
+                        policy_definition_hash=definition_hash,
+                        as_of=as_of,
+                    )
+
+                owner_approval = approval_at(recorded_at)
                 if owner_approval is None:
                     raise R7SamplePolicyUnavailable(
                         "Risk Center owner approval evidence is unavailable"
@@ -109,6 +113,33 @@ class _R7SamplePolicyRegistrationWriter:
                     or not owner_approval.issued_at <= recorded_at < owner_approval.valid_until
                 ):
                     raise ValueError("R7 owner authorization substitution or stale receipt")
+                # A historical request can identify a draft but cannot establish
+                # that its definition and external grant still agree at append.
+                final_time = self._clock.now()
+                if (
+                    final_time.tzinfo is None
+                    or final_time.utcoffset() is None
+                    or final_time < recorded_at
+                    or final_time >= owner_approval.valid_until
+                ):
+                    raise R7SamplePolicyUnavailable("R7 registration clock or approval expired")
+                current = self._definition_provider.get_exact(
+                    policy_id=command.policy_id,
+                    policy_version=command.policy_version,
+                    as_of=final_time,
+                )
+                if (
+                    current is None
+                    or current.policy_id != command.policy_id
+                    or current.policy_version != command.policy_version
+                    or current.scope != draft.scope
+                    or r7_sample_policy_definition_hash(
+                        scope=current.scope, policy=current.policy_definition
+                    )
+                    != definition_hash
+                    or approval_at(final_time) != owner_approval
+                ):
+                    raise R7SamplePolicyUnavailable("R7 definition or owner approval changed")
                 authorization = R7SamplePolicyAuthorization.create(
                     authorization_id=owner_approval.authorization_id,
                     authorization_version=owner_approval.authorization_version,
@@ -129,7 +160,7 @@ class _R7SamplePolicyRegistrationWriter:
                     scope=draft.scope,
                     policy_definition=draft.policy_definition,
                     authorization=authorization,
-                    recorded_at=recorded_at,
+                    recorded_at=final_time,
                 )
                 return self._store.append(record)
         except IntegrityError as exc:
