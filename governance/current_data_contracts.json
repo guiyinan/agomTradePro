@@ -3985,6 +3985,9 @@
         "apps/equity/application/research_snapshot.py": [
           "class EquityResearchSnapshotUseCase:",
           "def _payload_block_reason(",
+          "def _published_row_block_reason(",
+          "section_source_unknown",
+          "section_quality_conflict",
           "decision_readiness_blocked",
           "equity_core_evidence_incomplete",
           "\"outcome\": outcome",
@@ -4060,6 +4063,21 @@
           "case": "capabilities_http_and_existing_tui_execution",
           "test_file": "tests/component/test_equity_research_outcome_consumer.py",
           "test_function": "test_capabilities_survive_http_and_tui_with_missing_financials"
+        },
+        {
+          "case": "required_row_restrictions_override_partial",
+          "test_file": "tests/unit/equity/test_research_snapshot_use_case.py",
+          "test_function": "test_required_row_restriction_blocks_snapshot_despite_clean_envelope"
+        },
+        {
+          "case": "published_member_requires_source",
+          "test_file": "tests/unit/equity/test_research_snapshot_use_case.py",
+          "test_function": "test_published_member_without_source_is_not_verified_by_envelope"
+        },
+        {
+          "case": "published_member_shape_required",
+          "test_file": "tests/unit/equity/test_research_snapshot_use_case.py",
+          "test_function": "test_malformed_published_fact_rows_cannot_pass_on_metadata_alone"
         },
         {
           "case": "application_required_stale",

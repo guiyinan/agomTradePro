@@ -17,6 +17,7 @@ ReadPayload: TypeAlias = Mapping[str, object] | list[object] | None
 _UNUSABLE_CURRENT_DATA_STATUSES = frozenset(
     {
         "blocked",
+        "conflict",
         "error",
         "failed",
         "missing",
@@ -206,18 +207,22 @@ class EquityResearchSnapshotUseCase:
             "latest_quote": _read_section(
                 lambda: self._reader.get_latest_quotes(canonical_code, strict_freshness=True),
                 required=True,
+                evidence_kind="quote",
             ),
             "price_history": _read_section(
                 lambda: self._reader.get_price_history(canonical_code, limit=request.history_limit),
                 required=True,
+                evidence_kind="history",
             ),
             "valuation": _read_section(
                 lambda: self._reader.get_valuations(canonical_code, limit=request.valuation_limit),
                 required=True,
+                evidence_kind="facts",
             ),
             "financials": _read_section(
                 lambda: self._reader.get_financials(canonical_code, limit=request.financial_limit),
                 required=True,
+                evidence_kind="facts",
             ),
             "news": _read_section(
                 lambda: self._reader.get_news(canonical_code, limit=request.news_limit),
@@ -292,7 +297,12 @@ def _safe_read(loader: Callable[[], ReadPayload]) -> JsonValue:
         return {"status": "blocked", "must_not_use_for_decision": True}
 
 
-def _read_section(loader: Callable[[], ReadPayload], *, required: bool) -> EquityResearchSection:
+def _read_section(
+    loader: Callable[[], ReadPayload],
+    *,
+    required: bool,
+    evidence_kind: Literal["quote", "history", "facts"] | None = None,
+) -> EquityResearchSection:
     try:
         raw_payload = loader()
     except Exception:
@@ -304,6 +314,8 @@ def _read_section(loader: Callable[[], ReadPayload], *, required: bool) -> Equit
             block_reason_code="upstream_read_failed",
         )
     block_reason = _payload_block_reason(raw_payload)
+    if block_reason is None and evidence_kind is not None:
+        block_reason = _published_row_block_reason(raw_payload, evidence_kind)
     gate_blocked = block_reason is not None
     has_evidence = not gate_blocked and _payload_has_evidence(raw_payload)
     publication_outcome = (
@@ -351,6 +363,46 @@ def _payload_has_evidence(payload: ReadPayload) -> bool:
     )
 
 
+def _published_row_block_reason(
+    payload: ReadPayload, kind: Literal["quote", "history", "facts"]
+) -> str | None:
+    """Enforce row restrictions even if the containing publication permits a partial read."""
+
+    published = isinstance(payload, Mapping) and "dataset_key" in payload
+    if isinstance(payload, Mapping):
+        rows = payload.get("rows", payload.get("results"))
+        if "rows" not in payload and "results" not in payload and kind == "quote":
+            rows = [payload]
+    else:
+        rows = payload
+    if not isinstance(rows, list):
+        return "section_row_unverified" if published else None
+    for row in rows:
+        if not isinstance(row, Mapping):
+            return (
+                "market_price_history_row_unverified"
+                if kind == "history"
+                else "section_row_unverified"
+            )
+        reason = _payload_block_reason(row)
+        if reason == "decision_reliability_blocked" and kind == "history":
+            return "market_price_history_row_blocked"
+        if reason:
+            return reason
+        # Only inspect direct quality metadata. Nested audit artifacts have their own scope.
+        extra = row.get("extra")
+        if isinstance(extra, Mapping):
+            reason = _payload_block_reason(extra)
+            if reason:
+                return reason
+        source = row.get("source")
+        if (published or "source" in row) and (
+            not isinstance(source, str) or source.strip().lower() in {"", "unknown"}
+        ):
+            return "section_source_unknown"
+    return None
+
+
 def _payload_block_reason(payload: ReadPayload) -> str | None:
     if not isinstance(payload, Mapping):
         return None
@@ -371,6 +423,8 @@ def _payload_block_reason(payload: ReadPayload) -> str | None:
                 or "decision_reliability_blocked"
             )
     for candidate in candidates:
+        if str(candidate.get("quality_status") or "").strip().lower() == "conflict":
+            return "section_quality_conflict"
         freshness = str(candidate.get("freshness_status") or "").strip().lower()
         if freshness in _UNUSABLE_CURRENT_DATA_STATUSES:
             return str(

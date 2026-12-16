@@ -132,7 +132,20 @@ def _owner_with_supplied_ports(case: str) -> EquityResearchSnapshotUseCase:
         if case == "blocked"
         else {"rows": [{"val_date": "2026-10-16", "pb": 1.2}]}
     )
-    if case in {"financial_partial", "blocked"}:
+    if case == "financial_conflict":
+        reader.get_financials.return_value = {
+            "dataset_key": "equity.financial.fact",
+            "publication_outcome": "partial",
+            "must_not_use_for_decision": False,
+            "rows": [
+                {
+                    "source": "fixture",
+                    "value": 123,
+                    "extra": {"quality_status": "conflict"},
+                }
+            ],
+        }
+    elif case in {"financial_partial", "blocked"}:
         reader.get_financials.return_value = {
             "rows": [
                 {
@@ -223,6 +236,7 @@ def test_capabilities_survive_http_and_tui_with_missing_financials(
         ("fresh", "fresh", "success", False),
         ("partial", "partial", "partial", False),
         ("financial_partial", "partial", "partial", False),
+        ("financial_conflict", "blocked", "blocked", True),
         ("blocked", "blocked", "blocked", True),
         ("missing", "missing", "blocked", True),
     ],
@@ -282,6 +296,14 @@ def test_research_outcome_reaches_real_http_and_existing_tui_executor(
         }[expected_status]
     )
     assert result["debug"] == {"raw_available": False, "raw_response": None}
+
+    if case == "financial_conflict":
+        assert payload["sections"]["financials"]["block_reason_code"] == "section_quality_conflict"
+        view = result["view_model"]
+        assert view["must_not_use_for_decision"] is True
+        gaps = next(item["value"] for item in view["fields"] if item["key"] == "evidence_gaps")
+        assert "数据冲突" in gaps
+        assert "section_quality_conflict" not in gaps
 
     if case in {"financial_partial", "blocked"}:
         financial_payload = payload["sections"]["financials"]

@@ -916,6 +916,119 @@ def test_market_observation_fails_closed_without_publication_and_asset_price_evi
     }
 
 
+@pytest.mark.parametrize(
+    ("section", "restriction", "reason"),
+    [
+        ("price_history", {"must_not_use_for_decision": True}, "market_price_history_row_blocked"),
+        ("valuation", {"must_not_use_for_decision": 0}, "decision_reliability_blocked"),
+        ("financials", {"reliability": {"status": "conflict"}}, "section_status_conflict"),
+        ("financials", {"freshness_status": "stale"}, "section_freshness_stale"),
+        ("financials", {"extra": {"quality_status": "conflict"}}, "section_quality_conflict"),
+        (
+            "valuation",
+            {"extra": {"must_not_use_for_decision": True}},
+            "decision_reliability_blocked",
+        ),
+        ("valuation", {"source": " "}, "section_source_unknown"),
+        ("financials", {"source": "UNKNOWN"}, "section_source_unknown"),
+        (
+            "financials",
+            {"must_not_use_for_decision": True, "blocked_reason": "source_date_conflict"},
+            "source_date_conflict",
+        ),
+    ],
+)
+def test_required_row_restriction_blocks_snapshot_despite_clean_envelope(
+    section: str, restriction: dict[str, object], reason: str
+) -> None:
+    reader = FakeResearchSnapshotReader()
+    first: dict[str, object] = {"asset_code": "002156.SZ", "source": "unit-test-source"}
+    if section == "price_history":
+        first.update(timestamp="2026-10-26", close=12.3)
+        second = {**first, "timestamp": "2026-10-27", **restriction}
+    elif section == "valuation":
+        first.update(val_date="2026-10-26", pb=1.5)
+        second = {**first, "val_date": "2026-10-27", **restriction}
+    else:
+        first.update(period_end="2026-06-30", metric_code="metric_a", value=100.0)
+        second = {**first, "metric_code": "metric_b", **restriction}
+    data = {
+        "rows": [first, second],
+        "must_not_use_for_decision": False,
+        "publication_id": "test-publication",
+        "publication_outcome": "partial",
+    }
+    reader.overrides[section] = data
+
+    result = EquityResearchSnapshotUseCase(reader).execute(
+        EquityResearchSnapshotRequest("002156.SZ")
+    )
+
+    assert result.to_payload()["outcome"] == "blocked"
+    assert result.must_not_use_for_decision is True
+    assert result.sections[section].must_not_use_for_decision is True
+    assert result.sections[section].block_reason_code == reason
+    assert result.sections[section].data == data
+    assert result.capabilities["financial_valuation"].status == "blocked"
+    if section == "price_history":
+        assert result.capabilities["technical_scoring"].status == "blocked"
+    assert result.capabilities["market_research"].reason_codes == (reason,)
+
+
+@pytest.mark.parametrize("section", ["latest_quote", "price_history", "valuation", "financials"])
+def test_published_member_without_source_is_not_verified_by_envelope(section: str) -> None:
+    reader = FakeResearchSnapshotReader()
+    member = _verified_quote_payload("002156.SZ") if section == "latest_quote" else {"value": 10}
+    data = member if section == "latest_quote" else {"rows": [member]}
+    reader.overrides[section] = {
+        **data,
+        "dataset_key": f"equity.{section}",
+        "selected_source": "unit-test-source",
+        "must_not_use_for_decision": False,
+    }
+    result = EquityResearchSnapshotUseCase(reader).execute(
+        EquityResearchSnapshotRequest("002156.SZ")
+    )
+    assert result.sections[section].block_reason_code == "section_source_unknown"
+    assert result.to_payload()["outcome"] == "blocked"
+
+
+@pytest.mark.parametrize("rows", [None, "invalid", {}, [None]])
+def test_malformed_published_fact_rows_cannot_pass_on_metadata_alone(rows: object) -> None:
+    reader = FakeResearchSnapshotReader()
+    reader.overrides["financials"] = {
+        "dataset_key": "equity.financial.fact",
+        "rows": rows,
+        "must_not_use_for_decision": False,
+    }
+    result = EquityResearchSnapshotUseCase(reader).execute(
+        EquityResearchSnapshotRequest("002156.SZ")
+    )
+    assert result.sections["financials"].block_reason_code == "section_row_unverified"
+    assert result.to_payload()["outcome"] == "blocked"
+
+
+def test_financial_row_audit_artifact_does_not_override_verified_partial() -> None:
+    reader = FakeResearchSnapshotReader()
+    reader.overrides["financials"] = {
+        "rows": [
+            {
+                "source": "unit-test-source",
+                "value": 1,
+                "numeric_evidence": {"must_not_use_for_decision": True},
+            }
+        ],
+        "dataset_key": "equity.financial.fact",
+        "must_not_use_for_decision": False,
+        "publication_outcome": "partial",
+    }
+    result = EquityResearchSnapshotUseCase(reader).execute(
+        EquityResearchSnapshotRequest("002156.SZ")
+    )
+    assert result.to_payload()["outcome"] == "partial"
+    assert not result.sections["financials"].must_not_use_for_decision
+
+
 def test_unknown_required_section_block_prevents_local_market_observation() -> None:
     reader = FakeResearchSnapshotReader()
     reader.overrides["financials"] = {
