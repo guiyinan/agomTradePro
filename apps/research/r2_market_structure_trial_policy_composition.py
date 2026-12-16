@@ -121,6 +121,12 @@ class R2RehearsalRelease:
         ):
             raise R2TrialPolicyRegistryUnavailable("R2 rehearsal reuses member or fact identity")
         selection_as_of = root.as_of
+        # For an unpublished root, get_by_id exposes its persisted creation
+        # time on the embedded coverage. The P2 digest commits both projections
+        # at that point. Policy registration must still precede selection.
+        recorded_at = coverage.generated_at
+        if recorded_at >= selection_as_of:
+            raise R2TrialPolicyRegistryUnavailable("R2 candidate must be recorded before selection")
         roles = {
             "asset_group": "data_center_asset_group_revision",
             "member": "data_center_pit_fact_version",
@@ -148,11 +154,11 @@ class R2RehearsalRelease:
                 or identity != identity.strip()
                 or member.quality_status != "accepted"
                 or member.observed_at is None
-                or member.observed_at > selection_as_of
+                or member.observed_at > recorded_at
             ):
                 raise R2TrialPolicyRegistryUnavailable("R2 rehearsal member identity differs")
             if any(
-                clock is not None and clock > selection_as_of
+                clock is not None and clock > recorded_at
                 for clock in (
                     member.available_at,
                     member.fetched_at,
@@ -160,7 +166,7 @@ class R2RehearsalRelease:
                 )
             ):
                 raise R2TrialPolicyRegistryUnavailable(
-                    "R2 rehearsal member clocks are after selection as-of"
+                    "R2 rehearsal member clocks are after candidate recording"
                 )
             if role in {"asset_group", "member"} and (
                 member.available_at is None or member.fetched_at is None
@@ -211,14 +217,14 @@ class R2RehearsalRelease:
             raise R2TrialPolicyRegistryUnavailable("R2 rehearsal members changed during read")
         if repository.get_by_id(publication_id) != root:
             raise R2TrialPolicyRegistryUnavailable("R2 rehearsal candidate changed during read")
-        version, as_of = root.policy_version, selection_as_of
+        version = root.policy_version
 
         def seal(items: list[PublicationFactReference]) -> R2PublicationProjectionSeal:
             projection_digest = publication_hash(items, policy_identity=version)
             ref = R2PublicationRef(
                 "data_center", publication_id, version, expected_hash, projection_digest
             )
-            return R2PublicationProjectionSeal(ref, projection_digest, as_of, as_of)
+            return R2PublicationProjectionSeal(ref, projection_digest, recorded_at, recorded_at)
 
         return cls(
             definition_path,

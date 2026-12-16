@@ -1,0 +1,283 @@
+{
+  "decided_on": "2026-12-16",
+  "purpose": "STRAT-01 登记输入选用，按本轮用户委托确定。只读候选，未授权执行，不追溯生效。",
+  "timezone": "Asia/Shanghai",
+  "approved_semantics": "APPROVE-STRAT-20260915-01",
+  "receipt_git_lf_sha256": "fce6dda8d874f28a339508ee4b64bdd8fcc0055ca6d989ed6e20efc282d6f03b",
+  "registration_ready": false,
+  "production_authorization": null,
+  "choices": {
+    "R1": {
+      "scope_id": "strat.r1.cn-a-share-operating-model-pilot",
+      "scope_version": "1.0.0",
+      "definition_sha256": "cc66ace96f61022b5eabdef55728ffdd699ea0986af039ab802a76998b562a74",
+      "selection": {
+        "industry": "连锁药房直营门店",
+        "candidates": [
+          "603939.SH"
+        ],
+        "window": [
+          "2023Q4",
+          "2026Q3"
+        ],
+        "prerequisite_quarter": "2023Q3",
+        "required_drivers": [
+          "期初门店",
+          "净开店",
+          "同店销售",
+          "客单价",
+          "订单量",
+          "毛利率",
+          "费用率"
+        ],
+        "inclusion": "须通过单一经营模板、连续盈利及 12 季财务与经营指标时点检查。缺项整组保留阻断。"
+      }
+    },
+    "R2": {
+      "scope_id": "strat.r2.cn-a-share-investor-structure",
+      "scope_version": "1.0.0",
+      "definition_sha256": "6b4555369e6b0f6a773d2be4f95d6212e0822fc36d570677a87c16f592792ad2",
+      "selection": {
+        "group_code": "SSE.000688",
+        "selection_basis": "上交所科创50首发及逐次正式调样。选择能按公告复原每期成员的组，以四只跟踪产品共同有记录的首月为起点。",
+        "group_revision": null,
+        "source": "上交所公告及附件",
+        "target_selection_as_of": "2027-01-29T18:00:00+08:00",
+        "classification_version": "star50-etf-36m.v1",
+        "classification": "从四只产品共同起始月起固定两个连续三年观察段，不按收益挑选转折点。此窗口曾用于探索，不能据此声称历史预注册或两个完整市场周期已获证实。",
+        "cycles": [
+          {
+            "id": "early",
+            "start_inclusive": "2020-11",
+            "end_exclusive": "2023-11"
+          },
+          {
+            "id": "later",
+            "start_inclusive": "2023-11",
+            "end_exclusive": "2026-11"
+          }
+        ],
+        "etf_codes": [
+          "588000.SH",
+          "588050.SH",
+          "588080.SH",
+          "588090.SH"
+        ],
+        "series": [
+          {
+            "series_code": "SSE_STAR50_MONTH_END_RZYE",
+            "series_version": "1.0.0",
+            "actor_code": "margin_financing",
+            "measure_kind": "stock",
+            "unit": "CNY",
+            "frequency": "monthly",
+            "source": "SSE",
+            "revision_policy_ref": "R2 approved definition section 5, subsequent revision for late observations",
+            "is_proxy": false,
+            "proxy_target_actor_code": "",
+            "proxy_methodology_ref": ""
+          },
+          {
+            "series_code": "SSE_ETF_MONTH_END_TOT_VOL",
+            "series_version": "1.0.0",
+            "actor_code": "mutual_fund_etf",
+            "measure_kind": "stock",
+            "unit": "shares",
+            "frequency": "monthly",
+            "source": "SSE",
+            "revision_policy_ref": "R2 approved definition section 5, subsequent revision for late observations",
+            "is_proxy": false,
+            "proxy_target_actor_code": "",
+            "proxy_methodology_ref": ""
+          },
+          {
+            "series_code": "STAR50_CONNECT_HOLDING",
+            "series_version": "1.0.0",
+            "actor_code": "foreign_investor",
+            "measure_kind": "stock",
+            "unit": "shares",
+            "frequency": "monthly",
+            "source": "Shanghai_Stock_Connect",
+            "revision_policy_ref": "R2 approved definition section 5, subsequent revision for late observations",
+            "is_proxy": true,
+            "proxy_target_actor_code": "foreign_investor",
+            "proxy_methodology_ref": "Channel holdings only, not total foreign holdings"
+          },
+          {
+            "series_code": "STAR50_ISSUER_BUYBACK",
+            "series_version": "1.0.0",
+            "actor_code": "industrial_capital",
+            "measure_kind": "flow",
+            "unit": "shares",
+            "frequency": "monthly",
+            "source": "SSE_issuer_disclosures",
+            "revision_policy_ref": "R2 approved definition section 5, subsequent revision for late observations",
+            "is_proxy": false,
+            "proxy_target_actor_code": "",
+            "proxy_methodology_ref": ""
+          }
+        ],
+        "revision_rule": "按次月第五个交易日 18:00 截止。晚到另存修订，缺失不作零值。沪股通持股仅作外资代理，回购以正式披露的实际回购股数计。",
+        "membership_source": {
+          "index": "SSE.000688",
+          "launch_sha256": "7cf6a9ea64f5d2c32210339c0d9838d1c3d26fc2e905361ebf6f6f00e1571557",
+          "applied_notice_count": 25,
+          "historical_monthly_file_sha256": "0634a7bf4bb806e13df5c8ca9429026b9644014c625f667bf4f2fa4350a6a8cd",
+          "last_change_effective_after_close": "2026-09-11",
+          "last_month_end": "2026-10-30",
+          "last_codes_lf_sha256": "44bbadb1a7f65ec4b5ff3b18f0a155bbe6a8d51ca9b7bb5be17c7a1837ea77df",
+          "limitation": "仅作选组来源。月末有效名单按生效日期重放，禁止用末期名单倒填。业务修订、PIT 和发布引用待正式来源生成。"
+        }
+      }
+    },
+    "R3": {
+      "scope_id": "strat.r3.cn-macro-target-proxy-universe",
+      "scope_version": "1.0.0",
+      "definition_sha256": "8fd1597872854aa30f58b9c87669e039d66d7d25b8b5e7f47036a44634d702be",
+      "selection": {
+        "targets": {
+          "growth": "中国制造业 PMI",
+          "inflation": "全国 CPI 同比",
+          "rates": "一年期 LPR",
+          "credit": "社会融资规模存量同比",
+          "liquidity": "DR007",
+          "fx": "美元兑人民币中间价"
+        },
+        "candidate_proxies": [
+          "510300.SH",
+          "510500.SH",
+          "511010.SH",
+          "518880.SH"
+        ],
+        "rule": "通过 catalog 精确标识、单位、修订与发布日历绑定。四只代理的固定对照各占四分之一，缺项不再分配，成本与流动性须由 Portfolio 按期提供。"
+      }
+    },
+    "R4": {
+      "scope_id": "strat.r4.multi-asset-macro-risk",
+      "scope_version": "1.0.0",
+      "definition_sha256": "8e5221890ddac6d3003dc4f7526190f8b2a700d29cda1e485cfa56cf4c31da74",
+      "selection": {
+        "candidate_proxies": [
+          "510300.SH",
+          "510500.SH",
+          "511010.SH",
+          "518880.SH"
+        ],
+        "rule": "人民币、只做多。各月四项同时通过 Portfolio 范围、约束和风险图检查。缺一项阻断，禁止用等权补缺。"
+      }
+    },
+    "R5": {
+      "scope_id": "strat.r5.cny-cash-bond-relative-value",
+      "scope_version": "1.0.0",
+      "definition_sha256": "7ce2db41a3645bb7730d2c9d44d24fba823233fa52a0ea25d8fbcf02aff92663",
+      "selection": {
+        "currency": "CNY",
+        "instruments": "银行间记账式固定利率附息国债",
+        "residual_maturity_years": "[3,5)",
+        "formation": "共同交易日 17:00 前同一可见版本",
+        "cohort": "同曲线、发行人、评级、税收、清算规则，先按修正久期再按券码升序。每组从最短剩余修正久期起取差值不超过 0.25 年的全部成员，组内少于五只不评估。",
+        "exclusion": "保留所有未入选券的形成前原因。无权威主档、现金流或成本证据不得填补。"
+      }
+    },
+    "R6": {
+      "scope_id": "strat.r6.four-state-policy-reaction",
+      "scope_version": "1.0.0",
+      "definition_sha256": "26185bafb80190591737d4f8f1b433bf239b934f023d4ef92a8f961e63d028bd",
+      "selection": {
+        "targets_from": "R3.targets",
+        "labels": [
+          "Recovery",
+          "Overheat",
+          "Stagflation",
+          "Deflation"
+        ],
+        "alignment": "按业务公理的增长、通胀动量方向映射，四状态与顺序固定。缺失、零动量或无时点证据时不推断新标签。",
+        "policy_source": "仅限当时可见的人工 P1、P2、P3，禁止以模型填补。简单基准不足未证明时不启动高级模型。"
+      }
+    },
+    "R7": {
+      "scope_id": "strat.r7.owner-approved-scenario-revisions",
+      "scope_version": "1.0.0",
+      "definition_sha256": "74700ba7e2b1ecd5719242db2ff83b6d87eca397a7df2e9cc9a1f0ae922de623",
+      "selection": {
+        "use": "仅历史类比",
+        "scenario": {
+          "key": "historical.cn_equity.2015_crash",
+          "revision_id": "ca83c442-a4dd-5ee2-aa80-42d8ad141d32",
+          "revision_hash": "cea83e301a9543fde87ad479afe869c696ea6308518802f0347215c4322ab5b4",
+          "version": 1
+        },
+        "scope": {
+          "scope_version": "1.0.0",
+          "scenario_set_revision_id": null,
+          "scenario_revision_ids": [
+            "ca83c442-a4dd-5ee2-aa80-42d8ad141d32"
+          ],
+          "forecast_horizon_seconds": "7776000.0",
+          "censoring_rule_version": "scenario-censoring.v1",
+          "path_horizon_periods": 6,
+          "path_initial_state_revision_ids": [
+            "ca83c442-a4dd-5ee2-aa80-42d8ad141d32"
+          ],
+          "content_hash": "5bca32d9b3771c4a6fe27898614a1206352252fe21c51b7062d74e34cc641d2f"
+        },
+        "draft_policy_parameters": {
+          "policy_version": "1.0.0",
+          "activated_at": "2027-01-01T00:00:00+08:00",
+          "valid_until": "2027-08-31T23:59:59+08:00",
+          "sample_window_start": "2024-01-01T00:00:00+08:00",
+          "sample_window_end": "2027-01-01T00:00:00+08:00",
+          "forecast_horizon_seconds": "7776000.0",
+          "censoring_lag_seconds": "2592000.0",
+          "censoring_rule_version": "scenario-censoring.v1",
+          "minimum_forecasts_per_revision": 30,
+          "minimum_resolved_outcomes_per_revision": 24,
+          "minimum_outcome_coverage": "0.80",
+          "minimum_binary_class_observations": 10,
+          "minimum_multiclass_groups": 24,
+          "minimum_multiclass_class_observations": 5,
+          "maximum_outcome_evidence_age_seconds": "157680000.0",
+          "calibration_bin_edges": [
+            "0",
+            "0.2",
+            "0.4",
+            "0.6",
+            "0.8",
+            "1"
+          ],
+          "probability_sum_tolerance": "0.000001",
+          "minimum_historical_analogies": 10,
+          "minimum_path_probability_observations": 20,
+          "path_horizon_periods": 6,
+          "require_all_path_initial_states": true,
+          "maximum_research_evidence_age_seconds": "2592000.0",
+          "invalidation_review_delay_seconds": "604800.0"
+        },
+        "draft_policy_definition_hash": "85ebcc22eee3350f02280e8976b3f3cc4196964517e1eb1d0d47ea8bb9674125",
+        "future_event": {
+          "requires_new_revision": true,
+          "independent_source": "中证指数官方沪深300价格指数日收盘序列及交易日历",
+          "rule": "以形成截止前最后已知收盘为初始峰值，随后 90 个自然日逐交易日更新峰值。任一日收盘较截至当日峰值回撤至少 20% 为兑现，完整窗口未触发为未兑现。",
+          "invalid": "指数口径变化或来源失效按失效处理。缺交易日或时点证据时保留缺失，期限届满后 30 日仍不全则删失，不得判未兑现。",
+          "restriction": "独立结果源尚未登记。不得把新规则挂到 2015 历史修订上或回补预测。"
+        },
+        "usage_limit": "政策起点为拟议时点，实际登记不得追溯。历史窗口仅用于核对既有样本，禁止补造预测或签署。正式用途仍需独立的 scenario_governance 授权。"
+      }
+    },
+    "R8": {
+      "scope_id": "strat.r8.rmb-long-only-multi-asset",
+      "scope_version": "1.0.0",
+      "definition_sha256": "cd4faf4853ee329dfe694f0145762f7a5694b160f174cac4fc2381a3aafa820b",
+      "selection": {
+        "candidate_proxies": [
+          "510300.SH",
+          "510500.SH",
+          "511010.SH",
+          "518880.SH"
+        ],
+        "cash": "CNY",
+        "rule": "独立于 R4 逐月冻结，保留全部真实持仓和现金。存在候选外持仓、未授权品种、缺失约束或缺少反馈时阻断，禁止自动排除或交易。"
+      }
+    }
+  }
+}

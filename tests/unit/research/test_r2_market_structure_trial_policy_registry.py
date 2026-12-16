@@ -77,6 +77,12 @@ P2_POLICY_IDENTITY = f"p2:r2:{'a' * 64}"
         "future source publication",
         "future other role clock",
         "missing as-of",
+        "recorded at selection",
+        "recorded after selection",
+        "observed after recording",
+        "fetched after recording",
+        "available after recording",
+        "published after recording",
         "legacy publication",
         "reused member id",
         "reused PIT row",
@@ -88,7 +94,9 @@ P2_POLICY_IDENTITY = f"p2:r2:{'a' * 64}"
 )
 def test_rehearsal_requires_one_complete_candidate(tmp_path: Path, invalid: str) -> None:
     dataset = "research.market_structure_rehearsal.v1"
-    available = NOW - timedelta(seconds=1)
+    selection = build_r2_scenario().policy.selection_as_of
+    recorded = selection - timedelta(days=2)
+    available = recorded - timedelta(seconds=1)
     facts: list[tuple[str, str, str, datetime | None]] = [
         (
             "asset_group:equity",
@@ -193,7 +201,7 @@ def test_rehearsal_requires_one_complete_candidate(tmp_path: Path, invalid: str)
             source_record_id=key,
             fact_table=table,
             fact_pk=str(i),
-            observed_at=NOW,
+            observed_at=recorded,
             available_at=available_at,
             fetched_at=available_at,
             source_published_at=available_at,
@@ -219,6 +227,19 @@ def test_rehearsal_requires_one_complete_candidate(tmp_path: Path, invalid: str)
     if invalid == "future other role clock":
         actor_index = next(i for i, row in enumerate(members) if row.natural_key == "actor:actor")
         members[actor_index] = replace(members[actor_index], fetched_at=NOW + timedelta(seconds=1))
+    if invalid == "recorded at selection":
+        recorded = selection
+    if invalid == "recorded after selection":
+        recorded = selection + timedelta(seconds=1)
+    late = recorded + timedelta(seconds=1)
+    if invalid == "observed after recording":
+        members[0] = replace(members[0], observed_at=late)
+    if invalid == "fetched after recording":
+        members[0] = replace(members[0], fetched_at=late)
+    if invalid == "available after recording":
+        members[0] = replace(members[0], available_at=late)
+    if invalid == "published after recording":
+        members[0] = replace(members[0], source_published_at=late)
     if invalid == "other release":
         members[-1] = replace(members[-1], publication_id="another")
     if invalid == "reused member id":
@@ -251,9 +272,9 @@ def test_rehearsal_requires_one_complete_candidate(tmp_path: Path, invalid: str)
         PublicationState.CANDIDATE,
         "owner",
         digest,
-        CoverageSnapshot("coverage", "release", count, count, count),
+        CoverageSnapshot("coverage", "release", count, count, count, generated_at=recorded),
         count,
-        as_of=None if invalid == "missing as-of" else NOW,
+        as_of=None if invalid == "missing as-of" else selection,
         superseded_at=NOW if invalid == "superseded" else None,
         reinstated_at=NOW if invalid == "reinstated" else None,
         must_not_use_for_decision=True,
@@ -287,7 +308,27 @@ def test_rehearsal_requires_one_complete_candidate(tmp_path: Path, invalid: str)
         assert release.calendar.reference.publication_hash == digest
         assert release.calendar.projection_hash != release.taxonomy.projection_hash
         assert release.calendar.reference.publication_version == root.policy_version
-        assert release.selection_as_of == NOW
+        assert release.selection_as_of == selection
+        policy = replace(
+            build_r2_scenario().policy,
+            taxonomy_publication_ref=release.taxonomy.reference,
+            calendar_publication_ref=release.calendar.reference,
+            taxonomy_projection_seal=release.taxonomy,
+            calendar_projection_seal=release.calendar,
+        )
+        assert release.taxonomy.recorded_at == release.calendar.recorded_at == recorded
+        raw = json.dumps(encode_r2_trial_policy(policy), sort_keys=True).encode("utf-8")
+        release.definition_path.write_bytes(raw)
+        pinned = replace(release, definition_sha256=hashlib.sha256(raw).hexdigest())
+        store = _Store()
+        receipt = RegisterR2MarketStructureTrialPolicy(
+            definition_provider=_RehearsalDefinitionReader(pinned, store.unit_of_work_key),
+            store=store,
+            clock=_Clock(),
+        ).execute(_command(policy))
+        assert store.rows == [receipt]
+        assert receipt.policy == policy
+        assert recorded <= policy.registered_at <= receipt.ledger_recorded_at < selection
 
 
 def test_rehearsal_owner_policy_must_match_group_snapshot_as_of(tmp_path: Path) -> None:
