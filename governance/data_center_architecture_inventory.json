@@ -39,7 +39,7 @@
   "counts": {
     "approved_non_data_http_imports": 5,
     "cross_app_orm_imports": 47,
-    "current_surface_references": 7905,
+    "current_surface_references": 7906,
     "data_write_task_decorators": 66,
     "direct_data_center_imports_outside_data_center": 0,
     "external_http_imports_for_review": 0,
@@ -21889,6 +21889,10 @@
     {
       "path": "apps/research/domain/state_model_qualification_contracts.py",
       "text": "publishes a current state, authorizes a decision, or replaces canonical Regime."
+    },
+    {
+      "path": "apps/research/infrastructure/etf_activity_sources.py",
+      "text": "\"\"\"Keep all knowable named periods without inferring current ownership.\"\"\""
     },
     {
       "path": "apps/research/infrastructure/evidence_operator_spec_definition_provider.py",
