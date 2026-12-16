@@ -39,7 +39,7 @@
   "counts": {
     "approved_non_data_http_imports": 5,
     "cross_app_orm_imports": 47,
-    "current_surface_references": 7906,
+    "current_surface_references": 7912,
     "data_write_task_decorators": 66,
     "direct_data_center_imports_outside_data_center": 0,
     "external_http_imports_for_review": 0,
@@ -22117,6 +22117,30 @@
     {
       "path": "apps/research/r6_manual_activation_composition.py",
       "text": "\"\"\"Read-only runtime with no mutation, current, consumer, or execution port.\"\"\""
+    },
+    {
+      "path": "apps/research/r7_sample_policy_composition.py",
+      "text": "current = self._definition_provider.get_exact("
+    },
+    {
+      "path": "apps/research/r7_sample_policy_composition.py",
+      "text": "current is None"
+    },
+    {
+      "path": "apps/research/r7_sample_policy_composition.py",
+      "text": "or current.policy_id != command.policy_id"
+    },
+    {
+      "path": "apps/research/r7_sample_policy_composition.py",
+      "text": "or current.policy_version != command.policy_version"
+    },
+    {
+      "path": "apps/research/r7_sample_policy_composition.py",
+      "text": "or current.scope != draft.scope"
+    },
+    {
+      "path": "apps/research/r7_sample_policy_composition.py",
+      "text": "scope=current.scope, policy=current.policy_definition"
     },
     {
       "path": "apps/risk_center/application/broker_order_execution_policy.py",
