@@ -326,6 +326,11 @@ def build_tui_research_snapshot_view(
     section_payloads = _as_mapping(snapshot.get("sections"))
     sections = _build_sections(section_payloads, currency)
     reliability = _as_mapping(snapshot.get("reliability"))
+    type_conflict = any(
+        _value(source, "block_reason_code") == "equity_identity_type_conflict"
+        for source in (identity, reliability)
+    )
+    asset_type = "待核验" if type_conflict else _mapping_text(identity_data, "asset_type")
     gaps = _gaps_text(snapshot, sections, reliability)
     location = name or code or "该标的"
     section_facts = "；".join(
@@ -349,7 +354,7 @@ def build_tui_research_snapshot_view(
             snapshot,
             code,
             name,
-            identity_data,
+            asset_type,
             sections,
             reliability,
         ),
@@ -363,7 +368,7 @@ def build_tui_research_snapshot_view(
         ],
         "business_summary": summary,
         "blocking_reason": _blocking_reason(sections, reliability),
-        "next_steps": _next_steps(code, professional_target),
+        "next_steps": [] if type_conflict else _next_steps(code, professional_target),
         "debug_hidden_fields": [],
         "sections": sections,
         "owner_reliability": dict(reliability) if reliability is not None else {},
@@ -776,7 +781,7 @@ def _top_fields(
     snapshot: Mapping[str, object],
     code: str | None,
     name: str | None,
-    identity: Mapping[str, object] | None,
+    asset_type: str | None,
     sections: list[TuiResearchSection],
     reliability: Mapping[str, object] | None,
 ) -> list[TuiResearchField]:
@@ -796,7 +801,7 @@ def _top_fields(
         if x
     )
     _add(fields, "security", "证券", security)
-    _add(fields, "asset_type", "资产类型", _mapping_text(identity, "asset_type"))
+    _add(fields, "asset_type", "资产类型", asset_type)
 
     must_not = _optional_bool(snapshot.get("must_not_use_for_decision"))
     if must_not is True:

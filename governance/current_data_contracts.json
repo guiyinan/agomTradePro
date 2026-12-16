@@ -4021,6 +4021,7 @@
         ],
         "apps/terminal/application/tui_research_snapshot_result.py": [
           "def project_tui_research_snapshot_result(",
+          "equity_identity_type_conflict",
           "must_not_use_for_decision",
           "announced_at",
           "def _source_time_label(",

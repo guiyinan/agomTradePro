@@ -24,6 +24,9 @@ from apps.equity.application.research_snapshot import (
     EquityResearchSnapshotRequest,
     EquityResearchSnapshotUseCase,
 )
+from apps.terminal.application.tui_research_snapshot_result import (
+    project_tui_research_snapshot_result,
+)
 from apps.terminal.application.tui_workbench import TuiWorkbenchService
 from apps.terminal.infrastructure.tui_adapters import get_tui_action_executor
 
@@ -313,6 +316,22 @@ def test_research_outcome_reaches_real_http_and_existing_tui_executor(
         assert result["view_model"]["must_not_use_for_decision"] is True
         assert "证券类型" in result["view_model"]["business_summary"]
         assert "equity_identity_type_conflict" not in result["view_model"]["business_summary"]
+
+        view = project_tui_research_snapshot_result(
+            payload,
+            200,
+            {
+                "screen_key": "research.asset-lab",
+                "action_key": "equity.valuation-overview",
+            },
+        )
+        assert view is not None
+        assert view["next_steps"] == []
+        fields = {field["key"]: field["value"] for field in view["fields"]}
+        assert "资产类型：待核验" in fields["security"]
+        assert "futures" not in fields["security"]
+        assert "000001.SZ" in fields["security"]
+        assert payload == before
 
     if case == "financial_conflict":
         assert payload["sections"]["financials"]["block_reason_code"] == "section_quality_conflict"
