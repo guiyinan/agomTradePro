@@ -104,11 +104,11 @@
             "proxy_methodology_ref": "Channel holdings only, not total foreign holdings"
           },
           {
-            "series_code": "STAR50_ISSUER_BUYBACK",
+            "series_code": "STAR50_ISSUER_BUYBACK_CNY",
             "series_version": "1.0.0",
             "actor_code": "industrial_capital",
             "measure_kind": "flow",
-            "unit": "shares",
+            "unit": "CNY",
             "frequency": "monthly",
             "source": "SSE_issuer_disclosures",
             "revision_policy_ref": "R2 approved definition section 5, subsequent revision for late observations",
@@ -117,7 +117,7 @@
             "proxy_methodology_ref": ""
           }
         ],
-        "revision_rule": "按次月第五个交易日 18:00 截止。晚到另存修订，缺失不作零值。沪股通持股仅作外资代理，回购以正式披露的实际回购股数计。",
+        "revision_rule": "按次月第五个交易日 18:00 截止。晚到另存修订，缺失不作零值。沪股通持股仅作外资代理。回购流量按已披露方案的当月实际支付金额计，单位为人民币元，不含交易费用。股数只用于复核。",
         "membership_source": {
           "index": "SSE.000688",
           "launch_sha256": "7cf6a9ea64f5d2c32210339c0d9838d1c3d26fc2e905361ebf6f6f00e1571557",
@@ -127,6 +127,17 @@
           "last_month_end": "2026-10-30",
           "last_codes_lf_sha256": "44bbadb1a7f65ec4b5ff3b18f0a155bbe6a8d51ca9b7bb5be17c7a1837ea77df",
           "limitation": "仅作选组来源。月末有效名单按生效日期重放，禁止用末期名单倒填。业务修订、PIT 和发布引用待正式来源生成。"
+        },
+        "unobserved_taxonomy": [
+          "household",
+          "insurer"
+        ],
+        "source_review": {
+          "amounts_sha256": "5dce3019db4d3e4f4002909cce0c8b7e907e1b3af3917925079e1762f65b2b6f",
+          "member_gaps_sha256": "014138e243d238e485485f8a2586be313f672727610e4bb2fc39dd8f276fb4a2",
+          "calendar": "沿用两段 36 个月观察窗的逐月有效成员，分母每月 50，不剔除缺报成员。",
+          "amount_rule": "直接采用月度披露，或核实首购当月累计额、同一决议连续月末累计额之差。明确未回购可记零。仅有股数、近似值或费用范围不清时不推算金额。",
+          "limitation": "单项方案不代表该发行人全部回购。公告月末值和持股原表均需核对历史可得性、修订及正式发布引用。不得将缺席公告的公司视作零回购。"
         }
       }
     },
@@ -259,7 +270,18 @@
           "independent_source": "中证指数官方沪深300价格指数日收盘序列及交易日历",
           "rule": "以形成截止前最后已知收盘为初始峰值，随后 90 个自然日逐交易日更新峰值。任一日收盘较截至当日峰值回撤至少 20% 为兑现，完整窗口未触发为未兑现。",
           "invalid": "指数口径变化或来源失效按失效处理。缺交易日或时点证据时保留缺失，期限届满后 30 日仍不全则删失，不得判未兑现。",
-          "restriction": "独立结果源尚未登记。不得把新规则挂到 2015 历史修订上或回补预测。"
+          "restriction": "独立结果源尚未登记。不得把新规则挂到 2015 历史修订上或回补预测。",
+          "source_review": {
+            "index_code": "000300",
+            "price_field": "close",
+            "date_field": "tradeDate",
+            "source": "中证指数沪深300价格指数",
+            "cross_check": "东方财富相同代码未复权日收盘与上交所融资交易日期交叉核对。若缺日、重复、收盘不一致或交易日存在争议，阻断并核查原件。",
+            "manifest_sha256": "34e6751b88d72111773f16afca28e1561e85cb2c00b1aa14394496999a90fd64",
+            "daily_sha256": "e29712a9d5be6619992ad6ac626ff9e6a63f83afa50cf2bf57f13662b50b68fe",
+            "registered": false,
+            "limitation": "存档仅验证独立行情来源和 90 日窗口取数。交易日交叉核对不能替代正式日历。档案抓取时间不证明历史可得时间。不得用于补录 Forecast Ledger 或生成历史兑现。"
+          }
         },
         "usage_limit": "政策起点为拟议时点，实际登记不得追溯。历史窗口仅用于核对既有样本，禁止补造预测或签署。正式用途仍需独立的 scenario_governance 授权。"
       }
