@@ -3968,6 +3968,7 @@
         "sdk/agomtradepro_mcp/registry/modules/owners/equity_read_capabilities.py",
         "sdk/agomtradepro_mcp/registry/runtime_handlers/owners/equity.py",
         "apps/terminal/application/tui_research_snapshot_result.py",
+        "apps/terminal/application/tui_research_navigation.py",
         "apps/terminal/application/tui_research_capabilities.py",
         "apps/terminal/application/tui_workbench_execution.py",
         "apps/data_center/application/publication_member_scope.py",
@@ -4018,6 +4019,11 @@
         "sdk/agomtradepro_mcp/registry/runtime_handlers/owners/equity.py": [
           "def _internal_handler_equity_read_research_snapshot(",
           "client.equity.get_research_snapshot("
+        ],
+        "apps/terminal/application/tui_research_navigation.py": [
+          "def parse_research_target(",
+          "def build_research_next_steps(",
+          "def _is_canonical_stock_code("
         ],
         "apps/terminal/application/tui_research_snapshot_result.py": [
           "def project_tui_research_snapshot_result(",

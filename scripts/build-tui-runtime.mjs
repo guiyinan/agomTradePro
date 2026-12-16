@@ -130,6 +130,7 @@ for (const absolutePath of [
     "config/tui/schema/tui_metadata.schema.v3.json",
     "apps/terminal/application/tui_experience.py",
     "apps/terminal/application/tui_research_snapshot_result.py",
+    "apps/terminal/application/tui_research_navigation.py",
     "apps/terminal/application/tui_research_capabilities.py",
     "apps/terminal/application/tui_fee_correction_result.py",
     "apps/terminal/application/tui_order_history_result.py",

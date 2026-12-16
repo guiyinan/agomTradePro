@@ -1,8 +1,8 @@
 {
   "version": "0.2.0",
   "source_owner": "AgomTradePro",
-  "upstream_commit": "77c182a8c76e91ef4e5ffca80779ae41979fc547",
-  "build_id": "agomtui-runtime-0.2.0+d8c19779d775",
+  "upstream_commit": "f7bd047d7cb76c8352f3f607ae6148dabe1c3534",
+  "build_id": "agomtui-runtime-0.2.0+3b094436486d",
   "direction": "AgomTradePro -> AgOMTUI",
   "contracts": {
     "screen_dashboard_layouts": [
@@ -13,7 +13,8 @@
   "files": {
     "config/tui/schema/tui_metadata.schema.v3.json": "0964febc7eea9b2073ee5718c87da3c0cf937320030d8f1530a19cde70e971e1",
     "apps/terminal/application/tui_experience.py": "51e7a87fbad26c229a344876c87e533e3b761843ae0c3a737507e5c917ab0807",
-    "apps/terminal/application/tui_research_snapshot_result.py": "cb542dc00099af8456c66cbf0a9582a8f45d47943c0a72e6d855c07818b5c36e",
+    "apps/terminal/application/tui_research_snapshot_result.py": "651d32f3f23779ffa4eca9183b6f1b7d00f0f8aa7e5d2fb12add0a930bf4f335",
+    "apps/terminal/application/tui_research_navigation.py": "5591d657515afa5f2a0a7e49de302bb5be85f246531b865ad72ba5436d700ebe",
     "apps/terminal/application/tui_research_capabilities.py": "8134cda058854dc5a20c46cdf0cb77bfed2161822c7d0904d520cfbac194f258",
     "apps/terminal/application/tui_fee_correction_result.py": "3b997e752ec3ea7b15f32054a50d53d010ab154e9e3f8d102f0b5b1e189a0084",
     "apps/terminal/application/tui_order_history_result.py": "caef5748ba980525c650436fbc88ef0d7e0233c2e0b07df5e0cdd0abbe6d9661",

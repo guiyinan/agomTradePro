@@ -13238,12 +13238,16 @@
           "TuiResearchField",
           "append_research_capabilities"
         ],
-        "application/tui_research_snapshot_result.py": [
-          "TuiResearchColumn",
-          "TuiResearchNested",
+        "application/tui_research_navigation.py": [
           "TuiResearchNextStep",
           "TuiResearchParams",
           "TuiResearchProfessionalTarget",
+          "build_research_next_steps",
+          "parse_research_target"
+        ],
+        "application/tui_research_snapshot_result.py": [
+          "TuiResearchColumn",
+          "TuiResearchNested",
           "TuiResearchRow",
           "TuiResearchSection",
           "TuiResearchSnapshotView",
@@ -13365,7 +13369,7 @@
         ]
       },
       "layers": {
-        "application": 62,
+        "application": 63,
         "domain": 5,
         "infrastructure": 102,
         "interface": 9,

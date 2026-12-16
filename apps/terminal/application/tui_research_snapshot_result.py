@@ -7,9 +7,15 @@ projects bounded presentation fields and curated evidence sections.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Literal, NotRequired, TypedDict, TypeGuard, cast
+from typing import Literal, NotRequired, TypedDict, cast
 
 from .tui_research_capabilities import TuiResearchField, append_research_capabilities
+from .tui_research_navigation import (
+    TuiResearchNextStep,
+    TuiResearchProfessionalTarget,
+    build_research_next_steps,
+    parse_research_target,
+)
 
 SourceKind = Literal[
     "observation",
@@ -70,25 +76,6 @@ class TuiResearchSection(TypedDict, total=False):
     truncated: bool
     truncation_note: str
     source_times: list[TuiResearchSourceTime]
-
-
-class TuiResearchParams(TypedDict):
-    stock_code: str
-
-
-class TuiResearchProfessionalTarget(TypedDict, total=False):
-    """Caller-filtered target metadata for one optional professional link."""
-
-    screen_key: Literal["research.asset-lab"]
-    action_key: Literal["equity.valuation-overview"]
-    label: str
-
-
-class TuiResearchNextStep(TypedDict):
-    label: str
-    screen_key: Literal["research.asset-lab"]
-    action_key: Literal["equity.valuation-overview"]
-    params: TuiResearchParams
 
 
 class TuiResearchSnapshotView(TypedDict):
@@ -368,7 +355,7 @@ def build_tui_research_snapshot_view(
         ],
         "business_summary": summary,
         "blocking_reason": _blocking_reason(sections, reliability),
-        "next_steps": [] if type_conflict else _next_steps(code, professional_target),
+        "next_steps": [] if type_conflict else build_research_next_steps(code, professional_target),
         "debug_hidden_fields": [],
         "sections": sections,
         "owner_reliability": dict(reliability) if reliability is not None else {},
@@ -413,7 +400,7 @@ def project_tui_research_snapshot_result(
         return None
     if not all(_is_owner_section(section) for section in sections.values()):
         return None
-    target = _professional_target(professional_target)
+    target = parse_research_target(professional_target)
     return build_tui_research_snapshot_view(cast(Mapping[str, object], payload), target)
 
 
@@ -427,24 +414,6 @@ def _is_owner_section(value: object) -> bool:
         and isinstance(value.get("must_not_use_for_decision"), bool)
         and isinstance(value.get("block_reason_code"), str)
     )
-
-
-def _professional_target(value: object) -> TuiResearchProfessionalTarget | None:
-    if not isinstance(value, Mapping):
-        return None
-    if (
-        value.get("screen_key") != "research.asset-lab"
-        or value.get("action_key") != "equity.valuation-overview"
-    ):
-        return None
-    target: TuiResearchProfessionalTarget = {
-        "screen_key": "research.asset-lab",
-        "action_key": "equity.valuation-overview",
-    }
-    label = value.get("label")
-    if isinstance(label, str) and label.strip():
-        target["label"] = label.strip()
-    return target
 
 
 def _build_sections(
@@ -1012,42 +981,6 @@ def _reliability_source_label(source: str) -> str:
     if source == "agomtradepro_api":
         return "系统研究汇总"
     return source
-
-
-def _next_steps(
-    code: str | None,
-    target: TuiResearchProfessionalTarget | None,
-) -> list[TuiResearchNextStep]:
-    if not _is_canonical_stock_code(code) or target is None:
-        return []
-    screen_key = target.get("screen_key")
-    action_key = target.get("action_key")
-    if screen_key != "research.asset-lab" or action_key != "equity.valuation-overview":
-        return []
-    label = _optional_text(target.get("label")) or "打开资产研究"
-    params: TuiResearchParams = {"stock_code": code}
-    return [
-        {
-            "label": label,
-            "screen_key": screen_key,
-            "action_key": action_key,
-            "params": params,
-        }
-    ]
-
-
-def _is_canonical_stock_code(value: object) -> TypeGuard[str]:
-    """Return whether an owner code is safe to copy into a path parameter."""
-
-    if not isinstance(value, str) or not value or len(value) > 32 or value != value.strip():
-        return False
-    if value in {".", ".."}:
-        return False
-    if any(
-        character.isspace() or ord(character) < 32 or character in "/\\?#" for character in value
-    ):
-        return False
-    return all(character.isalnum() or character in "._*+-" for character in value)
 
 
 def _bool_flags(value: object) -> dict[str, bool]:

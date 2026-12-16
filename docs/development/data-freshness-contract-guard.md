@@ -234,6 +234,7 @@ pytest tests/unit/ci/test_check_current_data_contracts.py -q
 `stock_code` 为空，`sections` 为空，`must_not_use_for_decision` 为真。
 TUI 保留名称与代码以便核对交易所上市资料，资产类型显示为待核验，隐藏估值跳转。
 此检查不改写主表，也不根据名称认定产品类型。
+正常跳转由 `tui_research_navigation.py` 校验调用方提供的估值目标与路径参数。
 
 行情、价格、估值和财务分区还须检查每条记录。即使发布层允许部分返回，
 记录或其直接质量信息明确禁止使用、存在冲突或已过期时，分区和整体均须阻断，
