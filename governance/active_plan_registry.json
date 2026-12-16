@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-16.v664",
+  "version": "2026-12-16.v665",
   "updated_at": "2026-12-15",
   "execution_focus": {
     "unit_id": "DATA-18",
@@ -969,7 +969,8 @@
             "Source-time cross-check under current_financial_formal_policy_preflight: all 110 selected SZSE filings had midnight values. The parser preserved 53 other non-midnight listings. No independently verified exact A-share release instant was established.",
             "See current_financial_market_date_rehearsal in docs/testing/data02-current-acceptance-2026-11-15.json for the isolated date candidate, full-size synthetic reconstruction, and archived Shenzhen original review. No full-market publication or DATA-02 exit authority was granted.",
             "See current_financial_market_date_rehearsal.market_native_ledger_recheck in docs/testing/data02-current-acceptance-2026-11-15.json for the independent execution plan and forecast checks. The historical writers are distinct and the 89 existing targets remain blocked for new acquisition.",
-            "See current_financial_market_date_rehearsal.stored_native_clock_recheck in docs/testing/data02-current-acceptance-2026-11-15.json for the 89-row, 22-audit historical check and independent response, witness and storage clocks. No market activation or historical reuse is authorized."
+            "See current_financial_market_date_rehearsal.stored_native_clock_recheck in docs/testing/data02-current-acceptance-2026-11-15.json for the 89-row, 22-audit historical check and independent response, witness and storage clocks. No market activation or historical reuse is authorized.",
+            "See current_financial_market_date_rehearsal.v3_writer_revision_recheck in docs/testing/data02-current-acceptance-2026-11-15.json for locked V3 revision and writer checks across the historical 89 rows and 79 pinned members. Historical references are not approved for new runs."
           ],
           "authorization_required": [
             "Start, retry or alter a production backfill, delete/correct production rows or change governed tolerances."

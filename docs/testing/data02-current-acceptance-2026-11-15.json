@@ -17676,6 +17676,174 @@
       "data02_exit_met": false,
       "data03_started": false,
       "remaining": "Complete authentic all-exchange issuer and source coverage, valid calendars, all governed metrics, and an independently approved production contract. Resolve occupied targets without rewriting published records. Require separate acquisition and execution budgets, an authenticated capacity release, same-candidate S6, four market Publications and independent readback and reconciliation."
+    },
+    "v3_writer_revision_recheck": {
+      "checked_at_utc": "2026-12-16T07:01:33.141010+00:00",
+      "local_candidate": "e9c1266a2aca9a519891584506f775c95a9de596",
+      "change": "For each V3 natural key the repository checks all locked revisions. Reject assigning the same response to another writer, inheriting the original writer on replacement, recycling superseded bytes and attaching new bytes to an old capture. An exact latest replay preserves the original writer. The existing batch admission and publication gates still apply.",
+      "validation": {
+        "negative_control": "Both PostgreSQL tests failed before the change because the write accepted reattribution and implicit inheritance.",
+        "postgresql_passed": 203,
+        "postgresql_targets": 16,
+        "sqlite_passed": 8,
+        "intermediate_failures": "The expanded PostgreSQL run passed 201 and failed two. The offline fixture now proves eight fact and eight member timestamp strings differ only by a trailing fractional zero. Both preserve the original UTC instant. The price query test accounts for the exact five PostgreSQL lock statements in order while retaining the original four and five business query budgets. All cases reran on the same production sources.",
+        "method": "Fresh isolated PostgreSQL with migrations. Synthetic CURRENT_WRITE repository tests cover rollback of a mixed batch, immutable revision history, replay and explicit replacement. Separately restore the archived row and member projections and compare to the second read-only snapshot. Exercise only the post-verification comparison for those historical rows and reopen members by exact PK. No live qualification, new permission or production write.",
+        "history": {
+          "audits_in_source": 22,
+          "checks": {
+            "fact_content_hash_drift_rejected": 79,
+            "fact_pk_drift_rejected": 79,
+            "metadata_drift_blocked": 89,
+            "no_change": 178,
+            "revision_number_drift_rejected": 79,
+            "wrong_writer_blocked": 89
+          },
+          "facts": 89,
+          "live_requalification": false,
+          "members": 79,
+          "original_writers": [
+            10,
+            39,
+            40
+          ],
+          "production_mutations": 0,
+          "stored_row_comparison_only": true,
+          "verified_against_second_snapshot": true
+        },
+        "checks": "Black, isort, Ruff, incremental mypy, debt ceiling, freshness, module map, governance projections, staged leak scan, file size."
+      },
+      "ci": {
+        "base": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+        "results": [
+          {
+            "name": "CI Fast Feedback",
+            "event": "workflow_dispatch",
+            "databaseId": 49733400051,
+            "attempt": 1,
+            "conclusion": "success",
+            "updatedAt": "2026-12-16T06:33:25Z"
+          },
+          {
+            "name": "Security Scan",
+            "event": "push",
+            "databaseId": 49733356277,
+            "attempt": 1,
+            "conclusion": "success",
+            "updatedAt": "2026-12-16T06:17:24Z"
+          },
+          {
+            "name": "Architecture Layer Guard",
+            "event": "push",
+            "databaseId": 49733356405,
+            "attempt": 1,
+            "conclusion": "success",
+            "updatedAt": "2026-12-16T06:18:12Z"
+          },
+          {
+            "name": "Quote Metric PostgreSQL contracts",
+            "event": "push",
+            "databaseId": 49733356425,
+            "attempt": 1,
+            "conclusion": "success",
+            "updatedAt": "2026-12-16T06:20:06Z"
+          },
+          {
+            "name": "Consistency Check",
+            "event": "push",
+            "databaseId": 49733356095,
+            "attempt": 1,
+            "conclusion": "success",
+            "updatedAt": "2026-12-16T06:20:17Z"
+          },
+          {
+            "name": "Publication PostgreSQL contracts",
+            "event": "push",
+            "databaseId": 49733356363,
+            "attempt": 1,
+            "conclusion": "success",
+            "updatedAt": "2026-12-16T06:59:40Z"
+          },
+          {
+            "name": "Engineering progress dashboard",
+            "event": "push",
+            "databaseId": 49733356353,
+            "attempt": 1,
+            "conclusion": "success",
+            "updatedAt": "2026-12-16T06:16:31Z"
+          },
+          {
+            "name": "CI Fast Feedback",
+            "event": "push",
+            "databaseId": 49733356164,
+            "attempt": 1,
+            "conclusion": "success",
+            "updatedAt": "2026-12-16T06:26:21Z"
+          }
+        ]
+      },
+      "evidence": {
+        "relative_to_tmp": ".",
+        "sha256": {
+          "data02-capacity-review-20261215/exit-recheck/versions30/sealed.json": "74ba65ad55a6cad1821044d945b3ad543dcd6fe9115c19181805c36867a84655",
+          "data02-capacity-review-20261215/exit-recheck/versions30/sealed-b.json": "cf10594a49b5086493106da74ab60131120f976e1f2b136f73f63c13f1c287e6",
+          "data02-capacity-review-20261215/exit-recheck/versions30/red.log": "81eed77f3d3ead82c0e73cd62e9e66e03a2eab1f4caefb4f1c75c46757cec62a",
+          "data02-capacity-review-20261215/exit-recheck/versions30/green.log": "81eed77f3d3ead82c0e73cd62e9e66e03a2eab1f4caefb4f1c75c46757cec62a",
+          "data02-capacity-review-20261215/exit-recheck/versions30/greenb.log": "f4a098c2e1d7c86d43206866f369ab2fb4c9117259306fca31e1cdca6d4d23ad",
+          "data02-capacity-review-20261215/exit-recheck/versions30/sqlite.log": "f869f6c8fc9c83ad43959371104c7bd4658a1764819e04478f8ff34445c69082",
+          "data02-capacity-review-20261215/exit-recheck/versions30/sqlite-b.log": "b2f81048872a92b3d74bc83a8453921ec8511fa9fb23c6d28c3e0dd3ba7d0fe6",
+          "data02-capacity-review-20261215/exit-recheck/versions30/sqlite.xml": "c560b184bc229cf926a14032b68fd0be254f93e42189a9781c5ffe81f3a7b8bc",
+          "data02-capacity-review-20261215/exit-recheck/versions30/sqlite-b.xml": "79dcbceab086f446ee1af31aeae3241631723f43c448cf0b76e6f8c2f3314812",
+          "data02-capacity-review-20261215/exit-recheck/versions30/blackcore.log": "b746261942fbf2a3759f07dc70d3825a6fc444269a620032fadcdd3ac05eb2e4",
+          "data02-capacity-review-20261215/exit-recheck/versions30/isortcore.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "data02-capacity-review-20261215/exit-recheck/versions30/ruffcore.log": "a4443afdcfb6d7363adb285762515ccf7cf50473b1a05c20c1a50f6bed4d26b0",
+          "data02-capacity-review-20261215/exit-recheck/versions30/current-b.log": "9d60024ca726d22326c0086838cb3684f791095f30b40bf3f121fe6192eed3c6",
+          "data02-capacity-review-20261215/exit-recheck/versions30/qa-targets-b.txt": "06daa6e1b081ee3de6ca7c6b3b24339b694e974b893a2a74c113a6dd20719e73",
+          "data02-capacity-review-20261215/exit-recheck/versions30/historical-check.json": "dfb58577a9990355782bc994c371f0f582aaf4296bbb5f652291c7bc8eac4429",
+          "data02-capacity-review-20261215/exit-recheck/versions30/qa-targets.txt": "f62225931f64365c041f4dd9c217384ba7068153c54138c0fb6b6878b98990ab",
+          "data02-capacity-review-20261215/exit-recheck/versions30/isort.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "data02-capacity-review-20261215/exit-recheck/versions30/black.log": "42952929f98ff284b84ffc33f5fca4e517620f9b2ceb3fca1375e504affa8195",
+          "data02-capacity-review-20261215/exit-recheck/versions30/ruff.log": "a4443afdcfb6d7363adb285762515ccf7cf50473b1a05c20c1a50f6bed4d26b0",
+          "data02-capacity-review-20261215/exit-recheck/versions30/regression.log": "1696369e79514135c6c84d87d82a0fc9c6a7026a4b6fda77e8a7e9b50eef135b",
+          "data02-capacity-review-20261215/exit-recheck/versions30/debt.log": "def6c561b37227470bcda90c8450d9837ca85dd34af34d05e7d6af2afdf85ab1",
+          "data02-capacity-review-20261215/exit-recheck/versions30/module.log": "50ba91f9d0e2baa1aeda94701d7695e45116e1326f5651784377318792b43759",
+          "data02-capacity-review-20261215/exit-recheck/versions30/projection.log": "dd3d0bf1e40dc49fe2f155fa79238b4012b5be4cb21a21bbdae3335508ce0afb",
+          "data02-capacity-review-20261215/exit-recheck/versions30/current.log": "9d60024ca726d22326c0086838cb3684f791095f30b40bf3f121fe6192eed3c6",
+          "data02-capacity-review-20261215/exit-recheck/versions30/files-commit.log": "769d95e49a18e78969794150458e6487bf6bb22d92191fa479956a8b4bbe9144",
+          "data02-capacity-review-20261215/exit-recheck/versions30/dispatch.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "data02-capacity-review-20261215/exit-recheck/runner28.py": "cba3240dc9115452fc19393393b7a574bf0096ee111192d966a684f9e81d8504",
+          "data02-capacity-review-20261215/exit-recheck/price_native3.py": "e0fe5b3bba6d2fbb07ac95ebeca3dd1274549c66ba9d253a003e69283f6ce866",
+          "data02-capacity-review-20261215/exit-recheck/financial_ledger_settings.py": "d36c74684f0209c10f9e46fedb6e6c69ffb73ceae55c66155f512b3c6debf487",
+          "data02-capacity-review-20261215/exit-recheck/red30.py": "dc3bee70dbf0dbb56a0481e37d137e3084011842cf59215ac2eb16f0f359cce9",
+          "data02-capacity-review-20261215/exit-recheck/green30.py": "a16de480e9cd96d439633f580a925cdc76bd78ce98c618c9e4fc898fa0125142",
+          "data02-capacity-review-20261215/exit-recheck/test_archived30.py": "797827562d1d7cfa24e0dd39b4038d301a559a952afaeb7598c3450e4fee3777",
+          "data02-capacity-review-20261215/exit-recheck/verify30b.py": "ed0282fb67540af3253eb9556f0872535064c0ec3a5e59ae828769ff5d8906d2",
+          "data02-capacity-review-20261215/exit-recheck/test_archived30b.py": "af6403b342229a015a3a93d67458e3576aba3970e22d1b1f198d17678a1f297e",
+          "data02-capacity-review-20261215/exit-recheck/green30b.py": "e357fd2f1e3b3fff2ed7ecbd63b11fb7c4d5630b2241fe6de69cd6266028f18a",
+          "data02-capacity-review-20261215/exit-recheck/financial_sqlite30.py": "1491c81db66da3f95d6754e157ad5a5852a5d2cce1905d531dad8d34b5411c2d",
+          "data02-capacity-review-20261215/exit-recheck/market30-gitleaks.log": "5f3eaa94f06c47c6993938401839f77771b60baefa419230e8d7c1aeedeffcb6",
+          "fr30/pytest.log": "516c9086aebdb8d999d5e8e2f75a9fd6f5994b9f325d809d5b3f0a9bcb8df623",
+          "fr30/result.xml": "65d3089280c8d0b0481aef2db254be9277f14ed306c8953c1850f409034e7e08",
+          "fg30/pytest.log": "cb1ab3f3ced2dd98f653b438d9335bc259dbb80f202a9639a376e0e4747639dd",
+          "fg30/result.xml": "d6a4c90e260573ea6bbff66e88a8756557877c1b92f72cad6a62fb6e6d9d843c",
+          "fg30b/pytest.log": "157ecb9d3efa67a9a8a26125cae6977f31aec1542974d50381b5f28658522a54",
+          "fg30b/result.xml": "970567f9e27dc557b0d7e1dbfef67a41332efa09472155e606ea157436231bb2",
+          "data02-capacity-review-20261215/exit-recheck/lineage28/read-a.json": "29684fd0bcff17eb504e062106715a37c16ba41073867a5745e69bcba29ff376",
+          "data02-capacity-review-20261215/exit-recheck/lineage28/read-b.json": "6ef6da3f5f15f4c45392c42387515a5c11c2a4d261d578a3e722503a84c93360",
+          "data02-capacity-review-20261215/exit-recheck/dates23/run30/success.json": "96e4adfe5b85d6246ac9e071a46b487a18e841858d7b8a261d280f554a5c83ad",
+          "data02-capacity-review-20261215/exit-recheck/observe_candidate23.py": "ecb7bfec9f5e1d6704aface0022d58c47876213b4a5c2a69f679dbad1622d2ee",
+          "data02-capacity-review-20261215/exit-recheck/dates23/run30/job-49733400051.json": "f3b4e080227365a0f1040a7b980c168ba176798faf99e9be3d140889caf99aec",
+          "data02-capacity-review-20261215/exit-recheck/dates23/run30/job-49733356164.json": "8b6f0d6eb455cb44c0774fc4404ac11a4c59b4b33ec96d73ba729c52cc1c2c66"
+        }
+      },
+      "new_financial_capture_requests": 0,
+      "production_writes": 0,
+      "publication_authorized": false,
+      "market_current_changed": false,
+      "production_scope_frozen": false,
+      "must_not_use_for_decision": true,
+      "data02_exit_met": false,
+      "data03_started": false,
+      "remaining": "Complete authentic all-exchange issuer and source coverage, valid calendars, all governed metrics, and an independently approved production contract. Resolve occupied targets without rewriting published records. Require separate acquisition and execution budgets, an authenticated capacity release, same-candidate S6, four market Publications and independent readback and reconciliation."
     }
   }
 }
