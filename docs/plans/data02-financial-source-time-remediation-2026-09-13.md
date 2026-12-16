@@ -1,5 +1,7 @@
 # DATA-02 财务真实来源时间整改方案（2026-09-13 拟议）
 
+> 2026-12-16 Owner 更新：DATA-02 以[发布阻塞清零方案 §3](release-blocker-closure-execution-plan-2026-08-29.md#3-data-02-后续推进顺序与退出条件2026-11-19) 的 L1 个人日频研究标准关闭。本文旧日期的全市场退出要求仅作历史记录。生产发布边界仍有效。
+>
 > 状态：精确来源时间全链仍为拟议；当前 DATA-16 候选已移除两 provider 的日期→午夜
 > 合成，新 date-only 抓取保持 available_at=None。本文是后续 DATA-02 代码前置，
 > 不代表 DATA-02 生产门通过，也不晋级任何生产 publication 或决策读取。
@@ -1388,7 +1390,7 @@ The intervening OpenAPI-only commits preserve the model baseline; the exact next
 `dev/next-development`，只修改首批 release profile、builder/validator、生产审批入口和对应测试/治理说明。
 另一团队在办的 `docs/testing/data02-current-acceptance-2026-11-15.json` 原有内容和 `.tmp` 运行输入保留。
 以下历史段落中“第 2 只前完整 S6”的要求仅在精确首批十只范围内由独立 profile 替代；
-全市场 S6、四 Publication 及 DATA-02 整单退出标准保持。具体契约与命令见
+全市场激活的 S6 和四 Publication 要求保持，DATA-02 退出见 §48.5。具体契约与命令见
 [首批十只验收](../development/financial-publication-capacity-gate.md#bounded-first-ten-release-profile-2026-12-09)。
 当前开发事项不执行部署、供应商请求或生产写入，不追加请求预算，也不宣称首批已生产验收。
 本次仓库开发验证、精确源码身份、完整命令/退出码和保留原件登记在既有验收索引
@@ -1556,9 +1558,9 @@ headroom实际失败已最小修复：provider选择逻辑原样移到现有infr
 
 Owner 要求将后续顺序与退出条件回写现有计划/看板，不恢复暂缓项、不新建台账。跨单元编排统一维护在[发布阻塞清零方案 §3](release-blocker-closure-execution-plan-2026-08-29.md#3-data-02-后续推进顺序与退出条件2026-11-19)；本节只保留 DATA-02 交接要求。
 
-E1 成功后仍须完成 native Main/Balance、C2 witness、D1 原件/精确数值验证的正式批处理接线和写后读回，以及完整冻结 universe 四 Publication 的覆盖、新鲜度、指标完整性和治理容差对账，才可将 DATA-02 记为退出。S6 财务预算不挪作全量生产预算，真实授权、来源/目录资格、候选、备份和回滚门均继续适用。
+2026-12-16 Owner 将 DATA-02 退出范围调整为 §3 的 L1。财务验收按本人持仓和核心自选逐项核验来源、数值、时间与写后读回。只有公告日时，按该范围已验证的保守规则限定日频使用。首批十只的日期契约不能外推，要求精确 `published_at` 的生产写入仍须按原策略阻断。native Main/Balance、C2 witness 与 D1 原件和精确数值验证按相应写入契约执行。不得挪用 S6 预算。
 
-DATA-02 全量退出后优先推进 DATA-03 的受控切换与真实观察；收尾期间即可准备 EVID-01/02、AUD-03 和 STRAT-01 的输入，按各自权限门执行，不人为等待所有相邻单元。TUI-02 和 STRAT-02 在自己的前置满足后及时启动真实观察/样本积累，不能用历史候选、有效 lease 或单资产成功代替整单元验收。所有状态仍以注册表为准，实际命令和原件继续写入同一 `followups[14]`，本节不产生新的验收索引。
+L1 证据齐全并登记关闭后优先交接 DATA-03 独立预检和真实观察。EVID-01/02、AUD-03、STRAT-01 可以按各自权限准备输入。TUI-02 和 STRAT-02 仍须满足各自前置。复用既有验收索引，保留历史候选与失败记录。以下为原执行历史。
 
 北京时间17:05后真实新建c5 attempt dad11d3e0caa4656a1ed3799527a0478，reserve exit0、精确c5 checkout clean、当时可用29463412736字节；09:07:41Z启动独立标准prepare PID1334948，启动前29119623168字节，公开transport原SHA验证通过。独立Luna复核通过全部授权/clock/目标19日绑定；首次只读observer因本地allowlist漏W在SSH前失败，Root仅补三处namespace、旧版本保留，修正观测exit0且prepare仍在运行。图谱真实用量、prepare结论及新image/S6结果待本attempt原件，189只记为新图谱前累计，不推断prepare新增用量为0。生产/财报/E1均未启动，DATA02未退出，DATA03未启动；统一见既有followups[14]窗口事项fresh_execution。
 
