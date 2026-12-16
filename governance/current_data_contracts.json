@@ -7190,7 +7190,8 @@
         "apps/data_center/infrastructure/financial_e1_recovery_binding.py",
         "apps/data_center/application/current_market_publication_activation.py",
         "apps/data_center/domain/financial_market_dates.py",
-        "apps/data_center/application/financial_market_date_rehearsal.py"
+        "apps/data_center/application/financial_market_date_rehearsal.py",
+        "apps/data_center/infrastructure/financial_market_date_reader.py"
       ],
       "required_markers": {
         "apps/data_center/application/current_fact_remediation.py": [
@@ -8317,9 +8318,20 @@
           "ref.source_published_at is not None",
           "class MarketFiling:"
         ],
+        "apps/data_center/infrastructure/financial_market_date_reader.py": [
+          "class DjangoMarketDateEvidenceReader:",
+          "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY",
+          "FinancialNumericVerificationPurpose.POINT_IN_TIME_READ",
+          "repository.verify_recovery_fact(",
+          "market_stored_fact_from_model(",
+          "verify_native_cursor(",
+          "run.config_snapshot_hash != inputs.sha256"
+        ],
         "apps/data_center/application/financial_market_date_rehearsal.py": [
           "def rehearse_market_dates(",
           "def verify_market_date_readback(",
+          "read.reader.reopen(read)",
+          "actual.backend.pid == expected.backend.pid",
           "binding.environment != \"isolated\"",
           "def verify_pairs(",
           "build_current_publication_candidate_snapshot("
@@ -9920,6 +9932,16 @@
           "case": "market_financial_notice_calendar",
           "test_file": "tests/unit/data_center/test_financial_market_dates.py",
           "test_function": "test_each_exchange_requires_its_own_calendar_and_filing"
+        },
+        {
+          "case": "market_financial_notice_independent_session",
+          "test_file": "tests/unit/data_center/test_financial_market_dates.py",
+          "test_function": "test_market_date_readback_rejects_same_backend"
+        },
+        {
+          "case": "market_financial_notice_postgres_snapshot",
+          "test_file": "tests/component/data_center/test_financial_v3_e1_repository_postgres.py",
+          "test_function": "test_market_evidence_reopens_postgres_rows_and_audits"
         },
         {
           "case": "market_financial_notice_readback",

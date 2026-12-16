@@ -785,6 +785,254 @@ def test_native_batch_writer_binds_the_forecast_and_preserves_metric_gaps(batch_
     assert FinancialFactModel.objects.filter(ingested_run_id=run_id).count() == 1
 
 
+def _persist_market_read(tmp_path: Path):
+    """Persist a synthetic native pair and both real audit links for a single test issuer."""
+    from uuid import uuid5
+
+    from apps.data_center.application.financial_capacity_models import (
+        FinancialPublicationSlice,
+        _manifest_sha256,
+    )
+    from apps.data_center.domain.control_plane import SyncCheckpoint
+    from apps.data_center.infrastructure.control_plane_repositories import SyncCheckpointRepository
+    from apps.data_center.infrastructure.financial_fact_hydration import (
+        market_stored_fact_from_model,
+    )
+    from apps.data_center.infrastructure.financial_fact_write_guard import _model_from_fact
+    from apps.data_center.infrastructure.financial_native_batch_progress import (
+        reserve_native_batch,
+        settle_native_batch,
+    )
+    from tests.unit.data_center.test_financial_market_dates import _plan_bytes, _read
+
+    read = _read(codes=("000001.SZ",), seed_offset=1000000)
+    run_id = str(read.run_id)
+    (pair,) = read.pairs
+    pin = pair.plan
+    item = pair.evidence
+    code = item.asset_code
+    plan = pin.discovery_plan
+    (tmp_path / "plan.json").write_bytes(
+        _plan_bytes(plan, pin.simulated_account_id, pin.official_source_profile_pin)
+    )
+    (tmp_path / "issuer.bin").write_bytes(("pdf" + code).encode())
+    fields = {
+        f.stored.fact.metric_code: {
+            "qualification": f.entry.qualification.identity,
+            "unit": f.unit,
+            "value": str(f.issuer_value),
+            "comparison": "exact",
+        }
+        for f in read.facts
+    }
+    index = tmp_path / "index.json"
+    index.write_text(
+        json.dumps(
+            {
+                "schema": "financial.native-batch.v1",
+                "workflow_id": "isolated-test",
+                "candidate_sha": read.binding.candidate_sha,
+                "scope_import_id": None,
+                "manifest_sha256": _manifest_sha256(
+                    (FinancialPublicationSlice(code, item.announcement_date),)
+                ),
+                "operator": "test-operator",
+                "required_metrics": sorted(fields),
+                "slices": [
+                    {
+                        "asset_code": code,
+                        "announcement_date": item.announcement_date.isoformat(),
+                        "plan_file": "plan.json",
+                        "plan_sha256": pin.plan_file_sha256,
+                        "issuer_file": "issuer.bin",
+                        "issuer_sha256": read.filings[0].document_sha256,
+                        "fields": fields,
+                    }
+                ],
+            }
+        ),
+        encoding="utf8",
+    )
+    digest = hashlib.sha256(index.read_bytes()).hexdigest()
+    run = SyncRunRepository().save(
+        SyncRun(
+            run_id=run_id,
+            dataset_key=FINANCIAL_FACT_DATASET_KEY,
+            trigger="financial_native_batch",
+            status=SyncRunStatus.STORED,
+            outcome="success",
+            requested=1,
+            succeeded=1,
+            stored=2,
+            fetched=2,
+            validated=2,
+            started_at=read.scope.generated_at,
+            finished_at=read.as_of,
+            provider_name=read.binding.provider_name,
+            contract_version="financial.native-batch.v1",
+            config_snapshot_hash=digest,
+        )
+    )
+    reserve_native_batch(run, 0, period_end=plan.period_end, selected_count=2)
+    batch_id = uuid5(read.run_id, "financial-native:0")
+    SyncCheckpointRepository().save(
+        SyncCheckpoint(
+            checkpoint_id=str(uuid5(batch_id, "prewrite-forecast")),
+            run_id=run_id,
+            batch_id=str(batch_id),
+            cursor_name="native-financial-prewrite",
+            cursor_value=item.forecast_sha256,
+            processed=2,
+            recorded_at=read.facts[0].witness.known_at,
+        )
+    )
+    settle_native_batch(run, 0, stored=2, fetched=2, at=read.as_of, error="")
+    facts = []
+    audits = []
+    for item in read.facts:
+        artifact = item.witness.financial_row.artifact_reference
+        params = {"endpoint": item.entry.qualification.endpoint}
+        audit = RawAuditRepository().log(
+            RawAudit(
+                provider_name=read.binding.provider_name,
+                capability="financial",
+                request_params=params,
+                status="ok",
+                row_count=1,
+                fetched_at=artifact.evidence.response_completed_at,
+                extra={
+                    "financial_response_artifact": {
+                        "schema": "financial-response-artifact-link.v1",
+                        **artifact.to_dict(),
+                        "provider_id": read.binding.provider_id,
+                    }
+                },
+                request_params_hash=hashlib.sha256(
+                    json.dumps(params, sort_keys=True, separators=(",", ":")).encode()
+                ).hexdigest(),
+                response_payload_hash=artifact.body_sha256,
+                parser_version="synthetic-market-read.v1",
+                payload_size_bytes=artifact.body_size_bytes,
+                run_id=run_id,
+                ingested_run_id=run_id,
+            )
+        )
+        audits.append(audit.raw_audit_id)
+        row = _model_from_fact(item.stored.fact, ingested_run_id=read.run_id)
+        row.fetched_at = item.stored.fact.fetched_at
+        row.save_base(raw=True, force_insert=True)
+        row.refresh_from_db()
+        stored = market_stored_fact_from_model(row)
+        reference = replace(
+            item.reference, fact_pk=str(row.pk), fact_content_hash=stored.content_hash
+        )
+        facts.append(replace(item, stored=stored, reference=reference))
+    (pair,) = read.pairs
+    ledger = replace(
+        pair.evidence,
+        main=replace(pair.evidence.main, raw_audit_id=audits[0]),
+        balance=replace(pair.evidence.balance, raw_audit_id=audits[1]),
+    )
+    return replace(read, facts=tuple(facts), pairs=(replace(pair, evidence=ledger),)), index, digest
+
+
+def test_market_evidence_reopens_postgres_rows_and_audits(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Real run, row, audit and transaction checks. Catalog and qualified V3 ports are synthetic."""
+    from unittest.mock import Mock
+
+    from apps.data_center.application.financial_market_date_rehearsal import (
+        rehearse_market_dates,
+        verify_market_date_readback,
+    )
+    from apps.data_center.infrastructure import financial_market_date_reader as batch
+    from core.exceptions import DataValidationError
+
+    seed, index, digest = _persist_market_read(tmp_path)
+    verifier = _AcceptSyntheticV3()
+    repository = FinancialFactRepository(v3_evidence_verifier=verifier)
+    runtime = Mock()
+    runtime.fact_repository.return_value = repository
+    loader = Mock()
+    loader.load_source_selection.return_value.entries = tuple(f.entry for f in seed.facts)
+    loader.load_source_selection.return_value.qualifications = tuple(
+        f.entry.qualification for f in seed.facts
+    )
+    monkeypatch.setattr(batch, "FinancialNativeFactRuntime", Mock(return_value=runtime))
+    monkeypatch.setattr(batch, "build_financial_e1_preflight_loader", Mock(return_value=loader))
+    bindings = Mock()
+    bindings.snapshot.return_value = seed.binding
+
+    def reader(run_id, manifest, file=index, sha=digest):
+        return batch.DjangoMarketDateEvidenceReader(
+            bindings,
+            index=file,
+            index_sha256=sha,
+            discovery_manifest_sha256=manifest,
+            run_id=run_id,
+        )
+
+    manifest = seed.scope.manifest_sha256
+    read = replace(seed, reader=reader(seed.run_id, manifest))
+    for bad in (reader(uuid4(), manifest), reader(seed.run_id, "7" * 64)):
+        with pytest.raises(DataValidationError, match="discovery manifest"):
+            rehearse_market_dates(replace(seed, reader=bad))
+    alternate = tmp_path / "alternate.json"
+    alternate.write_bytes(index.read_bytes() + b" ")
+    with pytest.raises(DataValidationError, match="stored run"):
+        rehearse_market_dates(
+            replace(
+                seed,
+                reader=reader(
+                    seed.run_id,
+                    manifest,
+                    alternate,
+                    hashlib.sha256(alternate.read_bytes()).hexdigest(),
+                ),
+            )
+        )
+    with transaction.atomic(), pytest.raises(DataValidationError, match="independent"):
+        rehearse_market_dates(read)
+    expected = rehearse_market_dates(read)
+    connection.close()
+    verify_market_date_readback(expected, read)
+    assert len(verifier.requests) == 4
+    assert all(
+        r.known_at == read.as_of
+        and r.purpose is FinancialNumericVerificationPurpose.POINT_IN_TIME_READ
+        for r in verifier.requests
+    )
+    assert loader.load_source_selection.call_count == 2
+    (pair,) = read.pairs
+    broken = replace(
+        pair.evidence, balance=replace(pair.evidence.balance, raw_audit_id="999999999")
+    )
+    with pytest.raises(DataValidationError, match="endpoint audit"):
+        rehearse_market_dates(replace(read, pairs=(replace(pair, evidence=broken),)))
+    first, second = read.facts
+    changed = replace(
+        first,
+        stored=replace(first.stored, content_hash="0" * 64),
+        reference=replace(first.reference, fact_content_hash="0" * 64),
+    )
+    with pytest.raises(DataValidationError, match="persisted row"):
+        rehearse_market_dates(replace(read, facts=(changed, second)))
+    monkeypatch.setattr(verifier, "verify", lambda *args: False)
+    with pytest.raises(DataValidationError, match="V3 proof"):
+        verify_market_date_readback(expected, read)
+    loader.load_source_selection.return_value.entries = ()
+    with pytest.raises(DataValidationError, match="catalog"):
+        rehearse_market_dates(read)
+    bindings.snapshot.return_value = replace(seed.binding, candidate_sha="8" * 40)
+    with pytest.raises(DataValidationError, match="runtime binding"):
+        rehearse_market_dates(read)
+    (tmp_path / "issuer.bin").write_bytes(b"altered fixture")
+    with pytest.raises(ValueError, match="retained issuer"):
+        rehearse_market_dates(read)
+    assert FinancialFactModel.objects.filter(ingested_run_id=seed.run_id).count() == 2
+
+
 @pytest.mark.parametrize("v1_receipt", [False, True])
 def test_native_batch_readback_binds_the_committed_run_source_and_forecast(
     monkeypatch: pytest.MonkeyPatch,

@@ -4791,6 +4791,8 @@
           "reviewed_replay_run_id"
         ],
         "application/financial_market_date_rehearsal.py": [
+          "MarketDateBackend",
+          "MarketDateEvidenceReader",
           "MarketDateRead",
           "MarketDateRehearsal",
           "MarketNativePair",
@@ -5947,7 +5949,7 @@
       "layers": {
         "application": 210,
         "domain": 74,
-        "infrastructure": 329,
+        "infrastructure": 330,
         "interface": 36,
         "management": 56,
         "root": 56

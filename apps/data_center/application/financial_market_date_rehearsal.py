@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, fields, replace
 from datetime import datetime
 from decimal import Decimal
+from typing import Protocol
 from uuid import UUID
 
 from apps.data_center.domain.contracts import PublicationPolicy
@@ -86,8 +87,35 @@ class MarketNativePair:
 
 
 @dataclass(frozen=True, slots=True)
+class MarketDateBackend:
+    """Database session that actually reopened the evidence for one comparison."""
+
+    pid: int
+    database: str
+    database_oid: int
+    role: str
+    session_role: str
+
+    def __post_init__(self) -> None:
+        """Require a concrete backend and database identity."""
+        if any(type(v) is not int or v <= 0 for v in (self.pid, self.database_oid)) or any(
+            type(s) is not str or not s.strip()
+            for s in (self.database, self.role, self.session_role)
+        ):
+            raise ValueError("Invalid market evidence reader identity")
+
+
+class MarketDateEvidenceReader(Protocol):
+    """Trusted read port for a fresh retained-body, approval and row comparison."""
+
+    def reopen(self, read: MarketDateRead) -> MarketDateBackend:
+        """Reject a mismatch and return the verified session only after all checks pass."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
 class MarketDateRead:
-    """One isolated source read. Original and qualification verification remain external."""
+    """One isolated input set and the evidence reader supplied by trusted composition."""
 
     binding: FinancialCapacityBinding
     scope: FinancialScopeDiscoveryCandidate
@@ -100,6 +128,7 @@ class MarketDateRead:
     facts: tuple[MarketDateFact, ...]
     calendars: tuple[MarketCalendar, ...]
     pairs: tuple[MarketNativePair, ...]
+    reader: MarketDateEvidenceReader
 
     def verify_pairs(self) -> list[dict[str, object]]:
         """Bind each qualified observation to its original endpoint, audit and manifest ordinal."""
@@ -176,6 +205,7 @@ class MarketDateRehearsal:
 
     snapshot: CurrentPublicationCandidateSnapshot
     digest: str
+    backend: MarketDateBackend
 
 
 def rehearse_market_dates(read: MarketDateRead) -> MarketDateRehearsal:
@@ -246,10 +276,19 @@ def rehearse_market_dates(read: MarketDateRead) -> MarketDateRehearsal:
     digest = hashlib.sha256(
         json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
-    return MarketDateRehearsal(snapshot, digest)
+    backend = read.reader.reopen(read)
+    if type(backend) is not MarketDateBackend:
+        raise ValueError("Market evidence reader did not verify a snapshot")
+    return MarketDateRehearsal(snapshot, digest, backend)
 
 
 def verify_market_date_readback(expected: MarketDateRehearsal, reopened: MarketDateRead) -> None:
     """Rebuild the entire evidence seal and member snapshot from a separate source read."""
-    if rehearse_market_dates(reopened) != expected:
+    actual = rehearse_market_dates(reopened)
+    if actual.digest != expected.digest or actual.snapshot != expected.snapshot:
         raise ValueError("Isolated market date readback differs from the candidate")
+    if (
+        actual.backend.pid == expected.backend.pid
+        or replace(actual.backend, pid=expected.backend.pid) != expected.backend
+    ):
+        raise ValueError("An independent backend in the same database and role is required")

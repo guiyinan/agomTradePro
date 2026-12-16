@@ -14,6 +14,7 @@ from apps.data_center.application.financial_capacity_models import (
     NativeFinancialEndpointEvidence,
 )
 from apps.data_center.application.financial_market_date_rehearsal import (
+    MarketDateBackend,
     MarketDateRead,
     MarketNativePair,
     rehearse_market_dates,
@@ -63,6 +64,7 @@ from apps.data_center.infrastructure.financial_e1_execution_plan_file import (
 from apps.data_center.infrastructure.financial_e1_recovery_binding import forecast_digest
 from apps.data_center.infrastructure.financial_fact_hydration import market_stored_fact_from_model
 from apps.data_center.infrastructure.financial_fact_write_guard import _model_from_fact
+from apps.data_center.infrastructure.financial_response_body_store import _location_for
 from tests.unit.data_center.test_financial_e1_discovery_replay import _plan
 from tests.unit.data_center.test_financial_next_session_availability import _calendar, _opening_rule
 from tests.unit.data_center.test_financial_next_session_witness import (
@@ -154,12 +156,25 @@ def _stored_fact(witness, observation, reference):
     )
 
 
+class _SyntheticReader:
+    """Model one isolated connection. Only the PostgreSQL suite reopens persisted rows."""
+
+    def __init__(self, pid=1):
+        self.backend = MarketDateBackend(pid, "fixture", 25, "test", "test")
+        self.calls = []
+
+    def reopen(self, read):
+        self.calls.append((read.run_id, read.as_of, len(read.facts)))
+        return self.backend
+
+
 def _read(
     codes=("000001.SZ", "000002.SZ"),
     metrics=(("net_profit", "元"), ("roe", "%")),
     *,
     frozen_at=KNOWN_AT - timedelta(seconds=90),
     repeated_seed=False,
+    seed_offset=0,
 ):
     binding = replace(
         _binding(),
@@ -227,10 +242,10 @@ def _read(
                 (f"akshare:{code}:{PERIOD_END}:{NOTICE}",),
                 f"seed-{i}",
                 _digest("seed" + code),
-                2 if repeated_seed else 2 * i,
+                2 if repeated_seed else seed_offset + 2 * i,
                 f"time-{i}",
                 _digest("time" + code),
-                2 * i + 1,
+                seed_offset + 2 * i + 1,
                 (fetched - timedelta(minutes=1), fetched - timedelta(minutes=1)),
             )
         )
@@ -247,9 +262,11 @@ def _read(
                 fetched,
             )
         )
+        main_id, balance_id = uuid4(), uuid4()
         original = replace(
             raw,
-            capture_id=uuid4(),
+            capture_id=main_id,
+            location=_location_for(main_id),
             evidence=replace(
                 evidence,
                 body_sha256=_digest(code),
@@ -259,7 +276,8 @@ def _read(
         )
         second = replace(
             original,
-            capture_id=uuid4(),
+            capture_id=balance_id,
+            location=_location_for(balance_id),
             evidence=replace(original.evidence, body_sha256=_digest("balance" + code)),
         )
         identities = []
@@ -398,7 +416,39 @@ def _read(
         tuple(facts),
         tuple(c[0] for c in calendars.values()),
         tuple(pairs),
+        _SyntheticReader(),
     )
+
+
+def test_market_date_readback_rejects_same_backend():
+    read = _read()
+    expected = rehearse_market_dates(read)
+    with pytest.raises(ValueError, match="independent"):
+        verify_market_date_readback(expected, read)
+    assert read.reader.calls == [(read.run_id, read.as_of, len(read.facts))] * 2
+
+
+@pytest.mark.parametrize("field", ["database", "database_oid", "role", "session_role"])
+def test_market_date_readback_rejects_identity_drift(field):
+    read = _read()
+    expected = rehearse_market_dates(read)
+    new = _SyntheticReader(2)
+    new.backend = replace(new.backend, **{field: 26 if field == "database_oid" else "other"})
+    with pytest.raises(ValueError, match="independent"):
+        verify_market_date_readback(expected, replace(read, reader=new))
+
+
+def test_market_date_requires_verified_evidence_on_both_reads():
+    read = _read()
+    candidate = rehearse_market_dates(read)
+    other = _SyntheticReader(2)
+    other.backend = None
+    missing = replace(read, reader=other)
+    with pytest.raises(ValueError, match="evidence reader"):
+        rehearse_market_dates(missing)
+    with pytest.raises(ValueError, match="evidence reader"):
+        verify_market_date_readback(candidate, missing)
+    assert len(other.calls) == 2
 
 
 def test_rejects_discovery_after_freeze_and_native_before_freeze():
@@ -447,7 +497,9 @@ def test_complete_market_notice_keeps_exact_clock_absent_and_blocks_generic_publ
         validate_publication_snapshot_policy(
             snapshot.policy, snapshot.publication, members=snapshot.members
         )
-    verify_market_date_readback(result, replace(read, facts=read.facts[::-1]))
+    verify_market_date_readback(
+        result, replace(read, facts=read.facts[::-1], reader=_SyntheticReader(2))
+    )
 
 
 @pytest.mark.parametrize("seconds", [-61, -1, 3])
@@ -666,7 +718,9 @@ def test_reopen_pinned_plans_and_verify_forecast_against_the_native_writer(tmp_p
         path.write_bytes(body + b" ")
         with pytest.raises(ValueError, match="external SHA-256"):
             load_pinned_financial_e1_plan(path, expected_sha256=pin.plan_file_sha256)
-    verify_market_date_readback(expected, replace(read, pairs=tuple(reversed(pairs))))
+    verify_market_date_readback(
+        expected, replace(read, pairs=tuple(reversed(pairs)), reader=_SyntheticReader(2))
+    )
 
 
 def test_plan_account_and_profile_must_survive_independent_readback():
