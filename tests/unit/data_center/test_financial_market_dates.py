@@ -1,6 +1,7 @@
 """Whole-market notice precision rehearsal, independent of batch approvals."""
 
-from dataclasses import fields, replace
+import json
+from dataclasses import asdict, fields, replace
 from datetime import date, timedelta
 from decimal import Decimal
 from hashlib import sha256
@@ -20,6 +21,11 @@ from apps.data_center.application.financial_market_date_rehearsal import (
 )
 from apps.data_center.domain.contracts import DatasetKey, PublicationPolicy
 from apps.data_center.domain.control_plane import PublicationFactReference, PublicationState
+from apps.data_center.domain.entities import FinancialFact
+from apps.data_center.domain.financial_e1_execution_plan import (
+    FinancialE1OfficialSourceProfilePin,
+    FinancialE1PinnedExecutionPlan,
+)
 from apps.data_center.domain.financial_market_dates import (
     MarketCalendar,
     MarketDateFact,
@@ -40,12 +46,17 @@ from apps.data_center.domain.financial_scope_discovery import (
     latest_source_time,
     make_candidate,
 )
+from apps.data_center.domain.financial_source_evidence import FinancialFactDecisionEvidence
 from apps.data_center.domain.numeric_tolerance import (
     NumericToleranceFieldV2,
     NumericTolerancePolicyV2,
 )
 from apps.data_center.domain.publication_evidence import validate_publication_evidence
 from apps.data_center.domain.publication_snapshot_policy import validate_publication_snapshot_policy
+from apps.data_center.infrastructure.financial_e1_execution_plan_file import (
+    load_pinned_financial_e1_plan,
+)
+from apps.data_center.infrastructure.financial_e1_recovery_binding import forecast_digest
 from tests.unit.data_center.test_financial_e1_discovery_replay import _plan
 from tests.unit.data_center.test_financial_next_session_availability import _calendar, _opening_rule
 from tests.unit.data_center.test_financial_next_session_witness import (
@@ -86,6 +97,52 @@ ACTIVE = PublicationPolicy(
 
 def _digest(text):
     return sha256(text.encode()).hexdigest()
+
+
+def _plan_bytes(plan, account, profile):
+    return json.dumps(
+        {
+            "schema": "financial-e1-execution-plan.v3",
+            "simulated_account_id": account,
+            "provider_id": plan.provider_id,
+            "provider_name": plan.provider_name,
+            "dataset_key": plan.main_request.dataset_key,
+            "asset_code": plan.asset_code,
+            "period_end": plan.period_end.isoformat(),
+            "exchange": plan.exchange,
+            "calendar_dataset_key": plan.calendar_dataset_key,
+            "main_endpoint": plan.main_request.endpoint,
+            "balance_endpoint": plan.balance_request.endpoint,
+            "qualification_identities": plan.qualification_identities,
+            "official_source_profile_pin": asdict(profile),
+        },
+        sort_keys=True,
+    ).encode()
+
+
+def _stored_fact(fact):
+    row = fact.witness.financial_row
+    return FinancialFact(
+        asset_code=row.asset_code,
+        period_end=row.period_end,
+        period_type=row.period_type,
+        metric_code=row.metric_code,
+        value=Decimal(fact.observation.canonical_value),
+        unit=fact.unit,
+        source=fact.reference.source,
+        report_date=row.notice_date,
+        available_at=fact.witness.available_at,
+        fetched_at=row.artifact_reference.evidence.response_completed_at,
+        decision_evidence=FinancialFactDecisionEvidence(
+            row.artifact_reference,
+            row.asset_code,
+            row.period_end,
+            row.native_row_id,
+            source_time_witness_v3=fact.witness,
+        ),
+        numeric_schema="native-decimal-v2",
+        numeric_evidence=fact.observation,
+    )
 
 
 def _read(
@@ -274,21 +331,6 @@ def _read(
                 str(artifact.capture_id), str(audit), artifact.body_sha256, artifact.body_size_bytes
             )
 
-        evidence_pair = NativeFinancialCapacityEvidence(
-            code,
-            NOTICE,
-            endpoint_evidence(
-                facts[-len(metrics)].witness.financial_row.artifact_reference,
-                2 * i + 2 * len(codes),
-            ),
-            endpoint_evidence(second, 2 * i + 2 * len(codes) + 1),
-            _digest("plan" + code),
-            _digest("forecast" + code),
-            (),
-            len(metrics),
-            1,
-            i - 1,
-        )
         request = {"request_asset_code": code, "request_period_end": PERIOD_END}
         plan = replace(
             template,
@@ -301,7 +343,27 @@ def _read(
             main_request=replace(template.main_request, **request),
             balance_request=replace(template.balance_request, **request),
         )
-        pairs.append(MarketNativePair(plan, evidence_pair))
+        profile = FinancialE1OfficialSourceProfilePin(
+            "fixture", "v1", exchange, "exchange", _digest(exchange)
+        )
+        pin = sha256(_plan_bytes(plan, 17, profile)).hexdigest()
+        pinned = FinancialE1PinnedExecutionPlan(17, plan, profile, pin)
+        evidence_pair = NativeFinancialCapacityEvidence(
+            code,
+            NOTICE,
+            endpoint_evidence(
+                facts[-len(metrics)].witness.financial_row.artifact_reference,
+                2 * i + 2 * len(codes),
+            ),
+            endpoint_evidence(second, 2 * i + 2 * len(codes) + 1),
+            pin,
+            forecast_digest(tuple(_stored_fact(f) for f in facts[-len(metrics) :])),
+            (),
+            len(metrics),
+            1,
+            i - 1,
+        )
+        pairs.append(MarketNativePair(pinned, evidence_pair))
     scope = make_candidate(
         binding=discovery,
         authorization=authority,
@@ -477,6 +539,81 @@ def test_rejects_source_substitution_revocation_value_and_audit_conflicts():
     ):
         with pytest.raises(ValueError):
             rehearse_market_dates(replace(read, pairs=(replace(pair, evidence=corrupt), other)))
+
+
+@pytest.mark.parametrize("key", ["plan_sha256", "forecast_sha256"])
+def test_rejects_another_issuers_ledger_digest_before_a_candidate_exists(key):
+    read = _read()
+    first, other = read.pairs
+    foreign = getattr(other.evidence, key)
+    assert foreign != getattr(first.evidence, key)
+    altered = replace(first, evidence=replace(first.evidence, **{key: foreign}))
+    with pytest.raises(ValueError, match="plan|forecast"):
+        rehearse_market_dates(replace(read, pairs=(altered, other)))
+
+
+def test_reopen_pinned_plans_and_verify_forecast_against_the_native_writer(tmp_path):
+    read = _read()
+    expected = rehearse_market_dates(read)
+    pairs = []
+    for pair in read.pairs:
+        pin = pair.plan
+        path = tmp_path / (pair.evidence.asset_code + ".json")
+        body = _plan_bytes(
+            pin.discovery_plan, pin.simulated_account_id, pin.official_source_profile_pin
+        )
+        path.write_bytes(body)
+        reopened = load_pinned_financial_e1_plan(path, expected_sha256=pin.plan_file_sha256)
+        assert reopened == pin
+        pairs.append(MarketNativePair(reopened, pair.evidence))
+        path.write_bytes(body + b" ")
+        with pytest.raises(ValueError, match="external SHA-256"):
+            load_pinned_financial_e1_plan(path, expected_sha256=pin.plan_file_sha256)
+    verify_market_date_readback(expected, replace(read, pairs=tuple(reversed(pairs))))
+
+
+def test_plan_account_and_profile_must_survive_independent_readback():
+    read = _read()
+    expected = rehearse_market_dates(read)
+    first, other = read.pairs
+    pin = first.plan
+    with pytest.raises(ValueError, match="account"):
+        rehearse_market_dates(
+            replace(read, pairs=(replace(first, plan=replace(pin, simulated_account_id=7)), other))
+        )
+    profile = replace(pin.official_source_profile_pin, profile_version="v2")
+    changed = replace(first, plan=replace(pin, official_source_profile_pin=profile))
+    with pytest.raises(ValueError):
+        verify_market_date_readback(expected, replace(read, pairs=(changed, other)))
+
+
+def test_changing_both_issuer_and_numeric_amounts_cannot_preserve_the_ledger():
+    read = _read()
+    first = read.facts[0]
+    old = first.observation
+    new = NativeFinancialMetricObservation.from_raw_value(
+        contract=old.contract,
+        raw_value="1.250000000000001",
+        source_field=old.source_field,
+        body_sha256=old.body_sha256,
+        native_row_id=old.native_row_id,
+    )
+    altered = replace(first, observation=new, issuer_value=Decimal(new.canonical_value))
+    with pytest.raises(ValueError, match="forecast"):
+        rehearse_market_dates(replace(read, facts=(altered, *read.facts[1:])))
+
+
+def test_rejects_a_repeated_execution_pin_even_if_the_ledger_repeats_it():
+    read = _read()
+    first, other = read.pairs
+    digest = first.plan.plan_file_sha256
+    changed = replace(
+        other,
+        plan=replace(other.plan, plan_file_sha256=digest),
+        evidence=replace(other.evidence, plan_sha256=digest),
+    )
+    with pytest.raises(ValueError, match="repeated execution plan"):
+        rehearse_market_dates(replace(read, pairs=(first, changed)))
 
 
 def test_only_one_endpoint_changes_notice_even_when_both_amounts_match():

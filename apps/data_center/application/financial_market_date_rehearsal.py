@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import dataclass, fields
+from dataclasses import asdict, dataclass, fields
 from datetime import datetime
+from decimal import Decimal
 from uuid import UUID
 
 from apps.data_center.domain.contracts import PublicationPolicy
-from apps.data_center.domain.financial_e1_discovery_plan import FinancialE1DiscoveryPlanV2
+from apps.data_center.domain.financial_e1_execution_plan import FinancialE1PinnedExecutionPlan
 from apps.data_center.domain.financial_market_dates import (
     MarketCalendar,
     MarketDateContract,
@@ -35,8 +36,53 @@ from .financial_capacity_models import FinancialCapacityBinding, NativeFinancial
 class MarketNativePair:
     """Two distinct execution originals, in the roles established by the pinned plan."""
 
-    plan: FinancialE1DiscoveryPlanV2
+    plan: FinancialE1PinnedExecutionPlan
     evidence: NativeFinancialCapacityEvidence
+
+    def verify_ledger(self, facts: list[MarketDateFact]) -> dict[str, object]:
+        """Compare the independently pinned file and reproduce the writer's forecast."""
+        pin = self.plan
+        if type(pin) is not FinancialE1PinnedExecutionPlan:
+            raise ValueError("A separately pinned market execution plan is required")
+        pin.__post_init__()
+        pin.official_source_profile_pin.__post_init__()
+        plan = pin.discovery_plan
+        plan.__post_init__()
+        item = self.evidence
+        item.__post_init__()
+        if item.plan_sha256 != pin.plan_file_sha256:
+            raise ValueError("Market ledger and independently pinned plan differ")
+        # Recreate the native writer's forecast_digest from verified observations,
+        # without relying on a stored forecast or rounding its decimal representation.
+        rows = []
+        for fact in facts:
+            row = fact.witness.financial_row
+            artifact = row.artifact_reference
+            rows.append(
+                (
+                    row.asset_code,
+                    row.period_end.isoformat(),
+                    row.period_type.value,
+                    row.metric_code,
+                    fact.reference.source,
+                    str(Decimal(fact.observation.canonical_value)),
+                    fact.unit,
+                    row.native_row_id,
+                    str(artifact.capture_id),
+                    artifact.body_sha256,
+                    fact.witness.available_at.isoformat(),
+                )
+            )
+        encoded = json.dumps(sorted(rows), separators=(",", ":")).encode()
+        if hashlib.sha256(encoded).hexdigest() != item.forecast_sha256:
+            raise ValueError("Market facts differ from the native forecast")
+        return {
+            "ledger": item.to_dict(),
+            "account": pin.simulated_account_id,
+            "profile": asdict(pin.official_source_profile_pin),
+            "selection": plan.selection_sha256,
+            "main_notice": plan.main_notice_contract.content_hash,
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,14 +115,19 @@ class MarketDateRead:
             for n in (i.financial_raw_audit_id, i.source_time_raw_audit_id)
         }
         sealed: list[dict[str, object]] = []
+        accounts: set[int] = set()
+        plans: set[str] = set()
         for ordinal, pair in enumerate(
             sorted(self.pairs, key=lambda p: p.evidence.manifest_ordinal)
         ):
-            plan, item = pair.plan, pair.evidence
-            plan.__post_init__()
-            item.__post_init__()
             code = self.active_codes[ordinal]
             group = groups[code]
+            sealed.append(pair.verify_ledger(group))
+            plan, item = pair.plan.discovery_plan, pair.evidence
+            accounts.add(pair.plan.simulated_account_id)
+            if len(accounts) != 1 or item.plan_sha256 in plans:
+                raise ValueError("Mixed market accounts or repeated execution plan")
+            plans.add(item.plan_sha256)
             if (
                 item.asset_code != code
                 or item.manifest_ordinal != ordinal
@@ -116,7 +167,6 @@ class MarketDateRead:
                     or artifact.body_size_bytes != original.body_size_bytes
                 ):
                     raise ValueError("Native original differs from its qualified endpoint")
-            sealed.append(item.to_dict())
         return sealed
 
 
