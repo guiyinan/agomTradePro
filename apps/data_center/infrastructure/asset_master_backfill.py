@@ -78,19 +78,37 @@ class AssetMasterBackfillService:
 
         touched_codes: set[str] = set()
         alias_count = 0
+        grouped: dict[str, list[_AssetRecord]] = {}
         for record in self._iter_local_records(requested_codes):
-            alias_count += self._upsert_asset_record(record)
-            touched_codes.add(record.asset.code)
+            grouped.setdefault(record.asset.code, []).append(record)
 
-        unresolved_codes = self._collect_unresolved_codes(requested_codes)
+        disputed: set[str] = set()
+        for code, records in grouped.items():
+            existing = self._asset_repo.get_by_code(code)
+            if self._has_etf_type_conflict(records, existing):
+                disputed.add(code)
+                continue
+            if existing is not None and existing.asset_type == AssetType.ETF:
+                # Legacy rows must not reset the listing state or provenance of an ETF.
+                continue
+            for record in records:
+                alias_count += self._upsert_asset_record(record)
+                touched_codes.add(record.asset.code)
+
+        unresolved_codes = self._collect_unresolved_codes(requested_codes, disputed)
         if include_remote and unresolved_codes:
             for code in list(unresolved_codes):
+                if self._canonicalize_legacy_code(code) in disputed:
+                    continue
                 remote_record = self._build_remote_record(code)
                 if remote_record is None:
                     continue
+                if self._has_etf_type_conflict([remote_record], None):
+                    disputed.add(remote_record.asset.code)
+                    continue
                 alias_count += self._upsert_asset_record(remote_record)
                 touched_codes.add(remote_record.asset.code)
-            unresolved_codes = self._collect_unresolved_codes(requested_codes)
+            unresolved_codes = self._collect_unresolved_codes(requested_codes, disputed)
 
         return AssetMasterBackfillReport(
             requested_codes=requested_codes,
@@ -349,10 +367,28 @@ class AssetMasterBackfillService:
             alias_count += 1
         return alias_count
 
-    def _collect_unresolved_codes(self, requested_codes: list[str]) -> list[str]:
+    @staticmethod
+    def _has_etf_type_conflict(records: list[_AssetRecord], existing: AssetMaster | None) -> bool:
+        """Use ETF labels to reject contradictions, never to authorize reclassification."""
+
+        assets = [record.asset for record in records]
+        if existing is not None:
+            assets.append(existing)
+        etf_indicated = any(
+            asset.asset_type == AssetType.ETF or "ETF" in asset.name.upper() for asset in assets
+        )
+        return etf_indicated and any(asset.asset_type != AssetType.ETF for asset in assets)
+
+    def _collect_unresolved_codes(
+        self, requested_codes: list[str], disputed: set[str]
+    ) -> list[str]:
         unresolved_codes: list[str] = []
         for code in requested_codes:
-            if self._asset_repo.get_by_code(code) is None:
+            existing = self._asset_repo.get_by_code(code)
+            canonical = self._canonicalize_legacy_code(code)
+            if self._has_etf_type_conflict([], existing):
+                disputed.add(canonical)
+            if canonical in disputed or existing is None:
                 unresolved_codes.append(code)
         return unresolved_codes
 

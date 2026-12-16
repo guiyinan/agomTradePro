@@ -509,6 +509,9 @@ python manage.py backfill_asset_master --codes 601899.SH 510300 --include-remote
 - `--include-remote` 只在本地仍缺失名称时触发远程证券元数据补齐，并回写 `data_center_asset_master`
 - 补数时同步写入 alias，保证裸代码、旧格式代码与 canonical code 稳定收口到同一资产
 - 页面请求内的兜底补齐仅使用本地旧表；批量补缺口由命令承担远程补数责任
+- 对 ETF，按规范代码在首笔写入前核对各来源与现有主表。轮动的商品或债券分类描述投资方向，不能覆盖 ETF 身份。
+  ETF 类型或名称线索与候选类型冲突时，原请求列入 `unresolved_codes`，跳过该代码的主表、别名和远程补名。
+  已有 ETF 的上市状态及来源信息保持原样。名称只能暴露矛盾，修正存量类型须另核上市资料，回补结果不授予研究或交易资格。
 
 ---
 
