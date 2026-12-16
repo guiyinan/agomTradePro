@@ -4625,3 +4625,9 @@ quote、valuation、current producer、financial 与 Publication 语义不变。
 测试运行时为 Python 3.13.5、Django 5.2.12、pytest 8.3.4、requests 2.33.1，满足 `pyproject.toml` 声明的版本范围；约定 Conda 环境 `agomtradepro` 当前不存在。DATA-18 完整 R1–R4/S1–S6、API/SDK/MCP/浏览器组合、PostgreSQL 并发矩阵、真实 provider rehearsal、完整同候选 S6 和独立 Luna max 复核未在本次执行。为避免占用并行 DATA-02 会话的候选、请求预算及 QA/S6 窗口，本次未发起供应商请求、部署或生产写入，DATA-18 保持 `active`。
 
 **验收索引。** Loopback 回归 `.tmp/joint-acceptance-20261214/data18-rehearsal-http-capture-local-abcaa83.log`（SHA-256 `d693737aa3df62541d72411d8c1418bb4a76db15d97eecfa3a75a38f998ff953`）；相关离线回归 `.tmp/joint-acceptance-20261214/evid-aud-strat-local-unit-abcaa83.log`（SHA-256 `d5c5a0d9b398d216943f6ca8c408ea3961bce5caad30bf7534d91ae32f6af5e8`）；运行时版本记录 `.tmp/joint-acceptance-20261214/local-test-runtime.json`（SHA-256 `4cbea8f9fb862640feeab5b15832939351ee44986c39f90821e0c17f80d31638`）。生产身份与查询原件见相邻 EVID-01/02、AUD-03、STRAT-01 检查点；均为 SELECT-only。
+
+### 2026-12-16 DATA-18 信号分页与政策只读回归
+
+在开发基线 `77c182a8c` 复核 R2.1、R2.2 的 SDK 和 MCP 读取。24 项定向测试通过，覆盖分页边界和空页计数、政策观测缺失和待审、503 重试后的阻断信息、传输错误区分和敏感字段过滤。另用进程内传输和审计分别走核心模式与兼容模式，每种 7 次 GET。重复空页保留筛选条件和偏移量，缺观测的 P0 与待分类的 PX 均阻断，只有带观测的 P0 在这组输入中显示中性。
+
+初验原件位于本机 `.tmp/parallel-1216-l1/joint/.tmp/`，`data18-combined.log` 的 SHA-256 为 `51c6048a0762b3e8fa30ea5ed8cad161c9cf9de934e7f67baef96ef06045887e`。整合候选与复验命令见同目录 `RESULT.md`。仅 503 重试使用本机独立回环服务。未验证真实账户、服务端过滤和数据库零写入，未执行真实供应商预演、完整 S6 或生产验收。DATA-18 保持开放。
