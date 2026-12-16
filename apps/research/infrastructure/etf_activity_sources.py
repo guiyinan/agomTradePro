@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
+from typing import Protocol
 
 from apps.data_center.application.exchange_calendar import ReadExchangeCalendarSnapshotUseCase
 from apps.data_center.application.research_data_foundation import ResearchDataFoundationFacade
@@ -20,7 +21,10 @@ from apps.data_center.domain.exchange_calendar import ExchangeCalendarSnapshotRe
 from apps.data_center.domain.market_time import cn_market_session_close_utc
 from apps.data_center.domain.pit import KnowledgeScope, PITQuality
 from apps.data_center.domain.protocols import PriceBarRepositoryProtocol
-from apps.data_center.domain.research_data_foundation import ASSET_GROUP_MEMBERSHIP_DATASET
+from apps.data_center.domain.research_data_foundation import (
+    ASSET_GROUP_MEMBERSHIP_DATASET,
+    PITAssetGroupMembership,
+)
 from apps.research.domain.etf_activity import (
     EtfActivityError,
     MembershipEvidence,
@@ -141,6 +145,108 @@ class DataCenterTurnoverReader:
         return TurnoverObservation(etf_id, day, turnover, available_at)
 
 
+def _validate_roster(group_revision: int, required: frozenset[str]) -> None:
+    if type(group_revision) is not int or group_revision < 1:
+        raise EtfActivityError("MEMBERSHIP_REVISION_INVALID")
+    if not required or any(
+        type(member) is not str
+        or not member.strip()
+        or member != member.strip()
+        or len(member) > 40
+        or any(character.isspace() for character in member)
+        for member in required
+    ):
+        raise EtfActivityError("MEMBERSHIP_ROSTER_REQUIRED")
+
+
+def _check_roster(required: frozenset[str], evidence: Sequence[MembershipEvidence]) -> None:
+    observed = {item.etf_id for item in evidence}
+    missing = tuple(sorted(required - observed))
+    unexpected = tuple(sorted(observed - required))
+    if missing or unexpected:
+        raise MembershipRosterMismatchError(missing, unexpected)
+
+
+class _HolderCandidate(Protocol):
+    """Projection of a parsed Data Center row, independent of its PDF adapter."""
+
+    @property
+    def membership(self) -> PITAssetGroupMembership:
+        """Return the exact PIT candidate created during disclosure parsing."""
+        ...
+
+    @property
+    def report_period_end(self) -> date:
+        """Return the annual report period, separate from eligibility."""
+        ...
+
+    @property
+    def holder_name(self) -> str:
+        """Return the full disclosed holder name."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class RetainedHolderMembershipReader:
+    """Read parsed Data Center candidates with per-report local capture clocks.
+
+    Each pair binds an exact annual-report row to the time both originals were
+    recorded locally. This offline input does not certify a complete universe
+    or a verified PIT database version. The caller freezes the expected roster
+    independently of the available reports.
+    """
+
+    records: tuple[tuple[_HolderCandidate, datetime], ...]
+    group_revision: int
+    required: frozenset[str]
+    holder_name: str
+
+    def __post_init__(self) -> None:
+        """Require the same explicit roster as the Data Center PIT reader."""
+        _validate_roster(self.group_revision, self.required)
+        if not self.holder_name or self.holder_name != self.holder_name.strip():
+            raise EtfActivityError("MEMBERSHIP_HOLDER_MISSING")
+
+    def read_membership(self, pool_id: str, known_at: datetime) -> Sequence[MembershipEvidence]:
+        """Keep all knowable named periods without inferring current ownership."""
+        if known_at.utcoffset() is None:
+            raise EtfActivityError("KNOWN_AT_NAIVE")
+        out: list[MembershipEvidence] = []
+        seen: set[tuple[str, date]] = set()
+        for row, recorded_at in self.records:
+            member = row.membership
+            if not isinstance(recorded_at, datetime) or recorded_at.utcoffset() is None:
+                raise EtfActivityError("MEMBERSHIP_CLOCK_NAIVE")
+            if recorded_at > known_at or member.available_at > known_at:
+                continue
+            if (
+                row.holder_name != self.holder_name
+                or member.group_code != pool_id
+                or member.group_revision != self.group_revision
+                or member.effective_at != member.available_at
+                or member.effective_to is not None
+                or type(row.report_period_end) is not date
+                or row.report_period_end >= member.available_at.date()
+            ):
+                raise EtfActivityError("MEMBERSHIP_DISCLOSURE_INVALID")
+            key = (member.asset_code, row.report_period_end)
+            if key in seen:
+                raise EtfActivityError("MEMBERSHIP_DUPLICATE_VERSION")
+            seen.add(key)
+            out.append(
+                MembershipEvidence(
+                    etf_id=member.asset_code,
+                    report_period_end=row.report_period_end,
+                    available_at=member.available_at,
+                    holder_entity_id=row.holder_name,
+                    covers_complete_report=False,
+                    required=True,
+                )
+            )
+        _check_roster(self.required, out)
+        return out
+
+
 @dataclass(frozen=True, slots=True)
 class DataCenterMembershipReader:
     """Read a pool's disclosed members from Data Center PIT asset-group memberships.
@@ -157,16 +263,7 @@ class DataCenterMembershipReader:
 
     def __post_init__(self) -> None:
         """Require one explicit revision and a non-empty frozen member roster."""
-        if type(self.group_revision) is not int or self.group_revision < 1:
-            raise EtfActivityError("MEMBERSHIP_REVISION_INVALID")
-        if not self.required or any(
-            not member.strip()
-            or member != member.strip()
-            or len(member) > 40
-            or any(character.isspace() for character in member)
-            for member in self.required
-        ):
-            raise EtfActivityError("MEMBERSHIP_ROSTER_REQUIRED")
+        _validate_roster(self.group_revision, self.required)
         if self.knowledge_scope is not KnowledgeScope.SYSTEM:
             raise EtfActivityError("MEMBERSHIP_SCOPE_MUST_BE_SYSTEM_KNOWN")
 
@@ -234,11 +331,7 @@ class DataCenterMembershipReader:
                     required=asset in self.required,
                 )
             )
-        observed = {item.etf_id for item in out}
-        missing = tuple(sorted(self.required - observed))
-        unexpected = tuple(sorted(observed - self.required))
-        if missing or unexpected:
-            raise MembershipRosterMismatchError(missing, unexpected)
+        _check_roster(self.required, out)
         return out
 
 

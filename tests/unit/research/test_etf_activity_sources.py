@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from typing import Any, cast
 
 import pytest
@@ -12,11 +14,17 @@ from apps.data_center.domain.entities import PriceBar
 from apps.data_center.domain.enums import PriceAdjustment
 from apps.data_center.domain.market_time import cn_market_session_close_utc
 from apps.data_center.domain.pit import KnowledgeScope, PITFactVersion, PITQuality
-from apps.research.domain.etf_activity import EtfActivityError
+from apps.data_center.domain.research_data_foundation import PITAssetGroupMembership
+from apps.data_center.infrastructure.sse_fund_holder_disclosure import (
+    SSEFundHolderMembershipCandidate,
+)
+from apps.research.application.etf_activity import ObserveEtfPoolActivity
+from apps.research.domain.etf_activity import ActivityConfig, EtfActivityError, members_as_of
 from apps.research.infrastructure.etf_activity_sources import (
     DataCenterMembershipReader,
     DataCenterTurnoverReader,
     MembershipRosterMismatchError,
+    RetainedHolderMembershipReader,
     UnavailableScaleReader,
     UnavailableShareReader,
 )
@@ -335,3 +343,118 @@ def test_missing_datasets_stay_unknown() -> None:
 def test_turnover_rejects_timestamp_in_place_of_session_date() -> None:
     with pytest.raises(EtfActivityError, match="TURNOVER_DATE_SCOPE_MISMATCH"):
         _read([_bar(1000.0, "a", day=FETCH)])
+
+
+def _candidate(asset: str = "510300", year: int = 2023) -> SSEFundHolderMembershipCandidate:
+    public = datetime(year + 1, 3, 31, 16, tzinfo=UTC)
+    return SSEFundHolderMembershipCandidate(
+        membership=PITAssetGroupMembership(
+            group_code="HUIJIN_DISCLOSED",
+            group_revision=1,
+            asset_code=asset,
+            effective_at=public,
+            effective_to=None,
+            available_at=public,
+            revision_number=0,
+            source="sse_annual",
+            source_record_id=f"sse_fund_annual:{asset}:{public.date()}:{'a' * 64}:p72:r1",
+        ),
+        holder_name="Holder A",
+        share_count=Decimal("1234"),
+        listed_share_percentage=Decimal("39.89"),
+        report_period_end=date(year, 12, 31),
+        source_document_sha256="a" * 64,
+        disclosure_page_number=72,
+    )
+
+
+def _retained(
+    *rows: tuple[SSEFundHolderMembershipCandidate, datetime],
+    required: frozenset[str] = frozenset({"510300"}),
+) -> RetainedHolderMembershipReader:
+    return RetainedHolderMembershipReader(
+        records=rows, group_revision=1, required=required, holder_name="Holder A"
+    )
+
+
+def test_retained_membership_separates_period_publication_and_local_recording() -> None:
+    candidate = _candidate()
+    public = candidate.membership.available_at
+    for recorded, cutoff in [
+        (FETCH, FETCH - timedelta(seconds=1)),
+        (public - timedelta(seconds=1), public - timedelta(seconds=1)),
+    ]:
+        with pytest.raises(MembershipRosterMismatchError):
+            _retained((candidate, recorded)).read_membership("HUIJIN_DISCLOSED", cutoff)
+    reader = _retained((candidate, FETCH), (_candidate(year=2024), FETCH.replace(year=2025)))
+    [evidence] = reader.read_membership("HUIJIN_DISCLOSED", FETCH)
+    assert evidence.report_period_end == date(2023, 12, 31)
+    assert evidence.available_at == public
+    assert evidence.holder_entity_id == "Holder A"
+    assert evidence.required and not evidence.covers_complete_report
+    later = FETCH.replace(year=2026)
+    [member] = members_as_of(reader.read_membership("HUIJIN_DISCLOSED", later), later)
+    assert member.first_available_at == public
+    assert member.latest_report_period_end == date(2024, 12, 31)
+    assert member.current_holding == "unknown"
+
+
+def test_retained_membership_rejects_inconsistent_identity_and_duplicate_period() -> None:
+    row = _candidate()
+    for bad in (
+        replace(row, holder_name="Holder B"),
+        replace(row, membership=replace(row.membership, group_revision=2)),
+        replace(row, membership=replace(row.membership, group_code="OTHER")),
+        replace(row, report_period_end=DAY),
+    ):
+        with pytest.raises(EtfActivityError, match="MEMBERSHIP_DISCLOSURE_INVALID"):
+            _retained((bad, FETCH)).read_membership("HUIJIN_DISCLOSED", FETCH)
+    with pytest.raises(EtfActivityError, match="MEMBERSHIP_DUPLICATE_VERSION"):
+        _retained((row, FETCH), (row, FETCH)).read_membership("HUIJIN_DISCLOSED", FETCH)
+    with pytest.raises(EtfActivityError, match="MEMBERSHIP_CLOCK_NAIVE"):
+        _retained((row, FETCH.replace(tzinfo=None))).read_membership("HUIJIN_DISCLOSED", FETCH)
+    with pytest.raises(EtfActivityError, match="KNOWN_AT_NAIVE"):
+        _retained((row, FETCH)).read_membership("HUIJIN_DISCLOSED", FETCH.replace(tzinfo=None))
+    with pytest.raises(EtfActivityError, match="MEMBERSHIP_HOLDER_MISSING"):
+        replace(_retained((row, FETCH)), holder_name=" ")
+    with pytest.raises(EtfActivityError, match="MEMBERSHIP_ROSTER_REQUIRED"):
+        _retained((row, FETCH), required=frozenset())
+    with pytest.raises(MembershipRosterMismatchError) as exc:
+        _retained((row, FETCH), required=frozenset({"510300.SH"})).read_membership(
+            "HUIJIN_DISCLOSED", FETCH
+        )
+    assert exc.value.missing_member_ids == ("510300.SH",)
+    assert exc.value.unexpected_member_ids == ("510300",)
+
+
+def test_retained_candidates_use_full_roster_for_turnover_and_never_supply_scale() -> None:
+    class Sessions:
+        def read_sessions(self, through: date) -> Sequence[date]:
+            return tuple(through - timedelta(days=n) for n in range(20, -1, -1))
+
+    sessions = Sessions()
+    bars = tuple(
+        _bar(250 if day == DAY else 100, "A", day=day, asset="510300")
+        for day in sessions.read_sessions(DAY)
+    )
+    repo = Bars([], response={"510300": bars})
+    reader = _retained(
+        (_candidate(), FETCH),
+        (_candidate("510310"), FETCH),
+        required=frozenset({"510300", "510310"}),
+    )
+    report = ObserveEtfPoolActivity(
+        reader,
+        sessions,
+        DataCenterTurnoverReader(cast(Any, repo)),
+        UnavailableShareReader(),
+        UnavailableScaleReader(),
+        ActivityConfig("synthetic"),
+    ).execute("HUIJIN_DISCLOSED", DAY, FETCH.replace(hour=10))
+    assert repo.calls[0][0] == ["510300", "510310"]
+    assert report.pool.expected_members == 2 and report.pool.valid_members == 1
+    assert report.pool.missing_required == ("510310",)
+    assert report.pool.status == "partial" and report.pool.partial_subset_ratio == 2.5
+    assert report.pool.valid_member_share is None and report.pool.scale_coverage is None
+    assert report.pool.ratio is None and report.pool.activity == "unknown"
+    assert report.must_not_use_for_decision
