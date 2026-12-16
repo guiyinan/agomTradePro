@@ -11,6 +11,7 @@ import pytest
 
 from apps.data_center.infrastructure.sse_fund_holder_disclosure import (
     SSE_DATE_ONLY_NEXT_LOCAL_DAY_START_V1,
+    SSEFundHolderDisclosure,
     build_sse_fund_holder_membership_candidates,
     parse_sse_fund_annual_report,
 )
@@ -206,3 +207,62 @@ def test_report_rejects_cross_fund_or_ambiguous_table(old: str, replacement: str
             report_year=2024,
         )
     assert failure.value.code == "SSE_FUND_HOLDER_DISCLOSURE_INVALID"
+
+
+def _parse_layout(cover: str, table: str, next_page: str = "") -> SSEFundHolderDisclosure:
+    reader = _fake_reader(cover, table)
+    if next_page:
+        reader.pages += (SimpleNamespace(extract_text=lambda: next_page),)
+    with patch(
+        "apps.data_center.infrastructure.sse_fund_holder_disclosure.PdfReader",
+        return_value=reader,
+    ):
+        return parse_sse_fund_annual_report(
+            _announcement_response(),
+            b"local layout bytes",
+            security_code="510300",
+            report_year=2024,
+        )
+
+
+def test_separate_note_page_keeps_holder_table_page_number() -> None:
+    cover, table = _pdf_texts()
+    body, note = table.split("注：")
+    following = "华泰柏瑞沪深300ETF2024年年度报告\n第 3 页 共 3 页\n注：" + note
+    disclosure = _parse_layout(cover, body, following)
+    assert disclosure.page_number == 2
+    assert len(disclosure.holders) == 10
+    wrapped = following.replace("注：", "券投资基金联接基金\n注：").replace(
+        "前十名持有人为除本基金的联接基金之外的前十名持有人。",
+        "本表统计的上市基金前十名持有人均为场内持有人。",
+    )
+    assert len(_parse_layout(cover, body, wrapped).holders) == 10
+    for wrong in ("第 4 页", "第 2 页"):
+        with pytest.raises(DataFetchError):
+            _parse_layout(cover, body, wrapped.replace("第 3 页", wrong))
+    with pytest.raises(DataFetchError):
+        _parse_layout(cover, body, wrapped.replace("2024年", "2023年"))
+    with pytest.raises(DataFetchError):
+        _parse_layout(cover, body.replace("10 报告持有人10 10,000.00 1.00\n", ""), following)
+    with pytest.raises(DataFetchError):
+        _parse_layout(cover, body, following.replace("注：", "12 其他 123.00 0.01\n注："))
+    with pytest.raises(DataFetchError):
+        _parse_layout(cover, body, following.replace("9.3", "9.4"))
+
+
+def test_row_percentages_and_chinese_send_date_require_unambiguous_units() -> None:
+    cover, table = _pdf_texts()
+    cover = cover.replace("2025 年 3 月 31 日", "二〇二五年三月三十一日")
+    table = table.replace("占上市总份额比例（%）", "占上市总份额\n比例")
+    table = (
+        table.replace("39.89", "39.89%").replace("29.78", "29.78%").replace(" 1.00\n", " 1.00%\n")
+    )
+    disclosure = _parse_layout(cover, table)
+    assert disclosure.publication_date == date(2025, 3, 31)
+    assert disclosure.holders[0].listed_share_percentage == Decimal("39.89")
+    for invalid in ("39.89", "39.89%%", "39.89‰", "-39.89%"):
+        with pytest.raises(DataFetchError):
+            _parse_layout(cover, table.replace("39.89%", invalid))
+    for day in ("三十日", "三十二日", "三十十日"):
+        with pytest.raises(DataFetchError):
+            _parse_layout(cover.replace("三十一日", day), table)

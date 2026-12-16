@@ -23,6 +23,7 @@ SSE_DATE_ONLY_NEXT_LOCAL_DAY_START_V1 = "sse_date_only_next_local_day_start_v1"
 _SSE_LOCAL_TIMEZONE = ZoneInfo("Asia/Shanghai")
 _JSONP_RE = re.compile(r"^\s*[\w.$]+\s*\((.*)\)\s*;?\s*$", re.DOTALL)
 _DATE_RE = re.compile(r"(?P<year>\d{4})\s*年\s*(?P<month>\d{1,2})\s*月\s*(?P<day>\d{1,2})\s*日")
+_NEXT_SECTION_RE = re.compile(r"(?m)^[ \t]*9\.3\s*期末")
 _HOLDER_ROW_RE = re.compile(r"(?m)^[ \t]*(?P<rank>11|10|[1-9])(?:[ \t]+(?=\S)|[ \t]*(?=\r?$))")
 _HOLDER_VALUE_RE = re.compile(r"(?<!\S)(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)\.[0-9]{2,4}(?!\S)")
 
@@ -159,6 +160,8 @@ def _parse_annual_report(
     if len(holder_page_matches) != 1:
         raise ValueError("annual report must contain one unambiguous top-ten holder table")
     page_number, holder_page_text = holder_page_matches[0]
+    if page_number < len(page_texts) and not _NEXT_SECTION_RE.search(holder_page_text):
+        holder_page_text += _continuation_note(page_texts, page_number, report_year)
     holders = _parse_top_ten_holder_rows(holder_page_text)
 
     report_sha256 = sha256(report_pdf).hexdigest()
@@ -356,10 +359,33 @@ def _parse_report_cover(cover_text: str, *, report_year: int) -> tuple[date, dat
     send_label = re.search(r"送出日期\s*[：:]?", cover_text)
     if send_label is None:
         raise ValueError("annual-report cover is missing its send date")
-    send_match = _DATE_RE.search(cover_text, send_label.end())
-    if send_match is None:
+    printed = re.sub(r"\s+", "", cover_text[send_label.end() :])
+    send_match = _DATE_RE.match(printed)
+    if send_match is not None:
+        return report_period_end, _date_from_chinese_match(send_match)
+    spelled = re.match(
+        r"([〇零一二三四五六七八九]{4})年([一二三四五六七八九十]+)月([一二三四五六七八九十]+)日",
+        printed,
+    )
+    if spelled is None:
         raise ValueError("annual-report send date is invalid")
-    return report_period_end, _date_from_chinese_match(send_match)
+    digits = str.maketrans("〇零一二三四五六七八九", "00123456789")
+    return report_period_end, date(
+        int(spelled[1].translate(digits)),
+        _chinese_calendar_number(spelled[2]),
+        _chinese_calendar_number(spelled[3]),
+    )
+
+
+def _chinese_calendar_number(text: str) -> int:
+    """Decode canonical nonzero month/day numerals; date validates the range."""
+    digits = "〇一二三四五六七八九"
+    if len(text) == 1 and text in digits:
+        return digits.index(text)
+    match = re.fullmatch(r"([二三]?)十([一二三四五六七八九]?)", text)
+    if not match:
+        raise ValueError("annual-report send date is invalid")
+    return 10 * digits.index(match[1] or "一") + digits.index(match[2] or "〇")
 
 
 def _date_from_chinese_match(match: re.Match[str]) -> date:
@@ -386,16 +412,33 @@ def _is_holder_table_page(page_text: str) -> bool:
             "序号",
             "持有人名称",
             "持有份额（份）",
-            "占上市总份额比例（%）",
+            "占上市总份额比例",
         )
     )
+
+
+def _continuation_note(pages: tuple[str, ...], page_number: int, report_year: int) -> str:
+    """Accept only the immediately following note, never another page of ranked rows."""
+    note = re.match(
+        rf"\s*[^\n]*{report_year}\s*年年度报告[ \t]*\n\s*第\s*(\d+)\s*页\s*共\s*(\d+)\s*页\s*"
+        r"([\u4e00-\u9fff]*联接基金\s+)?"
+        r"(注[：:](?:前十名持有人为除本基金的联接基金之外的前十名持有人|"
+        r"本表统计的上市基金前十名持有人均为场内持有人)。\s*"
+        r"9\.3\s*期末基金管理人的从业人员持有本基金的情况)",
+        pages[page_number],
+    )
+    if not note or int(note[1]) != page_number + 1 or int(note[2]) != len(pages):
+        return ""
+    if note[3] and not re.search(r"(?m)^[ \t]*11\s+", pages[page_number - 1]):
+        return ""
+    return "\n" + note[4]
 
 
 def _parse_top_ten_holder_rows(page_text: str) -> tuple[SSEListedFundHolderRow, ...]:
     """Parse the top-ten table while rejecting ambiguous or incomplete rows."""
 
     header = re.search(r"(?m)^[ \t]*9\.2\s*期末上市基金前十名持有人", page_text)
-    end = re.search(r"(?m)^[ \t]*9\.3\s*期末", page_text)
+    end = _NEXT_SECTION_RE.search(page_text)
     if header is None or end is None or end.start() <= header.end():
         raise ValueError("annual report holder-table section boundaries are missing")
     section = re.split(r"(?m)^[ \t]*注[：:]", page_text[header.end() : end.start()], maxsplit=1)[0]
@@ -403,6 +446,10 @@ def _parse_top_ten_holder_rows(page_text: str) -> tuple[SSEListedFundHolderRow, 
     if not row_starts:
         raise ValueError("annual report holder table has no ranked rows")
 
+    columns = re.sub(r"\s+", "", section[: row_starts[0].start()])
+    percent_in_rows = columns.endswith("占上市总份额比例")
+    if not percent_in_rows and not columns.endswith("占上市总份额比例（%）"):
+        raise ValueError("annual report holder percentage header is invalid")
     holders: list[SSEListedFundHolderRow] = []
     observed_ranks: list[int] = []
     for position, match in enumerate(row_starts):
@@ -412,7 +459,11 @@ def _parse_top_ten_holder_rows(page_text: str) -> tuple[SSEListedFundHolderRow, 
         row_end = (
             row_starts[position + 1].start() if position + 1 < len(row_starts) else len(section)
         )
-        row_text = section[match.end() : row_end]
+        row_text = section[match.end() : row_end].rstrip()
+        if percent_in_rows:
+            if not row_text.endswith("%"):
+                raise ValueError(f"holder row {rank} is missing a percentage unit")
+            row_text = row_text[:-1]
         numeric_values = tuple(_HOLDER_VALUE_RE.finditer(row_text))
         if (
             len(numeric_values) != 2
