@@ -5,6 +5,7 @@ from datetime import UTC, date, datetime, timedelta
 from uuid import UUID
 
 import pytest
+from django.db import connection
 
 from apps.data_center.domain.entities import FinancialFact, PriceBar, ValuationFact
 from apps.data_center.domain.enums import FinancialPeriodType
@@ -207,12 +208,33 @@ def test_price_bulk_upsert_updates_conflicts_with_bounded_batch_queries(
     ]
     revised = [replace(item, high=12.0, close=11.5) for item in first]
 
-    # Ownership and frozen-publication checks plus one batched write stay
-    # constant as the batch grows; they must not become per-asset queries.
-    with django_assert_num_queries(4):  # type: ignore[operator]
-        assert repository.bulk_upsert(first) == 20
-    with django_assert_num_queries(5):  # type: ignore[operator]
-        assert repository.bulk_upsert(revised) == 20
+    # Keep the business query budgets identical on both backends. PostgreSQL
+    # also requires one fixed publication lock sequence for the entire batch.
+    controls = (
+        "SELECT setting::bigint FROM pg_settings WHERE name = 'lock_timeout'",
+        "SELECT set_config('lock_timeout', %s, true)",
+        "SELECT pg_advisory_xact_lock_shared(%s)",
+        "WITH lock_plan AS MATERIALIZED ( SELECT unnest(%s::bigint[]) AS lock_id "
+        "ORDER BY lock_id ) SELECT pg_advisory_xact_lock(lock_id) FROM lock_plan",
+        "SELECT set_config('lock_timeout', %s, true)",
+    )
+    expected = controls if connection.vendor == "postgresql" else ()
+    observed: list[str] = []
+
+    def capture(execute, sql, params, many, context):
+        statement = " ".join(sql.split())
+        if statement in controls:
+            observed.append(statement)
+        return execute(sql, params, many, context)
+
+    for batch, budget in ((first, 4), (revised, 5)):
+        observed.clear()
+        with (
+            connection.execute_wrapper(capture),
+            django_assert_num_queries(budget + len(expected)),  # type: ignore[operator]
+        ):
+            assert repository.bulk_upsert(batch) == 20
+        assert tuple(observed) == expected
 
     assert PriceBarModel._default_manager.filter(close=11.5).count() == 20
 

@@ -379,7 +379,8 @@ def _lock_rows_by_natural_key(
     than a business batch size.
     """
 
-    keys = sorted({_financial_natural_key(fact) for fact in facts})
+    incoming = {_financial_natural_key(fact): fact for fact in facts}
+    keys = sorted(incoming)
     rows: dict[FinancialFactNaturalKey, FinancialFactModel | None] = dict.fromkeys(keys)
     if not keys:
         return rows
@@ -409,9 +410,35 @@ def _lock_rows_by_natural_key(
             )
         ):
             key = _row_natural_key(row)
-            if key in rows and rows[key] is None:
+            if key not in rows:
+                continue
+            _validate_v3_revision_history(incoming[key], row, historical=rows[key] is not None)
+            if rows[key] is None:
                 rows[key] = row
     return rows
+
+
+def _validate_v3_revision_history(
+    fact: FinancialFact, row: FinancialFactModel, *, historical: bool
+) -> None:
+    """Reject recycled evidence while the existing revision chain is locked."""
+
+    decision = fact.decision_evidence
+    if decision is None or decision.source_time_witness_v3 is None:
+        return
+    artifact = decision.artifact_reference
+    if row.raw_payload_hash == artifact.body_sha256:
+        if historical:
+            raise FinancialFactProvenanceConflictError(
+                "v3 financial fact cannot replay a historical payload as a new revision"
+            )
+        return
+    stored: object = row.decision_evidence
+    reference = stored.get("artifact_reference") if isinstance(stored, dict) else None
+    if isinstance(reference, dict) and reference.get("capture_id") == str(artifact.capture_id):
+        raise FinancialFactProvenanceConflictError(
+            "v3 financial capture cannot identify a different response body"
+        )
 
 
 def _natural_key_query_chunk_size() -> int:
@@ -686,9 +713,6 @@ def _validate_existing_row_update(
         raise FinancialFactProvenanceConflictError(
             "financial decision evidence cannot change for the same raw payload"
         )
-    if not _row_has_source_evidence(row):
-        return
-    normalized_same = _normalized_fields_match(fact, row)
     evidence = fact.source_evidence
     incoming_v3 = (
         v3_evidence_verified
@@ -701,8 +725,12 @@ def _validate_existing_row_update(
                 "verified v3 source replacement requires typed source evidence"
             )
         if evidence.raw_payload_hash == row.raw_payload_hash:
+            if ingested_run_id is not None and ingested_run_id != row.ingested_run_id:
+                raise FinancialFactProvenanceConflictError(
+                    "v3 financial replay cannot change the original ingestion run"
+                )
             if (
-                normalized_same
+                _normalized_fields_match(fact, row)
                 and _source_fields_match(fact, row)
                 and _decision_evidence_matches(fact, row)
             ):
@@ -710,8 +738,14 @@ def _validate_existing_row_update(
             raise FinancialFactProvenanceConflictError(
                 "changed v3 financial evidence cannot reuse the same raw payload"
             )
+        if row.ingested_run_id is not None and ingested_run_id is None:
+            raise FinancialFactProvenanceConflictError(
+                "v3 financial replacement requires an explicit ingestion run"
+            )
         return
-    if not normalized_same:
+    if not _row_has_source_evidence(row):
+        return
+    if not _normalized_fields_match(fact, row):
         if evidence is None or not evidence.is_complete:
             raise FinancialFactProvenanceConflictError(
                 "stale financial source evidence requires complete replacement evidence"

@@ -190,7 +190,9 @@ def _synthetic_v3_fact(*, metric_code: str | None = None) -> FinancialFact:
     return fact
 
 
-def _new_synthetic_capture_version(fact: FinancialFact) -> FinancialFact:
+def _new_synthetic_capture_version(
+    fact: FinancialFact, *, capture_id: UUID | None = None, body_sha256: str = "f" * 64
+) -> FinancialFact:
     """Build a new-body synthetic proof over the same date-only natural key."""
 
     decision = fact.decision_evidence
@@ -201,10 +203,9 @@ def _new_synthetic_capture_version(fact: FinancialFact) -> FinancialFact:
     assert observation is not None
     witness = decision.source_time_witness_v3
     assert witness is not None
-    body_sha256 = "f" * 64
     artifact = replace(
         decision.artifact_reference,
-        capture_id=uuid4(),
+        capture_id=capture_id or uuid4(),
         evidence=replace(
             decision.artifact_reference.evidence,
             body_sha256=body_sha256,
@@ -398,6 +399,78 @@ def test_verified_v3_ann_null_replacement_appends_a_new_fact_revision() -> None:
     assert rows[0].announced_at is None and rows[1].announced_at is None
     assert rows[1].raw_payload_hash == second.source_evidence.raw_payload_hash
     assert rows[1].revision_number == rows[0].revision_number + 1
+
+
+def test_v3_replay_preserves_original_writer_and_rejects_reassignment() -> None:
+    """An identical verified payload cannot create another writer's revision."""
+
+    _require_postgres()
+    repository = FinancialFactRepository(v3_evidence_verifier=_AcceptSyntheticV3())
+    request = _request(FinancialNumericVerificationPurpose.CURRENT_WRITE)
+    first = _synthetic_v3_fact()
+    writer = uuid4()
+    assert (
+        repository.bulk_upsert([first], verification_request=request, ingested_run_id=writer) == 1
+    )
+    rows = FinancialFactModel.objects.filter(metric_code=first.metric_code)
+    before = rows.values().get()
+    for replay in (writer, None):
+        assert (
+            repository.bulk_upsert([first], verification_request=request, ingested_run_id=replay)
+            == 0
+        )
+    unrelated = _synthetic_v3_fact()
+    with pytest.raises(FinancialFactProvenanceConflictError, match="ingestion run"):
+        repository.bulk_upsert(
+            [unrelated, first], verification_request=request, ingested_run_id=uuid4()
+        )
+    assert rows.values().get() == before
+    assert not FinancialFactModel.objects.filter(metric_code=unrelated.metric_code).exists()
+
+
+def test_v3_new_body_cannot_inherit_writer_or_restore_old_revision() -> None:
+    """A new response needs its own explicit writer and must not recycle history."""
+
+    _require_postgres()
+    repository = FinancialFactRepository(v3_evidence_verifier=_AcceptSyntheticV3())
+    request = _request(FinancialNumericVerificationPurpose.CURRENT_WRITE)
+    first = _synthetic_v3_fact()
+    second = _new_synthetic_capture_version(first)
+    writer, successor = uuid4(), uuid4()
+    assert (
+        repository.bulk_upsert([first], verification_request=request, ingested_run_id=writer) == 1
+    )
+    rows = FinancialFactModel.objects.filter(metric_code=first.metric_code).order_by(
+        "revision_number"
+    )
+    before = rows.values().get()
+    with pytest.raises(FinancialFactProvenanceConflictError, match="ingestion run"):
+        repository.bulk_upsert([second], verification_request=request)
+    assert first.decision_evidence is not None
+    original_capture = first.decision_evidence.artifact_reference.capture_id
+    rebound = _new_synthetic_capture_version(first, capture_id=original_capture)
+    with pytest.raises(FinancialFactProvenanceConflictError, match="capture"):
+        repository.bulk_upsert([rebound], verification_request=request, ingested_run_id=successor)
+    assert rows.values().get() == before
+    assert (
+        repository.bulk_upsert([second], verification_request=request, ingested_run_id=successor)
+        == 1
+    )
+    committed = list(rows.values())
+    assert committed[0] == before
+    assert [(row["revision_number"], row["ingested_run_id"]) for row in committed] == [
+        (1, writer),
+        (2, successor),
+    ]
+    for replay in (writer, successor, None):
+        with pytest.raises(FinancialFactProvenanceConflictError, match="historical"):
+            repository.bulk_upsert([first], verification_request=request, ingested_run_id=replay)
+    recycled = _new_synthetic_capture_version(
+        second, capture_id=original_capture, body_sha256="c" * 64
+    )
+    with pytest.raises(FinancialFactProvenanceConflictError, match="capture"):
+        repository.bulk_upsert([recycled], verification_request=request, ingested_run_id=uuid4())
+    assert list(rows.values()) == committed
 
 
 class _SyntheticC2Port:
