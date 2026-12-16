@@ -1,0 +1,504 @@
+"""Whole-market notice precision rehearsal, independent of batch approvals."""
+
+from dataclasses import fields, replace
+from datetime import date, timedelta
+from decimal import Decimal
+from hashlib import sha256
+from uuid import uuid4
+
+import pytest
+
+from apps.data_center.application.financial_capacity_models import (
+    NativeFinancialCapacityEvidence,
+    NativeFinancialEndpointEvidence,
+)
+from apps.data_center.application.financial_market_date_rehearsal import (
+    MarketDateRead,
+    MarketNativePair,
+    rehearse_market_dates,
+    verify_market_date_readback,
+)
+from apps.data_center.domain.contracts import DatasetKey, PublicationPolicy
+from apps.data_center.domain.control_plane import PublicationFactReference, PublicationState
+from apps.data_center.domain.financial_market_dates import (
+    MarketCalendar,
+    MarketDateFact,
+    MarketFiling,
+)
+from apps.data_center.domain.financial_next_session_availability import (
+    resolve_financial_next_session_availability,
+)
+from apps.data_center.domain.financial_next_session_witness import (
+    FinancialNextSessionAvailabilityReference,
+    FinancialNextSessionSourceTimeWitnessV3,
+)
+from apps.data_center.domain.financial_numeric_evidence import NativeFinancialMetricObservation
+from apps.data_center.domain.financial_scope_discovery import (
+    FinancialScopeDiscoveryAsset,
+    FinancialScopeDiscoveryAuthorization,
+    FinancialScopeDiscoveryBinding,
+    latest_source_time,
+    make_candidate,
+)
+from apps.data_center.domain.numeric_tolerance import (
+    NumericToleranceFieldV2,
+    NumericTolerancePolicyV2,
+)
+from apps.data_center.domain.publication_evidence import validate_publication_evidence
+from apps.data_center.domain.publication_snapshot_policy import validate_publication_snapshot_policy
+from tests.unit.data_center.test_financial_e1_discovery_replay import _plan
+from tests.unit.data_center.test_financial_next_session_availability import _calendar, _opening_rule
+from tests.unit.data_center.test_financial_next_session_witness import (
+    KNOWN_AT,
+    PERIOD_END,
+    _witness,
+)
+from tests.unit.data_center.test_financial_numeric_catalog_adapter import _entry
+from tests.unit.data_center.test_financial_numeric_source_qualification import (
+    _contract,
+    _qualification,
+)
+from tests.unit.data_center.test_financial_scope_capacity_import import _binding
+
+NOTICE = date(2026, 11, 6)
+MONDAY = date(2026, 11, 9)
+ACTIVE = PublicationPolicy(
+    DatasetKey("equity.financial.fact", "1.0", "1.0"),
+    1.0,
+    True,
+    "quarantine",
+    (
+        "source",
+        "observed_at",
+        "available_at",
+        "fetched_at",
+        "payload_hash",
+        "fact_content_hash",
+        "source_record_id",
+        "published_at",
+        "raw_payload_hash",
+        "raw_payload_scope",
+    ),
+    3650,
+    "3",
+)
+
+
+def _digest(text):
+    return sha256(text.encode()).hexdigest()
+
+
+def _read(
+    codes=("000001.SZ", "000002.SZ"),
+    metrics=(("net_profit", "元"), ("roe", "%")),
+    *,
+    frozen_at=KNOWN_AT - timedelta(seconds=90),
+    repeated_seed=False,
+):
+    binding = replace(
+        _binding(),
+        environment="isolated",
+        isolation_attestation_sha256="a" * 64,
+        publication_policy_sha256=ACTIVE.content_hash,
+        execution_identity_sha256="2" * 64,
+    )
+    discovery = FinancialScopeDiscoveryBinding(
+        **{f.name: getattr(binding, f.name) for f in fields(FinancialScopeDiscoveryBinding)}
+    )
+    authority = FinancialScopeDiscoveryAuthorization.for_universe(
+        binding=discovery,
+        asset_codes=codes,
+        approval_id="fixture-only",
+        approved_by="fixture-owner",
+        recorded_by="fixture-recorder",
+        event_id="fixture-event",
+        receipt_sha256="e" * 64,
+        approved_at=KNOWN_AT - timedelta(days=1),
+        expires_at=KNOWN_AT + timedelta(days=1),
+        maximum_logical_requests=len(codes) * 2,
+        maximum_rows_per_asset=200,
+    )
+    matrix = NumericTolerancePolicyV2(
+        ACTIVE.dataset.value,
+        "test.v2",
+        "absolute_or_relative",
+        tuple(NumericToleranceFieldV2(metric, unit, "0", "0") for metric, unit in metrics),
+        "financial_metric_code_v1",
+    )
+    run = uuid4()
+    items, filings, facts = [], [], []
+    calendars = {}
+    pairs = []
+    template = _plan()
+    for i, code in enumerate(codes, 1):
+        exchange = {"SZ": "SZSE", "BJ": "BSE", "SH": "SSE"}[code[-2:]]
+        if exchange not in calendars:
+            record, pointer = _calendar(
+                exchange=exchange, start=NOTICE, end=MONDAY, open_dates=(MONDAY,)
+            )
+            resolved = resolve_financial_next_session_availability(
+                source_date=NOTICE,
+                known_at=KNOWN_AT,
+                calendar_record=record,
+                calendar_pointer=pointer,
+                opening_rule=_opening_rule(exchange=exchange),
+            )
+            calendars[exchange] = (
+                MarketCalendar(record, pointer),
+                FinancialNextSessionAvailabilityReference.from_resolved_availability(resolved),
+                _witness(exchange=exchange),
+            )
+        _, availability, base = calendars[exchange]
+        row = base.financial_row
+        raw = row.artifact_reference
+        evidence = raw.evidence
+        fetched = evidence.response_completed_at
+        items.append(
+            FinancialScopeDiscoveryAsset(
+                code,
+                NOTICE,
+                latest_source_time(NOTICE),
+                (f"akshare:{code}:{PERIOD_END}:{NOTICE}",),
+                f"seed-{i}",
+                _digest("seed" + code),
+                2 if repeated_seed else 2 * i,
+                f"time-{i}",
+                _digest("time" + code),
+                2 * i + 1,
+                (fetched - timedelta(minutes=1), fetched - timedelta(minutes=1)),
+            )
+        )
+        filings.append(
+            MarketFiling(
+                code,
+                PERIOD_END,
+                row.period_type,
+                exchange,
+                NOTICE,
+                "fixture-" + code,
+                _digest("index" + code),
+                _digest("pdf" + code),
+                fetched,
+            )
+        )
+        original = replace(
+            raw,
+            capture_id=uuid4(),
+            evidence=replace(
+                evidence,
+                body_sha256=_digest(code),
+                request_scope=replace(evidence.request_scope, asset_code=code),
+                response_scope=replace(evidence.response_scope, asset_codes=(code,)),
+            ),
+        )
+        second = replace(
+            original,
+            capture_id=uuid4(),
+            evidence=replace(original.evidence, body_sha256=_digest("balance" + code)),
+        )
+        identities = []
+        for ordinal, (metric, unit) in enumerate(metrics):
+            original = original if ordinal == 0 else second
+            endpoint = (
+                template.main_request.endpoint
+                if ordinal == 0
+                else template.balance_request.endpoint
+            )
+            contract = _contract(
+                provider="akshare",
+                dataset_key=ACTIVE.dataset.value,
+                metric_code=metric,
+                source_field="field_" + metric,
+                canonical_unit=unit,
+            )
+            q = _qualification(
+                contract=contract,
+                endpoint=endpoint,
+                source_applicability="issuer " + filings[-1].document_sha256,
+            )
+            identities.append(q.identity)
+            entry = _entry(q)
+            entry_id = uuid4()
+            entry = replace(
+                entry,
+                entry_id=entry_id,
+                owner_events=(replace(entry.owner_events[0], entry_id=entry_id, event_id=uuid4()),),
+            )
+            observation = NativeFinancialMetricObservation.from_raw_value(
+                contract=contract,
+                raw_value="1.25",
+                source_field=contract.source_field,
+                body_sha256=original.body_sha256,
+                native_row_id=row.native_row_id,
+            )
+            key = f"{code}:{PERIOD_END}:{row.period_type.value}:{metric}:akshare"
+            native = replace(
+                row,
+                asset_code=code,
+                artifact_reference=original,
+                metric_code=metric,
+                notice_date=NOTICE,
+            )
+            witness = FinancialNextSessionSourceTimeWitnessV3(
+                financial_row=native, availability=availability, governance=base.governance
+            )
+            reference = PublicationFactReference(
+                key,
+                "akshare",
+                native.native_row_id,
+                "data_center_financial_fact",
+                str(len(facts) + 1),
+                witness.available_at,
+                original.body_sha256,
+                available_at=witness.available_at,
+                fetched_at=fetched,
+                raw_payload_scope=evidence.body_scope.value,
+                fact_content_hash=_digest(key),
+            )
+            facts.append(
+                MarketDateFact(
+                    reference,
+                    witness,
+                    run,
+                    unit,
+                    filings[-1].document_sha256,
+                    observation,
+                    entry,
+                    (("CURRENCY_LABEL", "unit.context.sample"),),
+                    Decimal("1.25"),
+                )
+            )
+
+        def endpoint_evidence(artifact, audit):
+            return NativeFinancialEndpointEvidence(
+                str(artifact.capture_id), str(audit), artifact.body_sha256, artifact.body_size_bytes
+            )
+
+        evidence_pair = NativeFinancialCapacityEvidence(
+            code,
+            NOTICE,
+            endpoint_evidence(
+                facts[-len(metrics)].witness.financial_row.artifact_reference,
+                2 * i + 2 * len(codes),
+            ),
+            endpoint_evidence(second, 2 * i + 2 * len(codes) + 1),
+            _digest("plan" + code),
+            _digest("forecast" + code),
+            (),
+            len(metrics),
+            1,
+            i - 1,
+        )
+        request = {"request_asset_code": code, "request_period_end": PERIOD_END}
+        plan = replace(
+            template,
+            provider_id=binding.provider_id,
+            asset_code=code,
+            period_end=PERIOD_END,
+            exchange=exchange,
+            calendar_dataset_key=availability.calendar.dataset_key,
+            qualification_identities=tuple(identities),
+            main_request=replace(template.main_request, **request),
+            balance_request=replace(template.balance_request, **request),
+        )
+        pairs.append(MarketNativePair(plan, evidence_pair))
+    scope = make_candidate(
+        binding=discovery,
+        authorization=authority,
+        asset_codes=codes,
+        items=tuple(items),
+        generated_at=frozen_at,
+    )
+    return MarketDateRead(
+        binding,
+        scope,
+        codes,
+        ACTIVE,
+        matrix,
+        run,
+        KNOWN_AT,
+        tuple(filings),
+        tuple(facts),
+        tuple(c[0] for c in calendars.values()),
+        tuple(pairs),
+    )
+
+
+def test_rejects_discovery_after_freeze_and_native_before_freeze():
+    with pytest.raises(ValueError, match="Discovery clocks"):
+        rehearse_market_dates(_read(frozen_at=KNOWN_AT - timedelta(minutes=3)))
+    with pytest.raises(ValueError, match="before the frozen"):
+        rehearse_market_dates(_read(frozen_at=KNOWN_AT - timedelta(seconds=10)))
+    with pytest.raises(ValueError, match="Repeated discovery"):
+        rehearse_market_dates(_read(repeated_seed=True))
+    read = _read()
+    with pytest.raises(ValueError, match="Incomplete market execution"):
+        rehearse_market_dates(replace(read, pairs=read.pairs[:-1]))
+    with pytest.raises(ValueError, match="Both native endpoint"):
+        rehearse_market_dates(_read(metrics=(("net_profit", "元"),)))
+
+
+def test_complete_market_notice_keeps_exact_clock_absent_and_blocks_generic_publication():
+    read = _read()
+    result = rehearse_market_dates(read)
+    snapshot = result.snapshot
+    assert snapshot.publication.state is PublicationState.CANDIDATE
+    assert snapshot.publication.publication_key == "current"
+    assert snapshot.publication.coverage.selected_count == 4
+    assert snapshot.publication.published_at is None
+    assert not snapshot.policy.allow_partial and snapshot.policy.conflict_action == "block"
+    assert all(
+        m.source_published_at is None and m.available_at.date() == MONDAY for m in snapshot.members
+    )
+    assert all(m.available_at > latest_source_time(NOTICE) for m in snapshot.members)
+    with pytest.raises(ValueError, match="published_at"):
+        validate_publication_evidence(ACTIVE, snapshot.members, published_at=KNOWN_AT)
+    with pytest.raises(ValueError, match="isolated"):
+        validate_publication_snapshot_policy(
+            snapshot.policy, snapshot.publication, members=snapshot.members
+        )
+    verify_market_date_readback(result, replace(read, facts=read.facts[::-1]))
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        lambda r: replace(r, binding=r.binding.for_environment("production")),
+        lambda r: replace(r, binding=replace(r.binding, candidate_sha="b" * 40)),
+        lambda r: replace(r, active_codes=r.active_codes[:-1]),
+        lambda r: replace(r, active_policy=replace(ACTIVE, retention_days=1)),
+        lambda r: replace(r, run_id=uuid4()),
+        lambda r: replace(r, as_of=KNOWN_AT - timedelta(seconds=1)),
+        lambda r: replace(r, as_of=KNOWN_AT + timedelta(days=1)),
+        lambda r: replace(r, facts=r.facts[:-1]),
+        lambda r: replace(r, facts=r.facts[:-1] + r.facts[:1]),
+        lambda r: replace(r, calendars=()),
+        lambda r: replace(
+            r,
+            calendars=(
+                replace(
+                    r.calendars[0], pointer=replace(r.calendars[0].pointer, pointer_id=str(uuid4()))
+                ),
+            ),
+        ),
+        lambda r: replace(r, filings=r.filings[:1] * 2),
+        lambda r: replace(
+            r,
+            filings=(replace(r.filings[0], notice_date=NOTICE + timedelta(days=2)), *r.filings[1:]),
+        ),
+        lambda r: replace(r, filings=(replace(r.filings[0], exchange="SSE"), *r.filings[1:])),
+        lambda r: replace(
+            r, filings=(replace(r.filings[0], document_sha256="5" * 64), *r.filings[1:])
+        ),
+        lambda r: replace(r, facts=(replace(r.facts[0], unit="%"), *r.facts[1:])),
+    ],
+)
+def test_scope_clock_issuer_and_writer_drift_block(mutation):
+    with pytest.raises(ValueError):
+        rehearse_market_dates(mutation(_read()))
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"fact_pk": "2"},
+        {"fact_table": "other"},
+        {"available_at": latest_source_time(NOTICE)},
+        {"source_published_at": latest_source_time(NOTICE)},
+        {"raw_payload_hash": "9" * 64},
+        {"raw_payload_scope": "batch_response_body"},
+        {"fetched_at": KNOWN_AT},
+        {"source_record_id": "changed"},
+        {"observed_at": KNOWN_AT},
+        {"revision_number": 2},
+        {"fact_content_hash": ""},
+        {"quality_status": "quarantined"},
+    ],
+)
+def test_only_exact_native_facts(changes):
+    r = _read()
+    first = r.facts[0]
+    with pytest.raises(ValueError):
+        rehearse_market_dates(
+            replace(
+                r,
+                facts=(replace(first, reference=replace(first.reference, **changes)), *r.facts[1:]),
+            )
+        )
+
+
+def test_each_exchange_requires_its_own_calendar_and_filing():
+    read = _read(("000001.SZ", "600001.SH", "920001.BJ"))
+    assert len(rehearse_market_dates(read).snapshot.members) == 6
+    with pytest.raises(ValueError):
+        rehearse_market_dates(replace(read, calendars=read.calendars[:-1]))
+
+
+def test_readback_reseals_both_member_content_and_independent_evidence():
+    r = _read()
+    result = rehearse_market_dates(r)
+    changed = replace(r.filings[0], listing_sha256="0" * 64)
+    with pytest.raises(ValueError):
+        verify_market_date_readback(result, replace(r, filings=(changed, *r.filings[1:])))
+    first = r.facts[0]
+    changed_fact = replace(first, reference=replace(first.reference, fact_content_hash="1" * 64))
+    with pytest.raises(ValueError):
+        verify_market_date_readback(result, replace(r, facts=(changed_fact, *r.facts[1:])))
+    with pytest.raises(ValueError):
+        verify_market_date_readback(replace(result, digest="0" * 64), r)
+
+
+def test_rejects_source_substitution_revocation_value_and_audit_conflicts():
+    read = _read()
+    fact = read.facts[0]
+    pair = read.pairs[0]
+    other = read.pairs[1]
+    for candidate in (
+        replace(
+            fact, entry=_entry(fact.entry.qualification, revoke_at=KNOWN_AT - timedelta(minutes=1))
+        ),
+        replace(fact, issuer_value=Decimal("1.24")),
+        replace(fact, context=()),
+        replace(fact, entry=read.facts[1].entry),
+    ):
+        with pytest.raises(ValueError):
+            rehearse_market_dates(replace(read, facts=(candidate, *read.facts[1:])))
+    original = pair.evidence
+    for corrupt in (
+        replace(
+            original,
+            balance=replace(original.balance, raw_audit_id=other.evidence.main.raw_audit_id),
+        ),
+        replace(original, main=original.balance, balance=original.main),
+        replace(original, main=replace(original.main, body_sha256="3" * 64)),
+        replace(original, announcement_date=NOTICE + timedelta(days=2)),
+        replace(original, manifest_ordinal=1),
+        replace(original, missing_metrics=("roe",)),
+    ):
+        with pytest.raises(ValueError):
+            rehearse_market_dates(replace(read, pairs=(replace(pair, evidence=corrupt), other)))
+
+
+def test_only_one_endpoint_changes_notice_even_when_both_amounts_match():
+    read = _read()
+    fact = read.facts[1]
+    original = fact.witness
+    c = read.calendars[0]
+    different = NOTICE + timedelta(days=2)
+    available = resolve_financial_next_session_availability(
+        source_date=different,
+        known_at=KNOWN_AT,
+        calendar_record=c.record,
+        calendar_pointer=c.pointer,
+        opening_rule=original.availability.opening_rule,
+    )
+    assert available.available_at == original.available_at
+    changed = FinancialNextSessionSourceTimeWitnessV3.from_resolved_availability(
+        financial_row=replace(original.financial_row, notice_date=different),
+        availability=available,
+        governance=original.governance,
+    )
+    with pytest.raises(ValueError, match="native row"):
+        rehearse_market_dates(
+            replace(read, facts=(read.facts[0], replace(fact, witness=changed), *read.facts[2:]))
+        )

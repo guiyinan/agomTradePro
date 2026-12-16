@@ -4790,6 +4790,13 @@
           "retained_run_matches",
           "reviewed_replay_run_id"
         ],
+        "application/financial_market_date_rehearsal.py": [
+          "MarketDateRead",
+          "MarketDateRehearsal",
+          "MarketNativePair",
+          "rehearse_market_dates",
+          "verify_market_date_readback"
+        ],
         "application/financial_numeric_catalog.py": [
           "CaptureFinancialNumericSourceDocumentUseCase",
           "FinancialNumericSourceCatalogRepositoryPort",
@@ -5938,8 +5945,8 @@
         ]
       },
       "layers": {
-        "application": 209,
-        "domain": 73,
+        "application": 210,
+        "domain": 74,
         "infrastructure": 329,
         "interface": 36,
         "management": 56,

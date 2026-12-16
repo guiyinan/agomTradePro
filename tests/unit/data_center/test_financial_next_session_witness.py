@@ -52,16 +52,17 @@ NOTICE_DATE = date(2026, 11, 16)
 KNOWN_AT = CALENDAR_KNOWN_AT + timedelta(minutes=2)
 
 
-def _witness() -> object:
+def _witness(*, exchange: str = "SZSE") -> FinancialNextSessionSourceTimeWitnessV3:
     """Build one future-open example from the existing pure calendar fixture."""
 
     calendar_record, pointer = _calendar_fixture(
+        exchange=exchange,
         start=NOTICE_DATE,
         end=NOTICE_DATE + timedelta(days=2),
         open_dates=(NOTICE_DATE + timedelta(days=1), NOTICE_DATE + timedelta(days=2)),
         ttl_seconds=600,
     )
-    opening_rule = _opening_rule_fixture()
+    opening_rule = _opening_rule_fixture(exchange=exchange)
     availability = resolve_financial_next_session_availability(
         source_date=NOTICE_DATE,
         known_at=KNOWN_AT,

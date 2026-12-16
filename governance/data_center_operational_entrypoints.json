@@ -101,6 +101,8 @@
         "scripts/review_financial_issuer_documents.py",
         "scripts/reconcile_financial_issuer_holds.py",
         "scripts/reconcile_financial_source_dates.py",
+        "scripts/reopen_financial_followup_filings.py",
+        "scripts/reopen_financial_market_filings.py",
         "scripts/review_financial_hundred_dates.py",
         "scripts/prepare_financial_hundred_scope.py"
       ],

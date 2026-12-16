@@ -39,7 +39,7 @@
   "counts": {
     "approved_non_data_http_imports": 5,
     "cross_app_orm_imports": 47,
-    "current_surface_references": 7903,
+    "current_surface_references": 7905,
     "data_write_task_decorators": 66,
     "direct_data_center_imports_outside_data_center": 0,
     "external_http_imports_for_review": 0,
@@ -10103,6 +10103,10 @@
       "text": "raise ValueError(\"actual response context has no exact current catalog qualification\")"
     },
     {
+      "path": "apps/data_center/application/financial_market_date_rehearsal.py",
+      "text": "publication_key=\"current\","
+    },
+    {
       "path": "apps/data_center/application/financial_numeric_catalog.py",
       "text": "Current use must fail closed when known_at is stale relative to a newly"
     },
@@ -11993,6 +11997,10 @@
     {
       "path": "apps/data_center/domain/financial_batch_dates.py",
       "text": "\"\"\"Date precision for the one reviewed financial continuation, never market current.\"\"\""
+    },
+    {
+      "path": "apps/data_center/domain/financial_market_dates.py",
+      "text": "\"\"\"Current formal calendar and its independently reopened pointer.\"\"\""
     },
     {
       "path": "apps/data_center/domain/financial_next_session_availability.py",

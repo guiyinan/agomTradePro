@@ -1,0 +1,205 @@
+"""Build and recheck isolated full-market date candidates without a publication port."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import dataclass, fields
+from datetime import datetime
+from uuid import UUID
+
+from apps.data_center.domain.contracts import PublicationPolicy
+from apps.data_center.domain.financial_e1_discovery_plan import FinancialE1DiscoveryPlanV2
+from apps.data_center.domain.financial_market_dates import (
+    MarketCalendar,
+    MarketDateContract,
+    MarketDateFact,
+    MarketFiling,
+)
+from apps.data_center.domain.financial_scope_discovery import (
+    FinancialScopeDiscoveryBinding,
+    FinancialScopeDiscoveryCandidate,
+)
+from apps.data_center.domain.numeric_tolerance import NumericTolerancePolicyV2
+
+from .current_publication_candidate import (
+    CurrentPublicationCandidateSnapshot,
+    CurrentPublicationDataset,
+    CurrentPublicationPreview,
+    build_current_publication_candidate_snapshot,
+)
+from .financial_capacity_models import FinancialCapacityBinding, NativeFinancialCapacityEvidence
+
+
+@dataclass(frozen=True, slots=True)
+class MarketNativePair:
+    """Two distinct execution originals, in the roles established by the pinned plan."""
+
+    plan: FinancialE1DiscoveryPlanV2
+    evidence: NativeFinancialCapacityEvidence
+
+
+@dataclass(frozen=True, slots=True)
+class MarketDateRead:
+    """One isolated source read. Original and qualification verification remain external."""
+
+    binding: FinancialCapacityBinding
+    scope: FinancialScopeDiscoveryCandidate
+    active_codes: tuple[str, ...]
+    active_policy: PublicationPolicy
+    matrix: NumericTolerancePolicyV2
+    run_id: UUID
+    as_of: datetime
+    filings: tuple[MarketFiling, ...]
+    facts: tuple[MarketDateFact, ...]
+    calendars: tuple[MarketCalendar, ...]
+    pairs: tuple[MarketNativePair, ...]
+
+    def verify_pairs(self) -> list[dict[str, object]]:
+        """Bind each qualified observation to its original endpoint, audit and manifest ordinal."""
+        if len(self.pairs) != len(self.active_codes):
+            raise ValueError("Incomplete market execution evidence")
+        groups: dict[str, list[MarketDateFact]] = {code: [] for code in self.active_codes}
+        for fact in self.facts:
+            groups[fact.witness.financial_row.asset_code].append(fact)
+        captures: set[str] = set()
+        audits = {
+            str(n)
+            for i in self.scope.items
+            for n in (i.financial_raw_audit_id, i.source_time_raw_audit_id)
+        }
+        sealed: list[dict[str, object]] = []
+        for ordinal, pair in enumerate(
+            sorted(self.pairs, key=lambda p: p.evidence.manifest_ordinal)
+        ):
+            plan, item = pair.plan, pair.evidence
+            plan.__post_init__()
+            item.__post_init__()
+            code = self.active_codes[ordinal]
+            group = groups[code]
+            if (
+                item.asset_code != code
+                or item.manifest_ordinal != ordinal
+                or item.missing_metrics
+                or item.stored != len(group)
+                or item.announcement_date != self.scope.items[ordinal].announcement_date
+                or plan.provider_id != self.binding.provider_id
+                or plan.provider_name != self.binding.provider_name
+                or plan.asset_code != code
+                or set(plan.qualification_identities)
+                != {f.entry.qualification.identity for f in group}
+            ):
+                raise ValueError("Market native plan, ledger, or endpoint coverage changed")
+            endpoints = {
+                plan.main_request.endpoint: item.main,
+                plan.balance_request.endpoint: item.balance,
+            }
+            if {f.entry.qualification.endpoint for f in group} != endpoints.keys():
+                raise ValueError("Both native endpoint witnesses are required")
+            for endpoint in endpoints.values():
+                if endpoint.capture_id in captures or endpoint.raw_audit_id in audits:
+                    raise ValueError("Reused native endpoint capture or audit")
+                captures.add(endpoint.capture_id)
+                audits.add(endpoint.raw_audit_id)
+            for fact in group:
+                witness = fact.witness
+                row = witness.financial_row
+                calendar = witness.availability.calendar
+                artifact = row.artifact_reference
+                original = endpoints[fact.entry.qualification.endpoint]
+                if (
+                    plan.period_end != row.period_end
+                    or plan.exchange != calendar.exchange
+                    or plan.calendar_dataset_key != calendar.dataset_key
+                    or str(artifact.capture_id) != original.capture_id
+                    or artifact.body_sha256 != original.body_sha256
+                    or artifact.body_size_bytes != original.body_size_bytes
+                ):
+                    raise ValueError("Native original differs from its qualified endpoint")
+            sealed.append(item.to_dict())
+        return sealed
+
+
+@dataclass(frozen=True, slots=True)
+class MarketDateRehearsal:
+    """Comparison material only, never a capacity receipt or production approval."""
+
+    snapshot: CurrentPublicationCandidateSnapshot
+    digest: str
+
+
+def rehearse_market_dates(read: MarketDateRead) -> MarketDateRehearsal:
+    """Require isolated discovery and execution identities before preparing a candidate."""
+    binding = read.binding
+    if (
+        type(binding) is not FinancialCapacityBinding
+        or binding.environment != "isolated"
+        or not binding.execution_identity_sha256
+        or binding.publication_policy_sha256 != read.active_policy.content_hash
+        or any(
+            getattr(read.scope.binding, f.name) != getattr(binding, f.name)
+            for f in fields(FinancialScopeDiscoveryBinding)
+        )
+    ):
+        raise ValueError("Market date rehearsal requires the exact isolated capacity binding")
+    binding.__post_init__()
+    proof = MarketDateContract.verify(
+        scope=read.scope,
+        active_codes=read.active_codes,
+        active_policy=read.active_policy,
+        matrix=read.matrix,
+        run_id=read.run_id,
+        as_of=read.as_of,
+        filings=read.filings,
+        facts=read.facts,
+        calendars=read.calendars,
+    )
+    pairs = read.verify_pairs()
+    refs = proof.references
+    count = len(read.active_codes)
+    dataset = CurrentPublicationDataset(
+        proof.policy.dataset.value, refs[0].fact_table, "financial-market-date-rehearsal"
+    )
+    preview = CurrentPublicationPreview(
+        dataset.dataset_key,
+        count,
+        count,
+        len(refs),
+        (),
+        (),
+        min(r.observed_at for r in refs),
+        max(r.observed_at for r in refs),
+    )
+    snapshot = build_current_publication_candidate_snapshot(
+        dataset=dataset,
+        publication_key="current",
+        asset_codes=read.active_codes,
+        references=refs,
+        preview=preview,
+        policy=proof.policy,
+        published_at=read.as_of,
+        run_id=str(read.run_id),
+        scope_exclusions=(),
+        suspension_scope_allowed=False,
+    )
+    payload = [
+        binding.to_dict(),
+        read.scope.manifest_sha256,
+        read.matrix.identity,
+        str(read.run_id),
+        read.as_of.isoformat(),
+        proof.policy.identity,
+        proof.evidence_sha256,
+        pairs,
+        snapshot.publication.publication_hash,
+    ]
+    digest = hashlib.sha256(
+        json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    return MarketDateRehearsal(snapshot, digest)
+
+
+def verify_market_date_readback(expected: MarketDateRehearsal, reopened: MarketDateRead) -> None:
+    """Rebuild the entire evidence seal and member snapshot from a separate source read."""
+    if rehearse_market_dates(reopened) != expected:
+        raise ValueError("Isolated market date readback differs from the candidate")

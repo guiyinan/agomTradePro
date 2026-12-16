@@ -7188,7 +7188,9 @@
         "apps/data_center/management/commands/run_financial_e1_discovery.py",
         "apps/data_center/management/commands/recover_financial_e1_retained.py",
         "apps/data_center/infrastructure/financial_e1_recovery_binding.py",
-        "apps/data_center/application/current_market_publication_activation.py"
+        "apps/data_center/application/current_market_publication_activation.py",
+        "apps/data_center/domain/financial_market_dates.py",
+        "apps/data_center/application/financial_market_date_rehearsal.py"
       ],
       "required_markers": {
         "apps/data_center/application/current_fact_remediation.py": [
@@ -7925,7 +7927,8 @@
           "Market suspension scope block evidence is incomplete",
           "\"equity.price.bar\": \"price_full_day_suspension\"",
           "quote_full_day_suspension",
-          "cn_market_session_close_utc("
+          "cn_market_session_close_utc(",
+          "An isolated financial date candidate cannot authorize publication"
         ],
         "apps/data_center/application/query_services.py": [
           "select_asset_members_for_freshness("
@@ -8305,6 +8308,21 @@
         ],
         "apps/data_center/application/current_market_publication_activation.py": [
           "require_price_session_original=dataset_key == \"equity.price.bar\""
+        ],
+        "apps/data_center/domain/financial_market_dates.py": [
+          "class MarketDateContract:",
+          "resolve_financial_next_session_availability(",
+          "resolve_financial_numeric_source_qualification(",
+          "matrix.validate_member_coverage(",
+          "ref.source_published_at is not None",
+          "class MarketFiling:"
+        ],
+        "apps/data_center/application/financial_market_date_rehearsal.py": [
+          "def rehearse_market_dates(",
+          "def verify_market_date_readback(",
+          "binding.environment != \"isolated\"",
+          "def verify_pairs(",
+          "build_current_publication_candidate_snapshot("
         ]
       },
       "required_tests": [
@@ -9882,6 +9900,46 @@
           "case": "price_request_universe_validation",
           "test_file": "tests/unit/data_center/test_target_price_session_capture.py",
           "test_function": "test_price_session_never_records_an_unvalidated_request_universe"
+        },
+        {
+          "case": "market_financial_notice_baseline",
+          "test_file": "tests/unit/data_center/test_financial_market_dates.py",
+          "test_function": "test_complete_market_notice_keeps_exact_clock_absent_and_blocks_generic_publication"
+        },
+        {
+          "case": "market_financial_notice_market_scope",
+          "test_file": "tests/unit/data_center/test_financial_market_dates.py",
+          "test_function": "test_scope_clock_issuer_and_writer_drift_block"
+        },
+        {
+          "case": "market_financial_notice_native",
+          "test_file": "tests/unit/data_center/test_financial_market_dates.py",
+          "test_function": "test_only_exact_native_facts"
+        },
+        {
+          "case": "market_financial_notice_calendar",
+          "test_file": "tests/unit/data_center/test_financial_market_dates.py",
+          "test_function": "test_each_exchange_requires_its_own_calendar_and_filing"
+        },
+        {
+          "case": "market_financial_notice_readback",
+          "test_file": "tests/unit/data_center/test_financial_market_dates.py",
+          "test_function": "test_readback_reseals_both_member_content_and_independent_evidence"
+        },
+        {
+          "case": "market_financial_notice_originals",
+          "test_file": "tests/unit/data_center/test_financial_market_dates.py",
+          "test_function": "test_rejects_source_substitution_revocation_value_and_audit_conflicts"
+        },
+        {
+            "case": "market_financial_notice_discovery_order",
+            "test_file": "tests/unit/data_center/test_financial_market_dates.py",
+            "test_function": "test_rejects_discovery_after_freeze_and_native_before_freeze"
+          },
+          {
+          "case": "market_financial_notice_conflict",
+          "test_file": "tests/unit/data_center/test_financial_market_dates.py",
+          "test_function": "test_only_one_endpoint_changes_notice_even_when_both_amounts_match"
         }
       ],
       "notes": " C2 current reads retain one PostgreSQL RC scope fence, recheck real session/permission and independent source/rule clocks, and preserve the original historical calendar reference. Local Owner events and matching statutory/numeric captures remain reference-only; exact v3 source, numeric qualification and publication gates are independently required. E1 uses a shared two-send budget without implicit retry or pagination; missing qualification blocks before transport. The finite E1 runner pins a real simulated-account namespace and independently hashed execution/profile configuration, revalidates DATA02 authority per boundary, persists one actual Run and both RawAudits, then commits facts, exact readback, one primary-Main-referenced aggregate Fetch Audit and terminal Run in one default-PG RC UOW. This does not waive release or full-universe Publication gates."

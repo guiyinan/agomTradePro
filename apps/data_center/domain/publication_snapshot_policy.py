@@ -12,6 +12,7 @@ from .control_plane import (
     PublicationMember,
 )
 from .financial_batch_dates import DATE_POLICY, FirstBatchDateContract
+from .financial_market_dates import MARKET_DATE_REHEARSAL_VERSION
 from .market_time import cn_market_date_from_observation, cn_market_session_close_utc
 from .publication_lanes import FINANCIAL_BATCH_SECURITIES, is_financial_batch_key
 
@@ -74,6 +75,8 @@ def validate_publication_snapshot_policy(
         raise ValueError("Publication policy dataset mismatch")
     if publication.policy_version != policy.identity:
         raise ValueError("Publication policy identity mismatch")
+    if policy.policy_version == MARKET_DATE_REHEARSAL_VERSION:
+        raise ValueError("An isolated financial date candidate cannot authorize publication")
     market_suspension_scope = is_policy_authorized_market_suspension_scope(policy, publication)
     batch = is_financial_batch_key(publication.dataset_key, publication.publication_key)
     if date_contract is not None or policy.policy_version == DATE_POLICY.policy_version:
