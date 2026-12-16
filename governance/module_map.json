@@ -5482,6 +5482,7 @@
           "publication_replay_matches"
         ],
         "application/publication_member_scope.py": [
+          "PublicationReadScope",
           "find_scope_block",
           "scope_block_reason",
           "select_asset_members",
@@ -5543,6 +5544,9 @@
         "application/published_equity_context.py": [
           "get_published_equity_analysis_context_payloads",
           "get_published_equity_context_payloads"
+        ],
+        "application/published_fund_nav.py": [
+          "read_fund_nav_members"
         ],
         "application/published_price_limit_reference_query.py": [
           "PublishedPriceLimitReferenceReadPort",
@@ -5947,7 +5951,7 @@
         ]
       },
       "layers": {
-        "application": 210,
+        "application": 211,
         "domain": 74,
         "infrastructure": 330,
         "interface": 36,

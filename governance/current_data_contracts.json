@@ -4197,6 +4197,8 @@
         "apps/data_center/application/public.py",
         "apps/data_center/application/public_published_queries.py",
         "apps/data_center/application/query_services.py",
+        "apps/data_center/application/publication_member_scope.py",
+        "apps/data_center/application/published_fund_nav.py",
         "apps/dashboard/application/integration_gateways.py",
         "sdk/agomtradepro/modules/data_center.py",
         "sdk/agomtradepro_mcp/tools/data_center_tools.py",
@@ -4229,6 +4231,18 @@
           "def get_published_quote_payloads(",
           "def get_published_price_bar_series("
         ],
+        "apps/data_center/application/publication_member_scope.py": [
+          "class PublicationReadScope:"
+        ],
+        "apps/data_center/application/published_fund_nav.py": [
+          "def read_fund_nav_members(",
+          "data_center_fund_nav_fact",
+          "fund_nav_member_mismatch",
+          "fund_nav_member_conflict",
+          "fund_nav_availability_missing",
+          "fund_nav_limit_invalid",
+          "scope.versioned_evidence"
+        ],
         "apps/data_center/application/query_services.py": [
           "def get_latest_macro_indicator_value(",
           "def query_published_macro_fact_series(",
@@ -4237,7 +4251,7 @@
           "_publication_gate(\"macro.fact\"",
           "_publication_member_fact_pks(",
           "data_center_macro_fact",
-          "data_center_fund_nav_fact",
+          "read_fund_nav_members(",
           "_publication_freshness_gate("
         ],
         "apps/dashboard/application/integration_gateways.py": [
@@ -4408,6 +4422,16 @@
           "case": "agent_macro_freshness_uses_publication_gate",
           "test_file": "tests/unit/agent_runtime/test_t5_context_snapshot_repository_contracts.py",
           "test_function": "test_context_snapshot_extended_summaries_cover_all_supported_sources"
+        },
+        {
+          "case": "fund_nav_missing_or_conflicting_member",
+          "test_file": "tests/unit/data_center/test_published_query_ports.py",
+          "test_function": "test_published_nav_rejects_missing_or_conflicting_rows"
+        },
+        {
+          "case": "fund_nav_verified_time_before_limit",
+          "test_file": "tests/unit/data_center/test_fund_nav_publication_sync.py",
+          "test_function": "test_current_nav_replays_verified_member_time_before_limit"
         },
         {
           "case": "fund_nav_rows_are_member_bound",

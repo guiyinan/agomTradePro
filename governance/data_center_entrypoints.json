@@ -5641,7 +5641,7 @@
     },
     {
       "category": "current_data_surface",
-      "evidence": "governed current-data contract; source_files=25",
+      "evidence": "governed current-data contract; source_files=27",
       "id": "current_data_surface:governance/current_data_contracts.json:data_center.publication_only_d2_d3:Current quote and macro consumers use Data Center publication-only ports",
       "locator": "Current quote and macro consumers use Data Center publication-only ports",
       "path": "governance/current_data_contracts.json",

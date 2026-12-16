@@ -1061,34 +1061,146 @@ def test_published_macro_facts_use_only_publication_members(monkeypatch) -> None
     assert seen["fact_pks"] == ["41"]
 
 
-def test_published_fund_nav_uses_only_publication_members(monkeypatch) -> None:
-    """The fund NAV publication port must not query unselected canonical rows."""
+def _nav_publication(monkeypatch, *, versioned: bool = False, available: bool = True):
+    """Install a complete, hashed publication and its selected normalized facts."""
+    from unittest.mock import Mock
 
-    publication = _publication(
-        dataset_key="fund.nav",
-        publication_id="pub-fund-members",
-        fact_pk="73",
+    from apps.data_center.domain.entities import FundNavFact
+
+    observed = datetime(2026, 7, 31, 16, tzinfo=UTC)
+    released = observed + timedelta(hours=20)
+    fetched = released + timedelta(minutes=10)
+    policy = _PublicationPolicyRepository().get_active("fund.nav")
+    if versioned:
+        policy = replace(policy, policy_version="nav-read-test")
+    pub = _publication(dataset_key="fund.nav", publication_id="pub-fund-members", as_of=observed)
+    codes = ("110011.OF", "110012.OF")
+    members = tuple(
+        replace(
+            _member(
+                publication_id=pub.publication_id,
+                dataset_key="fund.nav",
+                fact_pk=str(i),
+                observed_at=observed,
+            ),
+            natural_key=f"{code}:2026-08-01:test",
+            available_at=released if available else None,
+            fetched_at=fetched,
+            source_published_at=None,
+        )
+        for i, code in enumerate(codes, 73)
     )
-    publication_repo = _PublicationRepository(
-        fixed_publication=publication,
-        fixed_fact_pk="73",
+    pub = replace(
+        pub,
+        member_count=2,
+        policy_version=policy.identity,
+        publication_hash=publication_hash(
+            tuple(member_reference(m) for m in members),
+            policy_identity=policy.identity if versioned else None,
+        ),
+        coverage=replace(pub.coverage, requested_count=2, eligible_count=2, selected_count=2),
     )
-    seen: dict[str, object] = {}
-    fund_repo = SimpleNamespace(
-        get_series=lambda *_args, **kwargs: (
-            seen.update(kwargs),
-            [SimpleNamespace(to_dict=lambda: {"nav_date": "2026-08-01"})],
-        )[1]
+    repo = SimpleNamespace(
+        get_current=lambda *_: pub,
+        list_members=Mock(return_value=members),
+        get_fact_content_hashes=lambda _: {
+            (m.fact_table, m.fact_pk): m.fact_content_hash for m in members
+        },
+        get_oldest_member_observed_at=lambda _: observed,
+    )
+    fact = FundNavFact(
+        fund_code=codes[0], nav_date=date(2026, 8, 1), nav=1.23, source="test", fetched_at=fetched
+    )
+    reader = Mock(return_value=[fact])
+    monkeypatch.setattr(query_services, "get_canonical_publication_repository", lambda: repo)
+    monkeypatch.setattr(
+        query_services,
+        "get_publication_policy_repository",
+        lambda: SimpleNamespace(get_active=lambda _: policy),
     )
     monkeypatch.setattr(
-        query_services, "get_canonical_publication_repository", lambda: publication_repo
+        query_services, "get_fund_nav_repository", lambda: SimpleNamespace(get_series=reader)
     )
-    monkeypatch.setattr(query_services, "get_fund_nav_repository", lambda: fund_repo)
+    return repo, reader, fact
 
+
+def test_published_fund_nav_uses_only_publication_members(monkeypatch) -> None:
+    """Require the requested fund's own member within the validated snapshot."""
+    repo, reader, fact = _nav_publication(monkeypatch)
     result = query_services.query_published_fund_nav_series("110011.OF")
+    assert result["rows"] == [fact.to_dict()]
+    assert reader.call_args.kwargs["fact_pks"] == ["73"]
+    assert repo.list_members.call_count == 1
+    assert not result["must_not_use_for_decision"]
 
-    assert result["rows"] == [{"nav_date": "2026-08-01"}]
-    assert seen["fact_pks"] == ["73"]
+
+@pytest.mark.parametrize(
+    "case", ["other_fund", "empty", "duplicate", "source", "date", "code", "range"]
+)
+def test_published_nav_rejects_missing_or_conflicting_rows(monkeypatch, case: str) -> None:
+    """Neither a successful batch nor limit=1 can hide an invalid fund binding."""
+    _, reader, fact = _nav_publication(monkeypatch)
+    code = "110099.OF" if case == "other_fund" else fact.fund_code
+    if case == "empty":
+        reader.return_value = []
+    elif case == "duplicate":
+        reader.return_value = [fact, fact]
+    elif case == "source":
+        reader.return_value = [replace(fact, source="unselected")]
+    elif case == "date":
+        reader.return_value = [replace(fact, nav_date=date(2026, 7, 31))]
+    elif case == "code":
+        reader.return_value = [replace(fact, fund_code="110012.OF")]
+    end = date(2026, 7, 31) if case == "range" else None
+    result = query_services.query_published_fund_nav_series(code, end=end, limit=1)
+    assert result["must_not_use_for_decision"] is True
+    assert result["rows"] == []
+    assert result["blocked_reason"] in {
+        "canonical_publication_members_missing",
+        "fund_nav_member_mismatch",
+    }
+    if case in {"other_fund", "range"}:
+        reader.assert_not_called()
+
+
+@pytest.mark.parametrize("available", [True, False])
+def test_published_nav_reports_only_hash_bound_availability(monkeypatch, available: bool) -> None:
+    """NAV date and retrieval time never stand in for a missing source clock."""
+    _, reader, fact = _nav_publication(monkeypatch, versioned=True, available=available)
+    result = query_services.query_published_fund_nav_series(fact.fund_code)
+    assert result["must_not_use_for_decision"] is (not available)
+    if available:
+        assert result["rows"] == [{**fact.to_dict(), "available_at": "2026-08-01T12:00:00+00:00"}]
+    else:
+        assert result["blocked_reason"] == "fund_nav_availability_missing"
+        assert result["rows"] == []
+    assert reader.call_count == 1
+
+
+@pytest.mark.parametrize("limit", [0, -1, False, True, 1.5])
+def test_published_nav_rejects_invalid_limits(monkeypatch, limit: object) -> None:
+    """Never return an unrestricted empty result or silently truncate on invalid input."""
+    _, reader, fact = _nav_publication(monkeypatch, versioned=True)
+    result = query_services.query_published_fund_nav_series(fact.fund_code, limit=limit)
+    assert result["must_not_use_for_decision"] is True
+    assert result["blocked_reason"] == "fund_nav_limit_invalid"
+    assert result["rows"] == []
+    reader.assert_not_called()
+
+
+def test_published_nav_keeps_global_freshness_and_member_digest_checks(monkeypatch) -> None:
+    """An acceptable selected row must not hide a stale publication or changed member."""
+    repo, reader, fact = _nav_publication(monkeypatch, versioned=True)
+    repo.get_oldest_member_observed_at = lambda _: datetime(2001, 1, 1, tzinfo=UTC)
+    result = query_services.query_published_fund_nav_series(fact.fund_code)
+    assert result["blocked_reason"] == "canonical_publication_stale"
+    reader.assert_not_called()
+    repo, reader, fact = _nav_publication(monkeypatch, versioned=True)
+    first, second = repo.list_members.return_value
+    repo.list_members.return_value = (replace(first, available_at=None), second)
+    result = query_services.query_published_fund_nav_series(fact.fund_code)
+    assert result["must_not_use_for_decision"] and result["rows"] == []
+    reader.assert_not_called()
 
 
 def test_published_financial_facts_fail_closed_before_repository_query(monkeypatch) -> None:

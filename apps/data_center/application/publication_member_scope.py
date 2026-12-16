@@ -3,8 +3,18 @@
 from __future__ import annotations
 
 from collections.abc import MutableMapping, Sequence
+from dataclasses import dataclass
 
 from apps.data_center.domain.control_plane import PublicationMember, PublicationScopeBlock
+
+
+@dataclass(slots=True)
+class PublicationReadScope:
+    """Call-local members and exclusions from a successful publication gate."""
+
+    members: tuple[PublicationMember, ...] = ()
+    blocks: tuple[PublicationScopeBlock, ...] = ()
+    versioned_evidence: bool = False
 
 
 def select_asset_members(
@@ -82,6 +92,7 @@ def select_asset_members_for_freshness(
 
 
 __all__ = [
+    "PublicationReadScope",
     "find_scope_block",
     "scope_block_reason",
     "select_asset_members",

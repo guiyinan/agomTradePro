@@ -13,6 +13,7 @@ from apps.data_center.application.current_publication_evidence import (
 from apps.data_center.application.price_payload_helpers import _price_bar_payload
 from apps.data_center.application.publication_gate_metadata import publication_gate_metadata
 from apps.data_center.application.publication_member_scope import (
+    PublicationReadScope,
     select_asset_members_for_freshness,
 )
 from apps.data_center.application.publication_query_bounds import (
@@ -30,6 +31,7 @@ from apps.data_center.application.publication_query_bounds import (
 from apps.data_center.application.publication_query_bounds import (
     publication_freshness_gate as _publication_freshness_gate,
 )
+from apps.data_center.application.published_fund_nav import read_fund_nav_members
 from apps.data_center.application.query_use_cases import latest_completed_cn_market_session
 from apps.data_center.application.quote_payload_helpers import (
     _clear_unbound_quote_metric_evidence,
@@ -300,33 +302,24 @@ def query_published_fund_nav_series(
 ) -> dict[str, object]:
     """Read fund NAV facts only from the selected current publication members."""
 
-    gate = _publication_gate("fund.nav", publication_key)
+    scope = PublicationReadScope()
+    gate = _publication_gate("fund.nav", publication_key, read_scope=scope)
     if gate is None or bool(gate.get("must_not_use_for_decision")):
         return _blocked_publication_result(gate)
-    member_pks = _publication_member_fact_pks(
-        gate,
-        expected_fact_table="data_center_fund_nav_fact",
-    )
-    if member_pks == []:
-        return _blocked_publication_members_result(gate)
     bounded_end = _bounded_end_date(end, _publication_as_of_date(gate))
     if start is not None and bounded_end is not None and start > bounded_end:
         result = _blocked_publication_result(gate)
         result["blocked_reason"] = "publication_as_of_before_requested_range"
         return result
-    repository = get_fund_nav_repository()
-    if member_pks is None:
-        facts = repository.get_series(fund_code, start, bounded_end)
-    else:
-        facts = repository.get_series(
-            fund_code,
-            start,
-            bounded_end,
-            fact_pks=member_pks,
-        )
-    if limit is not None:
-        facts = facts[:limit]
-    return {"rows": [fact.to_dict() for fact in facts], **gate}
+    return read_fund_nav_members(
+        gate,
+        scope,
+        get_fund_nav_repository(),
+        fund_code=fund_code,
+        start=start,
+        end=bounded_end,
+        limit=limit,
+    )
 
 
 @publication_snapshot()
@@ -336,6 +329,7 @@ def _publication_gate(
     *,
     now: datetime | None = None,
     asset_code: str | None = None,
+    read_scope: PublicationReadScope | None = None,
 ) -> dict[str, object] | None:
     """Validate active policy, frozen evidence, mutable facts and source freshness."""
 
@@ -472,6 +466,12 @@ def _publication_gate(
             must_not_use_for_decision=False,
             blocked_reason="",
             freshness_status="latest_completed_session",
+        )
+    if read_scope is not None and freshness_gate.get("must_not_use_for_decision") is False:
+        read_scope.members = members
+        read_scope.blocks = publication.scope_blocks
+        read_scope.versioned_evidence = (
+            active_policy is not None and active_policy.uses_versioned_evidence
         )
     return freshness_gate
 

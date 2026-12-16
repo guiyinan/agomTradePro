@@ -152,3 +152,79 @@ def test_fund_nav_repository_candidate_preserves_nav_date_observation() -> None:
     assert references[0].raw_payload_hash == "e" * 64
     assert references[0].observed_at == datetime(2026, 8, 2, 16, tzinfo=UTC)
     assert references[0].observed_at != row.fetched_at
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("case", ["ok", "conflicting_source", "early", "changed"])
+def test_current_nav_replays_verified_member_time_before_limit(monkeypatch, case: str) -> None:
+    """Exercise stored NAV rows, the publication writer, digest check and public reader."""
+    from dataclasses import replace
+    from types import SimpleNamespace
+
+    from apps.data_center.application import query_services
+    from apps.data_center.application.public import get_published_fund_nav_series
+
+    code = "F000001"
+    trade_day = date(2026, 8, 3)
+    available = datetime(2026, 8, 3, 12, tzinfo=UTC)
+    if case == "early":
+        available = datetime(2026, 8, 2, 12, tzinfo=UTC)
+    facts = [_fact(code, trade_day), _fact("F000002", trade_day)]
+    if case == "conflicting_source":
+        facts.append(replace(facts[0], source="provider-other", nav=1.555))
+    for i, fact in enumerate(facts):
+        FundNavFactModel.objects.create(
+            fund_code=fact.fund_code,
+            nav_date=fact.nav_date,
+            source=fact.source,
+            nav=fact.nav,
+            available_at=available,
+            source_record_id=f"fixture-{i}",
+            raw_payload_hash="e" * 64,
+        )
+    FundNavFactModel.objects.filter(fund_code__in=[code, "F000002"]).update(fetched_at=PUBLISHED_AT)
+    policy = replace(
+        _PolicyRepository().get_active("fund.nav"),
+        policy_version="test-timed",
+        required_evidence=("source", "observed_at", "payload_hash", "available_at"),
+    )
+    policies = SimpleNamespace(get_active=lambda _: policy)
+    repository = _PublicationRepository()
+    reader = query_services.get_canonical_publication_repository()
+    monkeypatch.setattr(
+        repository, "get_fact_content_hashes", reader.get_fact_content_hashes, raising=False
+    )
+    monkeypatch.setattr(
+        repository,
+        "get_oldest_member_observed_at",
+        lambda _: datetime(2026, 8, 2, 16, tzinfo=UTC),
+        raising=False,
+    )
+    monkeypatch.setattr(query_services, "get_publication_policy_repository", lambda: policies)
+    monkeypatch.setattr(query_services, "get_canonical_publication_repository", lambda: repository)
+    monkeypatch.setattr(
+        query_services,
+        "get_dataset_contract_repository",
+        lambda: SimpleNamespace(
+            get_active=lambda _: SimpleNamespace(freshness_seconds=3650 * 86400)
+        ),
+    )
+    publisher = PublishFundNavBatchUseCase(
+        fact_repository=FundNavRepository(),
+        publication_repository=repository,
+        policy_repository=policies,
+    )
+    assert publisher.execute(facts, provider_name="provider-main", published_at=PUBLISHED_AT)
+    if case == "changed":
+        FundNavFactModel.objects.filter(fund_code="F000002").update(nav=9)
+    payload = get_published_fund_nav_series(code, limit=1)
+    if case == "ok":
+        assert payload["must_not_use_for_decision"] is False
+        (row,) = payload["rows"]
+        assert row["fund_code"] == code and row["nav"] == 1.234
+        assert row["available_at"] == available.isoformat()
+        assert row["available_at"] != row["fetched_at"]
+    else:
+        assert payload["must_not_use_for_decision"] is True and payload["rows"] == []
+        if case != "changed":
+            assert payload["blocked_reason"] == "fund_nav_member_conflict"
