@@ -2,17 +2,23 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from typing import Literal, Protocol, TypeAlias
 
+from apps.data_center.domain.enums import AssetType
 from shared.numeric import safe_float
 
 JsonScalar: TypeAlias = str | int | float | bool | None
 JsonValue: TypeAlias = JsonScalar | list["JsonValue"] | dict[str, "JsonValue"]
 JsonObject: TypeAlias = dict[str, JsonValue]
 ReadPayload: TypeAlias = Mapping[str, object] | list[object] | None
+
+_ETF_LABEL = re.compile(
+    rf"(?<![a-z]){re.escape(AssetType.ETF.value)}(?![a-z])", re.ASCII | re.IGNORECASE
+)
 
 _UNUSABLE_CURRENT_DATA_STATUSES = frozenset(
     {
@@ -184,23 +190,37 @@ class EquityResearchSnapshotUseCase:
             if isinstance(identity_data, Mapping) and identity_data.get("code")
             else None
         )
-        if canonical_code is None:
+        conflict = canonical_code is not None and _identity_type_conflict(identity_data)
+        if canonical_code is None or conflict:
+            reason = "equity_identity_unresolved"
+            message = "无法从证券主数据唯一解析该名称或代码。"
+            status = "missing"
+            if conflict:
+                reason = "equity_identity_type_conflict"
+                message = "证券类型与名称中的 ETF 标识冲突，请核对交易所上市资料后再使用。"
+                status = "blocked"
+                identity = replace(
+                    identity,
+                    status=status,
+                    must_not_use_for_decision=True,
+                    block_reason_code=reason,
+                )
             return EquityResearchSnapshotResult(
-                status="missing",
+                status=status,
                 stock_code=None,
                 identity=identity,
                 sections={},
                 decision_readiness=decision_readiness,
                 missing_optional_sections=(),
                 reliability={
-                    "status": "missing",
+                    "status": status,
                     "source": "agomtradepro_api",
                     "must_not_use_for_decision": True,
-                    "block_reason_code": "equity_identity_unresolved",
-                    "block_reason": "无法从证券主数据唯一解析该名称或代码。",
+                    "block_reason_code": reason,
+                    "block_reason": message,
                 },
                 must_not_use_for_decision=True,
-                capabilities=_blocked_capabilities("equity_identity_unresolved"),
+                capabilities=_blocked_capabilities(reason),
             )
 
         sections = {
@@ -548,6 +568,20 @@ def _build_capabilities(
             evidence_sections=(),
         ),
     }
+
+
+def _identity_type_conflict(data: JsonValue) -> bool:
+    """Reject inconsistent legacy instrument labels without inferring a replacement type."""
+
+    if not isinstance(data, Mapping):
+        return False
+    kind = data.get("asset_type")
+    if not isinstance(kind, str) or kind not in (AssetType.FUTURES.value, AssetType.BOND.value):
+        return False
+    return any(
+        isinstance(label, str) and _ETF_LABEL.search(label) is not None
+        for label in (data.get("name"), data.get("short_name"))
+    )
 
 
 def _identity_blocked(section: EquityResearchSection) -> bool:

@@ -3984,6 +3984,7 @@
         ],
         "apps/equity/application/research_snapshot.py": [
           "class EquityResearchSnapshotUseCase:",
+          "equity_identity_type_conflict",
           "def _payload_block_reason(",
           "def _published_row_block_reason(",
           "section_source_unknown",
@@ -4063,6 +4064,11 @@
           "case": "capabilities_http_and_existing_tui_execution",
           "test_file": "tests/component/test_equity_research_outcome_consumer.py",
           "test_function": "test_capabilities_survive_http_and_tui_with_missing_financials"
+        },
+        {
+          "case": "legacy_etf_type_dispute_prevents_section_reads",
+          "test_file": "tests/unit/equity/test_research_snapshot_use_case.py",
+          "test_function": "test_legacy_etf_identity_conflict_stops_before_research_reads"
         },
         {
           "case": "required_row_restrictions_override_partial",

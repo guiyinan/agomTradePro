@@ -121,6 +121,12 @@ def _owner_with_supplied_ports(case: str) -> EquityResearchSnapshotUseCase:
     reader.resolve_asset.return_value = (
         None if case == "missing" else {"code": "000001.SZ", "name": "Fixture"}
     )
+    if case == "identity_conflict":
+        reader.resolve_asset.return_value = {
+            "code": "000001.SZ",
+            "name": "示例ETF",
+            "asset_type": "futures",
+        }
     reader.get_latest_quotes.return_value = {
         "results": [{"asset_code": "000001.SZ", "current_price": 12.3, "snapshot_at": SOURCE_TIME}],
         "observed_at": SOURCE_TIME,
@@ -237,6 +243,7 @@ def test_capabilities_survive_http_and_tui_with_missing_financials(
         ("partial", "partial", "partial", False),
         ("financial_partial", "partial", "partial", False),
         ("financial_conflict", "blocked", "blocked", True),
+        ("identity_conflict", "blocked", "blocked", True),
         ("blocked", "blocked", "blocked", True),
         ("missing", "missing", "blocked", True),
     ],
@@ -268,7 +275,10 @@ def test_research_outcome_reaches_real_http_and_existing_tui_executor(
     assert payload == before
     assert payload["status"] == expected_status
     assert payload["must_not_use_for_decision"] is restricted
-    if case != "missing":
+    if case in {"missing", "identity_conflict"}:
+        assert payload["stock_code"] is None
+        assert payload["sections"] == {}
+    else:
         quote = payload["sections"]["latest_quote"]["data"]
         assert quote["observed_at"] == SOURCE_TIME
         assert quote["results"][0]["snapshot_at"] == SOURCE_TIME
@@ -296,6 +306,13 @@ def test_research_outcome_reaches_real_http_and_existing_tui_executor(
         }[expected_status]
     )
     assert result["debug"] == {"raw_available": False, "raw_response": None}
+
+    if case == "identity_conflict":
+        assert payload["identity"]["block_reason_code"] == "equity_identity_type_conflict"
+        assert payload["sections"] == {}
+        assert result["view_model"]["must_not_use_for_decision"] is True
+        assert "证券类型" in result["view_model"]["business_summary"]
+        assert "equity_identity_type_conflict" not in result["view_model"]["business_summary"]
 
     if case == "financial_conflict":
         assert payload["sections"]["financials"]["block_reason_code"] == "section_quality_conflict"

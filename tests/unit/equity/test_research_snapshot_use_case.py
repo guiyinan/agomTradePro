@@ -593,6 +593,46 @@ def test_capability_requires_an_explicit_false_readiness_gate(
     }
 
 
+@pytest.mark.parametrize("kind", ["futures", "bond"])
+@pytest.mark.parametrize("label", ["name", "short_name"])
+@pytest.mark.parametrize("global_block", [False, True])
+def test_legacy_etf_identity_conflict_stops_before_research_reads(
+    kind: str, label: str, global_block: bool
+) -> None:
+    reader = FakeResearchSnapshotReader()
+    reader.readiness = {"must_not_use_for_decision": global_block}
+    identity = {"code": "159991.SZ", "asset_type": kind, label: "示例Etf产品"}
+    reader.identity = identity
+    result = EquityResearchSnapshotUseCase(reader).execute(
+        EquityResearchSnapshotRequest("159991.SZ")
+    )
+    payload = result.to_payload()
+    assert reader.calls == [("identity", "159991.SZ", None)]
+    assert payload["identity"]["data"] == identity
+    assert payload["identity"]["must_not_use_for_decision"] is True
+    assert payload["identity"]["block_reason_code"] == "equity_identity_type_conflict"
+    assert payload["decision_readiness"] == reader.readiness
+    assert payload["sections"] == {}
+    assert payload["must_not_use_for_decision"] is True
+    assert payload["outcome"] == "blocked"
+    assert payload["capabilities"]["market_research"]["status"] == "blocked"
+
+
+@pytest.mark.parametrize(
+    ("kind", "name"),
+    [("etf", "示例ETF"), ("fund", "ETF联接"), ("stock", "NETFLOW"), ("bond", "NETFLOW")],
+)
+def test_non_conflicting_asset_labels_preserve_original_identity(kind: str, name: str) -> None:
+    reader = FakeResearchSnapshotReader()
+    reader.identity = {"code": "159991.SZ", "asset_type": kind, "name": name}
+    result = EquityResearchSnapshotUseCase(reader).execute(
+        EquityResearchSnapshotRequest("159991.SZ")
+    )
+    assert result.identity.data == reader.identity
+    assert not result.identity.block_reason_code
+    assert "price_history" in result.sections
+
+
 def test_blocked_identity_with_code_cannot_publish_market_observation() -> None:
     reader = FakeResearchSnapshotReader()
     reader.overrides["identity"] = {

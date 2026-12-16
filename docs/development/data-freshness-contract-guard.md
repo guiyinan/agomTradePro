@@ -228,6 +228,12 @@ pytest tests/unit/ci/test_check_current_data_contracts.py -q
 对应 HTTP/TUI 消费测试只供给读取端口及名称端口，真实走既有视图和执行器，
 不是 Publication、四项就绪度或浏览器主任务验收。
 
+单标的研究在读取各分区前核对已解析的证券身份。主表类型为期货或债券，
+但全称或简称含独立的 ETF 标识时，保留原始身份和全局就绪度，返回
+`equity_identity_type_conflict`。HTTP、SDK 和 MCP 使用既有受阻结果结构，
+`stock_code` 为空，`sections` 为空，`must_not_use_for_decision` 为真。
+TUI 提示核对交易所上市资料。此检查不改写主表，也不根据名称认定产品类型。
+
 行情、价格、估值和财务分区还须检查每条记录。即使发布层允许部分返回，
 记录或其直接质量信息明确禁止使用、存在冲突或已过期时，分区和整体均须阻断，
 保留原始数据及原因，研究首屏提示受限原因。带有 `dataset_key` 的已发布记录
