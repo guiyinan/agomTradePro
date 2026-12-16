@@ -18295,19 +18295,72 @@
     }
   },
   "current_personal_daily_research_l1": {
-    "checked_at_utc": "2026-12-16T10:57:30.771833+00:00",
+    "checked_at_utc": "2026-12-16T12:25:56.100982+00:00",
     "owner_standard_commit": "b053326efd43a46793c649edad8a8f8de683ba69",
-    "status": "awaiting_private_scope",
+    "status": "personal_scope_blocked",
     "scope": {
-      "frozen": false,
-      "as_of": null,
-      "required_fields_frozen": false,
-      "expected_members": null,
+      "frozen": true,
+      "as_of": "2026-12-16",
+      "required_fields_frozen": true,
+      "expected_members": 24,
       "usable_members": null,
       "system_observed_at_utc": "2026-12-16 10:49:56 UTC",
       "system_open_positions": 0,
       "system_equity_watch_rows": 0,
-      "limits": "Authenticated real-account and portfolio reads returned no positions. The system WATCH list is global and has no owner or core flag. Verify the separate broker source and personal selection before freezing. No pilot substitution."
+      "limits": "Only the designated QMT source was observed. The only visible watchlist was empty. No external watchlist inferred. Positions were counted via the client and native read-only POSITION query. Local Windows user encryption protects the code-only set. Daily stock research retains the existing ten financial metrics. ETF valuation uses NAV. No financial publication authorization is inherited. No qualifying live read was performed.",
+      "broker_observed_at_utc": "2026-12-16T11:21:03.810937+00:00",
+      "source": "QMT active stock account positions and My Watchlist, directed by Owner",
+      "positive_positions": 24,
+      "distinct_positions": 24,
+      "watchlist_members": 0,
+      "stock_members": 14,
+      "etf_members": 10,
+      "checks": {
+        "all": {
+          "latest_quote": [
+            "current_price",
+            "snapshot_at"
+          ],
+          "price_history": [
+            "timestamp",
+            "open",
+            "high",
+            "low",
+            "close",
+            "volume",
+            "amount"
+          ]
+        },
+        "equities": {
+          "valuation": [
+            "val_date",
+            "pe_ttm",
+            "pb",
+            "market_cap"
+          ],
+          "financials": [
+            "debt_ratio",
+            "equity",
+            "net_profit",
+            "net_profit_growth",
+            "revenue",
+            "revenue_growth",
+            "roa",
+            "roe",
+            "total_assets",
+            "total_liabilities"
+          ],
+          "period_end": "2026-09-30"
+        },
+        "etfs": {
+          "fund_nav": [
+            "nav_date",
+            "nav",
+            "available_at"
+          ]
+        }
+      },
+      "requirements_recorded_at": "2026-12-16T11:45:36.064428+00:00"
     },
     "daily_research": {
       "candidate": null,
@@ -18354,8 +18407,96 @@
         "data02-capacity-review-20261215/exit-recheck/personalL1/restore3.py": "d7ff4787aaddc86f77489e09a7d08cbc6cc3cd14dd328bae11a88e0f8580de4a",
         "data02-capacity-review-20261215/exit-recheck/personalL1/restore3.log": "c8907a44b7b916112bdd2d4cd664a252b9b1e69d6d3d5baaefb4ac7126dbef1f",
         "data02-capacity-review-20261215/exit-recheck/personalL1/manifest.py": "df2bd623ab846fa33e74177868a5b1f5bb5fa6f425352e845a86774459340d04",
-        "data02-capacity-review-20261215/exit-recheck/personalL1/manifest.log": "dce0707f46e9bb3c684231c3c74232d82e7fc11bfb1c5d7d70b4e1cd9c13f74e"
-      }
+        "data02-capacity-review-20261215/exit-recheck/personalL1/manifest.log": "dce0707f46e9bb3c684231c3c74232d82e7fc11bfb1c5d7d70b4e1cd9c13f74e",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/scope37.py": "ff5efcd129413205865e2781b77ccc8287e41ae82167298047ad73babe503c5a",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/scope37.json": "27532ece2c77992f6b3759a3751599962720d0d412606f7973bc20c97ed20561",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/public-decision-readiness.json": "14cfa10f6d3182720b42b893185d60dc5caa5d46c6cc4e852ee2846254f4eb94",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/live37.py": "95cdae8b50ea9d9cfab14a2ceb07f4b3bf7a3b1e342127c56abeaa88a7ebb548",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/live37.json": "622827a86c577764b26267411fa3e84d9dd63cdfda35718132cea04b1facb0a6",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/local37.py": "c92dbc23239593b12dca76e703492f6a1722ed8fa397f21f1922ab2c766270b3",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/archive37.py": "34f485ab413e52f6b9106c5f4fadb2687ea4c66aea2e29f78a7b908c2b0286f0",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/archive37.json": "923aa3efc154caf03e68a5ea21f9c623c2cfa9c8811b16fa328d2ebda1dfc3c3",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/overlap38.py": "51748d6d715d1a2723382afea3a37653731c55fc8dde5560549f57356eb46279",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/overlap38.json": "a49c4cb9a19b52afc6f2718e82291dbc4290faccd57ce46ac0eacbd9b1e5f4b4",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/fields38.json": "6e208e1661619d1226039608a8bdcd7904c3b992ff5aae927ebfbf3c1d4f25c6",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/scopeFields38.py": "3851f857166aa15b869fc71565b38b686b49365332b33179a07c320774d4079c",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/replay38.py": "cc219b02164860a6ea1077234245ff8b027c63ce106ce7ef7cf4f5e26d35c2da",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/replay38.json": "66fd9a962ee272801999affeace716edf9b516c50f795e9e6a22f32f9310fe80",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/audit40.py": "29821de7ebd5da64d26f6a42034ff436167b98affdfd63a2f767fd88ca88608f",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/record40.py": "ae9e15b3e71a91a02014e5e1e3edb648f46755a2f191ba3da80f563af9a81943",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/pgRun38.py": "854e40c686091082684046368aa54cd89d9fc35569099443eca768bc5859397f",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/pgRun39.py": "fd708257dc878c2e37e8a8e84ecb5668d5ebdbeb0ef4cef290f0847a2997d347",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/pgRun40.py": "8e768df48cc2c0cb65b8f02c30a1c171db4d9e838b28910cfa0ae2678a030502",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/path38.py": "3619eec0248aa59539e5d5536b1f7f488f21b3dbd866570bdde2bc02404b6099",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/failure37job.log": "c8c12c69afdba265889903b0a23bc849232a74b4b7d84e01973534abf0af1f7e",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/closed38.json": "02aed4b8d969e3f7d053ea43051fd42fe2b69e08d3f65f9ba45b4c6ed375987f",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/push38/docwatch48.json": "2dff6ddc4f65a33803ed51a7676037cb1fb1b8e36b69e6668f337f5e6bbdf2d4",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/full-first37.json": "9cd77468fbef72fad0b246d3695b787c4d9eb6e531f88b1f7837d304a18433b1",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/failure38.log": "7b7d8c53356bd6d623d3efee8fe171e5b817a996214577bd7eb2632bf7b12313",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/ash05-38.zip": "6c6245f2118b3cb6bea56023620880ca399475825e8ea7c8fc16afb2676a889d",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/ash05-artifact38.json": "b6deb4ab08525530bd1e1472c16c91939306ef9c88761645236b41deba3dc0c9",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/ash384.py": "9facf73fa66b30f4645dc409e3255bdb561c551b8e254c6f18d2e812dbf1546d",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/record41.py": "ac166b2e59852c6d1732d23a0bc021be891be5ce251b002f36557e4347475dd5",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/red37.xml": "ca3e2b2fd5a800a7fff2a977bcb0e09ec0e2a89d2d9787b5488be33d09acb04f",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/redtui37.xml": "b025bb65d2906a0042c5e640e00f2ef6d496d9bb6c5dd73586e14f666cce42b9",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/red38.xml": "f39988b1f2229ee0894f273e30adca9eb8eb574e54d4cd7fee342ef659a29035",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/components37.xml": "29707f053add6f93bbed88507beac69aa881dd24706e6a7b0b6d552418bf5195",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/suite38.xml": "0b9fc88c05e1a9df262555c83191a78fdd8203e8c8ea224b3216f8fc478b1100",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/min37.xml": "b359403bad1a63baece4bc984fe6d48a1ad6c211d1558cc2b09cf7b37b0e4faf",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/sdk37.xml": "97ea8b1c0f6b8fb6ee508999b72b5b791b7c5d4352a8da9eaceef72f473d052b",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/l1all39.xml": "695c465edd7928ec2f698d60d78850504d34d32b551bbf0fa9f758dabb4898f3",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/sdk39.xml": "8585654d8c955aa12e54d34e044adf8b50984440a809bf62a70cc828fb31b914",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/blackcheck39.log": "33134de81cb2a35fae1c21de114f0957b6db24a486951201856e5a221ed0d408",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/isort39.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/ruff39.log": "a4443afdcfb6d7363adb285762515ccf7cf50473b1a05c20c1a50f6bed4d26b0",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/guard39.log": "9d60024ca726d22326c0086838cb3684f791095f30b40bf3f121fe6192eed3c6",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/tui-js37.log": "f7be830e52fdd03839448084d51eed289e34e3936370a46cb79216a65eb34d66",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/post-check-tui38.log": "a774d8fc61be552af6717ade7ad9dfdf30f9b1f94b205b048c7b3d44cb0d80f1",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/build37.log": "210a1aebd622382b30dc40dec43ef430c1029db94f061f29458446c53ea5d095",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/stale37.log": "040c90e8d1bbc0d6d08ab2d799d068a691156ec578199996a7f3fee121a2b2c5",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/mypy38.log": "d0900ac295cc2427c4d66d20eaaad347f01ab4f61ddd809745efedd2b64f4d88",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/debt38.log": "def6c561b37227470bcda90c8450d9837ca85dd34af34d05e7d6af2afdf85ab1",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/watch38.log": "2ca86393169e8f73f75b5bdfb9b9115a05443f9fba97c973d26693338e849dda",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/l1all39.log": "a5765b96646721b0a90e36a10c234ae3f14e947f53468fdd68c40e738bb3ac2b",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/sdk39.log": "5821922930dea29db96af952512130bc46245ce52f01ee60ef617547f1d4df73",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/isolated38.log": "84bee4e71bd53b0169fdbba67fbad60a7b089bb1b41a18a9b4dbc7a7a6dacfca",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/read38.py": "fdae2a1c0d5c5da20c00cf731d4343cb9c242735a917ef55e4763eee79647679",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/trial38/selected.list": "af8467812e75cdbd7061a1e1bd1d823c3f48c2898118a8f63eb891f4fd07da97",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/trial38/diagnostic.json": "4e7a3dc5d6ef2298565c90ed475336f6a281f3778eab25b6bbe7833c8911bb26",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/trial38/server.log": "2c6255dc0f8724082ea3f55ea84101c95088f33a99581637c9ceae7ab55b1e62",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/isolated39.log": "84bee4e71bd53b0169fdbba67fbad60a7b089bb1b41a18a9b4dbc7a7a6dacfca",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/read39.py": "72f1320c486a4a3cc82830e094b0a4f5297c4ca67bfd6ae2dc2aafc606529647",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/trial39/selected.list": "4cc2988604054cf807a3a1fd516825597a63a7d58eb05f2963e52f2b0867da9d",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/trial39/diagnostic.json": "8d3b1efe8cc134631fe8e21c835edbc9df1531d36e303642206335c8677e9201",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/trial39/server.log": "52aba129c21125e18d45ab94ffb45f03ed68c01d8e0f2542db0a412d2b31663a",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/isolated40.log": "84bee4e71bd53b0169fdbba67fbad60a7b089bb1b41a18a9b4dbc7a7a6dacfca",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/read40.py": "ff2479f2a82f55df8e2c7d156f77b060475d67fff55f4ed8c02a544ee5fd9579",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/trial40/selected.list": "3249666a54791c355a33831d869ad797f356cab9ef7480e2e5cdc8fd2b92cc3e",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/trial40/diagnostic.json": "0b6ba7d59d75e8dcf56514affdde559a46da8f5daae20a2935b210e01acf8767",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/trial40/server.log": "33da2b14a557fc4d14f911d115e37915ed095b7f2858e3022ad15462ceddb066"
+      },
+      "protected_local_files": [
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/members37.dpapi",
+          "size_bytes": 664,
+          "ciphertext_sha256": "3e87ce8a60303b5741c7bfc559f87ca332aff712263703c4c79f3bedf185f64f"
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/trial38/statuses.dpapi",
+          "size_bytes": 4988,
+          "ciphertext_sha256": "52d93d9cd86de718e38e056eb2da18a261da1a41a8f49c10dd4d4c0f118a8554"
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/trial39/statuses.dpapi",
+          "size_bytes": 5196,
+          "ciphertext_sha256": "88055e3c0dcb835ca76ed63dc788214293e4c1a6d272a90cc46c97f64b8f900e"
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/trial40/statuses.dpapi",
+          "size_bytes": 5212,
+          "ciphertext_sha256": "ec0762c87d5a7dd4282eb45d634bd735041ebc6bbc8c49951917fc04d88f0e00"
+        }
+      ]
     },
     "new_financial_capture_requests": 0,
     "production_writes": 0,
@@ -18363,6 +18504,189 @@
     "market_current_changed": false,
     "data02_exit_met": false,
     "data03_started": false,
-    "remaining": "Verify actual holdings and core watchlist, freeze a nonempty union, cutoff and applicable fields. Independently verify usable coverage, numerical and temporal provenance and anomaly blocking on the daily research path. Retain five consecutive real trading days for the same valid candidate and scope."
+    "remaining": "Keep the failed ASH05 empty-window check separate from the L1 scope and unresolved for release. Confirm authoritative identity and fix seven missing and one disputed member, fill governed daily data for the complete scope, verify originals, tolerances, source times and anomaly blocking on the actual daily path. Require five consecutive real trading days on one valid candidate and scope. No backfill, no activation and no DATA-03 handoff.",
+    "identity_review": {
+      "candidate": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+      "observed_at": "2026-12-16 11:25:30.382988+00:00",
+      "database_read_only": true,
+      "active_stock_or_etf_matches": 16,
+      "missing": 7,
+      "type_disputes": 1,
+      "source": "A public master catalog and publication pointers were read without sending portfolio identifiers. Matched locally against the encrypted set. The archive ties the futures classification to legacy_rotation_category commodity. Independent instrument verification and separately authorized repair are outstanding.",
+      "legacy_replay": {
+        "disputed_or_missing": 8,
+        "writes": 0,
+        "limits": "Injected archived master and rotation inputs. No issuer or listing certification by name."
+      },
+      "current": {
+        "as_of": "2026-09-30",
+        "datasets": [
+          "equity.price.bar",
+          "equity.quote.snapshot",
+          "equity.valuation.fact"
+        ],
+        "financial_and_nav_current_present": false,
+        "decision_ready": "blocked by runtime. Three dependent checks short-circuited."
+      },
+      "pilot_intersections": {
+        "first_ten": 0,
+        "hundred": 0
+      }
+    },
+    "isolated_readback": {
+      "candidate": "00779d62a8c521fbc4ae82a89d9836caeddea7b2",
+      "source_archive_sha256": "71c9b7f5a32bc0060df92e090b80a6033adcc2c6b72cc127b71316768458c16b",
+      "observed_at": "2026-12-16T11:55:57.323956+00:00",
+      "tables_with_data": 23,
+      "credential_rows_restored": 0,
+      "same_publication_pointers_as_read_only_inventory": 3,
+      "read_only": true,
+      "blocked_members": 24,
+      "counts": [
+        [
+          "etf",
+          "financials",
+          "canonical_publication_missing",
+          3
+        ],
+        [
+          "etf",
+          "fund_nav",
+          "canonical_publication_missing",
+          10
+        ],
+        [
+          "etf",
+          "latest_quote",
+          "canonical_publication_stale",
+          3
+        ],
+        [
+          "etf",
+          "price_history",
+          "canonical_publication_members_missing",
+          3
+        ],
+        [
+          "etf",
+          "root",
+          "decision_readiness_blocked",
+          3
+        ],
+        [
+          "etf",
+          "root",
+          "equity_identity_unresolved",
+          7
+        ],
+        [
+          "etf",
+          "valuation",
+          "canonical_publication_members_missing",
+          3
+        ],
+        [
+          "stock",
+          "financials",
+          "canonical_publication_missing",
+          14
+        ],
+        [
+          "stock",
+          "latest_quote",
+          "canonical_publication_stale",
+          14
+        ],
+        [
+          "stock",
+          "price_history",
+          "canonical_publication_stale",
+          14
+        ],
+        [
+          "stock",
+          "root",
+          "decision_readiness_blocked",
+          14
+        ],
+        [
+          "stock",
+          "valuation",
+          "canonical_publication_stale",
+          14
+        ]
+      ],
+      "limits": "Local PostgreSQL partial restore, actual equity research snapshot and published NAV readers without provider access. No current eligibility or production day inferred. ETF equity sections are diagnostic only. Full live coverage and financial proof remain unverified.",
+      "previous_attempts": "First partial restore lacked provider and runtime configuration tables. Second lacked credential schema and one quote failed upstream. Both retained. Third used schema only for credentials and verified no upstream failures."
+    },
+    "development": {
+      "row_checks": "07b4b5fdc801b828238f0cb37bb5ba5e4892920a",
+      "manifest": "16dba86e9a50b80106d7e7d858cade81afbf47ca",
+      "identity_guard": "00779d62a8c521fbc4ae82a89d9836caeddea7b2",
+      "failures": "Seven row cases, the TUI reason and five legacy backfill cases reproduced before fixes. Initial fast feedback 49784868653 rejected the old runtime manifest. Rebuilt it, checked the generated projection and reran push CI.",
+      "checks": [
+        "595 SQLite application, component and regression cases (pytest --nomigrations), 64 SDK / MCP cases at the combined commit. SDK reported a Django deprecation warning.",
+        "Earlier focused run with migrations passed 114 cases. Generated TUI check and 241 JS tests passed.",
+        "Black, isort, Ruff, 124 freshness surfaces, incremental mypy and full debt ceiling passed."
+      ],
+      "ci": [
+        {
+          "name": "CI Fast Feedback",
+          "run_id": 49788143111,
+          "attempt": 1,
+          "conclusion": "success"
+        },
+        {
+          "name": "Architecture Layer Guard",
+          "run_id": 49788143105,
+          "attempt": 1,
+          "conclusion": "success"
+        },
+        {
+          "name": "Consistency Check",
+          "run_id": 49788143013,
+          "attempt": 1,
+          "conclusion": "success"
+        },
+        {
+          "name": "Quote Metric PostgreSQL contracts",
+          "run_id": 49788143061,
+          "attempt": 1,
+          "conclusion": "success"
+        },
+        {
+          "name": "Engineering progress dashboard",
+          "run_id": 49788143067,
+          "attempt": 1,
+          "conclusion": "success"
+        },
+        {
+          "name": "Security Scan",
+          "run_id": 49788143042,
+          "attempt": 1,
+          "conclusion": "success"
+        },
+        {
+          "name": "ASH05 ordinary owner goldens",
+          "run_id": 49788143016,
+          "attempt": 1,
+          "conclusion": "failure"
+        },
+        {
+          "name": "Publication PostgreSQL contracts",
+          "run_id": 49788143012,
+          "attempt": 1,
+          "conclusion": "success"
+        }
+      ],
+      "ci_passed": false,
+      "ci_exception": {
+        "run": 49788143016,
+        "job": 153388647239,
+        "result": "7/8 push checks succeeded. ASH05 current official owner window failed, 1 of 26 tests. The test requires a fixed live SZSE distribution window to contain zero announcements. JUnit records an actual count of 2. The artifact lacks the listing bodies so their individual dates and contents were not independently rechecked. Do not replace the asset, skip the test or claim release readiness.",
+        "prior": "ASH05 on the earlier row-check commit was cancelled. The manifest failure was corrected in the combined push.",
+        "release_authorized": false
+      }
+    }
   }
 }

@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-16.v669",
+  "version": "2026-12-16.v670",
   "updated_at": "2026-12-16",
   "execution_focus": {
     "unit_id": "DATA-18",
@@ -974,7 +974,7 @@
             "See current_financial_market_date_rehearsal.pre_reservation_target_review in docs/testing/data02-current-acceptance-2026-11-15.json for the isolated 5582-code destination scan and no-reservation checks. All 89 occupied targets remain protected. No new release or historical reuse is authorized.",
             "See current_financial_market_date_rehearsal.market_exit_coverage_recheck in docs/testing/data02-current-acceptance-2026-11-15.json for the 5582-stock read-only coverage comparison, 5471 pending issuer records and three separate historical date replays. No production authority or DATA-03 transition.",
             "2026-12-16 Owner L1 decision supersedes historical full-market closure criteria. In docs/testing/data02-current-acceptance-2026-11-15.json retain the private scope reference/digest and aggregate coverage, value/time and isolation checks, dated daily observations, verified restore and unresolved gaps per release blocker plan §3. No portfolio details in Git.",
-            "See current_personal_daily_research_l1 in docs/testing/data02-current-acceptance-2026-11-15.json for the authenticated system scope check and reverified historical production restore. Personal scope remains unfrozen. No L1 trading day is credited. The separately recorded independent_market_date_reader is L2 engineering only."
+            "See current_personal_daily_research_l1 in docs/testing/data02-current-acceptance-2026-11-15.json. QMT scope 24, 7 missing identities and 1 disputed type. Isolated archived research readback blocked all 24. Production restore evidence verified. Daily coverage, source and time reconciliation, exception acceptance and 5 actual trading days remain open (0/5). L2 diagnostics confer no authority."
           ],
           "authorization_required": [
             "Start, retry or alter a production backfill, delete/correct production rows or change governed tolerances."
