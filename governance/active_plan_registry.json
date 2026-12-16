@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-16.v666",
+  "version": "2026-12-16.v667",
   "updated_at": "2026-12-15",
   "execution_focus": {
     "unit_id": "DATA-18",
@@ -971,7 +971,8 @@
             "See current_financial_market_date_rehearsal.market_native_ledger_recheck in docs/testing/data02-current-acceptance-2026-11-15.json for the independent execution plan and forecast checks. The historical writers are distinct and the 89 existing targets remain blocked for new acquisition.",
             "See current_financial_market_date_rehearsal.stored_native_clock_recheck in docs/testing/data02-current-acceptance-2026-11-15.json for the 89-row, 22-audit historical check and independent response, witness and storage clocks. No market activation or historical reuse is authorized.",
             "See current_financial_market_date_rehearsal.v3_writer_revision_recheck in docs/testing/data02-current-acceptance-2026-11-15.json for locked V3 revision and writer checks across the historical 89 rows and 79 pinned members. Historical references are not approved for new runs.",
-            "See current_financial_market_date_rehearsal.pre_reservation_target_review in docs/testing/data02-current-acceptance-2026-11-15.json for the isolated 5582-code destination scan and no-reservation checks. All 89 occupied targets remain protected. No new release or historical reuse is authorized."
+            "See current_financial_market_date_rehearsal.pre_reservation_target_review in docs/testing/data02-current-acceptance-2026-11-15.json for the isolated 5582-code destination scan and no-reservation checks. All 89 occupied targets remain protected. No new release or historical reuse is authorized.",
+            "See current_financial_market_date_rehearsal.market_exit_coverage_recheck in docs/testing/data02-current-acceptance-2026-11-15.json for the 5582-stock read-only coverage comparison, 5471 pending issuer records and three separate historical date replays. No production authority or DATA-03 transition."
           ],
           "authorization_required": [
             "Start, retry or alter a production backfill, delete/correct production rows or change governed tolerances."

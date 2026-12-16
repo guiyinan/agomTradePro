@@ -17996,6 +17996,148 @@
       "data02_exit_met": false,
       "data03_started": false,
       "remaining": "Complete authentic all-exchange issuer and source coverage, valid calendars, all governed metrics, and an independently approved production contract. Resolve occupied targets without rewriting published records. Require separate acquisition and execution budgets, an authenticated capacity release, same-candidate S6, four market Publications and independent readback and reconciliation."
+    },
+    "market_exit_coverage_recheck": {
+      "local_candidate": "bcf65857598c6bcaf3c665503a2688eb13464328",
+      "checked_at_utc": "2026-12-16T08:59:49.551297+00:00",
+      "production_read_only_proof": {
+        "release": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+        "sampled_at_utc": "2026-12-16T08:46:43.433884+00:00",
+        "transaction": "repeatable read, read only, rollback",
+        "active": 5582,
+        "prior_release_authority_and_pointers_unchanged": true,
+        "previous_as_of": "2026-09-30",
+        "quote_members": 5572,
+        "valuation_members": 5572,
+        "price_members": 5561,
+        "late_listings": 16,
+        "former_quote_members_outside_active": 6,
+        "price_full_day_suspensions": 11,
+        "of_which_still_active": 7,
+        "market_financial_pointer": false,
+        "observed_reconciliations": 0,
+        "q3_facts": 89,
+        "stock_issuers": 11,
+        "verified_exact_publication_times": 0,
+        "scope_imports": 0
+      },
+      "archived_issuer_evidence": {
+        "approved_batch_pdfs": 10,
+        "separate_hundred_pdfs": 100,
+        "e1_digest_checked_separately": true,
+        "szse_target_midnight_values": 110,
+        "other_non_midnight_values_preserved": 53,
+        "missing_in_reviewed_archives": {
+          "BSE": 358,
+          "SSE": 2319,
+          "SZSE": 2794
+        },
+        "pending": 5471,
+        "multiple_periods": 28,
+        "no_q3": [
+          "688613.SH",
+          "920085.BJ"
+        ],
+        "ambiguous_example": "001232.SZ"
+      },
+      "calendar_screen_only": {
+        "no_observed_market_pointer": [
+          "SSE",
+          "BSE"
+        ],
+        "szse_outside_historical_span": 764,
+        "szse_lacks_following_date": 578,
+        "szse_inside_span_requires_revalidation": 1563
+      },
+      "historical_replay": {
+        "scopes": [
+          {
+            "assets": 5583,
+            "canonical_report": "da7baa786775430f6a026f39a5714fecca4198943d214d0c6e8f29da8cbcad21",
+            "denied": [
+              "001289.SZ"
+            ],
+            "historical_candidate": "9e36d150dece9d7c6cfeda234afed43206c71eed",
+            "issuer_scope_date_only": {
+              "matches": 99,
+              "no_balance": 8,
+              "not_known_at_historical_cutoff": 99,
+              "pair_date_match": 91
+            }
+          },
+          {
+            "assets": 5582,
+            "canonical_report": "093a3c5c353b633dd86d06491ee2c533e864ddd79ca4cfd27b8c88de53881c13",
+            "denied": [
+              "001289.SZ"
+            ],
+            "historical_candidate": "801dd01806f200a0168acb19844e51be3be16ff1",
+            "issuer_scope_date_only": {
+              "matches": 99,
+              "no_balance": 8,
+              "not_known_at_historical_cutoff": 99,
+              "pair_date_match": 91
+            }
+          },
+          {
+            "assets": 5582,
+            "canonical_report": "99c16b82e252e509818be765f1ab0dada1d29c0c801354e1bef4814df28ac8a3",
+            "denied": [
+              "001289.SZ"
+            ],
+            "historical_candidate": "9e36d150dece9d7c6cfeda234afed43206c71eed",
+            "issuer_scope_date_only": {
+              "matches": 99,
+              "no_balance": 8,
+              "not_known_at_historical_cutoff": 99,
+              "pair_date_match": 91
+            }
+          }
+        ],
+        "meaning": "Each historical candidate was evaluated separately against 100 retained filings. Later evidence failed at historical cutoffs. The 91 date-aligned pairs confer no source or execution authority. Keep the eight Balance gaps and 001289.SZ date conflict isolated."
+      },
+      "retained_failures": "Local AST tuple binding and two uninitialized Django harnesses. Corrected scripts used a named-target check and isolated SQLite setup. No remote retry or gate change.",
+      "evidence": {
+        "relative_to": ".tmp",
+        "sha256": {
+          "data02-capacity-review-20261215/exit-recheck/exit34/intent.json": "2206a44ab5fc00fadc4d76ea97aaa2403394b0468aeafff72ae6397ff7a61b9c",
+          "data02-capacity-review-20261215/exit-recheck/exit34/read.json": "cb3a967df9bc513fc194cf5c3b4d78261c2586cfcfd32fa533f2e220d2792eb3",
+          "data02-capacity-review-20261215/exit-recheck/exit34/audit.json": "f9377bf258dcc2b2380f2253bd7838b41d5a9f64395a749cb5401488e487e3c5",
+          "data02-capacity-review-20261215/exit-recheck/exit34/domain.json": "f6756d46d48b3c6296997ed624cc8c3831cf8e8902ca4e3969ce63808509fb94",
+          "data02-capacity-review-20261215/exit-recheck/exit34/filings.json": "fa8b26d8ff03e399a2e59f42723b4aa45af1321f61344312e030c7dc2f0dc191",
+          "data02-capacity-review-20261215/exit-recheck/exit34/coverage.csv": "8f45851539e8971c1f16b6cbc064cc33cbf5f06d676c7691139bca1d33293480",
+          "data02-capacity-review-20261215/exit-recheck/exit34/issuer-review.json": "eac9cfc42964c84895798e9ab80298ff8197af3c869424b05038c1f844b079bf",
+          "data02-capacity-review-20261215/exit-recheck/exit34/proof/independent.json": "da3e4276c265bbe8ab135a0e197602625f2c2f36317a3c76b299cc4f6d732f97",
+          "data02-capacity-review-20261215/exit-recheck/exit34/proof/others.json": "867c9078b3dbbdb0006965a41c55c3e0c5c98d3059813b3e278280a64fee67cd",
+          "data02-capacity-review-20261215/exit-recheck/exit34/check.log": "c0721dde05544a2e8f9ab8f1e214a4b7fc7f2492ea73552a3b44aa2a40eb7601",
+          "data02-capacity-review-20261215/exit-recheck/exit34/review.log": "2145f4f8c84a2b35fa7d520d2ed5970502d108f1bb2f3724b2d53daf3c570a7e",
+          "data02-capacity-review-20261215/exit-recheck/exit34/repeat.log": "6eb7b88d15b7bd96e0b54922234eb068dd37216253f194b16fe828b32713da4d",
+          "data02-capacity-review-20261215/exit-recheck/exit34/checkb.log": "ce8cc3f1dad948807a72502349c749b27bb13301376f1d7cf8eb64ffccd6a1fe",
+          "data02-capacity-review-20261215/exit-recheck/exit34/read.log": "383fb2c17e9a5e5aed60b23329a7e699a281cd1c4f6190f4aa881834e64aec08",
+          "data02-capacity-review-20261215/exit-recheck/exit34/audit.log": "1246fc71d531d029c4f414ba4bed1f09959b086790058ca21ccdf848fad1da55",
+          "data02-capacity-review-20261215/exit-recheck/exit34/filings.log": "20393515c3a4ced678a4c891d3dc82e5c76768d1b0973ca1ff68c7358ed8df0e",
+          "data02-capacity-review-20261215/exit-recheck/exit34/reviewb.log": "04c4607c634cce2a3abc0c15c79b6f147d6e898658e2dbc7a1f5271ec0b37360",
+          "data02-capacity-review-20261215/exit-recheck/exit34/repeatb.log": "9154f4476be44a96743be16be52f80488a81d9c295883591ca0407c05f7aa504",
+          "data02-capacity-review-20261215/exit-recheck/recheck34.py": "bf04a1a2d6062021043cd2744270ca267ee781bf8cc4e6559169f703ed9233a2",
+          "data02-capacity-review-20261215/exit-recheck/recheck34b.py": "c17df9828a198bca99b459422f524bcf60236f15449bc9cd4d9dee23414d4261",
+          "data02-capacity-review-20261215/exit-recheck/audit34.py": "50dfd0f44657d5d137d65e4dbfec378c6e7fda485e5e1bdb4f89d04e6af2eb87",
+          "data02-capacity-review-20261215/exit-recheck/review34.py": "a0e1213e33b75df21a3c3f452a8cc19a67c694860de0eac9a34a57fbb55dd1cd",
+          "data02-capacity-review-20261215/exit-recheck/review34b.py": "7447caa0d2f2138a563ac829a16b9d9c6634e571b23605469936c0735fcc5f58",
+          "data02-capacity-review-20261215/exit-recheck/repeat34.py": "bab854d275c9afbf0aabf3a4e0fd4d4f06e8058f7bc22c86bd72bc5f5f3e661e",
+          "data02-capacity-review-20261215/exit-recheck/repeat34b.py": "bbbebcc4e6a878c954733833e52fe0aba7f47e9dc2c9197a6a495348890a28cc",
+          "data02-capacity-review-20261215/exit-recheck/listing-dates.json": "e41c962ed73db42bfb37504fe55adae4c2932396a31be6cad4c8a2f2dc0375c4",
+          "data02-capacity-review-20261215/exit-recheck/financial_sqlite30.py": "1491c81db66da3f95d6754e157ad5a5852a5d2cce1905d531dad8d34b5411c2d"
+        }
+      },
+      "new_financial_capture_requests": 0,
+      "new_issuer_requests": 0,
+      "production_writes": 0,
+      "market_current_changed": false,
+      "publication_authorized": false,
+      "must_not_use_for_decision": true,
+      "data02_exit_met": false,
+      "data03_started": false,
+      "remaining": "The review queue is non-executable. Require issuer evidence, unambiguous periods, independently qualified sources and calendars, an approved production contract and budget, capacity and same-candidate release checks, four market Publications, independent readback and reconciliation."
     }
   }
 }
