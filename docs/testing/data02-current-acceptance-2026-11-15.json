@@ -18295,7 +18295,7 @@
     }
   },
   "current_personal_daily_research_l1": {
-    "checked_at_utc": "2026-12-16T14:20:45.527925+00:00",
+    "checked_at_utc": "2026-12-16T16:09:22.243675+00:00",
     "owner_standard_commit": "b053326efd43a46793c649edad8a8f8de683ba69",
     "status": "personal_scope_blocked",
     "scope": {
@@ -18585,7 +18585,52 @@
         "data02-capacity-review-20261215/exit-recheck/personalL1/projections44.log": "92afe7035f4ba320b165ccc10d39442f57224b08f2ea421355b45da290231683",
         "data02-capacity-review-20261215/exit-recheck/personalL1/watch44.log": "b49f47f1563fa501205ec39f01a6a839263ff99ebece9612808660fb8873a72a",
         "strat01-star50-exchange-20261129/raw/fundlist_data.bin": "b1f8f4ce6e97fc5c2c81732f5ec8248628316200b221ea40bfc7d2f2d3959228",
-        "strat01-star50-exchange-20261129/raw/fundlist_data.json": "cbe60e2416e998993eeb8256180aad2b373cabfa838d92cac16ea23806d0f2e5"
+        "strat01-star50-exchange-20261129/raw/fundlist_data.json": "cbe60e2416e998993eeb8256180aad2b373cabfa838d92cac16ea23806d0f2e5",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/catalog45.py": "abc36b0913d2a59b837af3b17af2f38e1fea6c8de76335de7c8fe75cc3f9b1aa",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/catalog45.json": "6c14de25b484e339b802ad204d6cb8c10f50c6037928463bfcf137d33f0986c6",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/proof45.py": "c9f95d2e5959de167c472d9d363ec82cbba9ae504fe9369d4ff060833375417a",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/capture45.log": "6e91f60801a7a3a10ab092ccb1f5d94e125ec357bed914eb83dcc451c7d570db",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/read45.log": "6e91f60801a7a3a10ab092ccb1f5d94e125ec357bed914eb83dcc451c7d570db",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/trial45/diagnostic.json": "54dd874ecf42a7081955320a355a53c71a0504b2dc4d3ad243d8e3dacbcae5d9",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/trial45/server.log": "8872cf5c1c3e64da01f6ab99e50d6e948f6a3d3a71aed00303d925fff34d0c21",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/trial45/selected.list": "3249666a54791c355a33831d869ad797f356cab9ef7480e2e5cdc8fd2b92cc3e",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/read45.py": "f0daef9f9bc8f3747d0508c68277b38b894e4346f1456201c5a2b715ba60e2e7",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/pgRun45.py": "7323cb4f5525390f0d978d96371132f0fa0b177ac6c275731389c9c77af130ef",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/path45.py": "f05dd3286280fa8f5ea69b34ea6cc1a9d1dbdddd341e1f32e1f6110ed231f284",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/push45/success.json": "f26c7975451ee6c9d9359bbfbfbf8ff5b5d8b970558775e55c2b9e691a459c14",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/nav45c-inputs.json": "a42df4024258d8ab886c848caeeb272ff4347fd8d74f293d5acee361632c94b2",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/ormpg45.py": "6faf645cc6269726446d0260467dc7c9cb8f43886b5d97a06ee6267282f271e1",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/ormpg45b.py": "a9fb22719848dce81c6b588cb06890d7333079a3ac4790bab867ed9f6ca46b7d",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/ormpg45c.py": "2578c0ded226895ae5dfb62b1be0be9ea2ef7a37154a52ac78cecedec68e86e7",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/trial-nav45/pytest.log": "7573a80aac22a44bab9e145de7884214ece0fe68ad25a21c7f09497e022d823f",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/trial-nav45b/pytest.log": "2928d4194865605dc9b320e75fe8811d10a8e44969691c25817ef19a291ccfd8",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/trial-nav45c/pytest.log": "faaa6281a85072caa4206ac520db4795679e0647bc2dd63cf8760369d13990f4",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/red45.xml": "acfc8542676116b2db0e5b13e42134711aa85e8491bb0a5c6ae99385a9499d57",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/green45.xml": "d9e1c9bfbbe3941b17ceb834557465d09f946056d7c7bed720cf39a04b2f5897",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/red-orm45.xml": "62b342ec6050da297c931db90b6ddfe3b0dcb547a919c579d1bae49d0c1d8d4a",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/limits-red45.xml": "e9d092ec3dd3572a3dcb4bc69b2812baa5adfcf8ef9c0ccd15ce98c377127d89",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/suite45.xml": "2cda497ebdb1ae61eaeee3f7d83a6c80e5dcfa7ea3fb0b03f0fa4132942e5ef3",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/suite45c.xml": "4c6b5d98e4bf21f2e1bcceaaaaade9f0a8216e8ca80673a5fd3f3e0f1b98c3ca",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/nav45b.xml": "97de2b1ef229099d4b8b18182512347734462c109f890860bf603a865ee55605",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/nav45c.xml": "e6890ef9df8ae22838ed523cb6b7e9e59c9fe7b0fc311e681e63b253a26fb7e5",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/red45.log": "f428653bce5149096f2c15c06573eef66fd1256ccdf15b632a3c9965bd42482a",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/red-orm45.log": "cbc3d9c0e49f691a01eb4ba32757a746d0f9774c058c02a44875600d4888afbc",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/limits-red45.log": "e737e532957c82eb0e16e388b095d5e8f5ccbe3c6747693c30c38eecafb140fd",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/mypy45.log": "4fa824e100fc7d1d140f6eaa35bd06bde7ca7c8883a5e0d62226400c6e3278f2",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/mypy45c.log": "d0900ac295cc2427c4d66d20eaaad347f01ab4f61ddd809745efedd2b64f4d88",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/debt45c.log": "def6c561b37227470bcda90c8450d9837ca85dd34af34d05e7d6af2afdf85ab1",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/current45c.log": "9d60024ca726d22326c0086838cb3684f791095f30b40bf3f121fe6192eed3c6",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/projections45.log": "6e9607bda3cf3f1e4f1799c2f1e4332e6c7659f805067d31242a175f87e65449",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/size45.log": "0ae806119f9cf22673d0cb167a74321e32bbd6e8d7536e22d300ef03400e62a5",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/black45c.log": "bdc2efdb2e2c21ef0091e7a07f3c60db6bfaad4d10138bf027b67adafe446f7f",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/isort45c.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/ruff45c.log": "a4443afdcfb6d7363adb285762515ccf7cf50473b1a05c20c1a50f6bed4d26b0",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/pg45.log": "81eed77f3d3ead82c0e73cd62e9e66e03a2eab1f4caefb4f1c75c46757cec62a",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/pg45b.log": "f4a098c2e1d7c86d43206866f369ab2fb4c9117259306fca31e1cdca6d4d23ad",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/pg45c.log": "f4a098c2e1d7c86d43206866f369ab2fb4c9117259306fca31e1cdca6d4d23ad",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/suite45c.log": "9251e5cdaf614552870c3b3431412e3d46c6ecbac73ec0709da9bf8507cf0569",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/isolated45.log": "84bee4e71bd53b0169fdbba67fbad60a7b089bb1b41a18a9b4dbc7a7a6dacfca",
+        "data02-capacity-review-20261215/exit-recheck/personalL1/watch45.log": "97867040ba81ddde11a1adb709f35a39a230ce97533e3d76ea899ebc4329a657"
       },
       "protected_local_files": [
         {
@@ -18627,6 +18672,25 @@
           "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/trial44/statuses.dpapi",
           "size_bytes": 5004,
           "ciphertext_sha256": "2b2bcf6171e3b064c733ff34b92701bbe85d1a477dd12ffbdb636a81ab7e334f"
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/catalog45-SH.dpapi",
+          "size_bytes": 9405252,
+          "ciphertext_sha256": "0dcdce856adbeb7a035b1122f55114c5fdce8ac8c042c4eed9f8a8f645e17432",
+          "source_sha256": "0a4bd34888b6e3ae1440bf61f9ee6e1b122dd1b746504c72aa8b40e4c111f657",
+          "market_entries": 26974
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/catalog45-SZ.dpapi",
+          "size_bytes": 10724900,
+          "ciphertext_sha256": "0f14d06d2386cbf989bea2f38026055c309a9719bf7ab4bd75937cb15b612ab1",
+          "source_sha256": "62b00535fbd9dc8cf176d88b861bf674037f2e8207e5078274368250b89332f3",
+          "market_entries": 25044
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/trial45/statuses.dpapi",
+          "size_bytes": 5004,
+          "ciphertext_sha256": "edd171260ef6c64ab370ae05d8b1ae8b253034cef5db115e14c5897846a32c83"
         }
       ],
       "schema_generation_logs": [
@@ -19057,6 +19121,82 @@
       ],
       "push_passed": true,
       "limit": "Five checks on the projection commit do not cover ASH05. No release approval or qualifying daily observation."
+    },
+    "nav_and_directory_review": {
+      "candidate": "1d4f1ffa599c3419e5a546f75aff955f52ae96b2",
+      "read_at": "2026-12-16T15:39:35.261841+00:00",
+      "broker_directory": {
+        "captured_at": "2026-12-16T15:07:00.353609+00:00",
+        "local_trade_date": "2026-12-16",
+        "counts": {
+          "exchange_qualified_matches": 24,
+          "etf_label_matches": 10,
+          "stock_etf_label_exceptions": 0,
+          "missing_master_matches": 7,
+          "disputed_matches": 1,
+          "archive_label_matches": 15,
+          "sse_code_matches": 6,
+          "sse_label_matches": 6
+        },
+        "accepted_repairs": 0,
+        "limits": "Encrypted local QMT lists match all 24 exchange-qualified codes. ETF labels corroborate the seven omissions and the disputed classification. Six codes and labels agree with the archived Shanghai directory. Neither cache certifies present listing status, qualification or valuation. No master data was updated."
+      },
+      "published_nav": "After the global gate, only the requested fund and interval may contribute rows. Validate source, day, unique binding and conflicts before limit. Versioned reads require a hash-bound availability time. Legacy reads supply no such proof and cannot satisfy L1 on their own. This is a read change only.",
+      "isolated_replay": {
+        "members": 24,
+        "blocked": 24,
+        "fund_nav_publication_missing": 10,
+        "required_field_checks": 442,
+        "eligible": 0,
+        "days_credited": 0,
+        "result": "Same protected outcomes as 2d7016525. Both exchange-qualified and bare-code NAV reads blocked at the missing publication. No live eligibility inferred."
+      },
+      "checks": "69 isolated PostgreSQL tests with migrations and 578 overlapping local regression cases passed. Verified exact tested source bytes. Earlier failures retained, including a harness import path error, invalid limit and availability cases, and an incremental typing failure. Current-data contracts, projections, size, typing and style passed.",
+      "push_checks": [
+        {
+          "name": "Engineering progress dashboard",
+          "run_id": 49834650133,
+          "attempt": 1,
+          "conclusion": "success"
+        },
+        {
+          "name": "Security Scan",
+          "run_id": 49834650091,
+          "attempt": 1,
+          "conclusion": "success"
+        },
+        {
+          "name": "Architecture Layer Guard",
+          "run_id": 49834649815,
+          "attempt": 1,
+          "conclusion": "success"
+        },
+        {
+          "name": "Consistency Check",
+          "run_id": 49834649839,
+          "attempt": 1,
+          "conclusion": "success"
+        },
+        {
+          "name": "Quote Metric PostgreSQL contracts",
+          "run_id": 49834649799,
+          "attempt": 1,
+          "conclusion": "success"
+        },
+        {
+          "name": "CI Fast Feedback",
+          "run_id": 49834649713,
+          "attempt": 1,
+          "conclusion": "success"
+        },
+        {
+          "name": "Publication PostgreSQL contracts",
+          "run_id": 49834649830,
+          "attempt": 1,
+          "conclusion": "success"
+        }
+      ],
+      "release_authorized": false
     }
   }
 }
