@@ -16991,5 +16991,274 @@
         "data02-capacity-review-20261215/exit-recheck/test_sourcetime21.py": "6647d569ad902e98c0bab9d99a082f22ec6926499671c6df1f9fdd1d495f793c"
       }
     }
+  },
+  "current_financial_market_date_rehearsal": {
+    "checked_at_utc": "2026-12-16T02:12:56.462198+00:00",
+    "local_candidate": "abbb9ab7cc88bbb67105ded3ff0ed47511c37805",
+    "owner_scope": "Independent market-wide date contract development and isolated acceptance. No new live acquisition or production activation.",
+    "change": "An isolated full-scope candidate binds a complete discovery manifest, issuer filing, two endpoint originals and audits, applied numeric qualifications, exact observations and matching V3 next-session calendars. It rejects pre-freeze responses and changed, missing or conflicting evidence. Policy 3 and the first-ten contract are unchanged. Generic publication rejects this candidate policy.",
+    "synthetic_rehearsal": {
+      "evidence": "synthetic",
+      "assets": 5582,
+      "exchanges": {
+        "SZ": 2905,
+        "SH": 2319,
+        "BJ": 358
+      },
+      "members": 55820,
+      "universe": "0d92c47e695f2b997be7513793a2c930c2766a31cb0ac90932c67e4d1e184568",
+      "manifest": "4b8e45f4b3a84bd79dc3d286905afd103ec9ca79b8283566e1a92527a244ae34",
+      "candidate": "23c3da116534cf954ac7818bcb5e95d9db5014d6b1661fe2688e0a1b541c5457",
+      "policy": "p2:market-date-isolated-v1:2d7abc5a9d0e3c9bffa2007c63a0ca3f1b1e2f18a45fe16da7ab6ad499fced7c",
+      "digest": "b6489b8a4e87449a11bec75a2f8e0fea140810963062c5ea1568aecbe7fa7b7d",
+      "method": "Two offline processes reconstructed deterministic synthetic fixtures using the saved active codes and the ten metric names. The second reversed facts, filings and calendars. It matched the first candidate and evidence hashes. This does not constitute live financial coverage, an approved matrix or a storage activation.",
+      "separate_processes": true,
+      "source_clock_supplied": false
+    },
+    "archived_szse_review": {
+      "issuer_count": 100,
+      "ordinary": 88,
+      "supplemental": 12,
+      "date_matches": 91,
+      "missing_balance": [
+        "000565.SZ",
+        "000707.SZ",
+        "000968.SZ",
+        "001231.SZ",
+        "001335.SZ",
+        "001396.SZ",
+        "002010.SZ",
+        "002081.SZ"
+      ],
+      "conflicts": [
+        "001289.SZ"
+      ],
+      "longyuan": {
+        "announcement_id": "1225645101",
+        "asset_code": "001289.SZ",
+        "available_at": null,
+        "balance_notice": "2026-10-30",
+        "conflicts": [
+          "Main"
+        ],
+        "document_sha256": "66919514fe384dc25328a9de9b4aa57c3e1746055a6ed0562aff50e517fe6063",
+        "issuer_notice": "2026-10-30",
+        "known_at": "2026-12-15T10:02:18.125337+00:00",
+        "listing_sha256": "69917dccccfacd376410104f3be1c58b9438f2d54ed2a533c1b42a1abf90e717",
+        "main_notice": "2026-10-28",
+        "missing": [],
+        "period_end": "2026-09-30",
+        "source_published_at": null
+      },
+      "date_and_numeric_crosscheck": {
+        "universe": "archived SZSE hundred, 2026 Q3",
+        "endpoint_day_minus_szse": {
+          "Main": {
+            "0": 99,
+            "-2": 1
+          },
+          "Balance": {
+            "0": 92,
+            "missing": 8
+          }
+        },
+        "numeric_by_pair_status": {
+          "aligned": {
+            "exact_amount": 455,
+            "printed_precision": 268,
+            "no_issuer_value": 187
+          },
+          "missing": {
+            "no_source_value": 24,
+            "exact_amount": 16,
+            "printed_precision": 23,
+            "no_issuer_value": 17
+          },
+          "notice_conflict": {
+            "exact_amount": 5,
+            "printed_precision": 3,
+            "no_issuer_value": 2
+          }
+        },
+        "longyuan_timezone_counterfactual_only": {
+          "Main": {
+            "literal": "2026-10-28 00:00:00",
+            "hypothetical_utc_to_shanghai": "2026-10-28",
+            "hypothetical_shanghai_to_utc": "2026-10-27"
+          },
+          "Balance": {
+            "literal": "2026-10-30 00:00:00",
+            "hypothetical_utc_to_shanghai": "2026-10-30",
+            "hypothetical_shanghai_to_utc": "2026-10-29"
+          }
+        },
+        "provider_requests": 0,
+        "production_writes": 0,
+        "publication_authorized": false
+      },
+      "finding": "The Main response already contains October 28 before parsing. The October 29 board decision and the official October 30 report support the October 30 Balance date. Of 192 retained dates, only this Main date differs from the SZSE date. Applying UTC to Shanghai or Shanghai to UTC to both midnight literals leaves the same two-day gap. These conversions are hypothetical and supply no publication clock. All four production date-only parsers reproduced the unmodified dates in separate Django UTC, Asia/Shanghai, America/Los_Angeles and Pacific/Kiritimati settings and rejected timestamp offsets and non-midnight times. No provider-internal mechanism is established. Neither update dates nor local receipt times were used as release instants.",
+      "membership_sha256": "4aa8e87c52943e66cbea757f33e22ae5fe69716ca39677595718a3d7fe16f9b4",
+      "qualification_granted": false
+    },
+    "validation": {
+      "postgresql_source_passed": 1354,
+      "postgresql_independent_target_passed": 1,
+      "failed": 0,
+      "windows_skipped": [
+        "test_bundle_reader_rejects_symlinked_artifact"
+      ],
+      "linux_symlink_steps": "Python 3.11 and 3.13 passed.",
+      "governance": "Black, isort, Ruff, incremental mypy, production debt ceiling, current contracts, Data Center projections, module map and file growth.",
+      "coverage_percent": {
+        "domain": 97.8,
+        "domain_application": 98.6
+      },
+      "occupied_targets_blocked": 89,
+      "isolated_transfer_equal": true,
+      "earlier_failures": "The initial suite could not append to the prior key report and the two new offline readers required operational registration and generated inventory updates. All four failure cases passed in a fresh isolated run with a new output path. Other pre-fix evidence includes the pre-freeze negative test, an unchanged fixture SHA, initial import and formatting errors, intermediate script type diagnostics including three optional UTC offsets and the standalone parser initialization issue. The initial size check used a tree instead of a commit, and the coverage report required combining the separate results. The final size check used the pinned commit. All 87 reader tests and two offline replays were repeated after the UTC check change. The zero-request pilot preflight matched its prior query digest. Scripts were checked separately to avoid a duplicate module path in mypy. The first staged evidence scan flagged the two occupied-target file digests next to their original filenames. Both hashes were independently recomputed. The index refers to byte-identical copies with descriptive names. The originals and failed scan were retained."
+    },
+    "ci": {
+      "base": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+      "results": [
+        {
+          "name": "CI Fast Feedback",
+          "event": "workflow_dispatch",
+          "databaseId": 49693933849,
+          "attempt": 1,
+          "conclusion": "success",
+          "updatedAt": "2026-12-16T01:49:30Z"
+        },
+        {
+          "name": "Engineering progress dashboard",
+          "event": "push",
+          "databaseId": 49693901952,
+          "attempt": 1,
+          "conclusion": "success",
+          "updatedAt": "2026-12-16T01:34:41Z"
+        },
+        {
+          "name": "Security Scan",
+          "event": "push",
+          "databaseId": 49693901738,
+          "attempt": 1,
+          "conclusion": "success",
+          "updatedAt": "2026-12-16T01:36:49Z"
+        },
+        {
+          "name": "Architecture Layer Guard",
+          "event": "push",
+          "databaseId": 49693901764,
+          "attempt": 1,
+          "conclusion": "success",
+          "updatedAt": "2026-12-16T01:36:49Z"
+        },
+        {
+          "name": "Quote Metric PostgreSQL contracts",
+          "event": "push",
+          "databaseId": 49693901832,
+          "attempt": 1,
+          "conclusion": "success",
+          "updatedAt": "2026-12-16T01:38:04Z"
+        },
+        {
+          "name": "Consistency Check",
+          "event": "push",
+          "databaseId": 49693901783,
+          "attempt": 1,
+          "conclusion": "success",
+          "updatedAt": "2026-12-16T01:38:29Z"
+        },
+        {
+          "name": "CI Fast Feedback",
+          "event": "push",
+          "databaseId": 49693901804,
+          "attempt": 1,
+          "conclusion": "success",
+          "updatedAt": "2026-12-16T01:51:17Z"
+        },
+        {
+          "name": "Publication PostgreSQL contracts",
+          "event": "push",
+          "databaseId": 49693901797,
+          "attempt": 1,
+          "conclusion": "success",
+          "updatedAt": "2026-12-16T02:11:22Z"
+        }
+      ]
+    },
+    "evidence": {
+      "relative_to_tmp": ".",
+      "sha256": {
+        "data02-capacity-review-20261215/exit-recheck/dates24/sealed.json": "3ba7474fb86d36fb3ec03008b78b43ad71447a964ea5e0190d1b11f03ab579b2",
+        "data02-capacity-review-20261215/exit-recheck/dates24/order-red.log": "15049bb5af52612f2d1c29453371d36a6a2303ef69e0f615e1d4e18e6ac70a2f",
+        "data02-capacity-review-20261215/exit-recheck/dates24/cov-result1.log": "9786f93b208b26450ee334d04f28196590ac9dec389e46c1d8bce1b72181a07b",
+        "data02-capacity-review-20261215/exit-recheck/dates24/cov-unit1.log": "6b6c45a8bfc2795dc7b8435e13de43a9b358f66b2dcfa96f475c7ac3d675256f",
+        "data02-capacity-review-20261215/exit-recheck/dates24/qa-targets.txt": "33e0c96734a4e2c3a6ad0cc44710ef17f12cdd848a4ad108c3fb713f25f13ced",
+        "data02-capacity-review-20261215/exit-recheck/dates24/projections3.log": "dd3d0bf1e40dc49fe2f155fa79238b4012b5be4cb21a21bbdae3335508ce0afb",
+        "data02-capacity-review-20261215/exit-recheck/dates24/current3.log": "9d60024ca726d22326c0086838cb3684f791095f30b40bf3f121fe6192eed3c6",
+        "data02-capacity-review-20261215/exit-recheck/dates24/ruff4.log": "a4443afdcfb6d7363adb285762515ccf7cf50473b1a05c20c1a50f6bed4d26b0",
+        "data02-capacity-review-20261215/exit-recheck/dates24/black4.log": "24aba9953343a8dd29dfdc605afdc5a582b63555d831a5727aceea33a9abe913",
+        "data02-capacity-review-20261215/exit-recheck/dates24/isort4.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "data02-capacity-review-20261215/exit-recheck/dates24/app-types4.log": "d0900ac295cc2427c4d66d20eaaad347f01ab4f61ddd809745efedd2b64f4d88",
+        "data02-capacity-review-20261215/exit-recheck/dates24/archive-types4.log": "1696369e79514135c6c84d87d82a0fc9c6a7026a4b6fda77e8a7e9b50eef135b",
+        "data02-capacity-review-20261215/exit-recheck/dates24/supplement-types4.log": "1696369e79514135c6c84d87d82a0fc9c6a7026a4b6fda77e8a7e9b50eef135b",
+        "data02-capacity-review-20261215/exit-recheck/dates24/debt4.log": "def6c561b37227470bcda90c8450d9837ca85dd34af34d05e7d6af2afdf85ab1",
+        "data02-capacity-review-20261215/exit-recheck/dates24/wire/source.json": "afd2715b7c99d26b9ef814d61511dc01304431753e13c1da46285f7371860187",
+        "data02-capacity-review-20261215/exit-recheck/dates24/wire/target.json": "6d50aa3cc4328fe25ba635d34b9ffc5745ca3ee1735765c783ed946516f21904",
+        "data02-capacity-review-20261215/exit-recheck/dates24/occupied-financial-targets.json": "05e9676e1592ce603a3ecb536d421fcc8accb755d1092b195201af1c5fe0f459",
+        "data02-capacity-review-20261215/exit-recheck/dates24/scope-a.json": "5e52cfd0f5ea39b5cd0c98f07313a7c7e30fad074c1e9055eabf882ca98385ec",
+        "data02-capacity-review-20261215/exit-recheck/dates24/scope-b.json": "eda8996bb494eeef9519ebc31fc4a1514e68402e333169f634c6f3614200c84f",
+        "data02-capacity-review-20261215/exit-recheck/dates24/scope-a.log": "e6eb8e5f2da349ca12997adbcea6e09dbf9a5df3546be44d90554241342b0c08",
+        "data02-capacity-review-20261215/exit-recheck/dates24/scope-b.log": "e11c8aca215d714a082662d1134613e430681129404cda1391881a0ec351a450",
+        "data02-capacity-review-20261215/exit-recheck/dates24/archive1.json": "fa8b26d8ff03e399a2e59f42723b4aa45af1321f61344312e030c7dc2f0dc191",
+        "data02-capacity-review-20261215/exit-recheck/dates24/archive2.json": "fa8b26d8ff03e399a2e59f42723b4aa45af1321f61344312e030c7dc2f0dc191",
+        "data02-capacity-review-20261215/exit-recheck/dates24/archive3.json": "fa8b26d8ff03e399a2e59f42723b4aa45af1321f61344312e030c7dc2f0dc191",
+        "data02-capacity-review-20261215/exit-recheck/dates24/archive4.json": "fa8b26d8ff03e399a2e59f42723b4aa45af1321f61344312e030c7dc2f0dc191",
+        "data02-capacity-review-20261215/exit-recheck/dates24/archive5.json": "fa8b26d8ff03e399a2e59f42723b4aa45af1321f61344312e030c7dc2f0dc191",
+        "data02-capacity-review-20261215/exit-recheck/dates24/final-script-tests.log": "31ae43c761e2fd9677b4d2ad2ebb4c0031362d024a3a127a4ec7c6f68f469e03",
+        "data02-capacity-review-20261215/exit-recheck/dates24/files-commit.log": "54812d24cc55d7781ca135705636f028dbcae4d8d941671d7d650cda7596f0f6",
+        "data02-capacity-review-20261215/exit-recheck/runner24.log": "1371c5c300f3cb021995227a18a6388f838e83776cf4d10d4a662c7ab21d1fee",
+        "data02-capacity-review-20261215/exit-recheck/runner24.py": "14f63aa8596ea45886adca868c265fa35d4c192e449d1f7da84ae83bcf694e95",
+        "data02-capacity-review-20261215/exit-recheck/test_policy_targets24.py": "3a46c29a1149b878ebe3e3330dc69006a03d601a28d6783c419962dc0691bbd9",
+        "data02-capacity-review-20261215/exit-recheck/financial_target24_settings.py": "fed5d3a225f17e12409401a9c0d3cc84ecea16ca31b2a00c2d970f5906dc76a1",
+        "data02-capacity-review-20261215/exit-recheck/test_two_databases24.py": "3d977a1422444755cbc1594eed517f4d986dc6295b2e3247e5cf193fc96a39d7",
+        "data02-capacity-review-20261215/exit-recheck/test_dates_scale24.py": "bde3333f49ff1338502d1011e070f1adb7125ea9682b5fd4331dda445fbc18b5",
+        "data02-capacity-review-20261215/exit-recheck/test_followup23.py": "95734fd3a8c137ae8dfa6642fb24f4ef75b43732bb106e69eff431efde76c683",
+        "data02-capacity-review-20261215/exit-recheck/runner23.log": "11d60639883154a85b657d8d30d742dde646c0fe3c4b635ff120158221904dfd",
+        "data02-capacity-review-20261215/exit-recheck/dates23/red.log": "25e6226a758de5625db90e397c09edf7cabecd46704c37263e318bfcdff76085",
+        "data02-capacity-review-20261215/exit-recheck/dates23/test1.log": "61209ff768799227ff5a6facb545b72926c0146c6144859cb8b32c23de50b031",
+        "data02-capacity-review-20261215/exit-recheck/dates23/occupied-financial-targets.json": "05e9676e1592ce603a3ecb536d421fcc8accb755d1092b195201af1c5fe0f459",
+        "data02-capacity-review-20261215/exit-recheck/dates23/reopened-twelve.json": "54daff9d80be53643ad6359706d39c25bf1bc3499e652ce4c4065ff1f41db0fc",
+        "data02-capacity-review-20261215/exit-recheck/dates23/follow-real.log": "d658f247a60215fe647e7ad73674374f52d2fe53fe11b9e745b1ff451f282133",
+        "fl24/result.xml": "b0c6215becac3950be731b7cb998e4a19b333b752196a2b3da13d8e1d9d65f94",
+        "fl24/pytest.log": "2c5d38d83427a63680096f815707a8caff5bb73dd54ce5d2d8552bf2e3d24bae",
+        "fl24/target.xml": "65c1ae4e675ab992f0c026b075d5cb2b8528fab037f8248d5c472529c97c96d8",
+        "fl24/target.log": "40ec14babce3f92ea4364201d400a11529bb8847f580e9fcb28b6483cc3ccfaf",
+        "fl23/result.xml": "ae54a96d2c8c8da9995c835e71afbf73063f65f5ad296780082090816e957dfa",
+        "fl23b/result.xml": "1d0accbf7e6314ed80e735bddaf1b14bcc1c2e0fa54d90ebb0c8440a924eb8a9",
+        "data02-capacity-review-20261215/exit-recheck/status22/read-result.json": "0aa3192f82ea74f90e4ff6491ba697cc924be4a8f2e13623284ea4fe6308f0ef",
+        "data02-capacity-review-20261215/exit-recheck/root_cause25.py": "5f15b888fbf9a689b20f5cc8d2fd1a6f8207ce6904013e862d998ed472046bf1",
+        "data02-capacity-review-20261215/exit-recheck/dates24/root-cause.json": "61db1a766f5b3ef387700c53bb1c4844d7e0b0df023766d27ce8137f63882773",
+        "data02-capacity-review-20261215/exit-recheck/test_pilot25.py": "bacd92021ae3c05b5d44b29d3c537003637ac3e77e9ed8c58ddf31d9308b1b4a",
+        "data02-capacity-review-20261215/exit-recheck/dates24/candidate-pilot.log": "7511c5003bfaa28cd2b339fe472de73b0586337433f11b740a5ee25ee037c715",
+        "data02-capacity-review-20261215/exit-recheck/dates24/pilot.json": "743729ecfaf80c561bfc7989040adb1e2cbdf506f9444aa9d27101ac3c19dfdc",
+        "data02-capacity-review-20261215/exit-recheck/dates24/tz25.log": "96f3bb1b932972d35faba40556c61ead78a0208d5b88d67efbbec89b427ef521",
+        "data02-capacity-review-20261215/exit-recheck/test_tz25.py": "05b891a1604bda83a274fd9c9f2e2b0c2398b89f013249679960ac55e524824a",
+        "data02-capacity-review-20261215/exit-recheck/dates23/run23/success.json": "7c62b7a9e954d1b869b745b91fcc1b36e5c034051e43ad1d87189bbf87c990f5",
+        "data02-capacity-review-20261215/exit-recheck/dates23/run23-dispatch.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "data02-capacity-review-20261215/exit-recheck/observe_candidate23.py": "ecb7bfec9f5e1d6704aface0022d58c47876213b4a5c2a69f679dbad1622d2ee",
+        "data02-capacity-review-20261215/exit-recheck/dates23/run23/job-49693933849.json": "d455508ab39480fa51824509c554ee5b40bdf3bf038fb49810cac71bb0e4c3ab",
+        "data02-capacity-review-20261215/exit-recheck/dates23/run23/job-49693901804.json": "f32ee3d6059d8e267194cb45fbd41d108e4c5203e5355bdd56a4bfe54d3d7a5b"
+      }
+    },
+    "new_financial_capture_requests": 0,
+    "production_writes": 0,
+    "publication_authorized": false,
+    "market_current_changed": false,
+    "production_scope_frozen": false,
+    "must_not_use_for_decision": true,
+    "data02_exit_met": false,
+    "data03_started": false,
+    "remaining": "Complete authentic all-exchange issuer and source coverage, valid calendars, all governed metrics, and an independently approved production contract. Resolve occupied targets without rewriting published records. Require separate acquisition and execution budgets, an authenticated capacity release, same-candidate S6, four market Publications and independent readback and reconciliation."
   }
 }
