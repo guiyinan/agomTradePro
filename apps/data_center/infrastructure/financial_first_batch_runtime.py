@@ -461,6 +461,7 @@ class FirstFinancialBatch(DjangoNativeFinancialCapacity):
                 )
             member = data.members[ordinal]
             self.check_authority(cp)
+            self._require_unoccupied(member)
             cp = self.checkpoints.save(
                 replace(
                     cp,

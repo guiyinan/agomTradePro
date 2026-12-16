@@ -81,7 +81,7 @@ def test_occupied_keys_are_an_exact_unpublished_set() -> None:
             check_keys(changed, expected, run)
 
 
-@pytest.mark.parametrize("interrupt", ["", "settled", "in_flight", "failed"])
+@pytest.mark.parametrize("interrupt", ["", "settled", "in_flight", "failed", "occupied"])
 def test_five_pending_slices_resume_only_after_a_settled_checkpoint(
     monkeypatch: pytest.MonkeyPatch, interrupt: str
 ) -> None:
@@ -116,6 +116,7 @@ def test_five_pending_slices_resume_only_after_a_settled_checkpoint(
     runtime.checkpoints.get.return_value = None
     runtime.preflight_manifest = Mock()
     runtime.check_authority = Mock()
+    runtime._require_unoccupied = Mock()
     monkeypatch.setattr(module.transaction, "atomic", nullcontext)
 
     def persist(cp, expected_revision=0):
@@ -126,7 +127,7 @@ def test_five_pending_slices_resume_only_after_a_settled_checkpoint(
         )
         runtime.checkpoints.get.return_value = saved
         if saved.next_slice_index == 2 and (
-            (interrupt == "settled" and saved.in_flight_slice_index is None)
+            (interrupt in ("settled", "occupied") and saved.in_flight_slice_index is None)
             or (interrupt == "in_flight" and saved.in_flight_slice_index == 2)
         ):
             interrupt = ""
@@ -190,8 +191,21 @@ def test_five_pending_slices_resume_only_after_a_settled_checkpoint(
         return
     if interrupt:
         in_flight = interrupt == "in_flight"
+        occupied = interrupt == "occupied"
         with pytest.raises(InterruptedError):
             runtime.run_batch()
+        if occupied:
+            before = runtime.checkpoints.get.return_value
+            runtime._require_unoccupied.side_effect = DataValidationError(
+                "Occupied", code="financial_native_batch_key_occupied"
+            )
+            with pytest.raises(DataValidationError, match="Occupied"):
+                runtime.run_batch()
+            runtime._require_unoccupied.assert_called_with(members[7])
+            assert runtime.checkpoints.get.return_value == before
+            assert before.reserved_provider_requests == before.observed_provider_requests == 4
+            assert before.in_flight_slice_index is None and len(calls) == 2
+            return
         if in_flight:
             with pytest.raises(DataValidationError, match="reservation already exists"):
                 runtime.run_batch()

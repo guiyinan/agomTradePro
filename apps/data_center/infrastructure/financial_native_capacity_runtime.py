@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from datetime import date
 from pathlib import Path
 from time import monotonic_ns
 from uuid import UUID
 
-from django.db import DatabaseError, transaction
+from django.db import DatabaseError, connection, transaction
 from django.utils import timezone
 
 from apps.data_center.application.financial_capacity_models import (
@@ -136,6 +137,29 @@ class ReusedFinancialSlice:
     originals: dict[str, dict[str, object]]
 
 
+def require_unoccupied_native_targets(members: tuple[NativeBatchMember, ...]) -> None:
+    """Check all revisions, grouping only identical report, source and metric scopes."""
+    groups: dict[tuple[date, str, tuple[str, ...]], list[str]] = {}
+    for member in members:
+        plan = member.plan.discovery_plan
+        key = (plan.period_end, plan.provider_name, tuple(sorted(member.fields)))
+        groups.setdefault(key, []).append(plan.asset_code)
+    for (period, provider, metrics), codes in groups.items():
+        limit = connection.features.max_query_params
+        size = len(codes) if limit is None else max(1, limit - len(metrics) - 2)
+        for start in range(0, len(codes), size):
+            if FinancialFactModel.objects.filter(
+                asset_code__in=codes[start : start + size],
+                period_end=period,
+                source=provider,
+                metric_code__in=metrics,
+            ).exists():
+                raise DataValidationError(
+                    "The approved native financial keys already exist.",
+                    code="financial_native_batch_key_occupied",
+                )
+
+
 class DjangoNativeFinancialCapacity:
     """Bind each approved issuer to its original manifest ordinal and actual run."""
 
@@ -219,11 +243,18 @@ class DjangoNativeFinancialCapacity:
         return None
 
     def _bind_members(
-        self, inputs: NativeBatchInputs, manifest: tuple[FinancialPublicationSlice, ...]
+        self,
+        inputs: NativeBatchInputs,
+        manifest: tuple[FinancialPublicationSlice, ...],
+        checkpoint: FinancialCapacityCheckpoint,
     ) -> None:
         ordinals = {item: i for i, item in enumerate(manifest)}
-        if len(ordinals) != len(manifest) or any(
-            member.item not in ordinals for member in inputs.members
+        ceiling = checkpoint.governed_ceiling
+        transferred = ceiling is not None and ceiling.rehearsal_ledger_sha256 is not None
+        if (
+            len(ordinals) != len(manifest)
+            or any(member.item not in ordinals for member in inputs.members)
+            or (transferred and tuple(member.item for member in inputs.members) != manifest)
         ):
             raise DataValidationError(
                 "An issuer is outside the approved financial manifest.",
@@ -244,7 +275,7 @@ class DjangoNativeFinancialCapacity:
     def preflight_manifest(self, checkpoint: FinancialCapacityCheckpoint) -> None:
         """Check the reviewed selection, current issuer fields and zero-write targets before consuming the import."""
         inputs = self._check_scope(checkpoint)
-        self._bind_members(inputs, checkpoint.manifest)
+        self._bind_members(inputs, checkpoint.manifest, checkpoint)
         guard = preflight_django_financial_e1_actor_simulated_account(
             expected_actor=inputs.operator,
             simulated_account_id=inputs.members[0].plan.simulated_account_id,
@@ -253,7 +284,7 @@ class DjangoNativeFinancialCapacity:
             self._check_provider(member, checkpoint.binding)
             guard.assert_current()
             issuer_operation(member, guard)
-            self._require_unoccupied(member)
+        require_unoccupied_native_targets(inputs.members)
 
     def claim_guard(
         self, checkpoint: FinancialCapacityCheckpoint, actor: FinancialE1ExecutionAuthorityPort
@@ -286,17 +317,7 @@ class DjangoNativeFinancialCapacity:
 
     @staticmethod
     def _require_unoccupied(member: NativeBatchMember) -> None:
-        plan = member.plan.discovery_plan
-        if FinancialFactModel.objects.filter(
-            asset_code=plan.asset_code,
-            period_end=plan.period_end,
-            source=plan.provider_name,
-            metric_code__in=member.fields,
-        ).exists():
-            raise DataValidationError(
-                "The approved native financial keys already exist.",
-                code="financial_native_batch_key_occupied",
-            )
+        require_unoccupied_native_targets((member,))
 
     def select(
         self, checkpoint: FinancialCapacityCheckpoint, ordinal: int
@@ -309,8 +330,15 @@ class DjangoNativeFinancialCapacity:
                 code="financial_native_claim_invalid",
             )
         if not self._ordinals:
-            self._bind_members(inputs, self.checkpoints.stream_manifest(checkpoint.workflow_id))
-        return inputs.members[ordinal].item if ordinal < len(inputs.members) else None
+            self._bind_members(
+                inputs, self.checkpoints.stream_manifest(checkpoint.workflow_id), checkpoint
+            )
+        if ordinal >= len(inputs.members):
+            return None
+        member = inputs.members[ordinal]
+        if checkpoint.in_flight_slice_index is None:
+            self._require_unoccupied(member)
+        return member.item
 
     def execute(
         self, *, binding: FinancialCapacityBinding, item: FinancialPublicationSlice, run_id: UUID

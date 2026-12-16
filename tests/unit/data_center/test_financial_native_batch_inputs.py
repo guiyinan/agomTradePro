@@ -340,6 +340,143 @@ def test_formal_native_writer_requires_compatible_policy_before_egress(
     native.checkpoints.stream_manifest.assert_not_called()
 
 
+def test_formal_resume_rechecks_destination_before_reserving_pair(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A destination may become occupied after the initial preflight."""
+    from apps.data_center.application.financial_capacity_contracts import _manifest_sha256
+    from apps.data_center.infrastructure import financial_native_capacity_runtime as native_module
+    from tests.unit.data_center import test_financial_publication_capacity_workflow as fixtures
+
+    data, path = _pin(tmp_path)
+    raw = json.dumps(data).encode()
+    path.write_bytes(raw)
+    inputs = NativeBatchInputs.load(path, hashlib.sha256(raw).hexdigest())
+    (member,) = inputs.members
+    manifest = (member.item,)
+    inputs = replace(
+        inputs,
+        manifest_sha256=_manifest_sha256(manifest),
+        scope_import_id=fixtures._VERIFIED_IMPORT_ID,
+    )
+    binding = replace(
+        _binding(),
+        provider_name=member.plan.discovery_plan.provider_name,
+        provider_id=member.plan.discovery_plan.provider_id,
+    )
+    policy = SimpleNamespace(
+        policy_version=binding.publication_policy_version,
+        content_hash=binding.publication_policy_sha256,
+        required_evidence=("observed_at", "available_at"),
+    )
+    monkeypatch.setattr(fixtures, "_binding", lambda: binding)
+    monkeypatch.setattr(PublicationPolicyRepository, "get_active", Mock(return_value=policy))
+    monkeypatch.setattr(
+        native_module,
+        "preflight_django_financial_e1_actor_simulated_account",
+        Mock(return_value=Mock(spec=["assert_current"])),
+    )
+    monkeypatch.setattr(native_module, "issuer_operation", Mock())
+    checkpoints = InMemoryFinancialCapacityCheckpointRepository()
+    native = DjangoNativeFinancialCapacity(checkpoints=Mock(), authority=Mock())
+    monkeypatch.setattr(native, "inputs", lambda: inputs)
+    targets = Mock()
+    monkeypatch.setattr(native_module, "FinancialFactModel", targets)
+    targets.objects.filter.return_value.exists.return_value = False
+    publisher = _Publisher()
+    workflow, _, _, runner, _ = _start_formal_replay_workflow(
+        workflow_id=inputs.workflow_id,
+        checkpoint_repository=checkpoints,
+        slices=manifest,
+        publisher=publisher,
+        selector=native,
+    )
+    initial = checkpoints.get(inputs.workflow_id)
+    assert initial is not None and initial.status == "running"
+    targets.objects.filter.return_value.exists.return_value = True
+    workflow.run_formal_publication(workflow_id=inputs.workflow_id)
+    stopped = checkpoints.get(inputs.workflow_id)
+    assert stopped is not None and stopped.blocked_reason == "financial_native_batch_key_occupied"
+    assert stopped.in_flight_slice_index is stopped.in_flight_claim_token is None
+    assert stopped.reserved_provider_requests == stopped.observed_provider_requests == 0
+    assert stopped.next_slice_index == stopped.stored == 0
+    assert runner.calls == publisher.calls == []
+
+
+@pytest.mark.parametrize("selection", ["ordered", "truncated", "reversed"])
+def test_transferred_rehearsal_requires_every_issuer_in_order(
+    selection: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A transfer approves full manifest ordinals only, even across process restart."""
+    manifest = (_slice(1), _slice(2))
+    members = tuple(SimpleNamespace(item=item) for item in manifest)
+    if selection == "truncated":
+        members = members[:1]
+    elif selection == "reversed":
+        members = tuple(reversed(members))
+    inputs = SimpleNamespace(members=members)
+    checkpoint = SimpleNamespace(
+        workflow_id="transferred",
+        next_slice_index=0,
+        in_flight_slice_index=None,
+        governed_ceiling=SimpleNamespace(rehearsal_ledger_sha256="a" * 64),
+    )
+    native = DjangoNativeFinancialCapacity(checkpoints=Mock(), authority=Mock())
+    native.checkpoints.stream_manifest.return_value = manifest
+    monkeypatch.setattr(native, "_check_scope", lambda _: inputs)
+    check = Mock()
+    monkeypatch.setattr(native, "_require_unoccupied", check)
+    if selection == "ordered":
+        assert native.select(checkpoint, 0) == manifest[0]
+        check.assert_called_once_with(members[0])
+    else:
+        with pytest.raises(DataValidationError) as denied:
+            native.select(checkpoint, 0)
+        assert denied.value.code == "financial_native_batch_scope_drift"
+        check.assert_not_called()
+
+
+def test_target_review_is_read_only_and_requires_capacity_pin(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Only a checked full-plan digest can request an early destination review."""
+    from django.core.management import call_command
+    from django.core.management.base import CommandError
+
+    from apps.data_center.application.financial_capacity_contracts import _manifest_sha256
+    from apps.data_center.management.commands import (
+        prepare_native_financial_batch_inputs as command,
+    )
+
+    data, path = _pin(tmp_path)
+    data["scope_import_id"] = None
+    raw = json.dumps(data).encode()
+    path.write_bytes(raw)
+    initial = NativeBatchInputs.load(
+        path, hashlib.sha256(raw).hexdigest(), allow_pending_import=True
+    )
+    data["manifest_sha256"] = _manifest_sha256(tuple(m.item for m in initial.members))
+    raw = json.dumps(data).encode()
+    path.write_bytes(raw)
+    options = {"inputs": path, "sha256": hashlib.sha256(raw).hexdigest(), "check_targets": True}
+    activate = Mock()
+    check = Mock()
+    monkeypatch.setattr(command, "activate_runtime_profile_patch", activate)
+    monkeypatch.setattr(command, "require_unoccupied_native_targets", check)
+    with pytest.raises(CommandError):
+        call_command(command.Command(), **options)
+    with pytest.raises(CommandError):
+        call_command(command.Command(), **options, show_capacity_scope=True, activate=True)
+    check.assert_not_called()
+    call_command(command.Command(), **options, show_capacity_scope=True)
+    check.assert_called_once_with(initial.members)
+    check.side_effect = DataValidationError("Occupied", code="financial_native_batch_key_occupied")
+    with pytest.raises(CommandError, match="Occupied"):
+        call_command(command.Command(), **options, show_capacity_scope=True)
+    activate.assert_not_called()
+
+
 def test_native_manifest_denial_leaves_import_and_formal_workflow_unconsumed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -580,6 +580,41 @@ def _ten_native_operations(monkeypatch, *, split=False):
     return shared_run, members, operations
 
 
+@pytest.mark.parametrize("conflict", ["last", "other_period", "cross_metric", "other_source"])
+def test_native_destination_scan_groups_only_equivalent_issuer_targets(
+    monkeypatch: pytest.MonkeyPatch, conflict: str
+) -> None:
+    """Scan the last asset and every revision without crossing issuer field sets."""
+    from django.test.utils import CaptureQueriesContext
+
+    _require_postgres()
+    _, members, _ = _ten_native_operations(monkeypatch)
+    first, last = members[0], members[-1]
+    members[0] = replace(first, fields={"other_metric": next(iter(first.fields.values()))})
+    plan = last.plan.discovery_plan
+    row = FinancialFactModel.objects.create(
+        asset_code=plan.asset_code,
+        period_end=plan.period_end - timedelta(days=int(conflict == "other_period")),
+        period_type="quarterly",
+        source="other" if conflict == "other_source" else plan.provider_name,
+        metric_code="other_metric" if conflict == "cross_metric" else next(iter(last.fields)),
+        value=Decimal("10.00"),
+        revision_number=2,
+        ingested_run_id=uuid4(),
+    )
+    before = FinancialFactModel.objects.values().get(pk=row.pk)
+    with CaptureQueriesContext(connection) as queries:
+        if conflict == "last":
+            with pytest.raises(DataValidationError) as denied:
+                runtime.require_unoccupied_native_targets(tuple(members))
+            assert denied.value.code == "financial_native_batch_key_occupied"
+        else:
+            runtime.require_unoccupied_native_targets(tuple(members))
+    assert len(queries) == 2
+    assert all(query["sql"].lstrip().upper().startswith("SELECT") for query in queries)
+    assert FinancialFactModel.objects.values().get(pk=row.pk) == before
+
+
 def _install_native_test_sources(monkeypatch, operations):
     for module in (runtime, publication, readback):
         monkeypatch.setattr(
@@ -956,6 +991,25 @@ def test_failed_first_ten_resumes_only_five_and_publishes_both_writers(
     interrupted = ledger.get(second.checkpoint_id())
     assert interrupted.stored == 16 and interrupted.observed_provider_requests == 4
     assert FinancialFactModel.objects.filter(ingested_run_id=new.run_id).count() == 16
+    with transaction.atomic():
+        pending = members[7]
+        plan = pending.plan.discovery_plan
+        FinancialFactModel.objects.create(
+            asset_code=plan.asset_code,
+            period_end=plan.period_end,
+            period_type="quarterly",
+            source=plan.provider_name,
+            metric_code=next(iter(pending.fields)),
+            value=Decimal("1.25"),
+            ingested_run_id=uuid4(),
+        )
+        with pytest.raises(DataValidationError) as denied:
+            second.run_batch()
+        assert denied.value.code == "financial_native_batch_key_occupied"
+        assert ledger.get(second.checkpoint_id()) == interrupted
+        assert interrupted.reserved_provider_requests == 4
+        ops[pending.item.asset_code].collector.capture_capacity_pair.assert_not_called()
+        transaction.set_rollback(True)
     done = second.run_batch()
     assert (done.status, done.stored, done.evidence_count, done.observed_provider_requests) == (
         "partial",
