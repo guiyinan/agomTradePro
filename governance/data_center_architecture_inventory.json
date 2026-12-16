@@ -39,7 +39,7 @@
   "counts": {
     "approved_non_data_http_imports": 5,
     "cross_app_orm_imports": 47,
-    "current_surface_references": 7912,
+    "current_surface_references": 7913,
     "data_write_task_decorators": 66,
     "direct_data_center_imports_outside_data_center": 0,
     "external_http_imports_for_review": 0,
@@ -22641,6 +22641,10 @@
     {
       "path": "apps/risk_center/infrastructure/evidence_operator_spec_approval_repository.py",
       "text": "\"\"\"Return the current timezone-aware server timestamp.\"\"\""
+    },
+    {
+      "path": "apps/risk_center/infrastructure/r7_policy_audit.py",
+      "text": "raise ValueError(\"R7 scenario is not the current approved revision\")"
     },
     {
       "path": "apps/risk_center/infrastructure/scenario_governance_repository.py",

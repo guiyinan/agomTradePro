@@ -322,16 +322,16 @@ def test_raw_header_and_payload_tamper_are_detected_before_use() -> None:
 
 @pytest.mark.django_db
 @pytest.mark.parametrize(
-    ("column", "expression"),
+    ("column", "offset"),
     [
-        ("recorded_at", "datetime(activated_at, '-30 minutes')"),
-        ("activated_at", "datetime(activated_at, '+1 second')"),
-        ("valid_until", "datetime(activated_at, '+1 day')"),
+        ("recorded_at", timedelta(minutes=-30)),
+        ("activated_at", timedelta(seconds=1)),
+        ("valid_until", timedelta(days=1)),
     ],
 )
 def test_raw_clock_header_tamper_is_not_hidden_by_pit_sql_filter(
     column: str,
-    expression: str,
+    offset: timedelta,
 ) -> None:
     fixture = _runtime()
     fixture.runtime.register.execute(_command(fixture))
@@ -339,8 +339,8 @@ def test_raw_clock_header_tamper_is_not_hidden_by_pit_sql_filter(
     row = R7SamplePolicyModel._default_manager.get()
     with connection.cursor() as cursor:
         cursor.execute(
-            f"UPDATE research_r7_sample_policy SET {column} = {expression} WHERE id = %s",
-            [row.pk],
+            f"UPDATE research_r7_sample_policy SET {column} = %s WHERE id = %s",
+            [connection.ops.adapt_datetimefield_value(ACTIVATED_AT + offset), row.pk],
         )
     with pytest.raises(R7SamplePolicyCorruption):
         fixture.runtime.repository.get_active_record(

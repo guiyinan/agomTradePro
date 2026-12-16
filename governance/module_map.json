@@ -9092,6 +9092,13 @@
             "infrastructure"
           ]
         },
+        "risk_center": {
+          "imports": 6,
+          "target_layers": [
+            "application",
+            "r7_policy_composition"
+          ]
+        },
         "signal": {
           "imports": 9,
           "target_layers": [
@@ -9929,7 +9936,7 @@
         "domain": 71,
         "infrastructure": 113,
         "interface": 6,
-        "management": 2,
+        "management": 3,
         "root": 37
       },
       "orm_models": {
@@ -9953,6 +9960,9 @@
         },
         "decision_rhythm": {
           "imports": 2
+        },
+        "research": {
+          "imports": 6
         },
         "simulated_trading": {
           "imports": 145
@@ -10286,6 +10296,11 @@
           "RunSensitivityWorksheet",
           "infer_dimension_direction"
         ],
+        "application/r7_policy_approval.py": [
+          "R7Grant",
+          "R7Subject",
+          "canonical"
+        ],
         "application/repository_provider.py": [
           "RiskAccountRepository",
           "RiskAuditRepository",
@@ -10454,12 +10469,12 @@
         ]
       },
       "layers": {
-        "application": 57,
+        "application": 58,
         "domain": 33,
-        "infrastructure": 33,
+        "infrastructure": 34,
         "interface": 12,
         "management": 2,
-        "root": 11
+        "root": 12
       },
       "orm_models": {
         "infrastructure/models.py": [

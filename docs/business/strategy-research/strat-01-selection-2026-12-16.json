@@ -284,7 +284,8 @@
           }
         },
         "usage_limit": "政策起点为拟议时点，实际登记不得追溯。历史窗口仅用于核对既有样本，禁止补造预测或签署。正式用途仍需独立的 scenario_governance 授权。"
-      }
+      },
+      "policy_id": "strat.r7.forecast-realization-sample.policy"
     },
     "R8": {
       "scope_id": "strat.r8.rmb-long-only-multi-asset",

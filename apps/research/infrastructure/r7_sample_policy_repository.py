@@ -128,6 +128,39 @@ class DjangoR7SamplePolicyRepository:
             return None
         return matches[0]
 
+    def registration_head(
+        self,
+        *,
+        policy_id: str,
+        policy_version: str,
+        scope_hash: str,
+        start: datetime,
+        end: datetime,
+    ) -> PersistedR7SamplePolicy | None:
+        """Check both ledger headers for identity reuse and overlapping active windows."""
+        if not transaction.get_connection(self._using).in_atomic_block:
+            raise R7SamplePolicyUnavailable("R7 registration requires an atomic read")
+        rows = (
+            R7SamplePolicyModel._default_manager.using(self._using)
+            .select_related("approval")
+            .filter(
+                Q(policy_id=policy_id, policy_version=policy_version)
+                | Q(approval__policy_id=policy_id, approval__policy_version=policy_version)
+                | Q(scope_content_hash=scope_hash)
+                | Q(approval__scope_content_hash=scope_hash)
+            )
+        )
+        winner = None
+        for row in rows:
+            record = self._restore(row)
+            if (record.policy_id, record.policy_version) == (policy_id, policy_version):
+                if winner is not None or record.scope.content_hash != scope_hash:
+                    raise R7SamplePolicyConflict("R7 policy identity conflict")
+                winner = record
+            elif record.policy.activated_at < end and start < record.policy.valid_until:
+                raise R7SamplePolicyConflict("R7 policy scope already has an overlapping window")
+        return winner
+
     def get_active_record(
         self,
         *,

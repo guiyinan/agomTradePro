@@ -265,7 +265,21 @@ def _encode_policy(value: ScenarioProbabilityResearchPolicy) -> dict[str, object
     }
 
 
-def _decode_policy(body: dict[str, object]) -> ScenarioProbabilityResearchPolicy:
+def decode_r7_registration_inputs(
+    selection: object, *, approved_by: str
+) -> tuple[ScenarioResearchScope, ScenarioProbabilityResearchPolicy]:
+    """Decode the unsigned fields with a separately verified Risk Center actor."""
+    data = _object(selection, "R7 selection")
+    scope = _decode_scope(_object(data["scope"], "R7 scope"))
+    body = _object(data["draft_policy_parameters"], "R7 parameters")
+    if "approved_by" in body or "content_hash" in body:
+        raise R7SamplePolicyCodecError("R7 draft must not carry approval fields")
+    return scope, _decode_policy({**body, "approved_by": approved_by}, draft=True)
+
+
+def _decode_policy(
+    body: dict[str, object], *, draft: bool = False
+) -> ScenarioProbabilityResearchPolicy:
     expected = {
         "policy_version",
         "activated_at",
@@ -293,9 +307,11 @@ def _decode_policy(body: dict[str, object]) -> ScenarioProbabilityResearchPolicy
         "approved_by",
         "content_hash",
     }
+    if draft:
+        expected.remove("content_hash")
     _keys(body, expected, "policy body")
     try:
-        return ScenarioProbabilityResearchPolicy(
+        policy = ScenarioProbabilityResearchPolicy.create(
             policy_version=_string(body["policy_version"], "policy_version"),
             activated_at=_datetime(body["activated_at"], "activated_at"),
             valid_until=_datetime(body["valid_until"], "valid_until"),
@@ -359,8 +375,12 @@ def _decode_policy(body: dict[str, object]) -> ScenarioProbabilityResearchPolicy
                 "invalidation_review_delay_seconds",
             ),
             approved_by=_string(body["approved_by"], "approved_by"),
-            content_hash=_string(body["content_hash"], "policy content_hash"),
         )
+        if not draft and policy.content_hash != _string(
+            body["content_hash"], "policy content_hash"
+        ):
+            raise R7SamplePolicyCodecError("policy content_hash mismatch")
+        return policy
     except (TypeError, ValueError) as exc:
         raise R7SamplePolicyCodecError(str(exc)) from exc
 
@@ -461,6 +481,7 @@ def _decimals(value: object, field_name: str) -> tuple[Decimal, ...]:
 __all__ = [
     "R7SamplePolicyCodecError",
     "decode_persisted_r7_sample_policy",
+    "decode_r7_registration_inputs",
     "decode_r7_sample_policy_authorization",
     "encode_persisted_r7_sample_policy",
     "encode_r7_sample_policy_authorization",
