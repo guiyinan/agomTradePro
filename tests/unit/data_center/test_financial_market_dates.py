@@ -30,6 +30,7 @@ from apps.data_center.domain.financial_market_dates import (
     MarketCalendar,
     MarketDateFact,
     MarketFiling,
+    MarketStoredFact,
 )
 from apps.data_center.domain.financial_next_session_availability import (
     resolve_financial_next_session_availability,
@@ -46,7 +47,10 @@ from apps.data_center.domain.financial_scope_discovery import (
     latest_source_time,
     make_candidate,
 )
-from apps.data_center.domain.financial_source_evidence import FinancialFactDecisionEvidence
+from apps.data_center.domain.financial_source_evidence import (
+    FinancialFactDecisionEvidence,
+    FinancialFactSourceEvidence,
+)
 from apps.data_center.domain.numeric_tolerance import (
     NumericToleranceFieldV2,
     NumericTolerancePolicyV2,
@@ -57,6 +61,8 @@ from apps.data_center.infrastructure.financial_e1_execution_plan_file import (
     load_pinned_financial_e1_plan,
 )
 from apps.data_center.infrastructure.financial_e1_recovery_binding import forecast_digest
+from apps.data_center.infrastructure.financial_fact_hydration import market_stored_fact_from_model
+from apps.data_center.infrastructure.financial_fact_write_guard import _model_from_fact
 from tests.unit.data_center.test_financial_e1_discovery_replay import _plan
 from tests.unit.data_center.test_financial_next_session_availability import _calendar, _opening_rule
 from tests.unit.data_center.test_financial_next_session_witness import (
@@ -120,28 +126,31 @@ def _plan_bytes(plan, account, profile):
     ).encode()
 
 
-def _stored_fact(fact):
-    row = fact.witness.financial_row
+def _stored_fact(witness, observation, reference):
+    row = witness.financial_row
     return FinancialFact(
         asset_code=row.asset_code,
         period_end=row.period_end,
         period_type=row.period_type,
         metric_code=row.metric_code,
-        value=Decimal(fact.observation.canonical_value),
-        unit=fact.unit,
-        source=fact.reference.source,
+        value=Decimal(observation.canonical_value),
+        unit=observation.contract.canonical_unit,
+        source=reference.source,
         report_date=row.notice_date,
-        available_at=fact.witness.available_at,
-        fetched_at=row.artifact_reference.evidence.response_completed_at,
+        available_at=witness.available_at,
+        fetched_at=reference.fetched_at,
+        source_evidence=FinancialFactSourceEvidence(
+            None, row.native_row_id, row.artifact_reference.body_sha256
+        ),
         decision_evidence=FinancialFactDecisionEvidence(
             row.artifact_reference,
             row.asset_code,
             row.period_end,
             row.native_row_id,
-            source_time_witness_v3=fact.witness,
+            source_time_witness_v3=witness,
         ),
         numeric_schema="native-decimal-v2",
-        numeric_evidence=fact.observation,
+        numeric_evidence=observation,
     )
 
 
@@ -308,7 +317,7 @@ def _read(
                 witness.available_at,
                 original.body_sha256,
                 available_at=witness.available_at,
-                fetched_at=fetched,
+                fetched_at=KNOWN_AT + timedelta(seconds=1),
                 raw_payload_scope=evidence.body_scope.value,
                 fact_content_hash=_digest(key),
             )
@@ -316,7 +325,13 @@ def _read(
                 MarketDateFact(
                     reference,
                     witness,
-                    run,
+                    MarketStoredFact(
+                        int(reference.fact_pk),
+                        1,
+                        run,
+                        reference.fact_content_hash,
+                        _stored_fact(witness, observation, reference),
+                    ),
                     unit,
                     filings[-1].document_sha256,
                     observation,
@@ -357,7 +372,7 @@ def _read(
             ),
             endpoint_evidence(second, 2 * i + 2 * len(codes) + 1),
             pin,
-            forecast_digest(tuple(_stored_fact(f) for f in facts[-len(metrics) :])),
+            forecast_digest(tuple(f.stored.fact for f in facts[-len(metrics) :])),
             (),
             len(metrics),
             1,
@@ -378,7 +393,7 @@ def _read(
         ACTIVE,
         matrix,
         run,
-        KNOWN_AT,
+        KNOWN_AT + timedelta(seconds=2),
         tuple(filings),
         tuple(facts),
         tuple(c[0] for c in calendars.values()),
@@ -400,6 +415,17 @@ def test_rejects_discovery_after_freeze_and_native_before_freeze():
         rehearse_market_dates(_read(metrics=(("net_profit", "元"),)))
 
 
+def test_database_insert_clock_survives_without_changing_the_original_response():
+    read = _read()
+    first = read.facts[0]
+    completed = first.witness.financial_row.artifact_reference.evidence.response_completed_at
+    stored = first.reference.fetched_at
+    assert read.scope.generated_at < completed < first.witness.known_at < stored < read.as_of
+    result = rehearse_market_dates(read)
+    assert {m.fetched_at for m in result.snapshot.members} == {stored}
+    assert all(m.source_published_at is None for m in result.snapshot.members)
+
+
 def test_complete_market_notice_keeps_exact_clock_absent_and_blocks_generic_publication():
     read = _read()
     result = rehearse_market_dates(read)
@@ -413,13 +439,84 @@ def test_complete_market_notice_keeps_exact_clock_absent_and_blocks_generic_publ
         m.source_published_at is None and m.available_at.date() == MONDAY for m in snapshot.members
     )
     assert all(m.available_at > latest_source_time(NOTICE) for m in snapshot.members)
-    with pytest.raises(ValueError, match="published_at"):
+    with pytest.raises(ValueError, match="fetched_at is after publication"):
         validate_publication_evidence(ACTIVE, snapshot.members, published_at=KNOWN_AT)
+    with pytest.raises(ValueError, match="missing required published_at"):
+        validate_publication_evidence(ACTIVE, snapshot.members, published_at=read.as_of)
     with pytest.raises(ValueError, match="isolated"):
         validate_publication_snapshot_policy(
             snapshot.policy, snapshot.publication, members=snapshot.members
         )
     verify_market_date_readback(result, replace(read, facts=read.facts[::-1]))
+
+
+@pytest.mark.parametrize("seconds", [-61, -1, 3])
+def test_tampering_with_both_insert_clocks_cannot_move_the_witness_or_cutoff(seconds):
+    read = _read()
+    first = read.facts[0]
+    when = KNOWN_AT + timedelta(seconds=seconds)
+    changed = replace(
+        first,
+        reference=replace(first.reference, fetched_at=when),
+        stored=replace(first.stored, fact=replace(first.stored.fact, fetched_at=when)),
+    )
+    with pytest.raises(ValueError, match="storage clock"):
+        rehearse_market_dates(replace(read, facts=(changed, *read.facts[1:])))
+
+
+def test_readback_detects_a_different_valid_insert_clock():
+    read = _read()
+    first = read.facts[0]
+    when = KNOWN_AT + timedelta(milliseconds=500)
+    changed = replace(
+        first,
+        reference=replace(first.reference, fetched_at=when),
+        stored=replace(first.stored, fact=replace(first.stored.fact, fetched_at=when)),
+    )
+    reopened = replace(read, facts=(changed, *read.facts[1:]))
+    expected = rehearse_market_dates(read)
+    assert rehearse_market_dates(reopened).digest != expected.digest
+    with pytest.raises(ValueError, match="readback"):
+        verify_market_date_readback(expected, reopened)
+
+
+def test_database_projection_binds_storage_identity_and_verified_values():
+    read = _read()
+    reopened = []
+    for fact in read.facts:
+        model = _model_from_fact(fact.stored.fact, ingested_run_id=read.run_id)
+        with pytest.raises(ValueError, match="stored native"):
+            market_stored_fact_from_model(model)
+        model.pk = fact.stored.fact_pk
+        model.fetched_at = fact.stored.fact.fetched_at
+        stored = market_stored_fact_from_model(model)
+        assert stored.fact == fact.stored.fact
+        reopened.append(
+            replace(
+                fact,
+                stored=stored,
+                reference=replace(fact.reference, fact_content_hash=stored.content_hash),
+            )
+        )
+    bound = replace(read, facts=tuple(reopened))
+    assert len(rehearse_market_dates(bound).snapshot.members) == len(reopened)
+    first = reopened[0]
+    original = first.stored
+    for altered in (
+        replace(original, revision=2),
+        replace(original, fact_pk=999),
+        replace(original, writer=uuid4()),
+        replace(original, content_hash="9" * 64),
+        replace(original, fact=replace(original.fact, source_evidence=None)),
+        replace(original, fact=replace(original.fact, decision_evidence=None)),
+        replace(original, fact=replace(original.fact, report_date=MONDAY)),
+        replace(original, fact=replace(original.fact, fetched_at=KNOWN_AT)),
+        reopened[1].stored,
+    ):
+        with pytest.raises(ValueError):
+            rehearse_market_dates(
+                replace(bound, facts=(replace(first, stored=altered), *reopened[1:]))
+            )
 
 
 @pytest.mark.parametrize(
@@ -598,7 +695,10 @@ def test_changing_both_issuer_and_numeric_amounts_cannot_preserve_the_ledger():
         body_sha256=old.body_sha256,
         native_row_id=old.native_row_id,
     )
-    altered = replace(first, observation=new, issuer_value=Decimal(new.canonical_value))
+    revised = replace(first.stored, fact=_stored_fact(first.witness, new, first.reference))
+    altered = replace(
+        first, stored=revised, observation=new, issuer_value=Decimal(new.canonical_value)
+    )
     with pytest.raises(ValueError, match="forecast"):
         rehearse_market_dates(replace(read, facts=(altered, *read.facts[1:])))
 

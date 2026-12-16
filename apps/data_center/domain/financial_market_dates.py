@@ -12,6 +12,7 @@ from uuid import UUID
 
 from .contracts import PublicationPolicy
 from .control_plane import PublicationFactReference
+from .entities import FinancialFact
 from .enums import FinancialPeriodType, MarketExchange
 from .financial_batch_dates import REVIEWED_POLICY_SHA256
 from .financial_next_session_availability import resolve_financial_next_session_availability
@@ -91,12 +92,75 @@ class MarketCalendar:
 
 
 @dataclass(frozen=True, slots=True)
+class MarketStoredFact:
+    """An independently reopened native row and the identity of its original write."""
+
+    fact_pk: int
+    revision: int
+    writer: UUID
+    content_hash: str
+    fact: FinancialFact
+
+    def verify(
+        self,
+        reference: PublicationFactReference,
+        witness: FinancialNextSessionSourceTimeWitnessV3,
+        observation: NativeFinancialMetricObservation,
+        writer: UUID,
+        as_of: datetime,
+    ) -> None:
+        """Bind the member to its database clock, separately from response completion."""
+        fact = self.fact
+        if type(fact) is not FinancialFact:
+            raise ValueError("A reopened native financial fact is required")
+        fact.__post_init__()
+        row = witness.financial_row
+        source = fact.source_evidence
+        decision = fact.decision_evidence
+        if (
+            type(self.fact_pk) is not int
+            or self.fact_pk <= 0
+            or str(self.fact_pk) != reference.fact_pk
+            or type(self.revision) is not int
+            or self.revision != reference.revision_number
+            or type(self.writer) is not UUID
+            or self.writer != writer
+            or self.content_hash != reference.fact_content_hash
+            or not _SHA.fullmatch(self.content_hash)
+            or fact.asset_code != row.asset_code
+            or fact.period_end != row.period_end
+            or fact.period_type is not row.period_type
+            or fact.metric_code != row.metric_code
+            or fact.source != reference.source
+            or fact.report_date != row.notice_date
+            or fact.available_at != witness.available_at
+            or fact.numeric_schema != "native-decimal-v2"
+            or fact.numeric_evidence != observation
+            or source is None
+            or source.announced_at is not None
+            or source.source_record_id != reference.source_record_id
+            or source.raw_payload_hash != reference.raw_payload_hash
+            or decision is None
+            or decision.source_time_witness_v3 != witness
+            or decision.artifact_reference != row.artifact_reference
+        ):
+            raise ValueError("Market member differs from the stored native row")
+        if (
+            type(fact.fetched_at) is not datetime
+            or fact.fetched_at.utcoffset() != timedelta(0)
+            or fact.fetched_at != reference.fetched_at
+            or not witness.known_at <= fact.fetched_at <= as_of
+        ):
+            raise ValueError("Market storage clock differs from its row or witness cutoff")
+
+
+@dataclass(frozen=True, slots=True)
 class MarketDateFact:
     """A native reference with its original V3 and verified issuer qualification."""
 
     reference: PublicationFactReference
     witness: FinancialNextSessionSourceTimeWitnessV3
-    writer: UUID
+    stored: MarketStoredFact
     unit: str
     issuer_sha256: str
     observation: NativeFinancialMetricObservation
@@ -176,7 +240,7 @@ class MarketDateFact:
         raw = row.artifact_reference.evidence
         key = f"{filing.asset_code}:{filing.period_end}:{filing.period_type.value}:{row.metric_code}:{ref.source}"
         if (
-            self.writer != writer
+            type(self.stored) is not MarketStoredFact
             or self.unit != unit
             or self.issuer_sha256 != filing.document_sha256
             or row.asset_code != filing.asset_code
@@ -194,7 +258,7 @@ class MarketDateFact:
             or ref.source_published_at is not None
             or ref.observed_at != witness.available_at
             or ref.available_at != witness.available_at
-            or ref.fetched_at != raw.response_completed_at
+            or ref.quality_status != "accepted"
             or ref.source_record_id != row.native_row_id
             or ref.raw_payload_hash != raw.body_sha256
             or ref.raw_payload_scope != raw.body_scope.value
@@ -202,6 +266,7 @@ class MarketDateFact:
         ):
             raise ValueError("Market date fact differs from the verified native row")
         self._verify_qualification(as_of)
+        self.stored.verify(ref, witness, self.observation, writer, as_of)
 
 
 @dataclass(frozen=True, slots=True)
@@ -289,7 +354,8 @@ class MarketDateContract:
             asset, _, _, metric, _ = ref.natural_key.split(":")
             filing = by_asset[asset]
             fact.verify(filing, run_id, units[metric], as_of)
-            if ref.fetched_at is None or ref.fetched_at < scope.generated_at:
+            completed = fact.witness.financial_row.artifact_reference.evidence.response_completed_at
+            if completed < scope.generated_at:
                 raise ValueError("Native response completed before the frozen discovery scope")
             capture = fact.witness.financial_row.artifact_reference.capture_id
             if str(capture) in captures or seen.setdefault(capture, asset) != asset:
@@ -316,6 +382,8 @@ class MarketDateContract:
                         ref.natural_key,
                         ref.fact_pk,
                         ref.fact_content_hash,
+                        completed.isoformat(),
+                        fact.stored.fact.fetched_at.isoformat(),
                         filing.exchange,
                         filing.announcement_id,
                         filing.listing_sha256,
