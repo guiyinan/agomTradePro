@@ -47,8 +47,10 @@ def upsert_price_bars(bars: list[PriceBar], natural_key: tuple[str, ...]) -> int
     )
 
 
-def upsert_valuation_facts(facts: list[ValuationFact], natural_key: tuple[str, ...]) -> int:
-    """Upsert facts by natural key while refreshing values and provenance."""
+def upsert_valuation_facts(
+    facts: list[ValuationFact], natural_key: tuple[str, ...], *, require_unchanged: bool = False
+) -> int:
+    """Process valuation facts with an optional locked, unchanged-only replay."""
 
     if not facts:
         return 0
@@ -77,6 +79,7 @@ def upsert_valuation_facts(facts: list[ValuationFact], natural_key: tuple[str, .
     return upsert_publication_safe_facts(
         ValuationFactModel,
         models,
+        require_unchanged=require_unchanged,
         natural_key=natural_key,
         update_fields=(
             "pe_ttm",

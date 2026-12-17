@@ -39,7 +39,7 @@
   "counts": {
     "approved_non_data_http_imports": 5,
     "cross_app_orm_imports": 47,
-    "current_surface_references": 7929,
+    "current_surface_references": 7930,
     "data_write_task_decorators": 66,
     "direct_data_center_imports_outside_data_center": 0,
     "external_http_imports_for_review": 0,
@@ -14821,6 +14821,10 @@
     {
       "path": "apps/data_center/infrastructure/published_fact_versions.py",
       "text": "\"\"\"Return one current row per asset without a historical correlated scan."
+    },
+    {
+      "path": "apps/data_center/infrastructure/published_fact_versions.py",
+      "text": "require every latest row to match under the same locks and never mutate it."
     },
     {
       "path": "apps/data_center/infrastructure/published_price_source_repository.py",

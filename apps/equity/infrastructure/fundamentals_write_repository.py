@@ -21,6 +21,7 @@ from apps.equity.infrastructure.fundamentals_fact_helpers import (
 from apps.equity.infrastructure.fundamentals_fact_helpers import (
     parse_fact_datetime as _parse_fact_datetime,
 )
+from apps.equity.infrastructure.fundamentals_published_fact_mappers import CanonicalValuationMetrics
 
 logger = logging.getLogger(__name__)
 
@@ -139,6 +140,13 @@ class StockFundamentalsWriteRepositoryMixin:
         total_mv = valuation.total_mv
         circ_mv = valuation.circ_mv
         dividend_yield = valuation.dividend_yield
+        if valuation.pe_type not in ("ttm", "static") or (
+            valuation.pe_type == "static"
+            and valuation.pe_static is not None
+            and valuation.pe_static != pe
+        ):
+            logger.warning("Skip persisting valuation with unsupported or conflicting PE basis")
+            return 0
         if not valuation.is_valid or any(
             value is None for value in (pe, pb, ps, total_mv, circ_mv, dividend_yield)
         ):
@@ -155,6 +163,13 @@ class StockFundamentalsWriteRepositoryMixin:
         assert total_mv is not None
         assert circ_mv is not None
         assert dividend_yield is not None
+
+        if isinstance(valuation, CanonicalValuationMetrics):
+            if not valuation.matches_source():
+                return 0
+            return self._dc_valuation_repo.bulk_upsert(
+                [valuation.source_fact], require_unchanged=True
+            )
 
         # Legacy valuation rows are read-only migration fixtures.  New writes
         # go exclusively through the canonical Data Center repository below.
@@ -228,12 +243,17 @@ class StockFundamentalsWriteRepositoryMixin:
     def _valuation_entity_to_dc_fact(self, valuation: ValuationMetrics) -> ValuationFact:
         """Preserve source observation time when mirroring valuation metrics."""
 
+        if isinstance(valuation, CanonicalValuationMetrics):
+            if not valuation.matches_source():
+                raise ValueError("Canonical valuation projection mismatch")
+            return valuation.source_fact
         source, lineage_extra = _canonical_fact_source(valuation.source_provider)
         fetched_at = _parse_fact_datetime(valuation.fetched_at) or timezone.now()
         return ValuationFact(
             asset_code=valuation.stock_code,
             val_date=valuation.trade_date,
-            pe_ttm=valuation.pe,
+            pe_ttm=valuation.pe if valuation.pe_type == "ttm" else None,
+            pe_static=valuation.pe if valuation.pe_type == "static" else valuation.pe_static,
             pb=valuation.pb,
             ps_ttm=valuation.ps,
             market_cap=(float(valuation.total_mv) if valuation.total_mv is not None else None),
@@ -241,7 +261,9 @@ class StockFundamentalsWriteRepositoryMixin:
             dv_ratio=valuation.dividend_yield,
             source=source,
             observed_at=_parse_fact_datetime(valuation.source_updated_at),
-            available_at=_parse_fact_datetime(valuation.source_updated_at),
+            available_at=_parse_fact_datetime(
+                valuation.source_available_at or valuation.source_updated_at
+            ),
             fetched_at=fetched_at,
             extra=lineage_extra,
         )

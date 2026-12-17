@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from typing import Any, Final, Literal
 
@@ -175,12 +176,39 @@ def parse_public_valuation_fact(row: Mapping[str, object]) -> ValuationFact | No
             available_at=available_at,
             fetched_at=fetched_at,
             extra=extra,
+            raw_payload_hash=str(row.get("raw_payload_hash") or ""),
+            source_record_id=str(row.get("source_record_id") or ""),
+            ingested_run_id=str(row.get("ingested_run_id") or ""),
         )
     except ValueError:
         return None
 
 
-def valuation_metrics_from_fact(fact: ValuationFact) -> ValuationMetrics:
+@dataclass(frozen=True, kw_only=True)
+class CanonicalValuationMetrics(ValuationMetrics):
+    """Keep a canonical projection bound to its input for guarded replay only."""
+
+    source_fact: ValuationFact = field(repr=False, compare=False)
+    configured_provider: bool = False
+
+    def matches_source(self) -> bool:
+        """Check the projection before the repository compares the locked source row."""
+        expected = valuation_metrics_from_fact(self.source_fact)
+        if not self.configured_provider:
+            return self == expected
+        provider = str(
+            self.source_fact.extra.get("provider_name") or self.source_fact.source
+        ).strip()
+        return self == replace(
+            expected,
+            configured_provider=True,
+            source_provider=provider,
+            quality_flag=self.quality_flag,
+            quality_notes=self.quality_notes,
+        )
+
+
+def valuation_metrics_from_fact(fact: ValuationFact) -> CanonicalValuationMetrics:
     """Map a published valuation fact while preserving source clocks and quality flags."""
 
     total_mv = Decimal(str(fact.market_cap)) if fact.market_cap is not None else None
@@ -197,10 +225,14 @@ def valuation_metrics_from_fact(fact: ValuationFact) -> ValuationMetrics:
         and fact.observed_at is not None
     )
     missing_source_observation = fact.observed_at is None
-    return ValuationMetrics(
+    return CanonicalValuationMetrics(
+        source_fact=fact,
+        source_available_at=fact.available_at,
+        raw_payload_hash=fact.raw_payload_hash,
         stock_code=fact.asset_code,
         trade_date=fact.val_date,
         pe=fact.pe_ttm if fact.pe_ttm is not None else fact.pe_static,
+        pe_static=fact.pe_static,
         pb=fact.pb,
         ps=fact.ps_ttm,
         total_mv=total_mv,
@@ -225,6 +257,7 @@ def valuation_metrics_from_fact(fact: ValuationFact) -> ValuationMetrics:
 
 
 __all__ = [
+    "CanonicalValuationMetrics",
     "parse_public_price_bar",
     "parse_public_financial_fact",
     "parse_public_valuation_fact",

@@ -7,8 +7,6 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 import logging
 from dataclasses import dataclass
 from datetime import date
@@ -17,6 +15,7 @@ from decimal import Decimal
 from apps.data_center.composition import get_valuation_fact_repository
 from apps.data_center.domain.entities import ValuationFact
 from apps.equity.domain.entities import ValuationMetrics
+from apps.equity.infrastructure.fundamentals_published_fact_mappers import CanonicalValuationMetrics
 from apps.equity.infrastructure.repositories import compute_valuation_quality_flag
 
 logger = logging.getLogger(__name__)
@@ -43,6 +42,7 @@ class _BaseValuationGateway:
         return str(provider_name or row.source).strip()
 
     def fetch(self, stock_code: str, start_date: date, end_date: date) -> ValuationSyncBatch:
+        """Keep both PE columns and compare consecutive observations on the same basis."""
         rows = list(
             reversed(
                 self._valuation_repo.get_series(
@@ -59,6 +59,7 @@ class _BaseValuationGateway:
             ]
         previous_pb: float | None = None
         previous_pe: float | None = None
+        previous_pe_type: str | None = None
         records: list[ValuationMetrics] = []
 
         for row in rows:
@@ -66,39 +67,35 @@ class _BaseValuationGateway:
             pb = float(row.pb) if row.pb is not None else None
             pe_static = float(row.pe_static) if row.pe_static is not None else None
             pe_ttm = float(row.pe_ttm) if row.pe_ttm is not None else None
+            pe = pe_ttm if pe_ttm is not None else pe_static
+            pe_type = "ttm" if pe_ttm is not None else "static"
             ps_ttm = float(row.ps_ttm) if row.ps_ttm is not None else None
             dv_ratio = float(row.dv_ratio) if row.dv_ratio is not None else None
             is_valid, quality_flag, quality_notes = compute_valuation_quality_flag(
                 pb=pb,
-                pe=pe_static or pe_ttm,
+                pe=pe,
                 previous_pb=previous_pb,
-                previous_pe=previous_pe,
+                previous_pe=previous_pe if previous_pe_type == pe_type else None,
             )
+            if pe is None:
+                is_valid = False
+            if row.market_cap is None:
+                is_valid = False
+                quality_flag = "missing_market_cap"
+                quality_notes = "missing market cap"
             if row.observed_at is None:
                 is_valid = False
                 quality_flag = "missing_source_observation"
                 quality_notes = "missing source observation timestamp"
-            payload_hash = hashlib.sha256(
-                json.dumps(
-                    {
-                        "stock_code": stock_code,
-                        "trade_date": row.val_date.isoformat(),
-                        "source": row.source,
-                        "provider_name": provider_name,
-                        "pe_ttm": pe_ttm,
-                        "pe_static": pe_static,
-                        "pb": pb,
-                        "ps_ttm": ps_ttm,
-                    },
-                    sort_keys=True,
-                    ensure_ascii=True,
-                ).encode("utf-8")
-            ).hexdigest()
             records.append(
-                ValuationMetrics(
+                CanonicalValuationMetrics(
+                    source_fact=row,
+                    configured_provider=True,
+                    source_available_at=row.available_at,
                     stock_code=stock_code,
                     trade_date=row.val_date,
-                    pe=pe_ttm if pe_ttm is not None else pe_static,
+                    pe=pe,
+                    pe_static=pe_static,
                     pb=pb,
                     ps=ps_ttm,
                     total_mv=(Decimal(str(row.market_cap)) if row.market_cap is not None else None),
@@ -111,15 +108,16 @@ class _BaseValuationGateway:
                     source_provider=provider_name,
                     source_updated_at=row.observed_at,
                     fetched_at=row.fetched_at,
-                    pe_type="ttm" if row.pe_ttm is not None else "dynamic",
+                    pe_type=pe_type,
                     is_valid=is_valid,
                     quality_flag=quality_flag,
                     quality_notes=quality_notes,
-                    raw_payload_hash=payload_hash,
+                    raw_payload_hash=row.raw_payload_hash,
                 )
             )
             previous_pb = pb
-            previous_pe = pe_static or pe_ttm
+            previous_pe = pe
+            previous_pe_type = pe_type
 
         return ValuationSyncBatch(
             source_provider=self.provider_name,

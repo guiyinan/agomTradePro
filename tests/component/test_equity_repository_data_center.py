@@ -13,6 +13,8 @@ from apps.data_center.infrastructure.financial_fact_repository import (
 from apps.data_center.infrastructure.models import FinancialFactModel, ValuationFactModel
 from apps.equity.domain.entities import FinancialData, ValuationMetrics
 from apps.equity.infrastructure.repositories import DjangoStockRepository
+from apps.equity.infrastructure.valuation_source_gateways import ConfiguredValuationGateway
+from core.exceptions import DataFetchError
 
 
 @pytest.mark.django_db
@@ -565,6 +567,7 @@ def test_save_valuation_mirrors_equity_data_to_data_center():
         stock_code="600519.SH",
         trade_date=date(2026, 3, 20),
         pe=25.5,
+        pe_type="ttm",
         pb=8.2,
         ps=10.1,
         total_mv=Decimal("2000000000000"),
@@ -581,6 +584,8 @@ def test_save_valuation_mirrors_equity_data_to_data_center():
 
     assert ValuationFactModel.objects.filter(asset_code="600519.SH").count() == 1
     stored_valuation = ValuationFactModel.objects.get(asset_code="600519.SH")
+    assert stored_valuation.pe_ttm == 25.5
+    assert stored_valuation.pe_static is None
     assert stored_valuation.observed_at == datetime(2026, 3, 20, 7, tzinfo=UTC)
     assert stored_valuation.fetched_at == datetime(2026, 3, 20, 7, 1, tzinfo=UTC)
 
@@ -593,6 +598,7 @@ def test_save_valuation_reports_zero_processed_for_incomplete_fact(missing_field
         stock_code="600519.SH",
         trade_date=date(2026, 3, 20),
         pe=25.5,
+        pe_type="ttm",
         pb=8.2,
         ps=10.1,
         total_mv=Decimal("2000000000000"),
@@ -606,6 +612,58 @@ def test_save_valuation_reports_zero_processed_for_incomplete_fact(missing_field
 
     assert DjangoStockRepository().save_valuation(incomplete) == 0
     assert not ValuationFactModel.objects.filter(asset_code="600519.SH").exists()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("basis", ["dynamic", "mixed", "", "unknown", "TTM"])
+def test_save_valuation_rejects_unsupported_pe_basis(basis: str) -> None:
+    """An unsupported PE basis must not be counted or relabelled as trailing PE."""
+    metric = ValuationMetrics(
+        stock_code="600519.SH",
+        trade_date=date(2026, 3, 20),
+        pe=25.5,
+        pe_type=basis,
+        pb=8.2,
+        ps=10.1,
+        total_mv=Decimal("2000000000000"),
+        circ_mv=Decimal("1800000000000"),
+        dividend_yield=1.2,
+        source_provider="legacy-test",
+        source_updated_at=datetime(2026, 3, 20, 7, tzinfo=UTC),
+        fetched_at=datetime(2026, 3, 20, 7, 1, tzinfo=UTC),
+    )
+    assert DjangoStockRepository().save_valuation(metric) == 0
+    assert not ValuationFactModel.objects.filter(asset_code=metric.stock_code).exists()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("trailing,static", [(None, 12.0), (0.0, 12.0), (15.0, 0.0)])
+def test_save_valuation_preserves_static_without_filling_ttm(
+    trailing: float | None, static: float
+) -> None:
+    """Read the canonical columns after a replay and a contradictory write attempt."""
+    repo = DjangoStockRepository()
+    metric = ValuationMetrics(
+        stock_code="600519.SH",
+        trade_date=date(2026, 3, 20),
+        pe=static if trailing is None else trailing,
+        pe_type="static" if trailing is None else "ttm",
+        pe_static=static,
+        pb=8.2,
+        ps=10.1,
+        total_mv=Decimal("2000000000000"),
+        circ_mv=Decimal("1800000000000"),
+        dividend_yield=1.2,
+        source_provider="legacy-test",
+        source_updated_at=datetime(2026, 3, 20, 7, tzinfo=UTC),
+        fetched_at=datetime(2026, 3, 20, 7, 1, tzinfo=UTC),
+    )
+    assert repo.save_valuation(metric) == 1
+    assert repo.save_valuation(metric) == 1
+    assert repo.save_valuation(replace(metric, pe_type="static", pe=static + 1)) == 0
+    stored = ValuationFactModel.objects.get(asset_code=metric.stock_code)
+    assert stored.pe_ttm == trailing
+    assert stored.pe_static == static
 
 
 @pytest.mark.django_db
@@ -653,3 +711,66 @@ def test_quality_scope_metadata_does_not_enter_orm_defaults(
     assert stored.expected_stock_count == 1
     assert stored.synced_stock_count == expected_synced
     assert stored.is_gate_passed is (expected_synced == 1)
+
+
+@pytest.mark.django_db
+def test_canonical_valuation_replay_checks_provenance_and_never_overwrites() -> None:
+    """A replay processes one unchanged row and rejects stale or altered projections."""
+    repo = DjangoStockRepository()
+    row = ValuationFactModel.objects.create(
+        asset_code="600519.SH",
+        val_date=date(2026, 7, 24),
+        source="public",
+        pe_ttm=11.0,
+        pe_static=19.0,
+        pb=1.2,
+        ps_ttm=1.5,
+        market_cap=100_000.0,
+        float_market_cap=90_000.0,
+        dv_ratio=0.7,
+        observed_at=datetime(2026, 7, 24, 7, tzinfo=UTC),
+        available_at=datetime(2026, 7, 24, 10, tzinfo=UTC),
+        fetched_at=datetime(2026, 7, 24, 11, tzinfo=UTC),
+        source_record_id="row-24",
+        raw_payload_hash="a" * 64,
+        ingested_run_id="e5692773-44f3-47da-a318-60aa97dce273",
+        extra={"provider_name": "configured", "units": {"market_cap": "CNY"}},
+    )
+    gateway = ConfiguredValuationGateway("configured")
+    (item,) = gateway.fetch(row.asset_code, row.val_date, row.val_date).records
+    before = list(ValuationFactModel.objects.values())
+    assert item.raw_payload_hash == row.raw_payload_hash
+    assert item.source_available_at == row.available_at
+    assert repo.save_valuation(item) == 1
+    assert repo.save_valuation(item) == 1
+    assert repo.save_valuation(replace(item, pe=12.0)) == 0
+    assert repo.save_valuation(replace(item, pe_static=None)) == 0
+    assert repo.save_valuation(replace(item, source_available_at=row.observed_at)) == 0
+    assert list(ValuationFactModel.objects.values()) == before
+
+    ValuationFactModel.objects.filter(pk=row.pk).update(raw_payload_hash="b" * 64)
+    after = list(ValuationFactModel.objects.values())
+    assert repo.save_valuation(item) == 0
+    assert list(ValuationFactModel.objects.values()) == after
+    (changed,) = gateway.fetch(row.asset_code, row.val_date, row.val_date).records
+    assert repo.save_valuation(changed) == 1
+    ValuationFactModel.objects.filter(pk=row.pk).update(extra={"provider_name": "configured"})
+    assert repo.save_valuation(changed) == 0
+    assert ValuationFactModel.objects.get(pk=row.pk).extra == {"provider_name": "configured"}
+
+
+@pytest.mark.django_db
+def test_unchanged_valuation_batch_rejects_missing_row_atomically() -> None:
+    """Reject a mixed replay without inserting the new key or changing the existing key."""
+    repo = DjangoStockRepository()._dc_valuation_repo
+    row = ValuationFactModel.objects.create(
+        asset_code="600519.SH", val_date=date(2026, 7, 24), source="public", pe_static=10.0
+    )
+    (fact,) = repo.get_series(row.asset_code)
+    assert repo.bulk_upsert([fact], require_unchanged=True) == 1
+    with pytest.raises(DataFetchError, match="Duplicate fact identity"):
+        repo.bulk_upsert([fact, fact], require_unchanged=True)
+    assert repo.bulk_upsert([replace(fact, pe_static=10.00000001)], require_unchanged=True) == 0
+    missing = replace(fact, val_date=date(2026, 7, 23))
+    assert repo.bulk_upsert([missing, replace(fact, pe_static=11.0)], require_unchanged=True) == 0
+    assert repo.get_series(row.asset_code) == [fact]

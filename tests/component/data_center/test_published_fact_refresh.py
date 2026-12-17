@@ -807,7 +807,12 @@ def test_refetching_published_valuation_does_not_rewrite_knowledge_time():
     digest = canonical_fact_content_hash(old)
     later = observed + timedelta(hours=1)
     second = replace(first, pe_ttm=13.5, fetched_at=later, available_at=later)
+    assert repo.bulk_upsert([first], require_unchanged=True) == 1
+    assert repo.bulk_upsert([second], require_unchanged=True) == 0
+    assert ValuationFactModel.objects.filter(asset_code=first.asset_code).count() == 1
     assert repo.bulk_upsert([second]) == 1
+    assert repo.bulk_upsert([first], require_unchanged=True) == 0
+    assert repo.bulk_upsert([second], require_unchanged=True) == 1
     old.refresh_from_db()
     assert canonical_fact_content_hash(old) == digest
     assert old.available_at == observed

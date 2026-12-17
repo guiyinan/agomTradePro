@@ -157,6 +157,19 @@ def _value(row: models.Model, name: str) -> object:
     return value
 
 
+def _replay_value(row: models.Model, name: str) -> object:
+    """Compare full input precision, UUID identity and typed JSON without lossy coercion."""
+    value: object = getattr(row, name)
+    field = row._meta.get_field(name)
+    if value is not None and isinstance(field, models.DecimalField):
+        return Decimal(str(value))
+    if value is not None and isinstance(field, models.UUIDField):
+        return str(value)
+    if isinstance(field, models.JSONField):
+        return json.dumps(value, sort_keys=True, allow_nan=False)
+    return value
+
+
 @transaction.atomic
 def upsert_publication_safe_facts(
     model: type[FactModel],
@@ -164,6 +177,7 @@ def upsert_publication_safe_facts(
     *,
     natural_key: tuple[str, ...],
     update_fields: tuple[str, ...],
+    require_unchanged: bool = False,
 ) -> int:
     """Update unpublished rows, but append a successor for every frozen fact.
 
@@ -171,7 +185,8 @@ def upsert_publication_safe_facts(
     keys remain serialized. Existing publication activation locks fact rows,
     so it cannot publish a row in the middle of this check-and-write
     transaction. Frozen hashes are never edited. The return count follows the
-    existing repository contract: processed facts.
+    existing repository contract: processed facts. Unchanged-only replays
+    require every latest row to match under the same locks and never mutate it.
     """
     if not rows:
         return 0
@@ -180,7 +195,11 @@ def upsert_publication_safe_facts(
     )
     with publication_fact_write_lock(model, natural_key_tokens=natural_key_tokens):
         return _upsert_locked_facts(
-            model, rows, natural_key=natural_key, update_fields=update_fields
+            model,
+            rows,
+            natural_key=natural_key,
+            update_fields=update_fields,
+            require_unchanged=require_unchanged,
         )
 
 
@@ -190,6 +209,7 @@ def _upsert_locked_facts(
     *,
     natural_key: tuple[str, ...],
     update_fields: tuple[str, ...],
+    require_unchanged: bool = False,
 ) -> int:
     scopes: dict[str, list[object]] = {
         f"{name}__in": list({getattr(row, name) for row in rows}) for name in natural_key
@@ -208,6 +228,7 @@ def _upsert_locked_facts(
     )
     inserted: list[FactModel] = []
     updated: list[FactModel] = []
+    replay_matches = True
     seen: set[tuple[object, ...]] = set()
     for incoming in rows:
         key = tuple(getattr(incoming, name) for name in natural_key)
@@ -217,6 +238,13 @@ def _upsert_locked_facts(
             )
         seen.add(key)
         previous = newest.get(key)
+        if require_unchanged:
+            if previous is None or any(
+                _replay_value(previous, name) != _replay_value(incoming, name)
+                for name in update_fields
+            ):
+                replay_matches = False
+            continue
         if previous is None:
             inserted.append(incoming)
             continue
@@ -233,6 +261,8 @@ def _upsert_locked_facts(
             for name in update_fields:
                 setattr(previous, name, getattr(incoming, name))
             updated.append(previous)
+    if require_unchanged:
+        return len(rows) if replay_matches else 0
     if inserted:
         model._default_manager.bulk_create(inserted, batch_size=500)
     if updated:

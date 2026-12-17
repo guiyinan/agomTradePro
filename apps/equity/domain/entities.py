@@ -23,6 +23,7 @@ class StockInfo:
         market: 交易市场（SH/SZ/BJ）
         list_date: 上市日期
     """
+
     stock_code: str
     name: str
     sector: str
@@ -56,6 +57,7 @@ class FinancialData:
         roa: 总资产收益率
         debt_ratio: 资产负债率
     """
+
     stock_code: str
     report_date: date
 
@@ -91,7 +93,8 @@ class ValuationMetrics:
         trade_date: 交易日期
 
         估值指标:
-        pe: 市盈率（动态）
+        pe: 按 pe_type 选用的市盈率
+        pe_static: 来源独立给出的静态市盈率，选用滚动口径时也保留
         pb: 市净率
         ps: 市销率
 
@@ -106,12 +109,14 @@ class ValuationMetrics:
         source_provider: 数据来源提供方
         source_updated_at: 源端更新时间
         fetched_at: 本系统抓取时间
-        pe_type: PE 口径（dynamic / ttm / mixed）
+        pe_type: PE 口径（static / ttm / dynamic / mixed），仅前两种可映射到规范列
         is_valid: 是否通过基础质量校验
         quality_flag: 质量标记
         quality_notes: 质量说明
         raw_payload_hash: 原始载荷哈希
+        source_available_at: 规范事实记录的可用时间，独立于观测和抓取时间
     """
+
     stock_code: str
     trade_date: date
 
@@ -129,6 +134,8 @@ class ValuationMetrics:
     quality_flag: str = "ok"
     quality_notes: str = ""
     raw_payload_hash: str = ""
+    pe_static: float | None = None
+    source_available_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -155,6 +162,7 @@ class TechnicalIndicators:
         其他:
         rsi: RSI（14日）
     """
+
     stock_code: str
     trade_date: date
 
@@ -227,60 +235,60 @@ class EquityAssetScore:
     """
 
     # ========== 个股基本信息 ==========
-    stock_code: str                                # 股票代码
-    stock_name: str                                # 股票名称
-    sector: str                                    # 所属行业
-    market: str                                    # 交易市场（SH/SZ/BJ）
-    list_date: date | None                         # 上市日期
+    stock_code: str  # 股票代码
+    stock_name: str  # 股票名称
+    sector: str  # 所属行业
+    market: str  # 交易市场（SH/SZ/BJ）
+    list_date: date | None  # 上市日期
 
     # ========== 估值指标 ==========
-    pe_ratio: float | None = None               # 市盈率
-    pb_ratio: float | None = None               # 市净率
-    ps_ratio: float | None = None               # 市销率
-    market_cap: Decimal | None = None           # 总市值（元）
-    dividend_yield: float | None = None         # 股息率
+    pe_ratio: float | None = None  # 市盈率
+    pb_ratio: float | None = None  # 市净率
+    ps_ratio: float | None = None  # 市销率
+    market_cap: Decimal | None = None  # 总市值（元）
+    dividend_yield: float | None = None  # 股息率
 
     # ========== 财务指标 ==========
-    roe: float | None = None                    # 净资产收益率
-    revenue_growth: float | None = None         # 营收增长率
-    net_profit_growth: float | None = None      # 净利润增长率
-    debt_ratio: float | None = None             # 资产负债率
+    roe: float | None = None  # 净资产收益率
+    revenue_growth: float | None = None  # 营收增长率
+    net_profit_growth: float | None = None  # 净利润增长率
+    debt_ratio: float | None = None  # 资产负债率
 
     # ========== 技术指标 ==========
-    current_price: Decimal | None = None        # 当前价格
-    ma5: Decimal | None = None                  # 5日均线
-    ma20: Decimal | None = None                 # 20日均线
-    ma60: Decimal | None = None                 # 60日均线
-    rsi: float | None = None                    # RSI指标
+    current_price: Decimal | None = None  # 当前价格
+    ma5: Decimal | None = None  # 5日均线
+    ma20: Decimal | None = None  # 20日均线
+    ma60: Decimal | None = None  # 60日均线
+    rsi: float | None = None  # RSI指标
 
     # ========== 通用维度得分（来自 asset_analysis） ==========
-    asset_type: str = "equity"                     # 固定为 "equity"
-    style: str | None = None                    # growth/value/blend/defensive
-    size: str | None = None                     # large/mid/small
+    asset_type: str = "equity"  # 固定为 "equity"
+    style: str | None = None  # growth/value/blend/defensive
+    size: str | None = None  # large/mid/small
 
     # 四大维度得分（0-100）
-    regime_score: float = 0.0                      # 宏观环境得分
-    policy_score: float = 0.0                      # 政策档位得分
-    sentiment_score: float = 0.0                   # 舆情情绪得分
-    signal_score: float = 0.0                      # 投资信号得分
+    regime_score: float = 0.0  # 宏观环境得分
+    policy_score: float = 0.0  # 政策档位得分
+    sentiment_score: float = 0.0  # 舆情情绪得分
+    signal_score: float = 0.0  # 投资信号得分
 
     # ========== 个股特有维度得分 ==========
     # 这些维度在 custom_scores 中存储
-    technical_score: float = 0.0                   # 技术面评分
-    fundamental_score: float = 0.0                 # 基本面评分
-    valuation_score: float = 0.0                   # 估值评分
+    technical_score: float = 0.0  # 技术面评分
+    fundamental_score: float = 0.0  # 基本面评分
+    valuation_score: float = 0.0  # 估值评分
 
     # ========== 综合评分 ==========
-    total_score: float = 0.0                       # 综合得分
-    rank: int = 0                                  # 排名
+    total_score: float = 0.0  # 综合得分
+    rank: int = 0  # 排名
 
     # ========== 推荐信息 ==========
-    allocation_percent: float = 0.0                # 推荐配置比例
-    risk_level: str = "未知"                       # 风险等级
+    allocation_percent: float = 0.0  # 推荐配置比例
+    risk_level: str = "未知"  # 风险等级
 
     # ========== 元信息 ==========
     score_date: date = field(default_factory=date.today)
-    context: dict[str, object] | None = None    # 评分上下文
+    context: dict[str, object] | None = None  # 评分上下文
 
     def __post_init__(self) -> None:
         """初始化后处理"""
@@ -293,7 +301,7 @@ class EquityAssetScore:
                     style = "growth"  # 高PE高增长 = 成长
                 else:
                     style = "blend"
-                object.__setattr__(self, 'style', style)
+                object.__setattr__(self, "style", style)
 
         # 2. 根据市值推断规模
         if not self.size and self.market_cap:
@@ -304,7 +312,7 @@ class EquityAssetScore:
                 size = "mid"
             else:
                 size = "small"
-            object.__setattr__(self, 'size', size)
+            object.__setattr__(self, "size", size)
 
     def get_custom_scores(self) -> dict[str, float]:
         """获取个股特有得分（用于传递给通用框架）"""
@@ -323,26 +331,22 @@ class EquityAssetScore:
             "sector": self.sector,
             "market": self.market,
             "list_date": self.list_date.isoformat() if self.list_date else None,
-
             # 估值指标
             "pe_ratio": self.pe_ratio,
             "pb_ratio": self.pb_ratio,
             "ps_ratio": self.ps_ratio,
             "market_cap": f"{float(self.market_cap)/100000000:.2f}亿" if self.market_cap else None,
             "dividend_yield": self.dividend_yield,
-
             # 财务指标
             "roe": self.roe,
             "revenue_growth": self.revenue_growth,
             "net_profit_growth": self.net_profit_growth,
             "debt_ratio": self.debt_ratio,
-
             # 技术指标
             "current_price": f"{float(self.current_price):.2f}" if self.current_price else None,
             "ma5": f"{float(self.ma5):.2f}" if self.ma5 else None,
             "ma20": f"{float(self.ma20):.2f}" if self.ma20 else None,
             "rsi": self.rsi,
-
             # 通用维度得分
             "style": self.style,
             "size": self.size,
@@ -350,16 +354,13 @@ class EquityAssetScore:
             "policy_score": self.policy_score,
             "sentiment_score": self.sentiment_score,
             "signal_score": self.signal_score,
-
             # 个股特有维度得分
             "technical_score": self.technical_score,
             "fundamental_score": self.fundamental_score,
             "valuation_score": self.valuation_score,
-
             # 综合评分
             "total_score": self.total_score,
             "rank": self.rank,
-
             # 推荐信息
             "allocation": f"{self.allocation_percent:.1f}%",
             "risk_level": self.risk_level,
@@ -368,11 +369,11 @@ class EquityAssetScore:
     @classmethod
     def from_stock_info(
         cls,
-        stock_info: 'StockInfo',
-        valuation: Optional['ValuationMetrics'] = None,
-        financial: Optional['FinancialData'] = None,
-        technical: Optional['TechnicalIndicators'] = None,
-    ) -> 'EquityAssetScore':
+        stock_info: "StockInfo",
+        valuation: Optional["ValuationMetrics"] = None,
+        financial: Optional["FinancialData"] = None,
+        technical: Optional["TechnicalIndicators"] = None,
+    ) -> "EquityAssetScore":
         """
         从 StockInfo 创建 EquityAssetScore
 
@@ -391,20 +392,17 @@ class EquityAssetScore:
             sector=stock_info.sector,
             market=stock_info.market,
             list_date=stock_info.list_date,
-
             # 估值指标
             pe_ratio=valuation.pe if valuation else None,
             pb_ratio=valuation.pb if valuation else None,
             ps_ratio=valuation.ps if valuation else None,
             market_cap=valuation.total_mv if valuation else None,
             dividend_yield=valuation.dividend_yield if valuation else None,
-
             # 财务指标
             roe=financial.roe if financial else None,
             revenue_growth=financial.revenue_growth if financial else None,
             net_profit_growth=financial.net_profit_growth if financial else None,
             debt_ratio=financial.debt_ratio if financial else None,
-
             # 技术指标
             current_price=technical.close if technical else None,
             ma5=technical.ma5 if technical else None,
@@ -435,6 +433,7 @@ class ScoringWeightConfig:
         revenue_growth_weight: 营收增长率在成长性评分中的权重
         profit_growth_weight: 净利润增长率在成长性评分中的权重
     """
+
     name: str
     description: str = "默认评分权重配置"
     is_active: bool = True
@@ -452,24 +451,15 @@ class ScoringWeightConfig:
         """验证权重配置的合法性"""
         # 检查维度权重总和
         total_dimension_weight = (
-            self.growth_weight +
-            self.profitability_weight +
-            self.valuation_weight
+            self.growth_weight + self.profitability_weight + self.valuation_weight
         )
         if abs(total_dimension_weight - 1.0) > 0.01:
-            raise ValueError(
-                f"评分维度权重总和必须为 1.0，当前为 {total_dimension_weight}"
-            )
+            raise ValueError(f"评分维度权重总和必须为 1.0，当前为 {total_dimension_weight}")
 
         # 检查成长性内部权重总和
-        total_growth_weight = (
-            self.revenue_growth_weight +
-            self.profit_growth_weight
-        )
+        total_growth_weight = self.revenue_growth_weight + self.profit_growth_weight
         if abs(total_growth_weight - 1.0) > 0.01:
-            raise ValueError(
-                f"成长性内部权重总和必须为 1.0，当前为 {total_growth_weight}"
-            )
+            raise ValueError(f"成长性内部权重总和必须为 1.0，当前为 {total_growth_weight}")
 
         # 检查权重范围
         for weight_name, weight_value in [
@@ -480,16 +470,14 @@ class ScoringWeightConfig:
             ("profit_growth_weight", self.profit_growth_weight),
         ]:
             if not (0.0 <= weight_value <= 1.0):
-                raise ValueError(
-                    f"{weight_name} 必须在 [0.0, 1.0] 范围内，当前为 {weight_value}"
-                )
+                raise ValueError(f"{weight_name} 必须在 [0.0, 1.0] 范围内，当前为 {weight_value}")
 
     def get_total_score(
         self,
         revenue_growth_percentile: float,
         profit_growth_percentile: float,
         roe_percentile: float,
-        pe_percentile: float
+        pe_percentile: float,
     ) -> float:
         """
         根据配置计算综合评分
@@ -505,8 +493,8 @@ class ScoringWeightConfig:
         """
         # 成长性评分（内部加权）
         growth_percentile = (
-            revenue_growth_percentile * self.revenue_growth_weight +
-            profit_growth_percentile * self.profit_growth_weight
+            revenue_growth_percentile * self.revenue_growth_weight
+            + profit_growth_percentile * self.profit_growth_weight
         )
 
         # 估值评分（PE 反向）
@@ -514,9 +502,9 @@ class ScoringWeightConfig:
 
         # 综合评分
         total_score = (
-            growth_percentile * self.growth_weight +
-            roe_percentile * self.profitability_weight +
-            valuation_percentile * self.valuation_weight
+            growth_percentile * self.growth_weight
+            + roe_percentile * self.profitability_weight
+            + valuation_percentile * self.valuation_weight
         )
 
         return total_score

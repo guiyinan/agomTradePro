@@ -2235,9 +2235,17 @@
         ],
         "apps/equity/infrastructure/valuation_source_gateways.py": [
           "source_updated_at=row.observed_at",
+          "source_available_at=row.available_at",
+          "raw_payload_hash=row.raw_payload_hash",
+          "pe_static=pe_static",
+          "previous_pe_type == pe_type",
           "missing_source_observation"
         ],
         "apps/equity/infrastructure/fundamentals_write_repository.py": [
+          "valuation.matches_source()",
+          "require_unchanged=True",
+          "pe_ttm=valuation.pe if valuation.pe_type == \"ttm\" else None",
+          "pe_static=valuation.pe if valuation.pe_type == \"static\" else valuation.pe_static",
           "observed_at=_parse_fact_datetime(valuation.source_updated_at)"
         ],
         "apps/equity/application/query_services.py": [
@@ -2284,6 +2292,36 @@
           "case": "valuation_mirror_preserves_source_and_fetch_times",
           "test_file": "tests/component/test_equity_repository_data_center.py",
           "test_function": "test_save_valuation_mirrors_equity_data_to_data_center"
+        },
+        {
+          "case": "valuation_replay_requires_unchanged_provenance",
+          "test_file": "tests/component/test_equity_repository_data_center.py",
+          "test_function": "test_canonical_valuation_replay_checks_provenance_and_never_overwrites"
+        },
+        {
+          "case": "valuation_replay_requires_complete_batch",
+          "test_file": "tests/component/test_equity_repository_data_center.py",
+          "test_function": "test_unchanged_valuation_batch_rejects_missing_row_atomically"
+        },
+        {
+          "case": "valuation_gateway_preserves_pe_bases",
+          "test_file": "tests/unit/equity/test_valuation_source_gateway.py",
+          "test_function": "test_valuation_roundtrip_preserves_distinct_pe_columns"
+        },
+        {
+          "case": "valuation_quality_compares_same_pe_basis",
+          "test_file": "tests/unit/equity/test_valuation_source_gateway.py",
+          "test_function": "test_gateway_quality_compares_like_pe_bases"
+        },
+        {
+          "case": "valuation_mirror_rejects_ambiguous_pe",
+          "test_file": "tests/component/test_equity_repository_data_center.py",
+          "test_function": "test_save_valuation_rejects_unsupported_pe_basis"
+        },
+        {
+          "case": "valuation_mirror_no_static_to_ttm_substitution",
+          "test_file": "tests/component/test_equity_repository_data_center.py",
+          "test_function": "test_save_valuation_preserves_static_without_filling_ttm"
         }
       ]
     },

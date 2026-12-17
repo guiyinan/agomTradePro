@@ -2,6 +2,8 @@ from dataclasses import replace
 from datetime import UTC, date, datetime
 from unittest.mock import patch
 
+import pytest
+
 from apps.data_center.domain.entities import ValuationFact
 from apps.equity.application.query_services import _published_valuation_context
 from apps.equity.infrastructure.fundamentals_repository import StockFundamentalsRepositoryMixin
@@ -50,6 +52,49 @@ def test_configured_gateway_filters_by_canonical_provider_metadata() -> None:
     assert result.records[0].source_provider == "akshare-main"
     assert result.records[0].source_updated_at == datetime(2026, 7, 25, 7, tzinfo=UTC)
     assert result.records[0].fetched_at == datetime(2026, 7, 25, 8, tzinfo=UTC)
+
+
+@pytest.mark.parametrize(
+    "trailing,static",
+    [(None, 18.0), (17.0, 18.0), (0.0, 18.0), (17.0, 0.0), (17.0, None), (None, None)],
+)
+def test_valuation_roundtrip_preserves_distinct_pe_columns(
+    trailing: float | None, static: float | None
+) -> None:
+    """Both projections must round-trip the original PE fields without filling gaps."""
+    fact = replace(
+        _fact(provider_name="tushare", pb=1.2),
+        pe_ttm=trailing,
+        pe_static=static,
+        ps_ttm=1.5,
+        dv_ratio=1.0,
+    )
+    gateway = ConfiguredValuationGateway("tushare")
+    with patch.object(gateway._valuation_repo, "get_series", return_value=[fact]):
+        (item,) = gateway.fetch(fact.asset_code, fact.val_date, fact.val_date).records
+    repository = StockFundamentalsRepositoryMixin()
+    for metric in (item, repository._dc_fact_to_valuation(fact)):
+        assert metric.pe == (trailing if trailing is not None else static)
+        if metric.pe is not None:
+            assert metric.pe_type == ("ttm" if trailing is not None else "static")
+        restored = repository._valuation_entity_to_dc_fact(metric)
+        assert restored.pe_ttm == trailing
+        assert restored.pe_static == static
+        assert restored == fact
+
+
+def test_gateway_quality_compares_like_pe_bases() -> None:
+    """A static series cannot hide a TTM jump or cause a false alert across bases."""
+    gateway = ConfiguredValuationGateway("tushare")
+    fact = _fact(provider_name="tushare", pb=1.2)
+    rows = [
+        replace(fact, val_date=date(2026, 7, 24), pe_ttm=30.0, pe_static=5.0),
+        replace(fact, val_date=date(2026, 7, 23), pe_ttm=10.0, pe_static=5.0),
+        replace(fact, val_date=date(2026, 7, 22), pe_ttm=None, pe_static=2.0),
+    ]
+    with patch.object(gateway._valuation_repo, "get_series", return_value=rows):
+        result = gateway.fetch(fact.asset_code, rows[-1].val_date, rows[0].val_date)
+    assert [row.quality_flag for row in result.records] == ["ok", "ok", "jump_alert"]
 
 
 def test_public_row_preserves_source_observation_and_unknown_when_missing() -> None:

@@ -123,9 +123,9 @@ class ValuationFactRepository:
             queryset = queryset.filter(val_date__lte=as_of)
         return list(queryset.order_by("asset_code").values_list("asset_code", flat=True).distinct())
 
-    def bulk_upsert(self, facts: list[ValuationFact]) -> int:
-        """Upsert facts by natural key while refreshing values and provenance."""
-        return upsert_valuation_facts(facts, _NATURAL_KEY)
+    def bulk_upsert(self, facts: list[ValuationFact], *, require_unchanged: bool = False) -> int:
+        """Process valuations, requiring identical existing rows for canonical replay."""
+        return upsert_valuation_facts(facts, _NATURAL_KEY, require_unchanged=require_unchanged)
 
     def list_publication_candidates(
         self, facts: Sequence[ValuationFact]
