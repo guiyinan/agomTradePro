@@ -11,12 +11,19 @@ import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from fractions import Fraction
 from typing import NoReturn, TypedDict
 
+from apps.data_center.application.formal_exchange_calendar_publication import (
+    CurrentPublishedExchangeCalendar,
+)
 from apps.data_center.application.price_response_capture import _exact_price_values_from_row
+from apps.data_center.domain.enums import MarketExchange
+from apps.data_center.domain.formal_exchange_calendar_publication import (
+    validate_current_calendar_publication,
+)
 from apps.data_center.domain.market_time import (
     cn_market_date_from_observation,
     cn_market_session_close_utc,
@@ -65,12 +72,17 @@ def _instant(value: object) -> datetime:
 
 
 def verify_etf_nav_readback(
-    payload: Mapping[str, object], expected: EtfNavEvidence, *, cutoff: datetime
+    payload: Mapping[str, object],
+    expected: EtfNavEvidence,
+    *,
+    cutoff: datetime,
+    calendar: CurrentPublishedExchangeCalendar,
 ) -> None:
     """Compare the authenticated current NAV API to a separately verified daily original.
 
-    The caller verifies the target NAV date against the trading calendar and
-    source qualification. A legacy response never supplies an eligible clock.
+    The caller authenticates the source and supplies the independent current
+    calendar read at the same cutoff. Only an open session on the local
+    review date is in scope. Its close cannot supply a missing NAV clock.
     """
     _require(payload.get("success") is True and payload.get("fund_code") == expected.fund_code)
     _require(_CODE.fullmatch(expected.fund_code) is not None)
@@ -87,10 +99,31 @@ def verify_etf_nav_readback(
     )
     published = _instant(contract.get("published_at"))
     _require(
-        all(t.utcoffset() is not None for t in (expected.available_at, expected.fetched_at, cutoff))
+        all(
+            isinstance(t, datetime) and t.utcoffset() is not None
+            for t in (expected.available_at, expected.fetched_at, cutoff)
+        )
     )
-    _require(expected.available_at <= expected.fetched_at <= published <= cutoff)
-    _require(cn_market_date_from_observation(expected.available_at) >= expected.nav_date)
+    _require(type(calendar) is CurrentPublishedExchangeCalendar and calendar.as_of == cutoff)
+    validate_current_calendar_publication(
+        calendar.record, calendar.pointer, as_of=cutoff.astimezone(UTC)
+    )
+    exchange = MarketExchange.SSE if expected.fund_code.endswith(".SH") else MarketExchange.SZSE
+    session = cn_market_date_from_observation(cutoff)
+    snapshot = calendar.record.seal.snapshot
+    _require(
+        snapshot.exchange == exchange.value
+        and type(expected.nav_date) is date
+        and expected.nav_date == session
+    )
+    _require(any(day.calendar_date == session and day.is_open is True for day in snapshot.days))
+    _require(
+        cn_market_session_close_utc(session)
+        <= expected.available_at
+        <= expected.fetched_at
+        <= published
+        <= cutoff
+    )
     _require(type(payload.get("count")) is int and payload["count"] == len(rows))
     matches = 0
     for row in rows:

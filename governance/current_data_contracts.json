@@ -7012,6 +7012,21 @@
           "test_function": "test_research_nav_requires_a_bound_clock_and_exact_original"
         },
         {
+          "case": "fund_nav_daily_calendar_binding",
+          "test_file": "tests/unit/test_review_personal_etf_close.py",
+          "test_function": "test_nav_readback_binds_exchange_day_and_calendar_cutoff"
+        },
+        {
+          "case": "fund_nav_daily_calendar_freshness",
+          "test_file": "tests/unit/test_review_personal_etf_close.py",
+          "test_function": "test_nav_rechecks_formal_calendar_after_expiry_or_pointer_change"
+        },
+        {
+          "case": "fund_nav_daily_source_time",
+          "test_file": "tests/unit/test_review_personal_etf_close.py",
+          "test_function": "test_prior_or_preclose_nav_is_not_valid_even_when_both_sources_agree"
+        },
+        {
           "case": "fund_current_nav_member_conflict",
           "test_file": "tests/api/test_fund_api_edges.py",
           "test_function": "test_current_nav_quarantines_the_entire_inconsistent_series"
