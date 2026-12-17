@@ -914,6 +914,40 @@ def test_published_financial_query_passes_exact_member_pks_and_cutoff(monkeypatc
     assert seen["knowledge_cutoff"] == datetime(2026, 8, 3, tzinfo=UTC)
 
 
+@pytest.mark.parametrize("cutoff", [None, datetime(2026, 8, 3, tzinfo=UTC)])
+def test_published_financial_provenance_conflict_blocks_entire_read(monkeypatch, cutoff) -> None:
+    """An unverified fact cannot yield a fresh subset or leak the repository error."""
+
+    from apps.data_center.infrastructure.financial_fact_write_guard import (
+        FinancialFactProvenanceConflictError,
+    )
+    from core.exceptions import DataValidationError
+
+    publication = _PublicationRepository()
+    monkeypatch.setattr(query_services, "get_canonical_publication_repository", lambda: publication)
+    failure = FinancialFactProvenanceConflictError("private detail")
+
+    def read(*args: object, **kwargs: object) -> None:
+        assert kwargs["fact_pks"] == ["1"]
+        assert kwargs.get("knowledge_cutoff") == cutoff
+        raise failure
+
+    monkeypatch.setattr(
+        query_services, "get_financial_fact_repository", lambda: SimpleNamespace(get_facts=read)
+    )
+    result = query_services.query_published_financial_facts("600000.SH", knowledge_cutoff=cutoff)
+    assert result["rows"] == []
+    assert result["must_not_use_for_decision"] is True
+    assert result["blocked_reason"] == "financial_fact_provenance_conflict"
+    assert result["freshness_status"] == "unverified"
+    assert result["publication_id"] == "pub-2026-08-02"
+    assert "private detail" not in str(result)
+
+    failure = DataValidationError("unrelated failure")
+    with pytest.raises(DataValidationError, match="unrelated failure"):
+        query_services.query_published_financial_facts("600000.SH", knowledge_cutoff=cutoff)
+
+
 def test_published_financial_query_fails_closed_without_member_reader(monkeypatch) -> None:
     """A compatibility repository without members cannot fall back to raw facts."""
 

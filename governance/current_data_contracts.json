@@ -5039,7 +5039,8 @@
         "apps/data_center/application/query_services.py": [
           "end: date | None = None",
           "knowledge_cutoff: datetime | None = None",
-          "knowledge_cutoff=knowledge_cutoff"
+          "knowledge_cutoff=knowledge_cutoff",
+          "financial_fact_provenance_conflict"
         ],
         "apps/data_center/application/public.py": [
           "get_published_financial_facts_for_decision = _bind_published_query(",
@@ -5140,7 +5141,9 @@
           "announced_at__lte=knowledge_cutoff",
           "available_at__isnull=False",
           "available_at__lte=knowledge_cutoff",
-          "fetched_at__lte=knowledge_cutoff"
+          "fetched_at__lte=knowledge_cutoff",
+          "if fact_pks is not None or (",
+          "knowledge_cutoff.astimezone(UTC).isoformat()"
         ],
         "apps/data_center/infrastructure/financial_fact_verification.py": [
           "native financial read requires independent catalog and body verification"
@@ -5209,6 +5212,16 @@
           "case": "repository_enforces_exact_knowledge_cutoff",
           "test_file": "tests/component/data_center/test_core_fact_bulk_upserts.py",
           "test_function": "test_financial_fact_repository_enforces_exact_knowledge_cutoff"
+        },
+        {
+          "case": "frozen_pit_members_require_explicit_v3_verification",
+          "test_file": "tests/unit/data_center/test_financial_v3_e1_verifier.py",
+          "test_function": "test_bound_pit_cannot_silently_drop_date_only_members"
+        },
+        {
+          "case": "financial_provenance_conflict_blocks_published_result",
+          "test_file": "tests/unit/data_center/test_published_query_ports.py",
+          "test_function": "test_published_financial_provenance_conflict_blocks_entire_read"
         },
         {
           "case": "date_only_decision_uses_china_market_day_start",

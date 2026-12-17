@@ -75,6 +75,8 @@ AKShare 提供百度估值曲线上的日期和数值。适配器先核实请求
 
 财务事实的时点筛选由 `financial_fact_reads.py` 执行，读取数值前的资格检查由 `financial_fact_verification.py` 执行，发布引用由 `financial_fact_publication_evidence.py` 校验。三处通过原有的 `FinancialFactRepository` 入口调用，清单按实际实现位置检查时点条件和数值资格。
 
+按已冻结的主键读取时，历史查询先按同一截止时点检查 V3 的可用时间、抓取时间和原始见证的 UTC `known_at`，再与旧版事实一起排序和限量。禁止先过滤掉时间已满足的 V3 成员再以旧记录补位。选中 V3 仍须显式验证请求与绑定原件和资格的验证器，两者缺一即阻断。普通查询不自动取得验证权限。当前或历史发布查询遇到事实来源证据冲突时保留发布标识，返回空行、`financial_fact_provenance_conflict` 和禁止决策标志。未绑定主键的历史查询沿用原规则。限量结果不能证明报告期指标齐全，个人日频验收仍须按冻结清单逐项核对。
+
 原生财务事实通过 `CURRENT_PUBLICATION` 校验后，发布候选从该行绑定的 Main 或 Balance 原件读取 `raw_payload_scope`。冻结成员读回时按同一原件核对范围、行身份和摘要。旧成员保留当时记录的范围，日级公告保留空的精确发布时间。
 
 财务批次提交后，`reconcile_native_financial_batch` 在独立 PostgreSQL 事务内按运行、证券和报告期回读。每只证券引用外部固定的来源计划及写前预测摘要。`CURRENT_READ` 逐字段重验已批准的数值资格、原始响应、审计、原单位、精确值和可用时点。输出列明要求但缺少的指标，写入部分成功或仍有缺项时返回 `partial` 和非零退出码。

@@ -63,7 +63,7 @@ from apps.data_center.domain.enums import AssetType, MarketExchange
 from apps.data_center.domain.execution_quotes import CURRENT_ACTIVE_CONTRACT_RESOLUTION
 from apps.data_center.domain.market_time import cn_market_date_from_observation
 from apps.data_center.publication_read_composition import publication_snapshot
-from core.exceptions import DataFetchError
+from core.exceptions import DataFetchError, DataValidationError
 
 A_SHARE_BEHAVIOR_INDICATORS: dict[str, str] = {
     "up_count": "CN_A_ADVANCE_COUNT",
@@ -707,16 +707,22 @@ def query_published_financial_facts(
     )
     if member_pks is None or member_pks == []:
         return _blocked_publication_members_result(gate)
-    return {
-        "rows": query_financial_facts(
+    try:
+        rows = query_financial_facts(
             asset_code,
             limit=limit,
             end=_bounded_end_date(as_of, _publication_as_of_date(gate)),
             fact_pks=member_pks,
             knowledge_cutoff=knowledge_cutoff,
-        ),
-        **gate,
-    }
+        )
+    except DataValidationError as error:
+        if error.code != "FINANCIAL_FACT_PROVENANCE_CONFLICT":
+            raise
+        return _blocked_publication_members_result(
+            {**gate, "freshness_status": "unverified"},
+            reason="financial_fact_provenance_conflict",
+        )
+    return {"rows": rows, **gate}
 
 
 def _query_published_valuation_facts(

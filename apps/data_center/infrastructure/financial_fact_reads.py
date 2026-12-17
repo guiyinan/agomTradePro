@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 
 from django.db.models import OuterRef, Q, Subquery
 
@@ -149,7 +149,10 @@ class FinancialFactReads(FinancialFactVerification):
                     Q(numeric_schema="legacy-decimal-v1")
                     | Q(numeric_schema="native-decimal-v2", fetched_at__lte=knowledge_cutoff)
                 )
-                if (
+                # A frozen member must reach _read_model before the caller can
+                # accept an older row in its place. Selection grants no V3 access:
+                # both the explicit request and the verifier are still required.
+                if fact_pks is not None or (
                     type(verification_request) is FinancialV3FactVerificationRequest
                     and verification_request.purpose
                     is FinancialNumericVerificationPurpose.POINT_IN_TIME_READ
@@ -162,7 +165,7 @@ class FinancialFactReads(FinancialFactVerification):
                         fetched_at__lte=knowledge_cutoff,
                         decision_evidence__schema="financial-fact-decision-evidence.v3",
                         decision_evidence__source_time_witness_v3__availability__known_at__lte=(
-                            knowledge_cutoff.isoformat()
+                            knowledge_cutoff.astimezone(UTC).isoformat()
                         ),
                     )
                     qs = qs.filter(legacy_or_v2 | v3)

@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import replace
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta, timezone
 from decimal import Decimal
 from uuid import UUID, uuid4
 
@@ -885,3 +885,71 @@ def test_repository_v3_read_and_publication_keep_announcement_date_absent(endpoi
             row, v3_evidence_verifier=verifier, v3_verification_request=current_publication
         )
     assert _fact_hash_when_provenance_matches((member,), row) is None
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "endpoint", [AKSHARE_MAIN_FINANCIAL_DATA_ENDPOINT, AKSHARE_BALANCE_FINANCIAL_DATA_ENDPOINT]
+)
+def test_bound_pit_cannot_silently_drop_date_only_members(endpoint: str) -> None:
+    """A mixed publication cannot appear complete by filtering an unverified V3 member."""
+
+    from apps.data_center.infrastructure.financial_fact_repository import FinancialFactRepository
+    from apps.data_center.infrastructure.financial_fact_write_guard import _model_from_fact
+    from apps.data_center.infrastructure.models import FinancialFactModel
+
+    fact, witness, body, main, balance, params = _fact_and_witness(endpoint=endpoint)
+    row = _model_from_fact(fact, ingested_run_id=None)
+    row.fetched_at = fact.fetched_at
+    row.save_base(raw=True, force_insert=True)
+    cutoff = max(fact.fetched_at, witness.known_at, witness.available_at)
+    earlier = min(fact.fetched_at, witness.known_at, witness.available_at) - timedelta(days=1)
+    legacy = FinancialFactModel.objects.create(
+        asset_code=fact.asset_code,
+        period_end=fact.period_end - timedelta(days=1),
+        period_type=fact.period_type.value,
+        metric_code="legacy_metric",
+        value=Decimal("1"),
+        source=fact.source,
+        source_record_id="legacy-row",
+        raw_payload_hash="a" * 64,
+        announced_at=earlier,
+        available_at=earlier,
+    )
+    pks = (str(row.pk), str(legacy.pk))
+    repository = FinancialFactRepository()
+    for selected, instant in (
+        (pks, cutoff - timedelta(microseconds=1)),
+        ((str(legacy.pk),), cutoff),
+        (None, cutoff),
+    ):
+        rows = repository.get_facts(fact.asset_code, fact_pks=selected, knowledge_cutoff=instant)
+        assert [value.metric_code for value in rows] == [legacy.metric_code]
+
+    for instant in (cutoff, cutoff.astimezone(timezone(-timedelta(hours=8)))):
+        with pytest.raises(FinancialFactProvenanceConflictError, match="v3 financial reads"):
+            repository.get_facts(fact.asset_code, fact_pks=pks, knowledge_cutoff=instant, limit=1)
+
+    verifier, gate, numeric = _verifier(
+        endpoint=endpoint,
+        body=body,
+        main_contract=main,
+        balance_contract=balance,
+        request_params=params,
+    )
+    qualified = FinancialFactRepository(v3_evidence_verifier=verifier)
+    with pytest.raises(FinancialFactProvenanceConflictError, match="v3 financial reads"):
+        qualified.get_facts(fact.asset_code, fact_pks=pks, knowledge_cutoff=cutoff)
+    assert not gate.calls and not numeric.contexts
+    result = qualified.get_facts(
+        fact.asset_code,
+        fact_pks=pks,
+        knowledge_cutoff=cutoff,
+        verification_request=FinancialV3FactVerificationRequest(
+            FinancialNumericVerificationPurpose.POINT_IN_TIME_READ, cutoff
+        ),
+    )
+    assert [value.metric_code for value in result] == [fact.metric_code, legacy.metric_code]
+    assert result[0].source_evidence.announced_at is None
+    assert result[0].available_at == witness.available_at
+    assert numeric.contexts[0].known_at == cutoff
