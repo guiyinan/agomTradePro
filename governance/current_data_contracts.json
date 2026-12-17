@@ -4199,6 +4199,7 @@
         "apps/data_center/application/query_services.py",
         "apps/data_center/application/publication_member_scope.py",
         "apps/data_center/application/published_fund_nav.py",
+        "apps/data_center/infrastructure/fund_nav_repository.py",
         "apps/dashboard/application/integration_gateways.py",
         "sdk/agomtradepro/modules/data_center.py",
         "sdk/agomtradepro_mcp/tools/data_center_tools.py",
@@ -4233,6 +4234,11 @@
         ],
         "apps/data_center/application/publication_member_scope.py": [
           "class PublicationReadScope:"
+        ],
+        "apps/data_center/infrastructure/fund_nav_repository.py": [
+          "fund_nav_source_time_unverified",
+          "fund_nav_verified_row_conflict",
+          "fund_nav_legacy_row_requires_revision"
         ],
         "apps/data_center/application/published_fund_nav.py": [
           "def read_fund_nav_members(",
@@ -4343,6 +4349,16 @@
         ]
       },
       "required_tests": [
+        {
+          "case": "nav_time_retained_after_verification",
+          "test_file": "tests/unit/data_center/test_fund_nav_source_time.py",
+          "test_function": "test_nav_verified_clock_round_trips_and_is_bound_to_publication"
+        },
+        {
+          "case": "nav_batch_rejects_partial_evidence",
+          "test_file": "tests/unit/data_center/test_fund_nav_source_time.py",
+          "test_function": "test_nav_failed_batch_rolls_back_prior_rows"
+        },
         {
           "case": "alpha_quote_gate",
           "test_file": "tests/unit/alpha/test_t3b_provider_contracts.py",

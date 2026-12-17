@@ -635,12 +635,32 @@ class AkshareUnifiedProviderAdapter(BaseUnifiedProviderAdapter):
         start_date: date,
         end_date: date,
     ) -> list[FundNavFact]:
+        from inspect import Parameter, signature
+
         ak = get_akshare_module()
         normalized_code = fund_code.split(".")[0]
         fetcher = getattr(ak, "fund_open_fund_info_em", None)
-        df = (
-            fetcher(fund=normalized_code, indicator="单位净值走势") if fetcher is not None else None
-        )
+        if fetcher is None:
+            return []
+        try:
+            parameters = signature(fetcher).parameters
+        except (TypeError, ValueError) as exc:
+            logger.warning("AKShare NAV callable signature is unavailable")
+            raise DataFetchError(
+                "AKShare NAV signature unavailable", code="AKSHARE_NAV_SIGNATURE_INVALID"
+            ) from exc
+        if "symbol" in parameters:
+            code_parameter = "symbol"
+        elif "fund" in parameters:
+            code_parameter = "fund"
+        elif any(p.kind == Parameter.VAR_KEYWORD for p in parameters.values()):
+            code_parameter = "symbol"
+        else:
+            logger.warning("AKShare NAV callable signature is unsupported")
+            raise DataFetchError(
+                "AKShare NAV signature unsupported", code="AKSHARE_NAV_SIGNATURE_INVALID"
+            )
+        df = fetcher(**{code_parameter: normalized_code, "indicator": "单位净值走势"})
         if df is None or df.empty:
             return []
 

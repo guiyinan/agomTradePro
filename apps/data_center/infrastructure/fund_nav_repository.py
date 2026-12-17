@@ -4,21 +4,49 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from datetime import date
+from decimal import Decimal
+from typing import Protocol
 
+from django.db import transaction
 from django.db.models import Max
 
 from apps.data_center.domain.control_plane import PublicationFactReference
 from apps.data_center.domain.entities import FundNavFact
+from apps.data_center.domain.market_time import cn_market_date_from_observation
 from apps.data_center.infrastructure.models import FundNavFactModel
 
 from .publication_fact_evidence import publication_fact_reference_for_dataset
 
 
+class FundNavSourceTimeVerifier(Protocol):
+    """Replay retained source evidence and bind its actual time to the exact NAV row."""
+
+    def verify(self, fact: FundNavFact) -> bool:
+        """Verify source identity, value, date, availability and original payload hash."""
+        ...
+
+
 class FundNavRepository:
     """ORM-backed repository for fund NAV facts."""
 
+    def __init__(self, source_time_verifier: FundNavSourceTimeVerifier | None = None) -> None:
+        """Require an explicit original-evidence verifier for source availability."""
+        self._source_time_verifier = source_time_verifier
+
     @staticmethod
     def _from_model(m: FundNavFactModel) -> FundNavFact:
+        available = m.available_at
+        if available is not None and (
+            not m.source_record_id
+            or len(m.raw_payload_hash) != 64
+            or any(c not in "0123456789abcdef" for c in m.raw_payload_hash)
+            or available.tzinfo is None
+            or m.fetched_at.tzinfo is None
+            or available > m.fetched_at
+            or cn_market_date_from_observation(available) < m.nav_date
+        ):
+            # Historical invalid clocks remain subject to the publication read gate.
+            available = None
         return FundNavFact(
             fund_code=m.fund_code,
             nav_date=m.nav_date,
@@ -28,6 +56,9 @@ class FundNavRepository:
             source=m.source,
             fetched_at=m.fetched_at,
             extra=m.extra or {},
+            available_at=available,
+            source_record_id=m.source_record_id if available is not None else "",
+            raw_payload_hash=m.raw_payload_hash if available is not None else "",
         )
 
     def get_series(
@@ -57,21 +88,70 @@ class FundNavRepository:
         return value if isinstance(value, date) else None
 
     def bulk_upsert(self, facts: list[FundNavFact]) -> int:
-        count = 0
-        for f in facts:
-            FundNavFactModel.objects.update_or_create(
-                fund_code=f.fund_code,
-                nav_date=f.nav_date,
-                source=f.source,
-                defaults={
-                    "nav": f.nav,
-                    "acc_nav": f.acc_nav,
-                    "daily_return": f.daily_return,
-                    "extra": f.extra,
-                },
-            )
-            count += 1
-        return count
+        """Persist verified clocks only on new rows and protect existing evidence."""
+        for fact in facts:
+            if fact.available_at is not None:
+                if self._source_time_verifier is None or not self._source_time_verifier.verify(
+                    fact
+                ):
+                    raise ValueError("fund_nav_source_time_unverified")
+            elif fact.source_record_id or fact.raw_payload_hash:
+                raise ValueError("fund_nav_source_time_missing")
+        with transaction.atomic():
+            for fact in facts:
+                row, created = FundNavFactModel.objects.select_for_update().get_or_create(
+                    fund_code=fact.fund_code,
+                    nav_date=fact.nav_date,
+                    source=fact.source,
+                    defaults={
+                        "nav": fact.nav,
+                        "acc_nav": fact.acc_nav,
+                        "daily_return": fact.daily_return,
+                        "extra": fact.extra,
+                        "available_at": fact.available_at,
+                        "source_record_id": fact.source_record_id,
+                        "raw_payload_hash": fact.raw_payload_hash,
+                    },
+                )
+                if created:
+                    if fact.available_at is not None:
+                        # auto_now_add otherwise replaces the verified acquisition clock.
+                        FundNavFactModel.objects.filter(pk=row.pk).update(
+                            fetched_at=fact.fetched_at
+                        )
+                        row.refresh_from_db()
+                        if not self._matches_verified(row, fact):
+                            raise ValueError("fund_nav_verified_roundtrip_mismatch")
+                    continue
+                if row.available_at is not None or row.source_record_id or row.raw_payload_hash:
+                    if not self._matches_verified(row, fact):
+                        raise ValueError("fund_nav_verified_row_conflict")
+                    continue
+                if fact.available_at is not None:
+                    # Changing a previously published row would invalidate its content hash.
+                    raise ValueError("fund_nav_legacy_row_requires_revision")
+                row.nav = fact.nav
+                row.acc_nav = fact.acc_nav
+                row.daily_return = fact.daily_return
+                row.extra = fact.extra
+                row.save(update_fields=("nav", "acc_nav", "daily_return", "extra"))
+        return len(facts)
+
+    @staticmethod
+    def _matches_verified(row: FundNavFactModel, fact: FundNavFact) -> bool:
+        def exact(value: Decimal | float | None) -> Decimal | None:
+            return Decimal(str(value)) if value is not None else None
+
+        return (
+            fact.available_at == row.available_at
+            and fact.fetched_at == row.fetched_at
+            and fact.source_record_id == row.source_record_id
+            and fact.raw_payload_hash == row.raw_payload_hash
+            and exact(fact.nav) == exact(row.nav)
+            and exact(fact.acc_nav) == exact(row.acc_nav)
+            and exact(fact.daily_return) == exact(row.daily_return)
+            and fact.extra == row.extra
+        )
 
     def list_publication_candidates(
         self, facts: Sequence[FundNavFact]

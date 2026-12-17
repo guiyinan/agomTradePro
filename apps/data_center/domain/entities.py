@@ -30,6 +30,7 @@ from apps.data_center.domain.financial_source_evidence import (
     FinancialFactDecisionEvidence,
     FinancialFactSourceEvidence,
 )
+from apps.data_center.domain.market_time import cn_market_date_from_observation
 from apps.data_center.domain.quote_change_pct import (
     QuoteChangePctCandidate as QuoteChangePctCandidate,
 )
@@ -489,6 +490,9 @@ class FundNavFact:
     source: str = ""
     fetched_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     extra: dict[str, Any] = field(default_factory=dict)
+    available_at: datetime | None = None
+    source_record_id: str = ""
+    raw_payload_hash: str = ""
 
     def __post_init__(self) -> None:
         if not self.fund_code:
@@ -507,6 +511,21 @@ class FundNavFact:
                 raise ValueError(f"FundNavFact.{field_name} must be finite")
         if self.acc_nav is not None and self.acc_nav <= 0:
             raise ValueError("FundNavFact.acc_nav must be positive")
+        if self.available_at is not None:
+            if (
+                not isinstance(self.available_at, datetime)
+                or self.available_at.tzinfo is None
+                or self.available_at.utcoffset() is None
+                or self.fetched_at.tzinfo is None
+                or self.fetched_at.utcoffset() is None
+                or self.available_at > self.fetched_at
+                or cn_market_date_from_observation(self.available_at) < self.nav_date
+                or not self.source.strip()
+                or not self.source_record_id.strip()
+                or len(self.raw_payload_hash) != 64
+                or any(c not in "0123456789abcdef" for c in self.raw_payload_hash)
+            ):
+                raise ValueError("FundNavFact availability requires aware, bounded source evidence")
 
     def to_dict(self) -> dict[str, Any]:
         return {
