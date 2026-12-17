@@ -18750,6 +18750,11 @@
           "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory249.dpapi",
           "size_bytes": 18390,
           "ciphertext_sha256": "a10415b4e3665d61250d23ef4ce0c87c7b205c8e54879634b2f7fb4538eee0ca"
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory257.dpapi",
+          "size_bytes": 6582,
+          "ciphertext_sha256": "1c76df707d414b3e290203ce8fbe499f99f1612bdeae68e24008a10fcffa90c0"
         }
       ],
       "schema_generation_logs": [
@@ -19874,6 +19879,28 @@
       "qualified_filings": 0,
       "days_credited": 0,
       "market_current_changed": false,
+      "data02_exit_met": false,
+      "data03_started": false
+    },
+    "valuation_entrypoint_recheck": {
+      "checked_at_utc": "2026-12-17T13:54:56.006713+00:00",
+      "development_candidate": "0a336f5052ed2f455a6e5cfb410fd53f0f8f4af3",
+      "prior_push": "1366ab9f56ad72d58ee16681550b9c4f291cab71",
+      "failed_runs": [
+        50065294186,
+        50065294183
+      ],
+      "failure": "Both prior jobs detected a direct provider implementation import in the offline valuation checker. Reproduced locally. The checker now requires the independently verified unit multiplier and checks it against the readback. No exemption or change to the legacy guard.",
+      "local_checks": "206 tests passed including 46 valuation and 32 entrypoint tests. No direct or wrapper imports. Formatting, lint, mypy, governance, current contracts and generated inventories passed. Numeric replay of the retained valuation response confirmed 37 matches and five nulls. No actual research readback or live credit.",
+      "evidence": {
+        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory257.dpapi",
+        "size_bytes": 6582,
+        "ciphertext_sha256": "1c76df707d414b3e290203ce8fbe499f99f1612bdeae68e24008a10fcffa90c0"
+      },
+      "production_deployed": false,
+      "production_writes": 0,
+      "new_supplier_requests": 0,
+      "days_credited": 0,
       "data02_exit_met": false,
       "data03_started": false
     }

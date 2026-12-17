@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-17.v685",
+  "version": "2026-12-17.v686",
   "updated_at": "2026-12-17",
   "execution_focus": {
     "unit_id": "DATA-18",
@@ -965,7 +965,7 @@
             "See current_financial_market_date_rehearsal.pre_reservation_target_review in docs/testing/data02-current-acceptance-2026-11-15.json for the isolated 5582-code destination scan and no-reservation checks. All 89 occupied targets remain protected. No new release or historical reuse is authorized.",
             "See current_financial_market_date_rehearsal.market_exit_coverage_recheck in docs/testing/data02-current-acceptance-2026-11-15.json for the 5582-stock read-only coverage comparison, 5471 pending issuer records and three separate historical date replays. No production authority or DATA-03 transition.",
             "2026-12-16 Owner L1 decision supersedes historical full-market closure criteria. In docs/testing/data02-current-acceptance-2026-11-15.json retain the private scope reference/digest and aggregate coverage, value/time and isolation checks, dated daily observations, verified restore and unresolved gaps per release blocker plan §3. No portfolio details in Git.",
-            "See current_personal_daily_research_l1 in docs/testing/data02-current-acceptance-2026-11-15.json. 24 identities checked, 442 cells required. 79 prior qualifications span the response times but none match these issuers. 14 issuer clocks checked, 3 next sessions in both governance windows, 0 qualified filings. Dec 17 calendars expired. Isolated close failed, 5 missing trailing multiples. Added a local valuation readback check. No live coverage or market current change. Restore verified, 0/5 valid sessions. DATA-03 waiting."
+            "See current_personal_daily_research_l1 in docs/testing/data02-current-acceptance-2026-11-15.json. 24 identities checked, 442 cells required. 79 prior qualifications span the response times but none match these issuers. 14 issuer clocks checked, 3 next sessions in both governance windows, 0 qualified filings. Dec 17 calendars expired. Isolated close failed, 5 missing trailing multiples. Local valuation readback now requires an independent unit check. 206 tests passed after removal of an internal import. No live coverage or market current change. Restore verified, 0/5 valid sessions. DATA-03 waiting."
           ],
           "authorization_required": [
             "Start, retry or alter a production backfill, delete/correct production rows or change governed tolerances."
