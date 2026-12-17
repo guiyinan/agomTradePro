@@ -6,6 +6,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal, localcontext
+from unittest.mock import patch
 
 import pytest
 from django.contrib.auth import get_user_model
@@ -509,26 +510,30 @@ def test_exact_replay_uses_stored_fee_policy_after_source_policy_changes(
         )
         for side in (SimulatedTradeSide.BUY, SimulatedTradeSide.SELL)
     )
-    successor_policy = DjangoFeePolicyV2Repository(using="default").create_fee_policy_version(
-        FeePolicyVersionCommand(
-            config_name="uow-equity-fees-v2",
-            asset_type="equity",
-            commission_rate_buy=0.01,
-            commission_rate_sell=original_fee.commission_rate_sell,
-            min_commission=original_fee.min_commission,
-            stamp_duty_rate=original_fee.stamp_duty_rate,
-            transfer_fee_rate=original_fee.transfer_fee_rate,
-            min_transfer_fee=original_fee.min_transfer_fee,
-            slippage_rate=original_fee.slippage_rate,
-            policy_id="component-uow-fees",
-            policy_version=2,
-            account_scope=FeePolicyAccountScope.ALL_SIMULATED_ACCOUNTS,
-            effective_from=successor_start,
-            valid_until=successor_start + timedelta(days=30),
-            transaction_cases=successor_cases,
-            description="successor policy for durable reservation replay test",
-        )
+    command = FeePolicyVersionCommand(
+        config_name="uow-equity-fees-v2",
+        asset_type="equity",
+        commission_rate_buy=0.01,
+        commission_rate_sell=original_fee.commission_rate_sell,
+        min_commission=original_fee.min_commission,
+        stamp_duty_rate=original_fee.stamp_duty_rate,
+        transfer_fee_rate=original_fee.transfer_fee_rate,
+        min_transfer_fee=original_fee.min_transfer_fee,
+        slippage_rate=original_fee.slippage_rate,
+        policy_id="component-uow-fees",
+        policy_version=2,
+        account_scope=FeePolicyAccountScope.ALL_SIMULATED_ACCOUNTS,
+        effective_from=successor_start,
+        valid_until=successor_start + timedelta(days=30),
+        transaction_cases=successor_cases,
+        description="successor policy for durable reservation replay test",
     )
+    # Django records the immutable version at insert time, inside this historical window.
+    with patch("django.utils.timezone.now", return_value=successor_start):
+        successor_policy = DjangoFeePolicyV2Repository(using="default").create_fee_policy_version(
+            command
+        )
+    assert successor_policy.recorded_at == successor_start
     assert original_fee.fee_policy_version == 1
     assert successor_policy.policy_version == 2
     assert successor_policy.fee_schedule_v1.commission_rate_buy == Decimal.from_float(0.01)
