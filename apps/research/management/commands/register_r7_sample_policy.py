@@ -38,6 +38,11 @@ class Command(BaseCommand):
         modes.add_argument("--approve", metavar="PROPOSAL_UUID")
         modes.add_argument("--inspect", metavar="APPROVAL_UUID")
         modes.add_argument("--register", metavar="APPROVAL_UUID")
+        modes.add_argument(
+            "--delegated-register",
+            metavar="PROPOSAL_UUID",
+            help="Atomically execute the mounted Owner mandate with authenticated Owner credentials.",
+        )
         parser.add_argument("--username")
         parser.add_argument("--propose", action="store_true")
         parser.add_argument("--confirm", metavar="REVIEWED_FINGERPRINT")
@@ -53,7 +58,10 @@ class Command(BaseCommand):
             raise CommandError("The proposal service does not accept a user identity")
         if not service and not options["username"]:
             raise CommandError("Human operations require --username")
-        writing = bool(service or options["propose"] or options["approve"] or options["register"])
+        delegated = options["delegated_register"]
+        writing = bool(
+            service or delegated or options["propose"] or options["approve"] or options["register"]
+        )
         if options["propose"] and not options["selection"]:
             raise CommandError("--propose requires --selection")
         if writing and options["confirm"] != owner.fingerprint:
@@ -75,8 +83,12 @@ class Command(BaseCommand):
                 password = getpass.getpass("Risk Center password: ")
             with transaction.atomic(using="default"):
                 identifier = options["inspect"] or options["register"]
-                if identifier:
-                    grant = owner.inspect_grant(str(identifier), username, password)
+                if identifier or delegated:
+                    grant = (
+                        owner.delegated_grant(delegated, username, password, options["confirm"])
+                        if delegated
+                        else owner.inspect_grant(str(identifier), username, password)
+                    )
                     result = {
                         "authorization_id": grant.identifier,
                         "fingerprint": owner.fingerprint,
@@ -86,7 +98,15 @@ class Command(BaseCommand):
                         "scope_hash": grant.subject.scope_hash,
                         "definition_hash": grant.subject.definition_hash,
                     }
-                    if options["register"]:
+                    if grant.executor:
+                        if not grant.mandate_id:
+                            raise ValueError("R7 executor missing mandate")
+                        result.update(
+                            executor=grant.executor,
+                            mandate_id=grant.mandate_id,
+                            approved_by=grant.approved_by,
+                        )
+                    if options["register"] or delegated:
                         record = build_django_r7_sample_policy_runtime().register.execute(
                             RegisterR7SamplePolicyCommand(
                                 grant.subject.policy_id,

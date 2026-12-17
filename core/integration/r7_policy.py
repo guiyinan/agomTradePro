@@ -34,6 +34,8 @@ class R7Grant:
     record_hash: str
     approved_by: str
     issued_at: datetime
+    executor: str | None = None
+    mandate_id: str | None = None
 
 
 class R7Review(Protocol):
@@ -60,6 +62,7 @@ class R7Owner:
     inspect_grant: Callable[[str, str, str], R7Grant]
     read_grant: Callable[[str, datetime], R7Grant]
     prepare_review: Callable[[str], dict[str, str]]
+    delegated_grant: Callable[[str, str, str, str], R7Grant]
 
 
 _owner: R7Owner | None = None

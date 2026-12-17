@@ -5,8 +5,9 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import stat
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -33,6 +34,8 @@ from core.integration.r7_policy import R7Grant, R7SubjectData
 
 _PROPOSE = "r7_sample_policy_propose"
 _APPROVE = "r7_sample_policy_approve"
+_EXECUTOR = "ai:codex"
+_DELEGATION_SALT = CAPABILITY + ".owner_delegated.v1"
 _RELEASE_UID = 0
 _REVIEW_INPUT = Path("/run/agomtradepro/r7-selection.json")
 _SERVICE = "service:risk_center.r7_sample_policy"
@@ -114,21 +117,30 @@ def _digest(row: Audit) -> str:
                 row.idempotency_key,
                 row.details["parent_hash"],
                 row.details["subject"],
+                *([row.details["delegation"]] if "delegation" in row.details else []),
             ]
         ).encode()
     ).hexdigest()
 
 
-def _audit(operation: str, actor: str, subject: R7Subject, parent: Audit | None = None) -> Audit:
+def _audit(
+    operation: str,
+    actor: str,
+    subject: R7Subject,
+    parent: Audit | None = None,
+    delegation: dict[str, str] | None = None,
+) -> Audit:
     if actor == _SERVICE and (operation != _PROPOSE or parent is not None):
         raise ValueError("R7 proposal service cannot approve")
+    if (actor == _EXECUTOR) != (delegation is not None):
+        raise ValueError("missing R7 delegation")
     key = uuid4()
     row = Audit(
         audit_id=key,
         operation=operation,
         actor_id=actor,
-        actor_kind="service" if actor == _SERVICE else "human",
-        approver_actor_id=actor if parent else None,
+        actor_kind="ai" if delegation else ("service" if actor == _SERVICE else "human"),
+        approver_actor_id=delegation["owner"] if delegation else (actor if parent else None),
         capability_key=CAPABILITY,
         request_fingerprint=SUBJECT_SHA256,
         correlation_id=str(parent.pk if parent else key),
@@ -145,8 +157,10 @@ def _audit(operation: str, actor: str, subject: R7Subject, parent: Audit | None 
     )
     if row.created_at > subject.activated_at:
         raise ValueError("R7 preregistration window closed")
+    if delegation:
+        row.details["delegation"] = delegation
     row.after_hash = _digest(row)
-    salt = _SERVICE_SALT if actor == _SERVICE else CAPABILITY
+    salt = _DELEGATION_SALT if delegation else (_SERVICE_SALT if actor == _SERVICE else CAPABILITY)
     row.details["seal"] = Signer(salt=salt).sign(row.after_hash)
     row.save(force_insert=True, using="default")
     return row
@@ -162,19 +176,30 @@ def _verified(identifier: str, operation: str, as_of: datetime) -> tuple[Audit, 
         .filter(pk=identifier, capability_key=CAPABILITY, operation=operation)
         .first()
     )
-    if (
-        row is None
-        or not isinstance(row.details, dict)
-        or set(row.details) != {"subject", "parent_hash", "seal"}
-    ):
+    if row is None or not isinstance(row.details, dict):
         raise ValueError("R7 owner audit unavailable")
+    delegated = operation == _APPROVE and row.actor_kind == "ai" and row.actor_id == _EXECUTOR
+    keys = {"subject", "parent_hash", "seal"}
+    if delegated:
+        keys.add("delegation")
+    if set(row.details) != keys:
+        raise ValueError("R7 audit field mismatch")
     subject = R7Subject.parse(row.details["subject"])
     service = operation == _PROPOSE and row.actor_kind == "service" and row.actor_id == _SERVICE
     human = row.actor_kind == "human" and row.actor_id.startswith("user:")
+    expected_owner = row.actor_id if operation == _APPROVE else None
     salt = _SERVICE_SALT if service else CAPABILITY
+    if delegated:
+        expected_owner = row.approver_actor_id
+        if not expected_owner or not expected_owner.startswith("user:"):
+            raise ValueError("R7 delegated owner missing")
+        _validate_delegation(
+            row.details["delegation"], expected_owner, row.correlation_id, row.created_at
+        )
+        salt = _DELEGATION_SALT
     if (
-        not (service or human)
-        or row.approver_actor_id != (row.actor_id if operation == _APPROVE else None)
+        not (service or human or delegated)
+        or row.approver_actor_id != expected_owner
         or row.request_fingerprint != SUBJECT_SHA256
         or row.idempotency_key != SUBJECT_SHA256
         or row.scenario_key != subject.scenario_key
@@ -197,16 +222,26 @@ def _verified(identifier: str, operation: str, as_of: datetime) -> tuple[Audit, 
     return row, subject
 
 
-def _release_subject() -> R7Subject:
+def _release_input(path: Path) -> object:
     """Only the fixed read-only release file can supply a service proposal."""
-    if _REVIEW_INPUT.is_symlink() or not _REVIEW_INPUT.is_file():
+    if path.is_symlink() or not path.is_file():
         raise ValueError("R7 release subject unavailable")
-    with _REVIEW_INPUT.open("rb") as source:
+    with path.open("rb") as source:
         meta = os.fstat(source.fileno())
         if not stat.S_ISREG(meta.st_mode) or meta.st_mode & 0o222 or meta.st_uid != _RELEASE_UID:
             raise ValueError("R7 release subject must be read-only")
-        payload = json.load(source)
-    if set(payload) != {"choices"} or set(payload["choices"]) != {"R7"}:
+        if meta.st_nlink != 1 or meta.st_size > 65536:
+            raise ValueError("R7 release input mismatch")
+        return json.load(source)
+
+
+def _release_subject() -> R7Subject:
+    payload = _release_input(_REVIEW_INPUT)
+    if (
+        not isinstance(payload, dict)
+        or set(payload) != {"choices"}
+        or set(payload["choices"]) != {"R7"}
+    ):
         raise ValueError("R7 service requires the isolated release selection")
     return R7Subject.parse(payload["choices"]["R7"])
 
@@ -241,6 +276,65 @@ def prepare_review(confirm: str) -> dict[str, str]:
         }
 
 
+def _validate_delegation(raw: object, owner: str, proposal: str, when: datetime) -> dict[str, str]:
+    """Bind a single Owner instruction to this executor, proposal and short execution window."""
+    if not isinstance(raw, dict) or not all(isinstance(v, str) for v in raw.values()):
+        raise ValueError("invalid R7 delegation")
+    start = datetime.fromisoformat(raw["valid_from"])
+    end = datetime.fromisoformat(raw["expires_at"])
+    evidence = raw["source_sha256"]
+    expected = {
+        "mode": "owner_delegated",
+        "action": "approve_and_register",
+        "executor": _EXECUTOR,
+        "owner": owner,
+        "proposal_id": proposal,
+        "fingerprint": SUBJECT_SHA256,
+        "mandate_id": str(UUID(raw["mandate_id"])),
+        "source_sha256": evidence,
+        "valid_from": start.isoformat(),
+        "expires_at": end.isoformat(),
+    }
+    if (
+        raw != expected
+        or not re.fullmatch(r"[a-f0-9]{64}", evidence)
+        or start.tzinfo is None
+        or end.tzinfo is None
+        or not start <= when < end
+        or end - start > timedelta(days=1)
+    ):
+        raise ValueError("R7 delegation mismatch or outside execution window")
+    return expected
+
+
+def delegated_grant(proposal_id: str, username: str, password: str, confirm: str) -> R7Grant:
+    """Authenticate the principal and append an AI-executed grant in the registration UoW."""
+    if not transaction.get_connection("default").in_atomic_block or confirm != SUBJECT_SHA256:
+        raise ValueError("R7 delegated approval requires atomic registration and confirmation")
+    proposal, subject = _verified(proposal_id, _PROPOSE, timezone.now())
+    if proposal.actor_id != _SERVICE or proposal.actor_kind != "service":
+        raise ValueError("R7 delegation requires the independent proposal service")
+    _lock_current(subject)
+    owner = _authenticate(username, password)
+    raw = _release_input(_REVIEW_INPUT.with_name("r7-delegation.json"))
+    now = timezone.now()
+    delegation = _validate_delegation(raw, owner, proposal_id, now)
+    if now > subject.activated_at:
+        raise ValueError("R7 preregistration window closed")
+    rows = list(
+        Audit.objects.using("default").filter(
+            capability_key=CAPABILITY, operation=_APPROVE, request_fingerprint=SUBJECT_SHA256
+        )[:2]
+    )
+    if rows:
+        if len(rows) != 1 or rows[0].details.get("delegation") != delegation:
+            raise ValueError("R7 delegated approval conflict")
+        row = rows[0]
+    else:
+        row = _audit(_APPROVE, _EXECUTOR, subject, proposal, delegation)
+    return read_grant(str(row.pk), timezone.now())
+
+
 def read_grant(identifier: str, as_of: datetime) -> R7Grant:
     """Require a signed proposal and independent approval in the caller's transaction."""
     grant, subject = _verified(identifier, _APPROVE, as_of)
@@ -248,15 +342,26 @@ def read_grant(identifier: str, as_of: datetime) -> R7Grant:
     proposal, proposed = _verified(grant.correlation_id, _PROPOSE, grant.created_at)
     if (
         proposed != subject
+        or (grant.actor_kind == "ai" and proposal.actor_id != _SERVICE)
         or proposal.actor_id == grant.actor_id
         or proposal.after_hash != grant.details["parent_hash"]
     ):
         raise ValueError("R7 independent approval unavailable")
-    if _staff(int(grant.actor_id[5:])) != grant.actor_id:
-        raise ValueError("R7 approver unavailable")
+    owner = grant.approver_actor_id
+    if not owner or _staff(int(owner[5:])) != owner:
+        raise ValueError("R7 owner mismatch")
+    mandate = grant.details.get("delegation")
     if not grant.after_hash:
         raise ValueError("R7 audit digest unavailable")
-    return R7Grant(subject, identifier, grant.after_hash, grant.actor_id, grant.created_at)
+    return R7Grant(
+        subject,
+        identifier,
+        grant.after_hash,
+        owner,
+        grant.created_at,
+        grant.actor_id if mandate else None,
+        mandate["mandate_id"] if mandate else None,
+    )
 
 
 def review(

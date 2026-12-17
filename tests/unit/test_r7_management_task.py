@@ -66,3 +66,13 @@ def test_container_has_no_tcp_network_or_host_service_mounts(tmp_path: Path) -> 
     mounts = [arg for arg in args if arg.startswith("type=bind")]
     assert len(mounts) == 3 and all(m.endswith(",readonly") for m in mounts)
     assert all("docker.sock" not in arg for arg in args)
+
+
+def test_delegation_requires_a_distinct_mode_and_bound_manifest(tmp_path: Path) -> None:
+    proposal = "358ac126-b4b4-46e3-adac-a35a5496af18"
+    with pytest.raises(ValueError):
+        task.human_args("delegated-register", proposal, "owner", "a" * 64, "a" * 64)
+    with pytest.raises(ValueError):
+        task.delegation_mount(tmp_path, {})
+    with pytest.raises(ValueError):
+        task.delegation_mount(tmp_path, {"delegation": "wrong"})

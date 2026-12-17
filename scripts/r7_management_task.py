@@ -67,6 +67,15 @@ def socket_url(url: str) -> str:
     return target.scheme + "://" + target.netloc.rsplit("@", 1)[0] + "@" + target.path
 
 
+def delegation_mount(stage: Path, info: dict[str, Any]) -> list[str]:
+    """Mount the sealed instruction only for the delegated transaction."""
+    digest = info.get("delegation")
+    _require(isinstance(digest, str) and re.fullmatch("[a-f0-9]{64}", digest))
+    path = stage / "delegation.json"
+    verify_file(path, str(digest))
+    return ["--mount", f"type=bind,src={path},dst=/run/agomtradepro/r7-delegation.json,readonly"]
+
+
 def container_args(stage: Path, db: Path, cache: Path) -> list[str]:
     """Use private sockets, read-only inputs and a bounded disposable command process."""
     return [
@@ -304,7 +313,9 @@ def main() -> int:
     import fcntl
 
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=(*HUMAN, "prepare", "withdraw", "check"))
+    parser.add_argument(
+        "action", choices=(*HUMAN, "delegated-register", "prepare", "withdraw", "check")
+    )
     parser.add_argument("identifier", nargs="?")
     opts = parser.parse_args()
     os.umask(0o077)
@@ -318,8 +329,24 @@ def main() -> int:
         env, ip = _settings(info)
         digest = info["fingerprint"]
         human = opts.action in HUMAN
-        _require(bool(opts.identifier) == human)
-        if human:
+        delegated = opts.action == "delegated-register"
+        _require(bool(opts.identifier) == (human or delegated))
+        mounts = []
+        if delegated:
+            _require(sys.stdin.isatty() and sys.stdout.isatty())
+            mounts = delegation_mount(stage, info)
+            proposal = json.loads((stage / "delegation.json").read_bytes())["proposal_id"]
+            _require(str(UUID(opts.identifier)) == opts.identifier == proposal)
+            username = input("Owner username: ").strip()
+            _require(username and input("Reviewed fingerprint: ").strip() == digest)
+            args = COMMAND + [
+                "--delegated-register",
+                proposal,
+                "--username=" + username,
+                "--confirm",
+                digest,
+            ]
+        elif human:
             _require(sys.stdin.isatty() and sys.stdout.isatty())
             username = input("Risk Center username: ").strip()
             confirmed = (
@@ -334,8 +361,8 @@ def main() -> int:
             env["PGOPTIONS"] += " -c default_transaction_read_only=on"
             args = ["-B", "-c", CHECK]
         with _cache(ROOT / "lockout", info["redis"]) as cache, _database(ip) as db:
-            cmd = [DOCKER, *container_args(stage, db, cache)]
-            if human:
+            cmd = [DOCKER, *container_args(stage, db, cache), *mounts]
+            if human or delegated:
                 cmd.append("-it")
             for key in env:
                 cmd.extend(["--env", key])

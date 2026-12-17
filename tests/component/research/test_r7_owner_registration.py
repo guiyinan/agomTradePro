@@ -376,3 +376,137 @@ def test_withdrawing_release_subject_blocks_service_authority(release_subject: s
         invoke("--register", aid, *args)
     assert not R7SamplePolicyModel.objects.exists()
     assert not R7SamplePolicyApprovalReceiptModel.objects.exists()
+
+
+@pytest.fixture
+def mandate(release_subject: str) -> Iterator[tuple[Path, dict[str, str]]]:
+    from apps.risk_center.infrastructure import r7_policy_audit as audit
+
+    request = prepare_service_proposal("--confirm", release_subject)
+    owner = get_user_model().objects.get(username="reviewer")
+    evidence = {
+        "mode": "owner_delegated",
+        "action": "approve_and_register",
+        "executor": "ai:codex",
+        "owner": f"user:{owner.pk}",
+        "proposal_id": request["proposal_id"],
+        "fingerprint": release_subject,
+        "mandate_id": "55e93e74-6c59-4a90-9808-9aff842a927c",
+        "source_sha256": "a" * 64,
+        "valid_from": "2026-12-16T12:00:00+00:00",
+        "expires_at": "2026-12-16T20:00:00+00:00",
+    }
+    path = audit._REVIEW_INPUT.with_name("r7-delegation.json")
+    path.write_text(json.dumps(evidence), encoding="utf8")
+    path.chmod(0o444)
+    try:
+        yield path, evidence
+    finally:
+        if path.exists():
+            path.chmod(0o600)
+
+
+def delegated(
+    data: dict[str, str], actor: str = "reviewer", password: str = "local-test"
+) -> dict[str, str]:
+    return invoke(
+        "--delegated-register",
+        data["proposal_id"],
+        "--confirm",
+        data["fingerprint"],
+        actor=actor,
+        password=password,
+    )
+
+
+def test_delegation_binds_the_actual_executor_to_the_owner_receipt(
+    mandate: tuple[Path, dict[str, str]],
+) -> None:
+    path, data = mandate
+    first = delegated(data)
+    assert delegated(data) == first
+    row = ScenarioGovernanceAuditModel.objects.get(pk=first["authorization_id"])
+    assert row.actor_kind == "ai" and row.actor_id == data["executor"]
+    assert row.approver_actor_id == data["owner"]
+    assert row.details["delegation"] == data
+    assert first["mandate_id"] == data["mandate_id"]
+    assert first["executor"] == data["executor"]
+    receipt = R7SamplePolicyApprovalReceiptModel.objects.get()
+    assert receipt.owner_record_hash == row.after_hash
+    assert R7SamplePolicyModel.objects.get().content_hash == first["content_hash"]
+    assert ScenarioGovernanceAuditModel.objects.count() == 2
+    with pytest.raises(CommandError):
+        invoke("--approve", data["proposal_id"], "--confirm", data["fingerprint"])
+    path.chmod(0o600)
+    path.unlink()
+    with pytest.raises(CommandError):
+        delegated(data)
+    assert invoke("--inspect", first["authorization_id"])["executor"] == "ai:codex"
+    row.details["delegation"]["source_sha256"] = "b" * 64
+    ScenarioGovernanceAuditModel.objects.filter(pk=row.pk).update(details=row.details)
+    with pytest.raises(CommandError):
+        invoke("--inspect", first["authorization_id"])
+
+
+@pytest.mark.parametrize(
+    ("field", "bad"),
+    [
+        ("owner", "user:9999"),
+        ("executor", "service:any"),
+        ("action", "approve"),
+        ("source_sha256", ""),
+        ("fingerprint", "0" * 64),
+        ("proposal_id", "bad"),
+        ("expires_at", "2026-12-16T12:00:00+00:00"),
+        ("expires_at", "2027-12-17T20:00:00+00:00"),
+        ("valid_from", "2026-12-16T12:00:01+00:00"),
+        ("valid_from", "2026-12-16T11:00:00"),
+        ("mandate_id", "malformed"),
+        ("other", "field"),
+    ],
+)
+def test_invalid_delegation_is_not_a_decision(
+    mandate: tuple[Path, dict[str, str]], field: str, bad: str
+) -> None:
+    path, data = mandate
+    path.chmod(0o600)
+    path.write_text(json.dumps({**data, field: bad}), encoding="utf8")
+    path.chmod(0o444)
+    with pytest.raises(CommandError):
+        delegated(data)
+    assert ScenarioGovernanceAuditModel.objects.count() == 1
+    assert not R7SamplePolicyModel.objects.exists()
+
+
+def test_delegation_cannot_replace_authentication_or_a_human_decision(
+    mandate: tuple[Path, dict[str, str]],
+) -> None:
+    path, data = mandate
+    for name, key in (("reviewer", "bad"), ("outsider", "local-test"), ("proposer", "local-test")):
+        with pytest.raises(CommandError):
+            delegated(data, name, key)
+    path.chmod(0o600)
+    with pytest.raises(CommandError):
+        delegated(data)
+    path.chmod(0o444)
+    invoke("--approve", data["proposal_id"], "--confirm", data["fingerprint"])
+    with pytest.raises(CommandError):
+        delegated(data)
+    assert not R7SamplePolicyModel.objects.exists()
+
+
+def test_delegated_registration_failure_rolls_back_approval(
+    mandate: tuple[Path, dict[str, str]],
+) -> None:
+    _, data = mandate
+    with (
+        patch(
+            "apps.research.management.commands.register_r7_sample_policy.build_django_r7_sample_policy_runtime",
+            side_effect=ValueError("registration failed"),
+        ) as writer,
+        pytest.raises(CommandError),
+    ):
+        delegated(data)
+    writer.assert_called_once()
+    assert ScenarioGovernanceAuditModel.objects.count() == 1
+    assert not R7SamplePolicyApprovalReceiptModel.objects.exists()
