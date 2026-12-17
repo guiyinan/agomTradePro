@@ -18770,6 +18770,11 @@
           "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory300.dpapi",
           "size_bytes": 15654,
           "ciphertext_sha256": "13b42145178d8423662b83d187c53c4199b6ebfaac697489bc362a26dcf1e4b8"
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory334.dpapi",
+          "size_bytes": 13830,
+          "ciphertext_sha256": "35f80ce751ab0c71f11b9fe7172c43f66722dddfee5caa695039a0cdc6e770c6"
         }
       ],
       "schema_generation_logs": [
@@ -20067,6 +20072,63 @@
         "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory300.dpapi",
         "size_bytes": 15654,
         "ciphertext_sha256": "13b42145178d8423662b83d187c53c4199b6ebfaac697489bc362a26dcf1e4b8"
+      },
+      "production_writes": 0,
+      "new_supplier_requests": 0,
+      "days_credited": 0,
+      "market_current_changed": false,
+      "data02_exit_met": false,
+      "data03_started": false
+    },
+    "valuation_replay": {
+      "checked_at_utc": "2026-12-17T19:09:59.756201+00:00",
+      "development_candidate": "ea4f2e85217ff07bace131c4d3470bc9be1366a6",
+      "production_candidate": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+      "previous_push": {
+        "candidate": "16586436b0f2b377992992da0973cc4f3cf6e2a9",
+        "passed": 7
+      },
+      "status": "isolated_verified_not_deployed",
+      "defect": "The Equity mirror could relabel static PE as trailing, move availability to the close and lose source identity. Retained input projections reproduced all three provenance losses on 14 of 14 rows before the provenance fix. Static and dual PE cases used controlled fixtures.",
+      "correction": "Keep both PE columns and compare like bases. Preserve original observations, availability, fetch time and lineage. Recheck all persisted fields of the latest revision under the existing writer locks. Identical rows count as processed without inserting or updating. Missing or changed rows reject the replay.",
+      "isolated_replay": {
+        "session": "2026-12-17",
+        "source_rows": 14,
+        "pe_ttm_present": 9,
+        "pe_ttm_missing": 5,
+        "availability_advanced": 0,
+        "raw_payload_hash_lost": 0,
+        "source_record_id_lost": 0,
+        "identical_fact_projections": 14,
+        "method": "mirror331.py save using retained originals and an isolated gateway repository stub. No supplier or production calls."
+      },
+      "final_checks": {
+        "postgres_version": "16.15",
+        "postgres_migrated_passed": 270,
+        "skipped": 0,
+        "command": "pgqa330.py sixth",
+        "suites": [
+          "tests/unit/equity/test_valuation_source_gateway.py",
+          "tests/component/test_equity_repository_data_center.py",
+          "tests/unit/equity/test_valuation_sync.py",
+          "tests/unit/equity/test_valuation_sync_pipeline_outcomes.py",
+          "tests/unit/equity/test_valuation_sync_tasks.py",
+          "tests/unit/equity/test_published_stock_context.py",
+          "tests/unit/equity/test_d4_d5_consumer_cutover.py",
+          "tests/unit/test_review_personal_valuation.py",
+          "tests/unit/equity/test_research_snapshot_use_case.py",
+          "tests/component/data_center/test_core_fact_bulk_upserts.py",
+          "tests/component/data_center/test_published_fact_refresh.py"
+        ],
+        "focused_sqlite": 8,
+        "static": "Black, isort, Ruff, changed-file size, mypy regression and debt, legacy entrypoints and access, Celery, current data, governance and generated projections"
+      },
+      "retained_failures": "Eight new replay checks reproduced the defects. One interim projection check still rejected a missing PE pair. Fixed the completeness flag and kept both values absent. Regenerated the stale architecture inventory. Original logs retained.",
+      "limits": "The five missing trailing PE values remain unavailable. Nine-month earnings do not establish trailing earnings. Neither static PE nor a later observation can fill those gaps. Production coverage and real research path still need independent verification.",
+      "evidence": {
+        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory334.dpapi",
+        "size_bytes": 13830,
+        "ciphertext_sha256": "35f80ce751ab0c71f11b9fe7172c43f66722dddfee5caa695039a0cdc6e770c6"
       },
       "production_writes": 0,
       "new_supplier_requests": 0,
