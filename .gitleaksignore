@@ -293,3 +293,5 @@ a165a8d66ca7befb7105464e5aef4d21b7b19cf5:docs/testing/data02-current-acceptance-
 7d2a51c07c9897e51b517958e723284485b2b1ee:tests/unit/test_remote_build_deploy_vps.py:generic-api-key:85
 # R7 test selector for the public 2015 stress scenario in the original fixture.
 10d2195f73cc62855c82a1508cd68f13ae33d819:tests/component/research/test_r7_owner_registration.py:generic-api-key:136
+# Historical R7 selection uses the public 2015 scenario name from Risk Center seed 0004.
+ffa082b85cf7245e5f0dd1ca524e50ea2274f021:docs/business/strategy-research/strat-01-selection-2026-12-16.json:generic-api-key:205
