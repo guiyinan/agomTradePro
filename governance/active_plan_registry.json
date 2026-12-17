@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-17.v679",
+  "version": "2026-12-17.v680",
   "updated_at": "2026-12-16",
   "execution_focus": {
     "unit_id": "DATA-18",
@@ -12,7 +12,7 @@
     "parallel_preparation": [
       {
         "unit_id": "ASH-10",
-        "scope": "Isolated ASH-10 slices: committed cash-flow/value reconciliation and recommendation lineage plus the active read-only execution-quality report. Reuse broker order/fill facts, preserve benchmark source clocks, and degrade missing evidence. No production write, deployment, or whole-unit closure.",
+        "scope": "Isolated ASH-10 slices are committed and same-candidate functional acceptance passed 472 tests with 3 PostgreSQL-only skips. Closure is blocked only on isolated native PostgreSQL confirmation lock/concurrency/rollback evidence; local Docker and PostgreSQL tools are unavailable. Do not mark ASH-10 completed or infer production qualification from SQLite/skips.",
         "owner": "kimi-ash10-reconciliation",
         "isolated_workspace": true,
         "shared_git_serialized": true,
