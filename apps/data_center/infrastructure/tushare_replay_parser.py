@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping, Sequence
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Any, Protocol
 
 from apps.data_center.application.price_response_capture import (
@@ -12,6 +13,9 @@ from apps.data_center.application.price_response_capture import (
 )
 from apps.data_center.application.price_response_capture import (
     TUSHARE_DAILY_VOLUME_MULTIPLIER_TO_SHARES as TUSHARE_DAILY_VOLUME_MULTIPLIER_TO_SHARES,
+)
+from apps.data_center.application.price_response_capture import (
+    _decimal_times_integer,
 )
 from apps.data_center.application.price_response_capture import _safe_decimal as _safe_decimal
 from apps.data_center.application.price_response_capture import (
@@ -69,8 +73,15 @@ def _optional_nonnegative_float(value: object) -> float | None:
 def tushare_market_cap_cny(value: object) -> float | None:
     """Convert Tushare ``total_mv``/``circ_mv`` from 万元 to canonical 元."""
 
-    parsed = _optional_nonnegative_float(value)
-    return parsed * TUSHARE_MARKET_CAP_MULTIPLIER_TO_CNY if parsed is not None else None
+    parsed = _safe_decimal(value)
+    if parsed is None or parsed < 0:
+        return None
+    # Scale the vendor decimal exactly before crossing the float-valued domain port.
+    scaled = _decimal_times_integer(parsed, int(TUSHARE_MARKET_CAP_MULTIPLIER_TO_CNY), "market_cap")
+    converted = safe_float(scaled)
+    if converted is None or Decimal(str(converted)) != scaled:
+        return None
+    return converted
 
 
 def matches_tushare_market_cap_unit(raw_value: object, canonical_value: object) -> bool:
@@ -79,7 +90,7 @@ def matches_tushare_market_cap_unit(raw_value: object, canonical_value: object) 
     expected = tushare_market_cap_cny(raw_value)
     actual = _optional_nonnegative_float(canonical_value)
     if expected is None:
-        return actual is None
+        return raw_value is None and canonical_value is None
     return actual is not None and math.isclose(expected, actual, rel_tol=1e-12, abs_tol=1e-6)
 
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from datetime import UTC, date, datetime
+from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
@@ -26,6 +27,7 @@ from apps.data_center.infrastructure.tushare_replay_parser import (
     map_tushare_daily_basic_row,
     matches_tushare_market_cap_unit,
     parse_tushare_daily_quote_rows,
+    tushare_market_cap_cny,
 )
 from core.exceptions import TushareError
 
@@ -186,6 +188,19 @@ def test_production_daily_basic_path_uses_the_same_row_mapper(monkeypatch) -> No
     assert fact.raw_payload_hash == "b" * 64
     assert matches_tushare_market_cap_unit(2256.91, fact.market_cap)
     assert not matches_tushare_market_cap_unit(2256.91, 2256.91)
+
+
+@pytest.mark.parametrize("value", [1.1017, "1.1017", Decimal("1.1017")])
+def test_market_cap_scales_before_converting_to_float(value: object) -> None:
+    assert tushare_market_cap_cny(value) == 11017.0
+
+
+@pytest.mark.parametrize(
+    "value", [True, None, -1, "NaN", "1e307", Decimal("1234567890123456.7891")]
+)
+def test_market_cap_invalid_or_inexact_values_are_not_usable(value: object) -> None:
+    assert tushare_market_cap_cny(value) is None
+    assert matches_tushare_market_cap_unit(value, None) is (value is None)
 
 
 def test_replay_target_missing_source_date_and_followup_body_are_distinguishable() -> None:
