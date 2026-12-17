@@ -18780,6 +18780,11 @@
           "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory353.dpapi",
           "size_bytes": 9590,
           "ciphertext_sha256": "546167bd56e71929ec279493f72faed7e1c7b17de101c29243a358c3752c1cfa"
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory374.dpapi",
+          "size_bytes": 12662,
+          "ciphertext_sha256": "ff4c689aaf7c51e2271561c24d2864476e8221665a7fe4702d852934ce6fffcc"
         }
       ],
       "schema_generation_logs": [
@@ -20202,6 +20207,67 @@
       },
       "new_supplier_requests": 0,
       "production_writes": 0,
+      "days_credited": 0,
+      "market_current_changed": false,
+      "data02_exit_met": false,
+      "data03_started": false
+    },
+    "market_close_membership": {
+      "checked_at_utc": "2026-12-17T21:05:35.432179+00:00",
+      "development_candidate": "0ef1d26b3b3d10a19e2dc116a8d500085644baf7",
+      "production_candidate": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+      "previous_push": {
+        "candidate": "94184f0881b39d0d80a0bfa82010f85a59314c8d",
+        "passed": 5
+      },
+      "status": "isolated_verified_not_deployed",
+      "defect": "Only the oldest observation or one asset was compared with the completed session. Stale mixed sessions and intraday observations could qualify.",
+      "change": "For the existing non-execution quote and daily price age exception, check the full publication before the bounded calendar query. Require mainland identifiers, a single China market day, quotes at or after close and bars exactly at close. Keep active policy, hashes, asset blocks, knowledge cutoff, in-budget reads and execution expiry.",
+      "archived_replay": {
+        "cutoff": "2026-12-17 10:31:53.919720+00:00",
+        "scope_size": 24,
+        "quote_members": 5572,
+        "bar_members": 5561,
+        "scope_members_per_dataset": 14,
+        "observation_date": "2026-09-30",
+        "verified": "Recomputed both frozen member digests and matched the backup pointers. The eligibility predicate rejected both sets and each covered asset without consulting a provider.",
+        "calendar_calls": 0
+      },
+      "quote_precheck": {
+        "day": "2026-12-17",
+        "outdated": 14,
+        "no_fact": 9,
+        "unpublished": 1,
+        "eligible": 0
+      },
+      "final_checks": {
+        "postgres_migrated_passed": 356,
+        "session_cases": 18,
+        "skipped": 0,
+        "command": "pgqa362.py seventh",
+        "suites": [
+          "tests/unit/data_center/test_published_query_ports.py",
+          "tests/unit/data_center/test_execution_quotes.py",
+          "tests/unit/data_center/test_a_share_behavior_query_service.py",
+          "tests/unit/data_center/test_market_calendar.py",
+          "tests/unit/test_review_personal_etf_close.py",
+          "tests/unit/test_review_personal_daily_coverage.py",
+          "tests/unit/equity/test_research_snapshot_use_case.py",
+          "tests/component/data_center/test_current_publication_evidence_gate.py",
+          "tests/component/data_center/test_execution_quote_repository.py",
+          "tests/integration/simulated_trading/test_m1_published_close_owner_api.py"
+        ],
+        "static": "Black, isort, Ruff, changed-file size, mypy regression and debt, legacy entrypoints, Celery, current data, governance and projections"
+      },
+      "retained_failures": "Initial fixture hash ordering blocked all sixteen cases early. Canonical sorting exposed ten failures in the prior gate. Retained local replay harness failures for collection type, Windows event loop initialization and a missing datetime import. Regenerated the two stale governance projections after review.",
+      "limits": "Historical membership tests do not prove live coverage or source eligibility. Eligible age exceptions still use the configured calendar resolver. Do not run provider-backed reads in offline acceptance. The formal calendar transaction requires separate coordination with publication snapshots. No deployment, quote capture or credit.",
+      "evidence": {
+        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory374.dpapi",
+        "size_bytes": 12662,
+        "ciphertext_sha256": "ff4c689aaf7c51e2271561c24d2864476e8221665a7fe4702d852934ce6fffcc"
+      },
+      "production_writes": 0,
+      "new_supplier_requests": 0,
       "days_credited": 0,
       "market_current_changed": false,
       "data02_exit_met": false,
