@@ -93,7 +93,12 @@ def test_performance_api_payload_uses_same_projection_for_nested_account_metrics
 
 class _ReportAccountRepository:
     def get_by_id(self, account_id: int) -> dict[str, Any]:
-        return {"initial_capital": 100.0, "account_type": "simulated"}
+        return {
+            "initial_capital": 100.0,
+            "account_type": "simulated",
+            "cash_known": True,
+            "cash_reconciliation_status": "simulated_ledger",
+        }
 
 
 class _ReportDailyRepository:
@@ -154,7 +159,15 @@ class _ReportDailyRepository:
 class _ReportCashFlowRepository:
     def __init__(self, records: list[dict[str, Any]] | None = None) -> None:
         self.records = (
-            records if records is not None else [{"flow_date": date(2025, 1, 1), "amount": 100.0}]
+            records
+            if records is not None
+            else [
+                {
+                    "flow_type": "initial_capital",
+                    "flow_date": date(2025, 1, 1),
+                    "amount": 100.0,
+                }
+            ]
         )
 
     def list_for_account(
@@ -182,6 +195,14 @@ class _ReportMarketDataRepository:
 
 class _ReportTradeRepository:
     def list_closed_trades(
+        self,
+        account_id: int,
+        start_date: date | None = None,
+        end_date: date | None = None,
+    ) -> list[dict[str, Any]]:
+        return []
+
+    def list_executed_trades(
         self,
         account_id: int,
         start_date: date | None = None,
@@ -316,8 +337,12 @@ def test_performance_report_blocks_metrics_when_cashflow_follows_last_snapshot()
         date(2026, 1, 5),
         cash_flow_repository=_ReportCashFlowRepository(
             [
-                {"flow_date": date(2025, 1, 1), "amount": 100.0},
-                {"flow_date": date(2026, 1, 3), "amount": 20.0},
+                {
+                    "flow_type": "initial_capital",
+                    "flow_date": date(2025, 1, 1),
+                    "amount": 100.0,
+                },
+                {"flow_type": "deposit", "flow_date": date(2026, 1, 3), "amount": 20.0},
             ]
         ),
     )
@@ -343,7 +368,7 @@ def test_performance_report_blocks_metrics_when_cashflow_follows_last_snapshot()
     "cashflows",
     [
         [],
-        [{"flow_date": date(2026, 1, 4), "amount": 20.0}],
+        [{"flow_type": "deposit", "flow_date": date(2026, 1, 4), "amount": 20.0}],
     ],
     ids=["without-cashflow", "with-cashflow"],
 )

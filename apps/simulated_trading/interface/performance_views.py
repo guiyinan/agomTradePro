@@ -171,7 +171,7 @@ class AccountPerformanceReportAPIView(APIView):
 
     permission_classes = [IsAuthenticated]
 
-    @extend_schema(  # type: ignore[misc]
+    @extend_schema(  # type: ignore[misc, unused-ignore]
         parameters=[
             OpenApiParameter("account_id", int, OpenApiParameter.PATH),
             OpenApiParameter("start_date", str, OpenApiParameter.QUERY, required=True),
@@ -207,6 +207,7 @@ class AccountPerformanceReportAPIView(APIView):
             benchmark_repo=_build_benchmark_repository(),
             market_data_repo=_build_market_data_repository(),
             trade_history_repo=_build_trade_history_repository(),
+            valuation_snapshot_repo=_build_snapshot_repository(),
         )
         try:
             report = use_case.execute(account_id, start_date, end_date)
@@ -223,7 +224,7 @@ class AccountValuationSnapshotAPIView(APIView):
 
     permission_classes = [IsAuthenticated]
 
-    @extend_schema(  # type: ignore[misc]
+    @extend_schema(  # type: ignore[misc, unused-ignore]
         parameters=[
             OpenApiParameter("account_id", int, OpenApiParameter.PATH),
             OpenApiParameter("as_of_date", str, OpenApiParameter.QUERY, required=True),
@@ -269,7 +270,7 @@ class AccountValuationTimelineAPIView(APIView):
 
     permission_classes = [IsAuthenticated]
 
-    @extend_schema(  # type: ignore[misc]
+    @extend_schema(  # type: ignore[misc, unused-ignore]
         parameters=[
             OpenApiParameter("account_id", int, OpenApiParameter.PATH),
             OpenApiParameter("start_date", str, OpenApiParameter.QUERY, required=False),
@@ -318,7 +319,7 @@ class AccountBenchmarksAPIView(APIView):
 
     permission_classes = [IsAuthenticated]
 
-    @extend_schema(  # type: ignore[misc]
+    @extend_schema(  # type: ignore[misc, unused-ignore]
         parameters=[OpenApiParameter("account_id", int, OpenApiParameter.PATH)],
         responses={200: BenchmarkComponentResponseSerializer(many=True)},
         tags=["Account Performance"],
@@ -340,7 +341,7 @@ class AccountBenchmarksAPIView(APIView):
         components = use_case.get(account_id)
         return Response([dataclasses.asdict(c) for c in components], status=status.HTTP_200_OK)
 
-    @extend_schema(  # type: ignore[misc]
+    @extend_schema(  # type: ignore[misc, unused-ignore]
         parameters=[OpenApiParameter("account_id", int, OpenApiParameter.PATH)],
         request=BenchmarkPutSerializer,
         responses={200: BenchmarkComponentResponseSerializer(many=True)},
@@ -386,7 +387,7 @@ class AccountBackfillAPIView(APIView):
 
     permission_classes = [IsAuthenticated]
 
-    @extend_schema(  # type: ignore[misc]
+    @extend_schema(  # type: ignore[misc, unused-ignore]
         parameters=[OpenApiParameter("account_id", int, OpenApiParameter.PATH)],
         tags=["Account Performance"],
         summary="触发账户历史回填（admin only）",

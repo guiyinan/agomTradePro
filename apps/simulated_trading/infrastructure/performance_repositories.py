@@ -152,7 +152,7 @@ class DjangoUnifiedCashFlowRepository:
                 "flow_id": obj.pk,
                 "account_id": obj.account_id,
                 "flow_type": obj.flow_type,
-                "amount": float(obj.amount),
+                "amount": obj.amount,
                 "flow_date": obj.flow_date,
                 "source_app": obj.source_app,
                 "source_id": obj.source_id,
@@ -484,6 +484,39 @@ class DjangoTradeHistoryRepository:
             }
             for trade in history.trades
             if trade.action is TradeAction.SELL and trade.status is OrderStatus.EXECUTED
+        ]
+
+    def list_executed_trades(
+        self,
+        account_id: int,
+        start_date: date | None = None,
+        end_date: date | None = None,
+    ) -> list[dict[str, Any]]:
+        """Return every effective executed trade for the actual-fee subtotal."""
+
+        as_of = (
+            timezone.make_aware(datetime.combine(end_date, time.max))
+            if end_date is not None
+            else timezone.now()
+        )
+        history = self._trades.get_account_history(
+            account_id=account_id,
+            as_of=as_of,
+            start_date=start_date,
+            end_date=end_date,
+        )
+        return [
+            {
+                "effective_commission": trade.current_commission,
+                "commission": trade.commission,
+                "effective_transfer_fee": trade.current_transfer_fee,
+                "transfer_fee": trade.transfer_fee,
+                "effective_stamp_duty": trade.current_stamp_duty,
+                "stamp_duty": trade.stamp_duty,
+                "fee_amounts_known": trade.fee_amounts_known,
+            }
+            for trade in history.trades
+            if trade.status is OrderStatus.EXECUTED
         ]
 
 

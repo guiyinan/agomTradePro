@@ -14,6 +14,11 @@ from datetime import date, timedelta
 
 import pytest
 
+from apps.simulated_trading.domain.account_performance_reconciliation import (
+    AccountReconciliationInput,
+    classify_account_cash_flows,
+    reconcile_account_value,
+)
 from apps.simulated_trading.domain.entities import (
     AccountValuationSummary,
     BenchmarkComponent,
@@ -405,6 +410,20 @@ class TestDomainEntities:
         period = PerformancePeriod(
             start_date=date(2024, 1, 1), end_date=date(2024, 12, 31), days=365
         )
+        cash_flows = classify_account_cash_flows([])
+        reconciliation = reconcile_account_value(
+            AccountReconciliationInput(
+                opening_value=None,
+                closing_value=None,
+                cash_flows=cash_flows,
+                realized_pnl=None,
+                opening_unrealized_pnl=None,
+                closing_unrealized_pnl=None,
+                actual_fees=None,
+                cash_verified=True,
+                value_history_verified=True,
+            )
+        )
         report = PerformanceReport(
             period=period,
             returns=PerformanceReturns(twr=10.0, mwr=9.5, annualized_twr=10.0, annualized_mwr=9.5),
@@ -412,6 +431,8 @@ class TestDomainEntities:
             ratios=PerformanceRatios(sharpe=1.2, sortino=1.8, calmar=2.0, treynor=None),
             benchmark=None,
             trade_stats=TradeStats(win_rate=60.0, profit_factor=1.5, total_closed_trades=10),
+            cash_flows=cash_flows,
+            reconciliation=reconciliation,
             coverage=CoverageInfo(
                 data_start=date(2024, 1, 1), data_end=date(2024, 12, 31), warnings=[]
             ),

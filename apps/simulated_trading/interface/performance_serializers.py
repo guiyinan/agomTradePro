@@ -112,6 +112,32 @@ class TradeStatsSerializer(serializers.Serializer[dict[str, Any]]):
     total_closed_trades = serializers.IntegerField()
 
 
+class AccountCashFlowClassificationSerializer(serializers.Serializer[dict[str, Any]]):
+    external_flows = serializers.ListField(
+        child=serializers.ListField(child=serializers.CharField(), min_length=2, max_length=2)
+    )
+    external_total = serializers.DecimalField(max_digits=20, decimal_places=2)
+    dividend_total = serializers.DecimalField(max_digits=20, decimal_places=2)
+    interest_total = serializers.DecimalField(max_digits=20, decimal_places=2)
+    unclassified_total = serializers.DecimalField(max_digits=20, decimal_places=2)
+    unclassified_count = serializers.IntegerField(min_value=0)
+
+
+class AccountLedgerReconciliationSerializer(serializers.Serializer[dict[str, Any]]):
+    status = serializers.ChoiceField(choices=["reconciled", "limited", "unavailable"])
+    opening_value = serializers.DecimalField(max_digits=20, decimal_places=2, allow_null=True)
+    closing_value = serializers.DecimalField(max_digits=20, decimal_places=2, allow_null=True)
+    net_account_change = serializers.DecimalField(max_digits=20, decimal_places=2, allow_null=True)
+    investment_result = serializers.DecimalField(max_digits=20, decimal_places=2, allow_null=True)
+    realized_pnl = serializers.DecimalField(max_digits=20, decimal_places=2, allow_null=True)
+    unrealized_pnl_change = serializers.DecimalField(
+        max_digits=20, decimal_places=2, allow_null=True
+    )
+    actual_fees = serializers.DecimalField(max_digits=20, decimal_places=2, allow_null=True)
+    residual = serializers.DecimalField(max_digits=20, decimal_places=2, allow_null=True)
+    reason_codes = serializers.ListField(child=serializers.CharField())
+
+
 class PerformanceReportResponseSerializer(serializers.Serializer[dict[str, Any]]):
     period = PerformancePeriodSerializer()
     returns = PerformanceReturnsSerializer()
@@ -119,6 +145,8 @@ class PerformanceReportResponseSerializer(serializers.Serializer[dict[str, Any]]
     ratios = PerformanceRatiosSerializer()
     benchmark = BenchmarkStatsSerializer(allow_null=True)
     trade_stats = TradeStatsSerializer()
+    cash_flows = AccountCashFlowClassificationSerializer()
+    reconciliation = AccountLedgerReconciliationSerializer()
     coverage = CoverageInfoSerializer()
     warnings = serializers.ListField(child=serializers.CharField())
 

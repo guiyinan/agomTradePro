@@ -11,8 +11,15 @@ from __future__ import annotations
 
 import logging
 from datetime import date
+from decimal import Decimal
 from typing import Any, Protocol
 
+from apps.simulated_trading.domain.account_performance_reconciliation import (
+    AccountCashFlow,
+    AccountReconciliationInput,
+    classify_account_cash_flows,
+    reconcile_account_value,
+)
 from apps.simulated_trading.domain.entities import (
     AccountValuationSummary,
     BenchmarkComponent,
@@ -27,6 +34,10 @@ from apps.simulated_trading.domain.entities import (
     ValuationRow,
     ValuationSnapshot,
     ValuationTimelinePoint,
+)
+from apps.simulated_trading.domain.fee_correction import (
+    require_exact_signed_ledger_money,
+    sum_signed_ledger_money,
 )
 from apps.simulated_trading.domain.services import PerformanceCalculatorService
 from core.exceptions import BusinessLogicError
@@ -168,6 +179,102 @@ class TradeHistoryRepositoryProtocol(Protocol):
         """返回区间内已实现盈亏的卖出交易 dicts（含 realized_pnl）。"""
         ...
 
+    def list_executed_trades(
+        self,
+        account_id: int,
+        start_date: date | None = None,
+        end_date: date | None = None,
+    ) -> list[dict[str, Any]]:
+        """Return every executed trade needed for an actual-fee subtotal."""
+        ...
+
+
+def _ledger_money(value: object, *, field_name: str) -> Decimal:
+    """Narrow persisted numeric input to exact signed ledger money."""
+
+    if isinstance(value, bool) or not isinstance(value, (int, float, str, Decimal)):
+        raise ValueError(f"{field_name} must be numeric ledger money")
+    try:
+        amount = Decimal(str(value))
+    except (ArithmeticError, ValueError) as error:
+        raise ValueError(f"{field_name} must be finite ledger money") from error
+    return require_exact_signed_ledger_money(amount, field_name)
+
+
+def _sum_record_money(
+    records: list[dict[str, Any]],
+    *,
+    primary_key: str,
+    fallback_key: str,
+    known_key: str | None = None,
+    field_name: str,
+) -> Decimal | None:
+    """Sum a money field only when every required source row is known."""
+
+    amounts: list[Decimal] = []
+    for record in records:
+        if known_key is not None and record.get(known_key) is not True:
+            return None
+        value = record.get(primary_key, record.get(fallback_key))
+        if value is None:
+            return None
+        amounts.append(_ledger_money(value, field_name=field_name))
+    return sum_signed_ledger_money(tuple(amounts), field_name)
+
+
+def _sum_actual_cash_fees(records: list[dict[str, Any]]) -> Decimal | None:
+    """Sum only observed cash fees, excluding gross trade value and estimated slippage."""
+
+    amounts: list[Decimal] = []
+    component_keys = (
+        ("effective_commission", "commission"),
+        ("effective_transfer_fee", "transfer_fee"),
+        ("effective_stamp_duty", "stamp_duty"),
+    )
+    for record in records:
+        if record.get("fee_amounts_known") is not True:
+            return None
+        for primary_key, fallback_key in component_keys:
+            value = record.get(primary_key, record.get(fallback_key))
+            if value is None:
+                return None
+            amounts.append(_ledger_money(value, field_name="reconciliation.actual_fees"))
+    return sum_signed_ledger_money(tuple(amounts), "reconciliation.actual_fees")
+
+
+def _unrealized_pnl_total(rows: list[dict[str, Any]]) -> Decimal | None:
+    """Sum one dated valuation snapshot without inventing an empty-position mark."""
+
+    if not rows:
+        return None
+    return _sum_record_money(
+        rows,
+        primary_key="unrealized_pnl",
+        fallback_key="unrealized_pnl",
+        field_name="valuation.unrealized_pnl",
+    )
+
+
+def _observed_unrealized_pnl(
+    repository: ValuationSnapshotRepositoryProtocol | None,
+    *,
+    account_id: int,
+    daily_record: dict[str, Any],
+) -> Decimal | None:
+    """Read valuation PnL, accepting an empty snapshot only for zero market value."""
+
+    if repository is None:
+        return None
+    rows = repository.get_for_date(account_id, daily_record["record_date"])
+    total = _unrealized_pnl_total(rows)
+    if total is not None:
+        return total
+    raw_market_value = daily_record.get("market_value")
+    if raw_market_value is None:
+        return None
+    market_value = _ledger_money(raw_market_value, field_name="valuation.market_value")
+    return Decimal("0.00") if market_value == Decimal("0.00") else None
+
 
 # ---------------------------------------------------------------------------
 # GetAccountPerformanceReportUseCase
@@ -189,6 +296,7 @@ class GetAccountPerformanceReportUseCase:
         benchmark_repo: BenchmarkComponentRepositoryProtocol,
         market_data_repo: MarketDataRepositoryProtocol,
         trade_history_repo: TradeHistoryRepositoryProtocol,
+        valuation_snapshot_repo: ValuationSnapshotRepositoryProtocol | None = None,
     ) -> None:
         self._account_repo = account_repo
         self._dnv_repo = daily_net_value_repo
@@ -196,6 +304,7 @@ class GetAccountPerformanceReportUseCase:
         self._bm_repo = benchmark_repo
         self._md_repo = market_data_repo
         self._trade_repo = trade_history_repo
+        self._valuation_snapshot_repo = valuation_snapshot_repo
 
     def execute(
         self,
@@ -249,13 +358,39 @@ class GetAccountPerformanceReportUseCase:
             (r["record_date"], float(r["total_value"])) for r in dnv_records
         ]
 
-        # 2. 获取区间现金流
+        # 2. 获取并分类区间现金流
         cf_records = self._cf_repo.list_for_account(account_id, start_date, end_date)
-        daily_cashflows: list[tuple[date, float]] = [
-            (r["flow_date"], float(r["amount"])) for r in cf_records
-        ]
         first_observation_date = daily_values[0][0] if daily_values else None
         last_observation_date = daily_values[-1][0] if daily_values else None
+        observation_cf_records = (
+            [
+                record
+                for record in cf_records
+                if first_observation_date <= record["flow_date"] <= last_observation_date
+            ]
+            if first_observation_date is not None and last_observation_date is not None
+            else list(cf_records)
+        )
+        cash_flows = classify_account_cash_flows(
+            [
+                AccountCashFlow(
+                    flow_type=record["flow_type"],
+                    amount=_ledger_money(record["amount"], field_name="cash_flow.amount"),
+                    flow_date=record["flow_date"],
+                )
+                for record in observation_cf_records
+            ]
+        )
+        daily_cashflows: list[tuple[date, float]] = [
+            (flow_date, float(amount)) for flow_date, amount in cash_flows.external_flows
+        ]
+        cash_verified = account.get("cash_known") is True
+        if not cash_verified:
+            warnings.append(
+                "ACCOUNT_CASH_UNVERIFIED: 账户现金未核实，收益、风险和风险调整指标返回 null"
+            )
+        if cash_flows.unclassified_count:
+            warnings.append("UNCLASSIFIED_CASH_FLOW: 调整或未知流水未计作外部现金流，勾稽结果受限")
         if (
             first_observation_date is not None
             and last_observation_date is not None
@@ -267,7 +402,7 @@ class GetAccountPerformanceReportUseCase:
                 f"{first_observation_date} 至 {last_observation_date}；指标只使用实际观察，不推定缺失日净值"
             )
         cashflow_after_last_snapshot = last_observation_date is not None and any(
-            flow_date > last_observation_date for flow_date, _ in daily_cashflows
+            record["flow_date"] > last_observation_date for record in cf_records
         )
         if cashflow_after_last_snapshot:
             warnings.append(
@@ -279,7 +414,9 @@ class GetAccountPerformanceReportUseCase:
                 "DAILY_TERMINAL_OBSERVATION_MISSING: "
                 "区间内存在外部现金流但没有期末日净值观察，MWR返回 null"
             )
-        observations_usable = daily_correction_coverage_known and not cashflow_after_last_snapshot
+        observations_usable = (
+            daily_correction_coverage_known and not cashflow_after_last_snapshot and cash_verified
+        )
 
         # 3. 计算区间天数
         days = (end_date - start_date).days
@@ -301,7 +438,7 @@ class GetAccountPerformanceReportUseCase:
         # 5. MWR/XIRR
         mwr_pct: float | None = None
         annualized_mwr: float | None = None
-        if observations_usable and cf_records and daily_values:
+        if observations_usable and cash_flows.external_flows and daily_values:
             terminal_date, terminal_value = daily_values[-1]
             xirr_result = PerformanceCalculatorService.calculate_xirr(
                 cashflows=daily_cashflows,
@@ -459,7 +596,9 @@ class GetAccountPerformanceReportUseCase:
         ratios = PerformanceRatios(sharpe=sharpe, sortino=sortino, calmar=calmar, treynor=treynor)
 
         # 9. 交易统计
-        closed_trades = self._trade_repo.list_closed_trades(account_id, start_date, end_date)
+        ledger_start = first_observation_date or start_date
+        ledger_end = last_observation_date or end_date
+        closed_trades = self._trade_repo.list_closed_trades(account_id, ledger_start, ledger_end)
         has_unknown_cost = any(
             trade.get("cost_basis_known") is None or trade.get("fee_amounts_known") is None
             for trade in closed_trades
@@ -498,6 +637,65 @@ class GetAccountPerformanceReportUseCase:
             total_closed_trades=len(closed_trades),
         )
 
+        executed_trades = self._trade_repo.list_executed_trades(
+            account_id, ledger_start, ledger_end
+        )
+        actual_fees = _sum_actual_cash_fees(executed_trades)
+        realized_pnl = (
+            None
+            if has_unknown_cost or has_partial_cost or has_missing_pnl
+            else _sum_record_money(
+                closed_trades,
+                primary_key="effective_realized_pnl",
+                fallback_key="realized_pnl",
+                field_name="reconciliation.realized_pnl",
+            )
+        )
+        opening_value = (
+            _ledger_money(dnv_records[0]["total_value"], field_name="reconciliation.opening_value")
+            if dnv_records
+            else None
+        )
+        closing_value = (
+            _ledger_money(dnv_records[-1]["total_value"], field_name="reconciliation.closing_value")
+            if dnv_records
+            else None
+        )
+        opening_unrealized = (
+            _observed_unrealized_pnl(
+                self._valuation_snapshot_repo,
+                account_id=account_id,
+                daily_record=dnv_records[0],
+            )
+            if dnv_records
+            else None
+        )
+        closing_unrealized = (
+            _observed_unrealized_pnl(
+                self._valuation_snapshot_repo,
+                account_id=account_id,
+                daily_record=dnv_records[-1],
+            )
+            if dnv_records
+            else None
+        )
+        reconciliation = reconcile_account_value(
+            AccountReconciliationInput(
+                opening_value=opening_value,
+                closing_value=closing_value,
+                cash_flows=cash_flows,
+                realized_pnl=realized_pnl,
+                opening_unrealized_pnl=opening_unrealized,
+                closing_unrealized_pnl=closing_unrealized,
+                actual_fees=actual_fees,
+                cash_verified=cash_verified,
+                value_history_verified=observations_usable,
+            )
+        )
+        for reason_code in reconciliation.reason_codes:
+            if not any(reason_code in warning for warning in warnings):
+                warnings.append(f"{reason_code}: 账户复盘勾稽结果受限")
+
         # 10. 覆盖信息
         data_start = daily_values[0][0] if daily_values else None
         data_end = daily_values[-1][0] if daily_values else None
@@ -510,6 +708,8 @@ class GetAccountPerformanceReportUseCase:
             ratios=ratios,
             benchmark=benchmark_stats,
             trade_stats=trade_stats,
+            cash_flows=cash_flows,
+            reconciliation=reconciliation,
             coverage=coverage,
             warnings=warnings,
         )

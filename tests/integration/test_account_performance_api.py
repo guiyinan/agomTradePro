@@ -275,10 +275,32 @@ class TestPerformanceReport:
             "ratios",
             "benchmark",
             "trade_stats",
+            "cash_flows",
+            "reconciliation",
             "coverage",
             "warnings",
         ]:
             assert field in data, f"缺少字段: {field}"
+
+    def test_real_account_with_unverified_cash_returns_limited_report(
+        self, client, account_with_net_values
+    ):
+        account_with_net_values.account_type = "real"
+        account_with_net_values.save()
+
+        resp = client.get(
+            url_performance_report(account_with_net_values.pk),
+            {"start_date": "2024-01-01", "end_date": "2024-01-07"},
+        )
+
+        assert resp.status_code == status.HTTP_200_OK
+        assert resp["Content-Type"].startswith("application/json")
+        data = resp.json()
+        assert data["returns"]["twr"] is None
+        assert data["returns"]["mwr"] is None
+        assert data["risk"]["volatility"] is None
+        assert data["reconciliation"]["status"] == "limited"
+        assert "ACCOUNT_CASH_UNVERIFIED" in data["reconciliation"]["reason_codes"]
 
     def test_400_missing_params(self, client, account):
         resp = client.get(url_performance_report(account.pk))

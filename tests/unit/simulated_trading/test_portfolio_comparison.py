@@ -4,6 +4,11 @@ from datetime import date
 
 import pytest
 
+from apps.simulated_trading.domain.account_performance_reconciliation import (
+    AccountReconciliationInput,
+    classify_account_cash_flows,
+    reconcile_account_value,
+)
 from apps.simulated_trading.domain.entities import (
     CoverageInfo,
     PerformancePeriod,
@@ -22,6 +27,20 @@ from apps.simulated_trading.domain.portfolio_comparison import (
 
 
 def _report(twr: float | None, drawdown: float | None) -> PerformanceReport:
+    cash_flows = classify_account_cash_flows([])
+    reconciliation = reconcile_account_value(
+        AccountReconciliationInput(
+            opening_value=None,
+            closing_value=None,
+            cash_flows=cash_flows,
+            realized_pnl=None,
+            opening_unrealized_pnl=None,
+            closing_unrealized_pnl=None,
+            actual_fees=None,
+            cash_verified=True,
+            value_history_verified=True,
+        )
+    )
     return PerformanceReport(
         period=PerformancePeriod(start_date=date(2024, 1, 1), end_date=date(2024, 1, 3), days=2),
         returns=PerformanceReturns(
@@ -38,6 +57,8 @@ def _report(twr: float | None, drawdown: float | None) -> PerformanceReport:
         ratios=PerformanceRatios(sharpe=1.2, sortino=1.4, calmar=1.1, treynor=0.8),
         benchmark=None,
         trade_stats=TradeStats(win_rate=60.0, profit_factor=1.5, total_closed_trades=2),
+        cash_flows=cash_flows,
+        reconciliation=reconciliation,
         coverage=CoverageInfo(
             data_start=date(2024, 1, 1),
             data_end=date(2024, 1, 3),

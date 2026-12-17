@@ -11,6 +11,10 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from enum import Enum
 
+from .account_performance_reconciliation import (
+    AccountCashFlowClassification,
+    AccountLedgerReconciliation,
+)
 from .fee_correction import FeeCorrectionCashEvent
 
 
@@ -647,5 +651,7 @@ class PerformanceReport:
     ratios: PerformanceRatios
     benchmark: BenchmarkStats | None
     trade_stats: TradeStats
+    cash_flows: AccountCashFlowClassification
+    reconciliation: AccountLedgerReconciliation
     coverage: CoverageInfo
     warnings: list[str]

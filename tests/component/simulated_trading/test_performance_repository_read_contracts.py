@@ -133,6 +133,15 @@ class _NoClosedTrades:
         del account_id, start_date, end_date
         return []
 
+    def list_executed_trades(
+        self,
+        account_id: int,
+        start_date: date | None = None,
+        end_date: date | None = None,
+    ) -> list[dict[str, Any]]:
+        del account_id, start_date, end_date
+        return []
+
 
 def _create_daily_snapshot(
     *,
