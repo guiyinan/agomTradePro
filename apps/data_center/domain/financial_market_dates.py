@@ -85,10 +85,54 @@ class MarketFiling:
 
 @dataclass(frozen=True, slots=True)
 class MarketCalendar:
-    """Current formal calendar and its independently reopened pointer."""
+    """Formal publication and pointer captured together at a single cutoff."""
 
     record: CalendarFormalPublicationRecord
     pointer: CalendarPublicationPointerExpectation
+
+    def verify_resolution(
+        self,
+        original: MarketCalendar,
+        availability: FinancialNextSessionAvailabilityReference,
+        as_of: datetime,
+    ) -> None:
+        """Reproduce the original resolution and check the current opening independently."""
+        resolved = resolve_financial_next_session_availability(
+            source_date=availability.source_date,
+            known_at=availability.known_at,
+            calendar_record=original.record,
+            calendar_pointer=original.pointer,
+            opening_rule=availability.opening_rule,
+        )
+        if (
+            FinancialNextSessionAvailabilityReference.from_resolved_availability(resolved)
+            != availability
+        ):
+            raise ValueError("Market calendar no longer matches the original opening")
+        if original is self:
+            return
+        old, new = original.record, self.record
+        if (
+            new.published_at <= availability.known_at
+            or new.activation_id == old.activation_id
+            or new.seal.dataset != old.seal.dataset
+            or new.seal.policy_identity != old.seal.policy_identity
+            or new.seal.calendar_response_max_age_seconds
+            != old.seal.calendar_response_max_age_seconds
+        ):
+            raise ValueError("Invalid market calendar renewal or policy change")
+        current = resolve_financial_next_session_availability(
+            source_date=availability.source_date,
+            known_at=as_of,
+            calendar_record=new,
+            calendar_pointer=self.pointer,
+            opening_rule=availability.opening_rule,
+        )
+        if (
+            current.next_session != resolved.next_session
+            or current.available_at != resolved.available_at
+        ):
+            raise ValueError("Renewed market calendar changes the original opening")
 
 
 @dataclass(frozen=True, slots=True)
@@ -290,6 +334,7 @@ class MarketDateContract:
         filings: tuple[MarketFiling, ...],
         facts: tuple[MarketDateFact, ...],
         calendars: tuple[MarketCalendar, ...],
+        resolution_calendars: tuple[MarketCalendar, ...] = (),
     ) -> MarketDateContract:
         """Recheck the entire active asset by governed metric matrix under a pinned baseline."""
         if (
@@ -319,6 +364,15 @@ class MarketDateContract:
             raise ValueError("Missing or repeated market calendar")
         for calendar in calendars:
             validate_current_calendar_publication(calendar.record, calendar.pointer, as_of=as_of)
+        originals = {c.record.publication_id: c for c in resolution_calendars}
+        current_ids = {c.record.publication_id for c in calendars}
+        required = {f.witness.availability.calendar.publication_id for f in facts} - current_ids
+        if (
+            len(current_ids) != len(calendars)
+            or len(originals) != len(resolution_calendars)
+            or originals.keys() != required
+        ):
+            raise ValueError("Missing, repeated or unrelated market resolution calendars")
         captures: set[str] = set()
         audits: set[int] = set()
         for item in scope.items:
@@ -347,6 +401,21 @@ class MarketDateContract:
             raise ValueError("Repeated or missing market catalog entry or approval event")
         units = {field.field_name: field.unit for field in matrix.fields}
         digest = hashlib.sha256()
+        for exchange, calendar in sorted(by_exchange.items()):
+            pointer = calendar.pointer
+            digest.update(
+                json.dumps(
+                    [
+                        exchange,
+                        pointer.pointer_id,
+                        pointer.publication_id,
+                        pointer.activation_id,
+                        pointer.publication_hash,
+                        calendar.record.published_at.isoformat(),
+                    ],
+                    separators=(",", ":"),
+                ).encode()
+            )
         seen: dict[UUID, str] = {}
         checked: set[FinancialNextSessionAvailabilityReference] = set()
         for fact in ordered:
@@ -363,18 +432,8 @@ class MarketDateContract:
             availability = fact.witness.availability
             if availability not in checked:
                 calendar = by_exchange[filing.exchange]
-                resolved = resolve_financial_next_session_availability(
-                    source_date=filing.notice_date,
-                    known_at=fact.witness.known_at,
-                    calendar_record=calendar.record,
-                    calendar_pointer=calendar.pointer,
-                    opening_rule=availability.opening_rule,
-                )
-                if (
-                    FinancialNextSessionAvailabilityReference.from_resolved_availability(resolved)
-                    != availability
-                ):
-                    raise ValueError("Market calendar no longer matches the original opening")
+                original = originals.get(availability.calendar.publication_id, calendar)
+                calendar.verify_resolution(original, availability, as_of)
                 checked.add(availability)
             digest.update(
                 json.dumps(

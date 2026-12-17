@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 from uuid import UUID, uuid5
 
@@ -22,8 +23,16 @@ from apps.data_center.application.financial_numeric_qualification import (
 from apps.data_center.application.financial_v3_e1_verification import (
     FinancialV3FactVerificationRequest,
 )
+from apps.data_center.application.formal_exchange_calendar_publication import (
+    CurrentPublishedExchangeCalendar,
+    ReadCurrentExchangeCalendarPublicationQuery,
+)
+from apps.data_center.calendar_publication_operations_composition import (
+    read_current_exchange_calendar_at,
+)
 from apps.data_center.domain.control_plane import SyncRunStatus
-from apps.data_center.domain.financial_market_dates import MarketDateFact
+from apps.data_center.domain.entities import FinancialFact
+from apps.data_center.domain.financial_market_dates import MarketDateFact, MarketFiling
 from apps.data_center.domain.financial_source_evidence import FINANCIAL_FACT_DATASET_KEY
 from apps.data_center.infrastructure.financial_e1_discovery_runtime import (
     build_financial_e1_preflight_loader,
@@ -48,6 +57,8 @@ from apps.data_center.infrastructure.models import (
 )
 from core.exceptions import DataValidationError
 
+_Verification = tuple[FinancialFactRepository, FinancialFact]
+
 
 class DjangoMarketDateEvidenceReader:
     """Reopen a complete isolated run with the independently attested runtime binding."""
@@ -60,6 +71,7 @@ class DjangoMarketDateEvidenceReader:
         index_sha256: str,
         discovery_manifest_sha256: str,
         run_id: UUID,
+        reviewed_filings: tuple[tuple[MarketFiling, Path], ...],
     ) -> None:
         """Require the trusted discovery and execution binding source from composition."""
         self._bindings = bindings
@@ -67,9 +79,10 @@ class DjangoMarketDateEvidenceReader:
         self._index_sha256 = index_sha256
         self._discovery_manifest_sha256 = discovery_manifest_sha256
         self._run_id = run_id
+        self._reviewed_filings = reviewed_filings
 
     def reopen(self, read: MarketDateRead) -> MarketDateBackend:
-        """Compare the exact run, all stored values and retained evidence in one fresh snapshot."""
+        """Bracket the formal calendar and V3 transactions with independent sealed row reads."""
         if (
             connection.vendor != "postgresql"
             or connection.in_atomic_block
@@ -84,7 +97,60 @@ class DjangoMarketDateEvidenceReader:
             or read.scope.manifest_sha256 != self._discovery_manifest_sha256
         ):
             raise DataValidationError("Market evidence run or reviewed discovery manifest changed.")
+        backend, pending = self._snapshot(read)
+        self._verify_current_calendars(read)
+        # The historical calendar reader owns its only READ COMMITTED transaction.
+        # A nested savepoint in our REPEATABLE READ snapshot would reject every real V3 read.
+        request = FinancialV3FactVerificationRequest(
+            FinancialNumericVerificationPurpose.POINT_IN_TIME_READ, known_at=read.as_of
+        )
+        for repository, fact in pending:
+            if repository.verify_recovery_fact(fact, request) is not True:
+                raise DataValidationError("Market evidence historical V3 proof changed.")
+        self._verify_current_calendars(read)
+        final, _ = self._snapshot(read)
+        if final != backend:
+            raise DataValidationError("Market evidence connection changed during verification.")
+        return final
+
+    @staticmethod
+    def _verify_current_calendars(read: MarketDateRead) -> None:
+        for calendar in read.calendars:
+            seal = calendar.record.seal
+            observed = read_current_exchange_calendar_at(
+                ReadCurrentExchangeCalendarPublicationQuery(
+                    dataset_key=seal.dataset.value, exchange=seal.exchange, as_of=read.as_of
+                )
+            )
+            if type(
+                observed
+            ) is not CurrentPublishedExchangeCalendar or observed != CurrentPublishedExchangeCalendar(
+                calendar.record, calendar.pointer, read.as_of
+            ):
+                raise DataValidationError("Market evidence current calendar or pointer changed.")
+
+    def _verify_filings(self, read: MarketDateRead) -> None:
+        filings = {item.asset_code: item for item in read.filings}
+        if (
+            len(filings) != len(self._reviewed_filings)
+            or {item.asset_code for item, _ in self._reviewed_filings} != filings.keys()
+        ):
+            raise DataValidationError("Incomplete reviewed issuer listing set.")
+        checked: dict[Path, str] = {}
+        for item, path in self._reviewed_filings:
+            if path not in checked:
+                if path.is_symlink() or not path.is_file():
+                    raise DataValidationError("Retained issuer listing is unavailable.")
+                with path.open("rb") as source:
+                    checked[path] = hashlib.file_digest(source, "sha256").hexdigest()
+            if item != filings[item.asset_code] or item.listing_sha256 != checked[path]:
+                raise DataValidationError(
+                    "Market evidence issuer listing or reviewed identity changed."
+                )
+
+    def _snapshot(self, read: MarketDateRead) -> tuple[MarketDateBackend, list[_Verification]]:
         inputs = NativeBatchInputs.load(self._index, self._index_sha256, allow_pending_import=True)
+        self._verify_filings(read)
         inputs.capacity_scope_sha256()
         if (
             inputs.scope_import_id is not None
@@ -112,11 +178,10 @@ class DjangoMarketDateEvidenceReader:
                 != read.binding
             ):
                 raise DataValidationError("Market evidence runtime binding changed.")
-            self._verify_run(read, inputs)
-            return backend
+            return backend, self._verify_run(read, inputs)
 
     @staticmethod
-    def _verify_run(read: MarketDateRead, inputs: NativeBatchInputs) -> None:
+    def _verify_run(read: MarketDateRead, inputs: NativeBatchInputs) -> list[_Verification]:
         run = SyncRunModel.objects.filter(run_id=read.run_id).first()
         if (
             run is None
@@ -162,9 +227,7 @@ class DjangoMarketDateEvidenceReader:
             raise DataValidationError("Market evidence requires one batch and forecast per issuer.")
         runtime = FinancialNativeFactRuntime(environment="isolated")
         loader = build_financial_e1_preflight_loader(capture_repository=runtime.captures)
-        request = FinancialV3FactVerificationRequest(
-            FinancialNumericVerificationPurpose.POINT_IN_TIME_READ, known_at=read.as_of
-        )
+        pending: list[_Verification] = []
         groups: dict[str, list[MarketDateFact]] = {code: [] for code in read.active_codes}
         for fact in read.facts:
             groups[fact.stored.fact.asset_code].append(fact)
@@ -215,8 +278,11 @@ class DjangoMarketDateEvidenceReader:
                 native_official_expectation(pair.plan),
                 qualification_identities=frozenset(plan.qualification_identities),
             )
-            _verify_market_rows(pair, group, read.run_id, repository, request)
+            pending.extend(_verify_market_rows(pair, group, read.run_id, repository))
             _native_audits(item, member, read.binding, read.run_id)
+        if len(pending) != run.stored:
+            raise DataValidationError("Market verification requires every persisted fact.")
+        return pending
 
 
 def _verify_market_rows(
@@ -224,8 +290,7 @@ def _verify_market_rows(
     group: list[MarketDateFact],
     run_id: UUID,
     repository: FinancialFactRepository,
-    request: FinancialV3FactVerificationRequest,
-) -> None:
+) -> list[_Verification]:
     plan = pair.plan.discovery_plan
     audits = {
         plan.main_request.endpoint: pair.evidence.main.raw_audit_id,
@@ -241,17 +306,12 @@ def _verify_market_rows(
         raise DataValidationError("Market evidence stored metric coverage changed.")
     for item in group:
         row = stored.get(item.stored.fact_pk)
-        if (
-            row is None
-            or row != item.stored
-            or repository.verify_recovery_fact(row.fact, request) is not True
-        ):
-            raise DataValidationError(
-                "Market evidence persisted row or historical V3 proof changed."
-            )
+        if row is None or row != item.stored:
+            raise DataValidationError("Market evidence persisted row changed.")
         qualification = item.entry.qualification
         checked = _read_field(
             row.fact, qualification, row.fact_pk, plan.asset_code, plan.period_end, run_id
         )
         if checked["raw_audit_id"] != audits.get(qualification.endpoint):
             raise DataValidationError("Market evidence endpoint audit differs from its checkpoint.")
+    return [(repository, row.fact) for row in stored.values()]

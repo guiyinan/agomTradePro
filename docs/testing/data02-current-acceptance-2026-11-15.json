@@ -18292,6 +18292,35 @@
       "data02_exit_met": false,
       "data03_started": false,
       "scope": "L2 engineering evidence retained from before the L1 decision. No full-market prerequisite for DATA-02 closure."
+    },
+    "renewal_and_issuer_recheck": {
+      "checked_at_utc": "2026-12-17T06:03:52.769050+00:00",
+      "base_commit": "e5660e31806a6851cda6085ed473172b762fc390",
+      "source_lf_sha256": "3852efb9a273c817dfdca902a4470ded98603848b2b71b5fb8f64b3a42039226",
+      "change": "Keep the original V3 calendar at its witnessed cutoff. Verify any successor under the same policy and compare the next session and opening. Bind the current pointer on both reads. Check independently reviewed issuer identities and reopen retained listing bytes. Bracket V3 and formal calendar operations with complete read-only snapshots.",
+      "validation": {
+        "unit_tests": 228,
+        "postgresql_tests": 16,
+        "synthetic_replays": 2,
+        "assets": 5582,
+        "metrics_per_asset": 10,
+        "member_count": 55820,
+        "renewed_exchanges": 3,
+        "synthetic_minutes": 65,
+        "independent_process_match": true,
+        "synthetic_digest": "38f3db8397324274cf01ee9bb7d47bf702f8d8d4f1b6f9cec57da5b3b10ca90b",
+        "freshness_contracts": 124,
+        "mypy_errors": 0
+      },
+      "limits": "The large run uses synthetic filings, clocks, numeric values, authority and calendar records. PostgreSQL exercises actual migrations, transactions, persisted rows and endpoint audits with synthetic V3, catalog, calendar and runtime ports. Real exchange coverage, source qualification, capacity and publication are unproven. No production data, new supplier requests or L1 days are credited.",
+      "evidence": {
+        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/lineage124/inventory128.json",
+        "sha256": "accf527f27d81be9220c11e4ba93c7626399645dba71cc748581f6d08a24c0f9"
+      },
+      "publication_authorized": false,
+      "market_current_changed": false,
+      "data02_exit_met": false,
+      "data03_started": false
     }
   },
   "current_personal_daily_research_l1": {

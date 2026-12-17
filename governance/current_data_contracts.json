@@ -8387,10 +8387,16 @@
           "resolve_financial_numeric_source_qualification(",
           "matrix.validate_member_coverage(",
           "ref.source_published_at is not None",
-          "class MarketFiling:"
+          "class MarketFiling:",
+          "calendar.verify_resolution(",
+          "originals.keys() != required",
+          "current.next_session != resolved.next_session"
         ],
         "apps/data_center/infrastructure/financial_market_date_reader.py": [
           "class DjangoMarketDateEvidenceReader:",
+          "read_current_exchange_calendar_at(",
+          "self._verify_filings(read)",
+          "final, _ = self._snapshot(read)",
           "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY",
           "FinancialNumericVerificationPurpose.POINT_IN_TIME_READ",
           "repository.verify_recovery_fact(",
@@ -10003,6 +10009,16 @@
           "case": "market_financial_notice_calendar",
           "test_file": "tests/unit/data_center/test_financial_market_dates.py",
           "test_function": "test_each_exchange_requires_its_own_calendar_and_filing"
+        },
+        {
+          "case": "market_financial_notice_calendar_renewal_readback",
+          "test_file": "tests/unit/data_center/test_financial_market_dates.py",
+          "test_function": "test_renewal_preserves_original_market_witness_and_seals_current_pointer"
+        },
+        {
+          "case": "market_financial_notice_calendar_renewal_conflicts",
+          "test_file": "tests/unit/data_center/test_financial_market_dates.py",
+          "test_function": "test_market_renewal_requires_both_exact_calendars_and_unchanged_next_session"
         },
         {
           "case": "market_financial_notice_independent_session",

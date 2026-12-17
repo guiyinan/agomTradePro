@@ -129,6 +129,7 @@ class MarketDateRead:
     calendars: tuple[MarketCalendar, ...]
     pairs: tuple[MarketNativePair, ...]
     reader: MarketDateEvidenceReader
+    resolution_calendars: tuple[MarketCalendar, ...] = ()
 
     def verify_pairs(self) -> list[dict[str, object]]:
         """Bind each qualified observation to its original endpoint, audit and manifest ordinal."""
@@ -233,6 +234,7 @@ def rehearse_market_dates(read: MarketDateRead) -> MarketDateRehearsal:
         filings=read.filings,
         facts=read.facts,
         calendars=read.calendars,
+        resolution_calendars=read.resolution_calendars,
     )
     pairs = read.verify_pairs()
     refs = proof.references

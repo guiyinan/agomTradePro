@@ -428,6 +428,59 @@ def test_market_date_readback_rejects_same_backend():
     assert read.reader.calls == [(read.run_id, read.as_of, len(read.facts))] * 2
 
 
+def _renewed(read, *, open_dates=(MONDAY,), minutes=65):
+    cutoff = KNOWN_AT + timedelta(minutes=minutes)
+    record, pointer = _calendar(
+        exchange="SZSE",
+        start=NOTICE,
+        end=MONDAY,
+        open_dates=open_dates,
+        first_seen_at=cutoff - timedelta(minutes=4),
+        recorded_at=cutoff - timedelta(minutes=3),
+        published_at=cutoff - timedelta(minutes=2),
+    )
+    record = replace(record, activation_id="renewed-calendar")
+    pointer = replace(pointer, activation_id=record.activation_id)
+    return replace(
+        read,
+        as_of=cutoff,
+        calendars=(MarketCalendar(record, pointer),),
+        resolution_calendars=read.calendars,
+    )
+
+
+def test_renewal_preserves_original_market_witness_and_seals_current_pointer():
+    initial = _read()
+    renewed = _renewed(initial)
+    candidate = rehearse_market_dates(renewed)
+    assert candidate.snapshot.members == rehearse_market_dates(initial).snapshot.members
+    assert renewed.facts == initial.facts
+    assert candidate.snapshot.publication.published_at is None
+    renewed.reader.backend = replace(candidate.backend, pid=candidate.backend.pid + 1)
+    verify_market_date_readback(candidate, renewed)
+    other = _renewed(initial)
+    with pytest.raises(ValueError, match="differs from the candidate"):
+        verify_market_date_readback(candidate, other)
+
+
+def test_market_renewal_requires_both_exact_calendars_and_unchanged_next_session():
+    original = _read()
+    read = _renewed(original)
+    (old,) = original.calendars
+    changed = replace(old, pointer=replace(old.pointer, pointer_id=str(uuid4())))
+    for invalid in (
+        replace(read, resolution_calendars=()),
+        replace(read, resolution_calendars=(old, old)),
+        replace(read, resolution_calendars=(changed,)),
+        replace(read, resolution_calendars=(old, *read.calendars)),
+        replace(read, as_of=read.calendars[0].record.window.valid_until),
+        _renewed(original, open_dates=(NOTICE + timedelta(days=1), MONDAY)),
+        _renewed(original, minutes=1),
+    ):
+        with pytest.raises(ValueError):
+            rehearse_market_dates(invalid)
+
+
 @pytest.mark.parametrize("field", ["database", "database_oid", "role", "session_role"])
 def test_market_date_readback_rejects_identity_drift(field):
     read = _read()

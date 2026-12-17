@@ -39,7 +39,7 @@
   "counts": {
     "approved_non_data_http_imports": 5,
     "cross_app_orm_imports": 47,
-    "current_surface_references": 7913,
+    "current_surface_references": 7917,
     "data_write_task_decorators": 66,
     "direct_data_center_imports_outside_data_center": 0,
     "external_http_imports_for_review": 0,
@@ -12000,7 +12000,19 @@
     },
     {
       "path": "apps/data_center/domain/financial_market_dates.py",
-      "text": "\"\"\"Current formal calendar and its independently reopened pointer.\"\"\""
+      "text": "\"\"\"Reproduce the original resolution and check the current opening independently.\"\"\""
+    },
+    {
+      "path": "apps/data_center/domain/financial_market_dates.py",
+      "text": "current = resolve_financial_next_session_availability("
+    },
+    {
+      "path": "apps/data_center/domain/financial_market_dates.py",
+      "text": "current.next_session != resolved.next_session"
+    },
+    {
+      "path": "apps/data_center/domain/financial_market_dates.py",
+      "text": "or current.available_at != resolved.available_at"
     },
     {
       "path": "apps/data_center/domain/financial_next_session_availability.py",
@@ -13737,6 +13749,10 @@
     {
       "path": "apps/data_center/infrastructure/financial_first_batch_runtime.py",
       "text": "\"\"\"Require an unexpired Owner grant, the real account and the current durable claim.\"\"\""
+    },
+    {
+      "path": "apps/data_center/infrastructure/financial_market_date_reader.py",
+      "text": "raise DataValidationError(\"Market evidence current calendar or pointer changed.\")"
     },
     {
       "path": "apps/data_center/infrastructure/financial_native_batch_inputs.py",

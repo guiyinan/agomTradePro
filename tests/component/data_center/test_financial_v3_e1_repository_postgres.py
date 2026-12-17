@@ -939,18 +939,39 @@ def _persist_market_read(tmp_path: Path):
 def test_market_evidence_reopens_postgres_rows_and_audits(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Real run, row, audit and transaction checks. Catalog and qualified V3 ports are synthetic."""
+    """Exercise real snapshots around synthetic calendar, catalog and qualified V3 ports."""
     from unittest.mock import Mock
 
     from apps.data_center.application.financial_market_date_rehearsal import (
         rehearse_market_dates,
         verify_market_date_readback,
     )
+    from apps.data_center.application.formal_exchange_calendar_publication import (
+        CurrentPublishedExchangeCalendar,
+    )
     from apps.data_center.infrastructure import financial_market_date_reader as batch
     from core.exceptions import DataValidationError
 
     seed, index, digest = _persist_market_read(tmp_path)
+    (filing,) = seed.filings
+    listing = tmp_path / "listing.bin"
+    listing.write_bytes(("index" + filing.asset_code).encode())
+    (calendar,) = seed.calendars
+    winner = CurrentPublishedExchangeCalendar(calendar.record, calendar.pointer, seed.as_of)
+    current = Mock(return_value=winner)
+    monkeypatch.setattr(batch, "read_current_exchange_calendar_at", current)
     verifier = _AcceptSyntheticV3()
+    accept = verifier.verify
+
+    def qualified(fact, request):
+        assert connection.get_autocommit() and not connection.in_atomic_block
+        with transaction.atomic(), connection.cursor() as cursor:
+            cursor.execute("SELECT current_setting('transaction_isolation')")
+            assert len(connection.atomic_blocks) == 1
+            assert cursor.fetchone() == ("read committed",)
+        return accept(fact, request)
+
+    monkeypatch.setattr(verifier, "verify", qualified)
     repository = FinancialFactRepository(v3_evidence_verifier=verifier)
     runtime = Mock()
     runtime.fact_repository.return_value = repository
@@ -971,6 +992,7 @@ def test_market_evidence_reopens_postgres_rows_and_audits(
             index_sha256=sha,
             discovery_manifest_sha256=manifest,
             run_id=run_id,
+            reviewed_filings=((filing, listing),),
         )
 
     manifest = seed.scope.manifest_sha256
@@ -1003,7 +1025,20 @@ def test_market_evidence_reopens_postgres_rows_and_audits(
         and r.purpose is FinancialNumericVerificationPurpose.POINT_IN_TIME_READ
         for r in verifier.requests
     )
-    assert loader.load_source_selection.call_count == 2
+    assert loader.load_source_selection.call_count == 4
+    assert current.call_count == 4
+    for change in (
+        {"listing_sha256": "1" * 64},
+        {"announcement_id": "other"},
+        {"known_at": filing.known_at - timedelta(seconds=1)},
+    ):
+        with pytest.raises(DataValidationError, match="issuer listing"):
+            rehearse_market_dates(replace(read, filings=(replace(filing, **change),)))
+    changed = replace(winner, pointer=replace(winner.pointer, pointer_id=str(uuid4())))
+    current.side_effect = [winner, changed]
+    with pytest.raises(DataValidationError, match="current calendar"):
+        rehearse_market_dates(read)
+    current.side_effect = None
     (pair,) = read.pairs
     broken = replace(
         pair.evidence, balance=replace(pair.evidence.balance, raw_audit_id="999999999")
@@ -1027,6 +1062,10 @@ def test_market_evidence_reopens_postgres_rows_and_audits(
     bindings.snapshot.return_value = replace(seed.binding, candidate_sha="8" * 40)
     with pytest.raises(DataValidationError, match="runtime binding"):
         rehearse_market_dates(read)
+    listing.write_bytes(b"changed")
+    with pytest.raises(DataValidationError, match="issuer listing"):
+        rehearse_market_dates(read)
+    listing.write_bytes(("index" + filing.asset_code).encode())
     (tmp_path / "issuer.bin").write_bytes(b"altered fixture")
     with pytest.raises(ValueError, match="retained issuer"):
         rehearse_market_dates(read)
