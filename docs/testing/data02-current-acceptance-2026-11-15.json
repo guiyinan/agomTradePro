@@ -18785,6 +18785,11 @@
           "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory374.dpapi",
           "size_bytes": 12662,
           "ciphertext_sha256": "ff4c689aaf7c51e2271561c24d2864476e8221665a7fe4702d852934ce6fffcc"
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory393.dpapi",
+          "size_bytes": 12150,
+          "ciphertext_sha256": "9fd46fe175b0d94876aa0953f99a557deaca681191e05a22fe2b4f866ee71656"
         }
       ],
       "schema_generation_logs": [
@@ -20265,6 +20270,73 @@
         "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory374.dpapi",
         "size_bytes": 12662,
         "ciphertext_sha256": "ff4c689aaf7c51e2271561c24d2864476e8221665a7fe4702d852934ce6fffcc"
+      },
+      "production_writes": 0,
+      "new_supplier_requests": 0,
+      "days_credited": 0,
+      "market_current_changed": false,
+      "data02_exit_met": false,
+      "data03_started": false
+    },
+    "quote_original_readback": {
+      "checked_at_utc": "2026-12-17T22:23:56.068938+00:00",
+      "development_candidate": "9fdc3e7b27f3ccecc6e744edff9c09f7333ce14f",
+      "production_candidate": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+      "previous_push": {
+        "candidate": "5d2a89327c383b9d3a8f3b646d4daae7fd118d6d",
+        "passed": 7
+      },
+      "status": "isolated_verified_not_deployed",
+      "scope": "One mainland stock or ETF per quote request. Only an independently authenticated AKShare EastMoney ulist original can enter this comparison. No new collection or activation.",
+      "archived_preflight": {
+        "expected_members": 24,
+        "single_symbol_parameter_sets": 24,
+        "enabled_binding": true,
+        "capability": "realtime_quote",
+        "historical_age_limit_seconds": 14400,
+        "explicit_route": false,
+        "direct_candidates": 1,
+        "prior_quote_preview_provider": "tushare",
+        "live_route_verified": false
+      },
+      "checks": "Compare the exact original and acquisition clocks, unique request and successful egress audit, canonical retained body and immutable digest, master type, exchange calendar, publication and run identity, positive price, member snapshot and independent aggregate time. Block missing, stale, conflicting and ambiguous inputs.",
+      "isolated_readback": {
+        "synthetic_stocks": 14,
+        "synthetic_etfs": 10,
+        "matched_members": 24,
+        "changed_fact_blocked_other_read": true,
+        "fixture_scope": "Synthetic transport, audit, calendars, activation pointer, identity and other research sections. Real database retention, fact writes, publication members, public quote port and research use case under an isolated clock."
+      },
+      "final_checks": {
+        "postgres_migrated_passed": 526,
+        "quote_unit_cases": 64,
+        "quote_component_cases": 1,
+        "skipped": 0,
+        "command": "pgqa385.py eighth",
+        "suites": [
+          "tests/unit/test_review_personal_quote.py",
+          "tests/component/data_center/test_personal_quote_readback.py",
+          "tests/unit/data_center/test_published_query_ports.py",
+          "tests/unit/data_center/test_execution_quotes.py",
+          "tests/unit/data_center/test_a_share_behavior_query_service.py",
+          "tests/unit/data_center/test_market_calendar.py",
+          "tests/unit/test_review_personal_etf_close.py",
+          "tests/unit/test_review_personal_daily_coverage.py",
+          "tests/unit/equity/test_research_snapshot_use_case.py",
+          "tests/component/data_center/test_current_publication_evidence_gate.py",
+          "tests/component/data_center/test_execution_quote_repository.py",
+          "tests/integration/simulated_trading/test_m1_published_close_owner_api.py",
+          "tests/unit/test_review_personal_valuation.py",
+          "tests/unit/data_center/test_formal_exchange_calendar_publication.py"
+        ],
+        "static": "Black, isort, Ruff, incremental mypy and debt, legacy entrypoints, Celery, current data, governance and generated projections"
+      },
+      "retained_failures": "Initial test collection lacked the new module. Fixed four typing errors and initialized Django for the offline backup replay. Regenerated the stale entrypoint inventory with the script still under candidate review.",
+      "limits": "Verify live route, provider eligibility, timestamp semantics, audit attribution and actual publication independently. A daily bar cannot supply quote observation time. No active approval or coverage follows from the archived configuration or simulated cases.",
+      "evidence": {
+        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory393.dpapi",
+        "size_bytes": 12150,
+        "ciphertext_sha256": "9fd46fe175b0d94876aa0953f99a557deaca681191e05a22fe2b4f866ee71656"
       },
       "production_writes": 0,
       "new_supplier_requests": 0,
