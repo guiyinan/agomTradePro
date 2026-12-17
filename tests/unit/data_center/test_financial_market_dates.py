@@ -2,7 +2,7 @@
 
 import json
 from dataclasses import asdict, fields, replace
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from hashlib import sha256
 from uuid import uuid4
@@ -418,6 +418,49 @@ def _read(
         tuple(pairs),
         _SyntheticReader(),
     )
+
+
+@pytest.mark.parametrize(
+    "observed",
+    [
+        datetime(2026, 11, 5, 15, 59, 59, 999999, tzinfo=UTC),
+        KNOWN_AT + timedelta(days=1),
+    ],
+)
+def test_issuer_review_outside_notice_day_and_cutoff_is_blocked(observed):
+    read = _read()
+    first, other = read.filings
+    changed = replace(read, filings=(replace(first, known_at=observed), other))
+    with pytest.raises(ValueError, match="issuer filing"):
+        rehearse_market_dates(changed)
+    assert not read.reader.calls
+
+
+def test_issuer_review_uses_china_date_and_keeps_original_session_clock():
+    read = _read()
+    first, other = read.filings
+    start = datetime(2026, 11, 5, 16, tzinfo=UTC)
+    original = rehearse_market_dates(read)
+    for cutoff in (start, read.as_of):
+        observed = replace(read, filings=(replace(first, known_at=cutoff), other))
+        expected = rehearse_market_dates(observed)
+        assert expected.snapshot.publication.published_at is None
+        assert expected.snapshot.members == original.snapshot.members
+        assert expected.digest != original.digest
+        assert all(m.source_published_at is None for m in expected.snapshot.members)
+        with pytest.raises(ValueError, match="readback differs"):
+            verify_market_date_readback(expected, replace(read, reader=_SyntheticReader(2)))
+
+
+def test_issuer_review_requires_utc_for_both_observation_and_cutoff():
+    read = _read()
+    filing = read.filings[0]
+    with pytest.raises(ValueError, match="review window"):
+        replace(filing, known_at=filing.known_at.replace(tzinfo=None)).validate_review_window(
+            read.as_of
+        )
+    with pytest.raises(ValueError, match="review window"):
+        filing.validate_review_window(read.as_of.replace(tzinfo=None))
 
 
 def test_market_date_readback_rejects_same_backend():

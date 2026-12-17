@@ -35,6 +35,7 @@ from .formal_exchange_calendar_publication import (
     CalendarPublicationPointerExpectation,
     validate_current_calendar_publication,
 )
+from .market_time import cn_market_date_from_observation
 from .numeric_tolerance import NumericTolerancePolicyV2
 
 MARKET_DATE_REHEARSAL_VERSION = "market-date-isolated-v1"
@@ -55,8 +56,22 @@ class MarketFiling:
     document_sha256: str
     known_at: datetime
 
+    def validate_review_window(self, as_of: datetime) -> None:
+        """Check when the original was known without inferring a release instant."""
+        if (
+            type(self.notice_date) is not date
+            or type(self.known_at) is not datetime
+            or type(as_of) is not datetime
+            or self.known_at.utcoffset() != timedelta(0)
+            or as_of.utcoffset() != timedelta(0)
+            or self.known_at > as_of
+            or cn_market_date_from_observation(self.known_at) < self.notice_date
+        ):
+            raise ValueError("Invalid market issuer filing review window")
+
     def validate(self, item: FinancialScopeDiscoveryAsset, as_of: datetime) -> None:
         """Disallow a provider date conflict even if the numbers agree."""
+        self.validate_review_window(as_of)
         suffix = {
             MarketExchange.SZSE.value: "SZ",
             MarketExchange.SSE.value: "SH",
@@ -67,13 +82,10 @@ class MarketFiling:
             or self.asset_code[-2:] != suffix
             or type(self.period_end) is not date
             or type(self.period_type) is not FinancialPeriodType
-            or type(self.notice_date) is not date
             or self.notice_date != item.announcement_date
             or self.period_end > self.notice_date
             or f"akshare:{self.asset_code}:{self.period_end}:{self.notice_date}"
             not in item.native_row_ids
-            or self.known_at.utcoffset() != timedelta(0)
-            or self.known_at > as_of
             or not self.announcement_id.strip()
             or self.announcement_id.strip() != self.announcement_id
             or not _SHA.fullmatch(self.listing_sha256)

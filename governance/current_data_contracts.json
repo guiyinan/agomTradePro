@@ -8433,6 +8433,8 @@
           "matrix.validate_member_coverage(",
           "ref.source_published_at is not None",
           "class MarketFiling:",
+          "self.validate_review_window(as_of)",
+          "cn_market_date_from_observation(self.known_at) < self.notice_date",
           "calendar.verify_resolution(",
           "originals.keys() != required",
           "current.next_session != resolved.next_session"
@@ -10039,6 +10041,16 @@
           "case": "market_financial_notice_baseline",
           "test_file": "tests/unit/data_center/test_financial_market_dates.py",
           "test_function": "test_complete_market_notice_keeps_exact_clock_absent_and_blocks_generic_publication"
+        },
+        {
+          "case": "market_financial_issuer_review_window",
+          "test_file": "tests/unit/data_center/test_financial_market_dates.py",
+          "test_function": "test_issuer_review_outside_notice_day_and_cutoff_is_blocked"
+        },
+        {
+          "case": "market_financial_issuer_review_china_date",
+          "test_file": "tests/unit/data_center/test_financial_market_dates.py",
+          "test_function": "test_issuer_review_uses_china_date_and_keeps_original_session_clock"
         },
         {
           "case": "market_financial_notice_market_scope",
