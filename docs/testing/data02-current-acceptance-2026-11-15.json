@@ -18295,7 +18295,7 @@
     }
   },
   "current_personal_daily_research_l1": {
-    "checked_at_utc": "2026-12-17T01:42:15.851790+00:00",
+    "checked_at_utc": "2026-12-17T02:51:50.097794+00:00",
     "owner_standard_commit": "b053326efd43a46793c649edad8a8f8de683ba69",
     "status": "personal_scope_blocked",
     "scope": {
@@ -18701,6 +18701,11 @@
           "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory675.dpapi",
           "size_bytes": 16998,
           "ciphertext_sha256": "1650f09c0db4b4126f57915603c06977f6a6a60f9cbc4576af666a33a4fd3eef"
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory676.dpapi",
+          "size_bytes": 15062,
+          "ciphertext_sha256": "4092928a0819756a94fb3f02e3dc9f0c19122c0aa4e57c47ad5838185ac3c1d4"
         }
       ],
       "schema_generation_logs": [
@@ -18722,12 +18727,12 @@
       ]
     },
     "new_financial_capture_requests": 28,
-    "production_writes": 0,
+    "production_writes": 8,
     "publication_authorized": false,
     "market_current_changed": false,
     "data02_exit_met": false,
     "data03_started": false,
-    "remaining": "Keep the independent ASH05 failure open. Resolve seven missing identities and one type conflict under governed repair. Address financial reference, currency, correction, provenance, time and publication holds. Restore stock and ETF daily coverage, verify the research path and isolation, then observe five consecutive real sessions without backfill or mixed candidates. No DATA-03 activation.",
+    "remaining": "Keep the independent ASH05 failure open. Verify source semantics, currency, correction and availability. Complete the bounded isolated close review, establish actual price, quote, valuation, financial and NAV research coverage with isolation and independent reads, then observe five consecutive valid sessions. Do not activate DATA-03.",
     "identity_review": {
       "candidate": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
       "observed_at": "2026-12-16 11:25:30.382988+00:00",
@@ -19403,6 +19408,148 @@
       },
       "workflow": "The protected metadata preflight checks all five datasets against the frozen scope. It only identifies gaps and never grants a day. After-close checks require an actual trading session, the same valid release and scope, independent research reads and verified handling of exceptions. No historical credit.",
       "checks": "108 targeted tests passed, including 16 metadata preflight cases. The live result was reproduced from the protected snapshot. Read-only metadata review does not exercise full daily research or authorize any production change."
+    },
+    "supplemental_reconciliation_and_master_repair": {
+      "numerical_review": {
+        "originals_reopened": 14,
+        "prior_exact_amounts": 69,
+        "prior_printed_precision": 39,
+        "additional_numerical_matches": 32,
+        "unmatched_numeric_results": 0,
+        "eligible_for_publication": 0,
+        "methods": "14 closing liabilities / assets and 14 YTD consolidated net profit / mean opening and closing assets agreed in percent to ten decimal places. Two revenue growth and one parent profit growth comparisons used the absolute prior denominator to twelve places. One operating income amount agreed exactly after applying the printed scale.",
+        "limits": "Numerical corroboration only. Preserve two operating-income versus total-revenue holds and one issuer N/A. Confirm ratio definitions, 42 missing currency labels, accounting correction, independent units, qualification, availability and source lineage before publication. No inferred timestamps."
+      },
+      "production_master": {
+        "candidate": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+        "backup": "postgres-20261217T021439Z.dump",
+        "backup_sha256": "c30c64c4a41c3ac603e240364e32a682a9a5f7f2e6d0a89e287f7003e8932ece",
+        "isolated_restore": {
+          "asset_master": 5607,
+          "aliases": 5912,
+          "rollback": true,
+          "conflict_rejected": true,
+          "replay_noop": true
+        },
+        "added_inactive": 7,
+        "corrected": 1,
+        "unchanged_etfs": 2,
+        "aliases_changed": 0,
+        "master_rows_matched": 24,
+        "active_rows": 17,
+        "independent_backend_readback": true,
+        "exact_event_outbox_verified": true,
+        "market_current_changed": false,
+        "execution": "Authenticated Owner, exchange directory evidence and full preimage comparison. One transaction added seven inactive identities and corrected only the authorized erroneous category and missing listing date with an automatic update timestamp. Event and outbox were appended together. No market fact writes or activation.",
+        "readback": "Initial read-only outbox lookup requested a row lock. Preserved failure. An independent read-only snapshot checked the exact row, identity conflicts, decoded payload, digest, aliases, all target rows and publication pointers without a lock. Reproduced SQLSTATE 25006 locally and verified the corrected reader and original write-lock protection in PostgreSQL."
+      },
+      "development": {
+        "nav_commit": "2376b11a2a7b9e5284254fb0c8dc23e8163dc37e",
+        "outbox_commit": "15dc04343ee312bdec384a65cb0641cfd72dd205",
+        "nav_tests": 138,
+        "audit_tests": 43,
+        "production_release_changed": false,
+        "limits": "NAV writes require verified clock evidence and exact precision. Fixed AKShare argument selection before a request. The local library differed from the pin. Tests with both call signatures do not prove a provider response, source time, deployment or publication."
+      },
+      "post_write_preflight": {
+        "candidate": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+        "observed_at": "2026-12-17 02:43:18.595595+00:00",
+        "required_cells": 442,
+        "metadata_holds": 24,
+        "credit": 0,
+        "datasets": {
+          "quote": {
+            "applicable": 24,
+            "required_fields": 48,
+            "stored": 15,
+            "published_members": 14,
+            "latest_fact_dates": {
+              "2026-09-30": 14,
+              "2026-12-17": 1
+            },
+            "latest_published_dates": {
+              "2026-09-30": 14
+            },
+            "review": {
+              "prior_date_review": 14,
+              "not_a_member": 1,
+              "facts_absent": 9
+            }
+          },
+          "price": {
+            "applicable": 24,
+            "required_fields": 168,
+            "stored": 17,
+            "published_members": 14,
+            "latest_fact_dates": {
+              "2026-11-10": 6,
+              "2026-07-03": 3,
+              "2026-09-30": 8
+            },
+            "latest_published_dates": {
+              "2026-09-30": 14
+            },
+            "review": {
+              "prior_date_review": 14,
+              "not_a_member": 3,
+              "facts_absent": 7
+            }
+          },
+          "valuation": {
+            "applicable": 14,
+            "required_fields": 56,
+            "stored": 14,
+            "published_members": 14,
+            "latest_fact_dates": {
+              "2026-10-09": 12,
+              "2026-12-16": 2
+            },
+            "latest_published_dates": {
+              "2026-09-30": 14
+            },
+            "review": {
+              "prior_date_review": 14
+            }
+          },
+          "financial": {
+            "applicable": 14,
+            "required_fields": 140,
+            "stored": 14,
+            "published_members": 0,
+            "latest_fact_dates": {
+              "2026-06-30": 14
+            },
+            "latest_published_dates": {},
+            "review": {
+              "no_publication": 14
+            }
+          },
+          "nav": {
+            "applicable": 10,
+            "required_fields": 30,
+            "stored": 0,
+            "published_members": 0,
+            "latest_fact_dates": {},
+            "latest_published_dates": {},
+            "review": {
+              "facts_absent": 10
+            }
+          }
+        }
+      },
+      "after_close_authority": {
+        "first_isolated_day": 72,
+        "per_day": {
+          "quote": 24,
+          "price": 24,
+          "valuation": 14,
+          "nav": 10
+        },
+        "maximum_including_five_days": 432,
+        "automatic_retries": false,
+        "requires_isolated_pass_before_later_days": true,
+        "market_current_mutation": false
+      }
     }
   }
 }
