@@ -71,7 +71,10 @@ from apps.data_center.infrastructure.financial_source_time_matchers import (
     AkshareNoticeDateSourceTimeMatcher,
     akshare_notice_date_match_contract,
 )
-from apps.data_center.infrastructure.legacy_sdk_bridge import get_akshare_module
+from apps.data_center.infrastructure.legacy_sdk_bridge import (
+    akshare_nav_code_parameter,
+    get_akshare_module,
+)
 from apps.data_center.infrastructure.macro_sources import AKShareAdapter
 from apps.data_center.infrastructure.sse_investor_accounts import fetch_investor_account_facts
 from core.exceptions import DataFetchError
@@ -635,31 +638,13 @@ class AkshareUnifiedProviderAdapter(BaseUnifiedProviderAdapter):
         start_date: date,
         end_date: date,
     ) -> list[FundNavFact]:
-        from inspect import Parameter, signature
-
+        """Read the dated NAV history using a single compatible SDK call."""
         ak = get_akshare_module()
         normalized_code = fund_code.split(".")[0]
         fetcher = getattr(ak, "fund_open_fund_info_em", None)
         if fetcher is None:
             return []
-        try:
-            parameters = signature(fetcher).parameters
-        except (TypeError, ValueError) as exc:
-            logger.warning("AKShare NAV callable signature is unavailable")
-            raise DataFetchError(
-                "AKShare NAV signature unavailable", code="AKSHARE_NAV_SIGNATURE_INVALID"
-            ) from exc
-        if "symbol" in parameters:
-            code_parameter = "symbol"
-        elif "fund" in parameters:
-            code_parameter = "fund"
-        elif any(p.kind == Parameter.VAR_KEYWORD for p in parameters.values()):
-            code_parameter = "symbol"
-        else:
-            logger.warning("AKShare NAV callable signature is unsupported")
-            raise DataFetchError(
-                "AKShare NAV signature unsupported", code="AKSHARE_NAV_SIGNATURE_INVALID"
-            )
+        code_parameter = akshare_nav_code_parameter(fetcher)
         df = fetcher(**{code_parameter: normalized_code, "indicator": "单位净值走势"})
         if df is None or df.empty:
             return []
