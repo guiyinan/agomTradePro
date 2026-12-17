@@ -7,6 +7,7 @@ from math import ceil, isfinite
 from typing import TYPE_CHECKING, Any
 
 from apps.terminal.application.tui_workbench_constants import (
+    OPERATOR_TEXT_REPLACEMENTS,
     ROW_IDENTIFIER_FIELDS,
 )
 
@@ -485,70 +486,7 @@ class TuiWorkbenchCollectionResultMixin:
         """Remove security/compiler jargon from operator-facing labels."""
 
         text = self._clean_operator_text(value)
-        replacements = {
-            "自动批准的只读": "已发布的",
-            "只读详情工具": "详情工具",
-            "只读决策上下文": "决策上下文",
-            "只读宏观环境": "宏观环境",
-            "只读研究": "研究",
-            "只读账户": "账户",
-            "只读执行": "执行",
-            "只读系统健康": "系统健康",
-            "只读": "可查看",
-            "直接读取": "直接打开",
-            "读取业务视图": "打开业务视图",
-            "Beta Gate": "Beta 闸门",
-            "Regime": "宏观象限",
-            "AI Provider": "AI 服务商",
-            "Provider": "服务商",
-            "Prompt": "提示词",
-            "Chat": "对话",
-            "Templates": "模板",
-            "Template": "模板",
-            "Chains": "链路",
-            "Chain": "链路",
-            "Logs": "日志",
-            "Log": "日志",
-            "Assignments": "绑定",
-            "Assignment": "绑定",
-            "Execution": "执行",
-            "Strategy": "策略",
-            "Runtime": "运行时",
-            "Workflow": "流程",
-            "funnel": "漏斗",
-            "Conflict": "冲突",
-            "Context": "上下文",
-            "Params": "参数",
-            "Reasoning": "原因说明",
-            "Freshness": "时效",
-            "Benchmark": "基准",
-            "Excess": "超额",
-            "Accuracy": "准确率",
-            "Records": "记录",
-            "Composite": "综合",
-            "Liquidity": "流动性",
-            "Actionable": "可操作",
-            "Aggregated": "汇总",
-            "TopStocks": "前列股票",
-            "IcTrends": "IC趋势",
-            "Top10": "前10",
-            "TopRanked": "前列排名",
-            "RequestedTrade": "请求交易",
-            "PendingRequests": "待处理请求",
-            "LessonLearned": "复盘经验",
-            "SelectionEffect": "选股效应",
-            "RecommendedSectors": "推荐板块",
-            "BenefitingStyles": "受益风格",
-            "TransitionTarget": "切换目标",
-            "TransitionProbability": "切换概率",
-            "RiskBudget": "风险预算",
-            "PerTrade": "单笔交易",
-            "Source": "来源",
-            "Keyword": "关键词",
-            "Config": "配置",
-            "Model": "模型",
-        }
-        for source, target in replacements.items():
+        for source, target in OPERATOR_TEXT_REPLACEMENTS.items():
             text = text.replace(source, target)
         text = re.sub(r"\bTop-down\b", "自上而下", text, flags=re.IGNORECASE)
         text = re.sub(r"\bBottom-up\b", "自下而上", text, flags=re.IGNORECASE)
