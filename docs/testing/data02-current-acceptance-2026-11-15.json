@@ -18760,6 +18760,11 @@
           "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory274.dpapi",
           "size_bytes": 9110,
           "ciphertext_sha256": "a8b308eef00ae21b80e8e32e00c2aa6782d4e65eae5e4333b058063b421e7aff"
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory289.dpapi",
+          "size_bytes": 5654,
+          "ciphertext_sha256": "97357d91a88810bf57793054ce04edb5603873f4c34cd4ba8d00407f0387082d"
         }
       ],
       "schema_generation_logs": [
@@ -19954,6 +19959,46 @@
       "production_writes": 0,
       "new_supplier_requests": 0,
       "qualified_filings": 0,
+      "days_credited": 0,
+      "market_current_changed": false,
+      "data02_exit_met": false,
+      "data03_started": false
+    },
+    "nav_session_readback": {
+      "checked_at_utc": "2026-12-17T15:30:23.803861+00:00",
+      "development_candidate": "2545aad6995621f50644b5c4831ea936cc0bd4c1",
+      "production_candidate": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+      "previous_push": {
+        "candidate": "5d9b5c18b0c2a0cde1e29a506a99dfbd08abbaf0",
+        "passed": 5,
+        "fast_feedback_id": 50079138617,
+        "first_attempt": "All 14103 tests passed but 122.96 seconds exceeded the 120 second limit.",
+        "second_attempt": "The failed job passed in 75.66 seconds on the same commit and run."
+      },
+      "defect": "Reproduced false acceptance of an agreed prior-day NAV, a midnight date marker and a pre-close time in offline fixtures. This was a readback check only. No publication or credited day.",
+      "correction": "Require the same-cutoff current formal calendar for the fund exchange. Recheck its publication, pointer and validity, the open Shanghai date and the actual independent availability clock at or after session close. Do not derive source availability from close.",
+      "tests": {
+        "passed": 150,
+        "etf_checks": 29,
+        "checks": "Formatting, lint, incremental and full mypy, current contracts, legacy imports, projections and governance passed."
+      },
+      "retained_originals": {
+        "reopened": 10,
+        "calendar_window_at_completion": 10,
+        "previous_open_date": "2026-12-16",
+        "target_date": "2026-12-17",
+        "target_date_missing": 10,
+        "local_midnight_markers": 10,
+        "source_availability_missing": 10
+      },
+      "limits": "The timestamp labels the NAV date at China midnight. Conversion to UTC shifts the displayed date one day earlier. All ten still lack the target day after local conversion. No active calendar, production readback, eligibility or waiver follows.",
+      "evidence": {
+        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory289.dpapi",
+        "size_bytes": 5654,
+        "ciphertext_sha256": "97357d91a88810bf57793054ce04edb5603873f4c34cd4ba8d00407f0387082d"
+      },
+      "production_writes": 0,
+      "new_supplier_requests": 0,
       "days_credited": 0,
       "market_current_changed": false,
       "data02_exit_met": false,
