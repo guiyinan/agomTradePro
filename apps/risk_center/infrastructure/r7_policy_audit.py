@@ -15,7 +15,6 @@ from django.utils import timezone
 from apps.risk_center.application.r7_policy_approval import (
     CAPABILITY,
     SUBJECT_SHA256,
-    R7Grant,
     R7Subject,
     canonical,
 )
@@ -27,6 +26,7 @@ from apps.risk_center.infrastructure.scenario_governance_models import (
     ScenarioGovernanceAuditModel as Audit,
 )
 from apps.risk_center.infrastructure.scenario_repositories import _revision_to_domain
+from core.integration.r7_policy import R7Grant, R7SubjectData
 
 _PROPOSE = "r7_sample_policy_propose"
 _APPROVE = "r7_sample_policy_approve"
@@ -203,7 +203,7 @@ def read_grant(identifier: str, as_of: datetime) -> R7Grant:
 
 def review(
     *,
-    subject: R7Subject | None,
+    subject: R7SubjectData | None,
     proposal_id: str | None,
     username: str,
     password: str,
@@ -219,6 +219,7 @@ def review(
         checked = R7Subject.parse(json.loads(subject.body))
         if checked != subject:
             raise ValueError("R7 subject changed")
+        subject = checked
         _lock_current(subject)
         actor = _authenticate(username, password, proposal=proposal is None)
         if timezone.now() > subject.activated_at:

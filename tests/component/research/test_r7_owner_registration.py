@@ -132,9 +132,13 @@ def test_owner_drift_keeps_both_ledgers_empty(change: str) -> None:
     elif change == "wrong_staff":
         actor = "proposer"
     elif change == "revision":
-        StressScenarioRevisionModel.objects.filter(
-            definition__scenario_key="historical.cn_equity.2015_crash"
-        ).update(status="superseded")
+        scenario = json.loads(CHOICE.read_bytes())["choices"]["R7"]["selection"]["scenario"]
+        assert (
+            StressScenarioRevisionModel.objects.filter(pk=scenario["revision_id"]).update(
+                status="superseded"
+            )
+            == 1
+        )
     elif change == "grant":
         ScenarioGovernanceAuditModel.objects.filter(pk=aid).update(details={})
     elif change == "proposal":
@@ -234,3 +238,17 @@ def test_concurrent_registration_returns_one_canonical_winner() -> None:
         values = [f.result(timeout=30) for f in futures]
     assert values[0] == values[1] == R7SamplePolicyModel.objects.get().content_hash
     assert R7SamplePolicyApprovalReceiptModel.objects.count() == 1
+
+
+def test_missing_owner_wiring_fails_closed_before_authentication() -> None:
+    with (
+        patch("core.integration.r7_policy._owner", None),
+        patch("getpass.getpass") as prompt,
+        pytest.raises(CommandError),
+    ):
+        call_command(
+            "register_r7_sample_policy", "--selection", str(CHOICE), "--username", "reviewer"
+        )
+    prompt.assert_not_called()
+    assert not ScenarioGovernanceAuditModel.objects.exists()
+    assert not R7SamplePolicyModel.objects.exists()

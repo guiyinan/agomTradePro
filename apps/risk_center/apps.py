@@ -72,6 +72,7 @@ class RiskCenterConfig(AppConfig):
             DjangoScenarioRepository,
         )
         from apps.risk_center.portfolio_risk_composition import build_portfolio_risk_runtime
+        from apps.risk_center.r7_policy_composition import install_r7_policy_owner
         from core.integration.research_integrity_registry import (
             configure_scenario_forecast_reference_checker,
         )
@@ -95,3 +96,4 @@ class RiskCenterConfig(AppConfig):
         configure_scenario_governance_repository(DjangoScenarioGovernanceRepository())
         configure_scenario_forecast_reference_checker(_is_scenario_forecast_reference_valid)
         configure_portfolio_risk_runtime(build_portfolio_risk_runtime)
+        install_r7_policy_owner()

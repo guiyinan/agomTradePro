@@ -42,7 +42,7 @@ from apps.research.infrastructure.r7_sample_policy_repository import (
     R7SamplePolicyClock,
     _DjangoR7SamplePolicyStore,
 )
-from apps.risk_center.application.r7_policy_approval import R7Grant
+from core.integration.r7_policy import R7Grant, get_r7_owner
 
 
 class _R7SamplePolicyRegistrationWriter:
@@ -195,9 +195,7 @@ class _ApprovedDefinition:
     def get_exact(
         self, *, policy_id: str, policy_version: str, as_of: datetime
     ) -> R7SamplePolicyRegistrationDraft | None:
-        from apps.risk_center.r7_policy_composition import read_grant
-
-        draft = _draft(read_grant(self.authorization_id, as_of))
+        draft = _draft(get_r7_owner().read_grant(self.authorization_id, as_of))
         if (draft.policy_id, draft.policy_version) != (policy_id, policy_version):
             return None
         return draft
@@ -217,9 +215,7 @@ class _OwnerQuery:
         policy_definition_hash: str,
         as_of: datetime,
     ) -> R7SamplePolicyOwnerApproval | None:
-        from apps.risk_center.r7_policy_composition import read_grant
-
-        grant = read_grant(authorization_id, as_of)
+        grant = get_r7_owner().read_grant(authorization_id, as_of)
         subject = grant.subject
         if (
             authorization_version != "1"
@@ -245,15 +241,13 @@ class _OwnerQuery:
 
 
 def _register_verified(command: RegisterR7SamplePolicyCommand) -> PersistedR7SamplePolicy:
-    from apps.risk_center.r7_policy_composition import read_grant
-
     clock = DjangoR7SamplePolicyClock()
     with transaction.atomic(using="default"):
         now = clock.now()
         if command.as_of > now:
             raise R7SamplePolicyUnavailable("R7 owner cutoff is in the future")
-        grant = read_grant(command.authorization_id, command.as_of)
-        if read_grant(command.authorization_id, clock.now()) != grant:
+        grant = get_r7_owner().read_grant(command.authorization_id, command.as_of)
+        if get_r7_owner().read_grant(command.authorization_id, clock.now()) != grant:
             raise R7SamplePolicyUnavailable("R7 owner grant changed")
         draft = _draft(grant)
         if (draft.policy_id, draft.policy_version) != (command.policy_id, command.policy_version):

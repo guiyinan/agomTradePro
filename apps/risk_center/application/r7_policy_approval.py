@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Final
 
+from core.integration.r7_policy import R7SubjectData
+
 # Trust anchor for the R7 slice of strat-01-selection-2026-12-16.json.
 # It identifies the review subject only. It confers no approval.
 SUBJECT_SHA256: Final = "394861d36ebf8079e886dd309d2a6694c1ec2e4eedd1b72d12247847523cd0e6"
@@ -22,20 +24,8 @@ def canonical(value: object) -> str:
 
 
 @dataclass(frozen=True, slots=True)
-class R7Subject:
+class R7Subject(R7SubjectData):
     """Metadata read exclusively from the pinned subject, never from request headers."""
-
-    body: str
-    scenario_key: str
-    revision_id: str
-    revision_hash: str
-    revision_version: int
-    policy_id: str
-    policy_version: str
-    scope_hash: str
-    definition_hash: str
-    activated_at: datetime
-    valid_until: datetime
 
     @classmethod
     def parse(cls, payload: object) -> R7Subject:
@@ -60,14 +50,3 @@ class R7Subject:
             datetime.fromisoformat(params["activated_at"]),
             datetime.fromisoformat(params["valid_until"]),
         )
-
-
-@dataclass(frozen=True, slots=True)
-class R7Grant:
-    """Verified, server-issued authorization for one immutable Research subject."""
-
-    subject: R7Subject
-    identifier: str
-    record_hash: str
-    approved_by: str
-    issued_at: datetime

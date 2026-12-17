@@ -15,8 +15,7 @@ from django.utils import timezone
 
 from apps.research.application.r7_sample_policy import RegisterR7SamplePolicyCommand
 from apps.research.r7_sample_policy_composition import build_django_r7_sample_policy_runtime
-from apps.risk_center.application.r7_policy_approval import SUBJECT_SHA256, R7Subject
-from apps.risk_center.r7_policy_composition import inspect_grant, review
+from core.integration.r7_policy import get_r7_owner
 
 
 class Command(BaseCommand):
@@ -40,10 +39,14 @@ class Command(BaseCommand):
 
     def handle(self, *args: Any, **options: Any) -> None:
         """Default to a read-only preview and emit identifiers only on writes."""
+        try:
+            owner = get_r7_owner()
+        except ValueError as exc:
+            raise CommandError("R7 policy owner unavailable") from exc
         writing = bool(options["propose"] or options["approve"] or options["register"])
         if options["propose"] and not options["selection"]:
             raise CommandError("--propose requires --selection")
-        if writing and options["confirm"] != SUBJECT_SHA256:
+        if writing and options["confirm"] != owner.fingerprint:
             raise CommandError("Review the R7 subject before confirming its fingerprint")
         if not writing and options["confirm"] is not None:
             raise CommandError("Do not pass --confirm on a read")
@@ -52,17 +55,17 @@ class Command(BaseCommand):
             subject = None
             if options["selection"]:
                 data = json.loads(Path(options["selection"]).read_bytes())
-                subject = R7Subject.parse(data["choices"]["R7"])
+                subject = owner.parse(data["choices"]["R7"])
             with warnings.catch_warnings():
                 warnings.simplefilter("error", getpass.GetPassWarning)
                 password = getpass.getpass("Risk Center password: ")
             with transaction.atomic(using="default"):
                 identifier = options["inspect"] or options["register"]
                 if identifier:
-                    grant = inspect_grant(str(identifier), username, password)
+                    grant = owner.inspect_grant(str(identifier), username, password)
                     result = {
                         "authorization_id": grant.identifier,
-                        "fingerprint": SUBJECT_SHA256,
+                        "fingerprint": owner.fingerprint,
                         "owner_record_hash": grant.record_hash,
                         "policy_id": grant.subject.policy_id,
                         "policy_version": grant.subject.policy_version,
@@ -84,7 +87,7 @@ class Command(BaseCommand):
                             recorded_at=record.recorded_at.isoformat(),
                         )
                 else:
-                    result = review(
+                    result = owner.review(
                         subject=subject,
                         proposal_id=options["approve"] or options["review"],
                         username=username,

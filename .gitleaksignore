@@ -291,3 +291,5 @@ fe886fedf0275d56a7a919e006a2b560575744f7:apps/data_center/application/data02_pub
 a165a8d66ca7befb7105464e5aef4d21b7b19cf5:docs/testing/data02-current-acceptance-2026-11-15.json:generic-api-key:11660
 # Historical shell assertion compared the release key with its synthetic test fixture.
 7d2a51c07c9897e51b517958e723284485b2b1ee:tests/unit/test_remote_build_deploy_vps.py:generic-api-key:85
+# R7 test selector for the public 2015 stress scenario in the original fixture.
+10d2195f73cc62855c82a1508cd68f13ae33d819:tests/component/research/test_r7_owner_registration.py:generic-api-key:136

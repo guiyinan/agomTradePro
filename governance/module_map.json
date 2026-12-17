@@ -9092,13 +9092,6 @@
             "infrastructure"
           ]
         },
-        "risk_center": {
-          "imports": 6,
-          "target_layers": [
-            "application",
-            "r7_policy_composition"
-          ]
-        },
         "signal": {
           "imports": 9,
           "target_layers": [
@@ -9961,9 +9954,6 @@
         "decision_rhythm": {
           "imports": 2
         },
-        "research": {
-          "imports": 6
-        },
         "simulated_trading": {
           "imports": 145
         }
@@ -10297,7 +10287,6 @@
           "infer_dimension_direction"
         ],
         "application/r7_policy_approval.py": [
-          "R7Grant",
           "R7Subject",
           "canonical"
         ],
