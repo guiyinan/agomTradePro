@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from datetime import date
-from decimal import Decimal
 from typing import Protocol
 
 from django.db import transaction
@@ -15,7 +14,7 @@ from apps.data_center.domain.entities import FundNavFact
 from apps.data_center.domain.market_time import cn_market_date_from_observation
 from apps.data_center.infrastructure.models import FundNavFactModel
 
-from .publication_fact_evidence import publication_fact_reference_for_dataset
+from .publication_fact_evidence import nav_row_matches, publication_fact_reference_for_dataset
 
 
 class FundNavSourceTimeVerifier(Protocol):
@@ -120,11 +119,11 @@ class FundNavRepository:
                             fetched_at=fact.fetched_at
                         )
                         row.refresh_from_db()
-                        if not self._matches_verified(row, fact):
+                        if not nav_row_matches(row, fact):
                             raise ValueError("fund_nav_verified_roundtrip_mismatch")
                     continue
                 if row.available_at is not None or row.source_record_id or row.raw_payload_hash:
-                    if not self._matches_verified(row, fact):
+                    if not nav_row_matches(row, fact):
                         raise ValueError("fund_nav_verified_row_conflict")
                     continue
                 if fact.available_at is not None:
@@ -136,22 +135,6 @@ class FundNavRepository:
                 row.extra = fact.extra
                 row.save(update_fields=("nav", "acc_nav", "daily_return", "extra"))
         return len(facts)
-
-    @staticmethod
-    def _matches_verified(row: FundNavFactModel, fact: FundNavFact) -> bool:
-        def exact(value: Decimal | float | None) -> Decimal | None:
-            return Decimal(str(value)) if value is not None else None
-
-        return (
-            fact.available_at == row.available_at
-            and fact.fetched_at == row.fetched_at
-            and fact.source_record_id == row.source_record_id
-            and fact.raw_payload_hash == row.raw_payload_hash
-            and exact(fact.nav) == exact(row.nav)
-            and exact(fact.acc_nav) == exact(row.acc_nav)
-            and exact(fact.daily_return) == exact(row.daily_return)
-            and fact.extra == row.extra
-        )
 
     def list_publication_candidates(
         self, facts: Sequence[FundNavFact]

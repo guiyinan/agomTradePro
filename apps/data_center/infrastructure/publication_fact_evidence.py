@@ -14,12 +14,12 @@ from uuid import UUID
 from django.db import models
 
 from apps.data_center.domain.control_plane import PublicationFactReference
-from apps.data_center.domain.entities import QuoteChangePctEvidence
+from apps.data_center.domain.entities import FundNavFact, QuoteChangePctEvidence
 from apps.data_center.domain.financial_source_evidence import FinancialFactDecisionEvidence
 from apps.data_center.domain.market_time import cn_market_date_start_utc
 
 from .financial_numeric_storage import decode_financial_numeric_row
-from .models import FinancialFactModel, QuoteSnapshotModel
+from .models import FinancialFactModel, FundNavFactModel, QuoteSnapshotModel
 from .publication_fact_identity import build_publication_fact_identity
 
 _RAW_PAYLOAD_SCOPES: Final[frozenset[str]] = frozenset(
@@ -421,11 +421,30 @@ def publication_fact_reference_for_dataset(
     )
 
 
+def nav_row_matches(row: FundNavFactModel, fact: FundNavFact) -> bool:
+    """Compare stored NAV values and evidence after matching fund, date and source."""
+
+    def exact(value: Decimal | float | None) -> Decimal | None:
+        return Decimal(str(value)) if value is not None else None
+
+    return (
+        fact.available_at == row.available_at
+        and fact.fetched_at == row.fetched_at
+        and fact.source_record_id == row.source_record_id
+        and fact.raw_payload_hash == row.raw_payload_hash
+        and exact(fact.nav) == exact(row.nav)
+        and exact(fact.acc_nav) == exact(row.acc_nav)
+        and exact(fact.daily_return) == exact(row.daily_return)
+        and fact.extra == row.extra
+    )
+
+
 __all__ = [
     "FinancialSourceEvidence",
     "StoredFactEvidence",
     "canonical_fact_content_hash",
     "financial_v3_body_scope",
+    "nav_row_matches",
     "publication_fact_reference",
     "publication_fact_reference_for_dataset",
     "require_financial_source_evidence",

@@ -827,7 +827,7 @@ M1 内部编排只接受一个 Tushare provider、一个规范 A 股代码和明
 
 净值写入须在原件重验通过后才接收带时区的可用时间、原始记录标识和内容摘要。数据库写入后按原精度核对数值、抓取时间与证据，任一项不符须回滚整批。既有证据不得被无时间的同步覆盖，历史行补充可用时间须另走修订流程。当前来源缺少可验证时刻时继续隔离。
 
-日净值实体仍由 `domain.entities.FundNavFact` 构造。`domain.fund_nav` 校验数值、可得时点和原件标识，按中国市场当地日界判断净值日期。`legacy_sdk_bridge.fetch_nav` 在请求前选择 SDK 参数，接口缺失时返回空结果，调用出错后不得换参数试探重发。
+日净值实体仍由 `domain.entities.FundNavFact` 构造。`domain.fund_nav` 校验数值、可得时点和原件标识，按中国市场当地日界判断净值日期。`legacy_sdk_bridge.fetch_nav` 在请求前选择 SDK 参数，接口缺失时返回空结果，调用出错后不得换参数试探重发。写入时先按基金、净值日和来源定位记录，再由 `publication_fact_evidence.nav_row_matches` 按原始时点、来源凭证和精确数值核对，任一冲突回滚整批。
 
 ### 2026-12-17 个人研究池每日覆盖预检
 
