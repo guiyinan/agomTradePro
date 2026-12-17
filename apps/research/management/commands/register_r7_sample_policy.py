@@ -29,11 +29,16 @@ class Command(BaseCommand):
         """Keep passwords out of command arguments."""
         modes = parser.add_mutually_exclusive_group(required=True)
         modes.add_argument("--selection", type=Path)
+        modes.add_argument(
+            "--prepare-review",
+            action="store_true",
+            help="Prepare the mounted, pinned R7 proposal as Risk Center. Never approves or registers.",
+        )
         modes.add_argument("--review", metavar="PROPOSAL_UUID")
         modes.add_argument("--approve", metavar="PROPOSAL_UUID")
         modes.add_argument("--inspect", metavar="APPROVAL_UUID")
         modes.add_argument("--register", metavar="APPROVAL_UUID")
-        parser.add_argument("--username", required=True)
+        parser.add_argument("--username")
         parser.add_argument("--propose", action="store_true")
         parser.add_argument("--confirm", metavar="REVIEWED_FINGERPRINT")
 
@@ -43,7 +48,12 @@ class Command(BaseCommand):
             owner = get_r7_owner()
         except ValueError as exc:
             raise CommandError("R7 policy owner unavailable") from exc
-        writing = bool(options["propose"] or options["approve"] or options["register"])
+        service = options["prepare_review"]
+        if service and options["username"] is not None:
+            raise CommandError("The proposal service does not accept a user identity")
+        if not service and not options["username"]:
+            raise CommandError("Human operations require --username")
+        writing = bool(service or options["propose"] or options["approve"] or options["register"])
         if options["propose"] and not options["selection"]:
             raise CommandError("--propose requires --selection")
         if writing and options["confirm"] != owner.fingerprint:
@@ -52,6 +62,10 @@ class Command(BaseCommand):
             raise CommandError("Do not pass --confirm on a read")
         username = str(options["username"])
         try:
+            if service:
+                prepared = owner.prepare_review(options["confirm"])
+                self.stdout.write(json.dumps(prepared, sort_keys=True))
+                return
             subject = None
             if options["selection"]:
                 data = json.loads(Path(options["selection"]).read_bytes())

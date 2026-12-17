@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import stat
 from datetime import datetime
+from pathlib import Path
 from uuid import UUID, uuid4
 
 from django.contrib.auth import authenticate, get_user_model
@@ -30,6 +33,10 @@ from core.integration.r7_policy import R7Grant, R7SubjectData
 
 _PROPOSE = "r7_sample_policy_propose"
 _APPROVE = "r7_sample_policy_approve"
+_RELEASE_UID = 0
+_REVIEW_INPUT = Path("/run/agomtradepro/r7-selection.json")
+_SERVICE = "service:risk_center.r7_sample_policy"
+_SERVICE_SALT = CAPABILITY + ".release_proposal.v1"
 
 
 def _staff(pk: int) -> str:
@@ -113,12 +120,14 @@ def _digest(row: Audit) -> str:
 
 
 def _audit(operation: str, actor: str, subject: R7Subject, parent: Audit | None = None) -> Audit:
+    if actor == _SERVICE and (operation != _PROPOSE or parent is not None):
+        raise ValueError("R7 proposal service cannot approve")
     key = uuid4()
     row = Audit(
         audit_id=key,
         operation=operation,
         actor_id=actor,
-        actor_kind="human",
+        actor_kind="service" if actor == _SERVICE else "human",
         approver_actor_id=actor if parent else None,
         capability_key=CAPABILITY,
         request_fingerprint=SUBJECT_SHA256,
@@ -137,7 +146,8 @@ def _audit(operation: str, actor: str, subject: R7Subject, parent: Audit | None 
     if row.created_at > subject.activated_at:
         raise ValueError("R7 preregistration window closed")
     row.after_hash = _digest(row)
-    row.details["seal"] = Signer(salt=CAPABILITY).sign(row.after_hash)
+    salt = _SERVICE_SALT if actor == _SERVICE else CAPABILITY
+    row.details["seal"] = Signer(salt=salt).sign(row.after_hash)
     row.save(force_insert=True, using="default")
     return row
 
@@ -159,9 +169,11 @@ def _verified(identifier: str, operation: str, as_of: datetime) -> tuple[Audit, 
     ):
         raise ValueError("R7 owner audit unavailable")
     subject = R7Subject.parse(row.details["subject"])
+    service = operation == _PROPOSE and row.actor_kind == "service" and row.actor_id == _SERVICE
+    human = row.actor_kind == "human" and row.actor_id.startswith("user:")
+    salt = _SERVICE_SALT if service else CAPABILITY
     if (
-        row.actor_kind != "human"
-        or not row.actor_id.startswith("user:")
+        not (service or human)
         or row.approver_actor_id != (row.actor_id if operation == _APPROVE else None)
         or row.request_fingerprint != SUBJECT_SHA256
         or row.idempotency_key != SUBJECT_SHA256
@@ -173,14 +185,60 @@ def _verified(identifier: str, operation: str, as_of: datetime) -> tuple[Audit, 
         or not row.created_at <= as_of < subject.valid_until
         or row.after_hash != _digest(row)
         or not isinstance(row.details["seal"], str)
-        or Signer(salt=CAPABILITY).unsign(row.details["seal"]) != row.after_hash
+        or Signer(salt=salt).unsign(row.details["seal"]) != row.after_hash
     ):
         raise ValueError("R7 owner audit mismatch")
     if operation == _PROPOSE and (
         row.correlation_id != identifier or row.details["parent_hash"] is not None
     ):
         raise ValueError("invalid R7 proposal")
+    if service and _release_subject() != subject:
+        raise ValueError("R7 release subject withdrawn")
     return row, subject
+
+
+def _release_subject() -> R7Subject:
+    """Only the fixed read-only release file can supply a service proposal."""
+    if _REVIEW_INPUT.is_symlink() or not _REVIEW_INPUT.is_file():
+        raise ValueError("R7 release subject unavailable")
+    with _REVIEW_INPUT.open("rb") as source:
+        meta = os.fstat(source.fileno())
+        if not stat.S_ISREG(meta.st_mode) or meta.st_mode & 0o222 or meta.st_uid != _RELEASE_UID:
+            raise ValueError("R7 release subject must be read-only")
+        payload = json.load(source)
+    if set(payload) != {"choices"} or set(payload["choices"]) != {"R7"}:
+        raise ValueError("R7 service requires the isolated release selection")
+    return R7Subject.parse(payload["choices"]["R7"])
+
+
+def prepare_review(confirm: str) -> dict[str, str]:
+    """Stage one sealed proposal only. The service cannot supply a human decision."""
+    if confirm != SUBJECT_SHA256:
+        raise ValueError("R7 service confirmation mismatch")
+    subject = _release_subject()
+    with transaction.atomic(using="default"):
+        _lock_current(subject)
+        if timezone.now() > subject.activated_at:
+            raise ValueError("R7 preregistration window closed")
+        decisions = Audit.objects.using("default").filter(
+            capability_key=CAPABILITY, request_fingerprint=SUBJECT_SHA256
+        )
+        proposals = list(decisions.filter(operation=_PROPOSE)[:2])
+        if proposals:
+            record, saved = _verified(str(proposals[0].pk), _PROPOSE, timezone.now())
+            if len(proposals) != 1 or record.actor_id != _SERVICE or saved != subject:
+                raise ValueError("R7 cannot replace an existing proposal")
+        else:
+            if decisions.exists():
+                raise ValueError("R7 authorization already exists")
+            record = _audit(_PROPOSE, _SERVICE, subject)
+            _verified(str(record.pk), _PROPOSE, timezone.now())
+        return {
+            "proposal_id": str(record.pk),
+            "proposer_kind": record.actor_kind,
+            "fingerprint": SUBJECT_SHA256,
+            "proposed_by": record.actor_id,
+        }
 
 
 def read_grant(identifier: str, as_of: datetime) -> R7Grant:
@@ -227,7 +285,11 @@ def review(
         if confirm is None:
             result = {"fingerprint": SUBJECT_SHA256, "subject": subject.body}
             if proposal:
-                result.update(proposal_id=str(proposal.pk), proposed_by=proposal.actor_id)
+                result.update(
+                    proposal_id=str(proposal.pk),
+                    proposed_by=proposal.actor_id,
+                    proposer_kind=proposal.actor_kind,
+                )
             return result
         if confirm != SUBJECT_SHA256:
             raise ValueError("R7 confirmation mismatch")
@@ -238,6 +300,8 @@ def review(
             capability_key=CAPABILITY, operation=op, request_fingerprint=SUBJECT_SHA256
         )
         if proposal is None:
+            if decisions.filter(actor_id=_SERVICE).exists():
+                raise ValueError("R7 service proposal already exists")
             decisions = decisions.filter(actor_id=actor)
         rows = list(decisions[:2])
         if rows:

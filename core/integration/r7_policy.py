@@ -59,6 +59,7 @@ class R7Owner:
     review: R7Review
     inspect_grant: Callable[[str, str, str], R7Grant]
     read_grant: Callable[[str, datetime], R7Grant]
+    prepare_review: Callable[[str], dict[str, str]]
 
 
 _owner: R7Owner | None = None

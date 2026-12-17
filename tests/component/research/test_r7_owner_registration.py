@@ -252,3 +252,127 @@ def test_missing_owner_wiring_fails_closed_before_authentication() -> None:
     prompt.assert_not_called()
     assert not ScenarioGovernanceAuditModel.objects.exists()
     assert not R7SamplePolicyModel.objects.exists()
+
+
+def prepare_service_proposal(*extra: str) -> dict[str, str]:
+    output = StringIO()
+    with patch("getpass.getpass") as prompt:
+        call_command("register_r7_sample_policy", "--prepare-review", *extra, stdout=output)
+    prompt.assert_not_called()
+    return json.loads(output.getvalue())
+
+
+@pytest.fixture
+def release_subject(tmp_path: Path) -> Iterator[str]:
+    from apps.risk_center.infrastructure import r7_policy_audit
+
+    selection = json.loads(CHOICE.read_bytes())["choices"]["R7"]
+    path = tmp_path / "r7-selection.json"
+    path.write_text(json.dumps({"choices": {"R7": selection}}), encoding="utf8")
+    digest = invoke("--selection", str(CHOICE))["fingerprint"]
+    path.chmod(0o444)
+    try:
+        with (
+            patch.object(r7_policy_audit, "_REVIEW_INPUT", path),
+            patch.object(r7_policy_audit, "_RELEASE_UID", path.stat().st_uid),
+        ):
+            yield digest
+    finally:
+        if path.exists():
+            path.chmod(0o600)
+
+
+def test_service_can_only_prepare_and_one_human_can_sign(release_subject: str) -> None:
+    get_user_model().objects.exclude(username="reviewer").update(is_active=False)
+    args = ("--confirm", release_subject)
+    request = prepare_service_proposal(*args)
+    assert request == prepare_service_proposal(*args)
+    row = ScenarioGovernanceAuditModel.objects.get()
+    assert row.actor_kind == "service" and row.approver_actor_id is None
+    assert not R7SamplePolicyModel.objects.exists()
+    pid = request["proposal_id"]
+    review = invoke("--review", pid)
+    assert review["proposed_by"] == row.actor_id
+    assert review["proposer_kind"] == "service"
+    assert review["fingerprint"] == release_subject
+    with pytest.raises(CommandError):
+        invoke("--register", pid, *args)
+    with pytest.raises(CommandError):
+        invoke("--approve", pid, *args, password="bad")
+    aid = invoke("--approve", pid, *args)["authorization_id"]
+    approval_row = ScenarioGovernanceAuditModel.objects.get(pk=aid)
+    assert approval_row.actor_kind == "human"
+    assert approval_row.actor_id == f"user:{get_user_model().objects.get(username='reviewer').pk}"
+    assert not R7SamplePolicyModel.objects.exists()
+    registered = invoke("--register", aid, *args)
+    assert invoke("--register", aid, *args) == registered
+    assert R7SamplePolicyApprovalReceiptModel.objects.count() == 1
+    assert R7SamplePolicyModel.objects.get().must_not_execute
+
+
+def test_service_never_relabels_an_existing_human_proposal(release_subject: str) -> None:
+    args = ("--confirm", release_subject)
+    pid = invoke("--selection", str(CHOICE), "--propose", *args)["proposal_id"]
+    with pytest.raises(CommandError):
+        prepare_service_proposal(*args)
+    with pytest.raises(CommandError):
+        invoke("--approve", pid, *args)
+    assert ScenarioGovernanceAuditModel.objects.count() == 1
+
+
+def test_service_rejects_missing_or_changed_inputs_and_user_override(release_subject: str) -> None:
+    from apps.risk_center.infrastructure import r7_policy_audit
+
+    args = ("--confirm", release_subject)
+    with pytest.raises(CommandError):
+        prepare_service_proposal("--username", "reviewer", *args)
+    with pytest.raises(CommandError):
+        prepare_service_proposal("--confirm", "0" * 64)
+    path = r7_policy_audit._REVIEW_INPUT
+    with (
+        patch.object(r7_policy_audit, "_RELEASE_UID", path.stat().st_uid + 1),
+        pytest.raises(CommandError),
+    ):
+        prepare_service_proposal(*args)
+    path.chmod(0o600)
+    with pytest.raises(CommandError):
+        prepare_service_proposal(*args)
+    path.write_text('{"choices":{"R7":{}}}', encoding="utf8")
+    path.chmod(0o444)
+    with pytest.raises(CommandError):
+        prepare_service_proposal(*args)
+    path.chmod(0o600)
+    path.unlink()
+    with pytest.raises(CommandError):
+        prepare_service_proposal(*args)
+    assert not ScenarioGovernanceAuditModel.objects.exists()
+
+
+def test_service_parent_must_stay_authentic(release_subject: str) -> None:
+    args = ("--confirm", release_subject)
+    request = prepare_service_proposal(*args)
+    with pytest.raises(CommandError):
+        invoke("--selection", str(CHOICE), "--propose", *args)
+    with pytest.raises(CommandError):
+        invoke("--approve", request["proposal_id"], *args, actor="outsider")
+    aid = invoke("--approve", request["proposal_id"], *args)["authorization_id"]
+    ScenarioGovernanceAuditModel.objects.filter(pk=request["proposal_id"]).update(
+        actor_id="service:foreign"
+    )
+    with pytest.raises(CommandError):
+        invoke("--register", aid, *args)
+    assert not R7SamplePolicyApprovalReceiptModel.objects.exists()
+
+
+def test_withdrawing_release_subject_blocks_service_authority(release_subject: str) -> None:
+    from apps.risk_center.infrastructure import r7_policy_audit
+
+    args = ("--confirm", release_subject)
+    request = prepare_service_proposal(*args)
+    aid = invoke("--approve", request["proposal_id"], *args)["authorization_id"]
+    path = r7_policy_audit._REVIEW_INPUT
+    path.chmod(0o600)
+    with pytest.raises(CommandError):
+        invoke("--register", aid, *args)
+    assert not R7SamplePolicyModel.objects.exists()
+    assert not R7SamplePolicyApprovalReceiptModel.objects.exists()
