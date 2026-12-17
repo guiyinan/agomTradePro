@@ -436,6 +436,14 @@ def test_performance_report_returns_null_trade_metrics_for_unknown_cost_rows() -
         pass
 
     class _TradeHistoryRepository:
+        def list_executed_trades(
+            self,
+            account_id: int,
+            start_date: date | None = None,
+            end_date: date | None = None,
+        ) -> list[dict[str, Any]]:
+            return self.list_closed_trades(account_id, start_date, end_date)
+
         def list_closed_trades(
             self,
             account_id: int,
@@ -447,6 +455,9 @@ def test_performance_report_returns_null_trade_metrics_for_unknown_cost_rows() -
                     "realized_pnl": 50.0,
                     "cost_basis_known": None,
                     "fee_amounts_known": True,
+                    "commission": 1.0,
+                    "stamp_duty": 0.0,
+                    "transfer_fee": 0.0,
                 }
             ]
 
