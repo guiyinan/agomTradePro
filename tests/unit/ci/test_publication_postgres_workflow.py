@@ -868,9 +868,17 @@ def _write_authority_flush_gate_fixture(tmp_path: Path, mutation: str = "") -> N
         "tests.component.data_center.test_audited_macro_sync_transaction": 3,
         "tests.component.config_center.test_aud05_atomic_activation": 20,
         "tests.component.data_center.test_audited_quote_sync_transaction": 7,
-        "tests.component.data_center.test_current_publication_staging": 30,
+        "tests.component.data_center.test_current_publication_staging": 32,
         "tests.component.data_center.test_financial_source_time_audit_claim": 2,
     }
+    if mutation in {
+        "old_aba_scope",
+        "old_11e_scope",
+        "old_80_scope",
+        "old_82_scope",
+        "old_84_scope",
+    }:
+        counts["tests.component.data_center.test_current_publication_staging"] = 30
     if mutation in {"old_aba_scope", "old_11e_scope"}:
         counts["tests.component.data_center.test_audited_price_sync_transaction"] = 5
     if mutation in {"old_80_scope", "old_82_scope"}:
@@ -923,7 +931,7 @@ def _write_authority_flush_gate_fixture(tmp_path: Path, mutation: str = "") -> N
 def test_authority_flush_gate_accepts_exact_current_module_scope(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The current six-module 84-case scope passes its exact cleanup evidence gate."""
+    """The current six-module 86-case scope passes its exact cleanup evidence gate."""
     _write_authority_flush_gate_fixture(tmp_path)
     source = _authority_flush_gate_source()
     monkeypatch.chdir(tmp_path)
@@ -937,6 +945,7 @@ def test_authority_flush_gate_accepts_exact_current_module_scope(
         "old_11e_scope",
         "old_80_scope",
         "old_82_scope",
+        "old_84_scope",
         "wrong_module",
         "failure",
         "error",
@@ -957,6 +966,7 @@ def test_authority_flush_gate_rejects_incomplete_or_invalid_evidence(
         "old_11e_scope": 65,
         "old_80_scope": 80,
         "old_82_scope": 82,
+        "old_84_scope": 84,
     }
     if mutation in prior_counts:
         fixture_path = tmp_path / "reports/quality/postgres/authority-generation-flush.xml"
