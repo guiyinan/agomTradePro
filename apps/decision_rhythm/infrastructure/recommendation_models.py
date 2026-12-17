@@ -6,6 +6,7 @@ import uuid
 from decimal import Decimal
 from typing import Any
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils import timezone
@@ -445,8 +446,9 @@ class DecisionExecutionLinkModel(models.Model):
         ("simulated_trade", "模拟盘成交"),
     ]
     MATCH_METHOD_CHOICES = [
-        ("auto", "自动匹配"),
-        ("manual", "人工关联"),
+        ("auto", "自动匹配（待确认）"),
+        ("ambiguous", "多候选待确认"),
+        ("manual", "人工确认关联"),
         ("manual_only", "仅人工操作"),
     ]
 
@@ -455,7 +457,7 @@ class DecisionExecutionLinkModel(models.Model):
         blank=True,
         default="",
         db_index=True,
-        help_text="关联的统一推荐 ID；manual_only 时为空",
+        help_text="关联的统一推荐 ID；manual_only 或 ambiguous 时为空",
     )
     transaction_id = models.IntegerField(db_index=True, help_text="account.TransactionModel ID")
     transaction_source = models.CharField(
@@ -476,6 +478,20 @@ class DecisionExecutionLinkModel(models.Model):
         help_text="匹配方式",
     )
     match_confidence = models.FloatField(default=0.0, help_text="匹配置信度")
+    candidate_recommendation_ids = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="自动匹配或歧义时保留的全部推荐候选 ID",
+    )
+    confirmed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="confirmed_decision_execution_links",
+        verbose_name="确认人",
+    )
+    confirmed_at = models.DateTimeField(null=True, blank=True, verbose_name="确认时间")
     notes = models.TextField(blank=True, default="", help_text="备注")
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
 

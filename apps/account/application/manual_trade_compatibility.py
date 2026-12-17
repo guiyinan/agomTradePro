@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from datetime import datetime
 from typing import Protocol, cast
@@ -17,9 +17,12 @@ from apps.account.application.broker_trade_reconciliation_contracts import (
     MatchingOutcomeKind,
     NormalizedTradeRow,
 )
+from apps.decision_rhythm.application.execution_link_matching import (
+    assess_imported_execution_candidates,
+)
 
 _logger = logging.getLogger(__name__)
-RESOLVED_MATCH_OUTCOMES = frozenset({"matched", "manual_only"})
+RESOLVED_MATCH_OUTCOMES = frozenset({"matched", "unconfirmed", "ambiguous", "manual_only"})
 
 
 def _optional_method(target: object, name: str) -> Callable[..., object] | None:
@@ -47,47 +50,39 @@ class _RepositoryBackedExecutionMatcher:
         side = "BUY" if actual_action == "buy" else "SELL"
         find = _optional_method(self._recommendation_repo, "find_execution_match")
         record = _optional_method(self._recommendation_repo, "record_execution_link")
-        update = _optional_method(self._recommendation_repo, "update_user_action")
-        if find is None or record is None or update is None:
+        find_all = _optional_method(self._recommendation_repo, "find_execution_candidates")
+        record = _optional_method(self._recommendation_repo, "record_execution_link")
+        if find is None or record is None:
             raise RuntimeError("Recommendation repository does not expose the legacy matcher API")
-        match = find(
-            account_id=account_id,
-            security_code=security_code,
-            side=side,
-            traded_at=traded_at,
-        )
-        if not isinstance(match, Mapping):
-            match = None
-        if match is None:
-            response = record(
-                recommendation_id="",
-                transaction_id=transaction_id,
+        if find_all is not None:
+            raw_candidates = find_all(
                 account_id=account_id,
                 security_code=security_code,
-                actual_action=actual_action,
-                match_method="manual_only",
-                match_confidence=0.0,
-                notes="No matching system recommendation",
+                side=side,
+                traded_at=traded_at,
             )
         else:
-            recommendation_id = match.get("recommendation_id")
-            confidence = match.get("match_confidence")
-            update(
-                recommendation_id=recommendation_id,
-                user_action="ADOPTED",
-                note=f"Matched imported transaction {transaction_id}",
-                account_id=account_id,
-            )
-            response = record(
-                recommendation_id=recommendation_id,
-                transaction_id=transaction_id,
+            raw_match = find(
                 account_id=account_id,
                 security_code=security_code,
-                actual_action=actual_action,
-                match_method="auto",
-                match_confidence=confidence,
-                notes="Matched by account/security/side/time window",
+                side=side,
+                traded_at=traded_at,
             )
+            raw_candidates = [] if raw_match is None else [raw_match]
+        if not isinstance(raw_candidates, Sequence) or isinstance(raw_candidates, (str, bytes)):
+            raise TypeError("Recommendation candidates must be a sequence")
+        assessment = assess_imported_execution_candidates(raw_candidates)
+        response = record(
+            recommendation_id=assessment.recommendation_id,
+            transaction_id=transaction_id,
+            account_id=account_id,
+            security_code=security_code,
+            actual_action=actual_action,
+            match_method=assessment.match_method,
+            match_confidence=assessment.match_confidence,
+            candidate_recommendation_ids=list(assessment.candidate_recommendation_ids),
+            notes="Imported execution candidates retained without automatic adoption",
+        )
         return response if isinstance(response, Mapping) else {}
 
 
@@ -246,8 +241,12 @@ def _match_one(
     )
     method = payload.get("match_method")
     outcome: MatchingOutcomeKind
-    if method == "auto":
+    if method == "manual":
         outcome = "matched"
+    elif method == "auto":
+        outcome = "unconfirmed"
+    elif method == "ambiguous":
+        outcome = "ambiguous"
     elif method == "manual_only":
         outcome = "manual_only"
     else:

@@ -398,7 +398,14 @@ class BrokerFactRecordCodecMixin:
             return None
         attempted_at = _parse_datetime(value.get("attempted_at"))
         outcome = _string(value.get("outcome"))
-        if attempted_at is None or outcome not in {"matched", "manual_only", "deferred", "failed"}:
+        if attempted_at is None or outcome not in {
+            "matched",
+            "unconfirmed",
+            "ambiguous",
+            "manual_only",
+            "deferred",
+            "failed",
+        }:
             raise InvalidInputError("matching attempt details are malformed")
         return MatchingAttemptView(
             attempted_at=attempted_at,

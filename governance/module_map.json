@@ -65,6 +65,12 @@
             "domain"
           ]
         },
+        "decision_rhythm": {
+          "imports": 1,
+          "target_layers": [
+            "application"
+          ]
+        },
         "events": {
           "imports": 2,
           "target_layers": [
@@ -2618,6 +2624,7 @@
           "build_manual_trade_review_context_payload",
           "build_report_list_context",
           "build_threshold_validation_page_context",
+          "confirm_execution_link_payload",
           "export_audit_metrics_payload",
           "export_operation_logs_payload",
           "generate_attribution_report_for_backtest",
@@ -2857,6 +2864,7 @@
           "decision-traces/",
           "decision-traces/<str:request_id>/",
           "execution-links/",
+          "execution-links/<int:link_id>/confirm/",
           "health/",
           "failure-counter/",
           "metrics/",
@@ -2881,7 +2889,7 @@
         "application": 42,
         "domain": 12,
         "infrastructure": 28,
-        "interface": 14,
+        "interface": 15,
         "management": 9,
         "root": 12,
         "templatetags": 2
@@ -5985,6 +5993,9 @@
     },
     "decision_rhythm": {
       "depended_by": {
+        "account": {
+          "imports": 1
+        },
         "agent_runtime": {
           "imports": 2
         },
@@ -6287,6 +6298,9 @@
           "TransitionOrderDTO",
           "UnifiedRecommendationDTO"
         ],
+        "application/execution_link_matching.py": [
+          "assess_imported_execution_candidates"
+        ],
         "application/exit_advisors.py": [
           "DecisionRhythmExitAdvisor",
           "PortfolioTransitionPlanRepositoryProtocol",
@@ -6485,8 +6499,8 @@
         ]
       },
       "layers": {
-        "application": 34,
-        "domain": 14,
+        "application": 35,
+        "domain": 15,
         "infrastructure": 20,
         "interface": 20,
         "management": 4,
@@ -12466,7 +12480,7 @@
       },
       "layers": {
         "application": 145,
-        "domain": 57,
+        "domain": 58,
         "infrastructure": 154,
         "interface": 39,
         "management": 7,

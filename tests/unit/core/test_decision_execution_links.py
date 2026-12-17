@@ -16,10 +16,17 @@ class FakeRecommendationRepo:
         self.actions = []
         self.links = []
         self.match = None
+        self.candidates = None
 
     def find_execution_match(self, **kwargs):
         self.match_args = kwargs
         return self.match
+
+    def find_execution_candidates(self, **kwargs):
+        self.match_args = kwargs
+        if self.candidates is not None:
+            return self.candidates
+        return [self.match] if self.match is not None else []
 
     def update_user_action(self, **kwargs):
         self.actions.append(kwargs)
@@ -93,7 +100,7 @@ def test_manual_trade_matcher_records_manual_only_when_no_recommendation():
     assert repo.actions == []
 
 
-def test_manual_trade_matcher_marks_matched_recommendation_adopted():
+def test_manual_trade_matcher_preserves_unconfirmed_match_without_adoption():
     repo = FakeRecommendationRepo()
     repo.match = {"recommendation_id": "urec_manual", "match_confidence": 0.9}
     matcher = DecisionManualTradeExecutionMatcher(recommendation_repo=repo)
@@ -110,8 +117,32 @@ def test_manual_trade_matcher_marks_matched_recommendation_adopted():
     assert result["recommendation_id"] == "urec_manual"
     assert result["match_method"] == "auto"
     assert result["match_confidence"] == 0.9
+    assert result["candidate_recommendation_ids"] == ["urec_manual"]
     assert repo.match_args["side"] == "SELL"
-    assert repo.actions[0]["user_action"] == "ADOPTED"
+    assert repo.actions == []
+
+
+def test_manual_trade_matcher_preserves_all_ambiguous_candidates():
+    repo = FakeRecommendationRepo()
+    repo.candidates = [
+        {"recommendation_id": "urec_a", "match_confidence": 0.9},
+        {"recommendation_id": "urec_b", "match_confidence": 0.8},
+    ]
+    matcher = DecisionManualTradeExecutionMatcher(recommendation_repo=repo)
+
+    result = matcher.record_imported_execution(
+        account_id="4",
+        transaction_id=13,
+        security_code="600004.SH",
+        actual_action="sell",
+        traded_at=datetime.now(UTC),
+    )
+
+    assert result["recommendation_id"] == ""
+    assert result["match_method"] == "ambiguous"
+    assert result["match_confidence"] == 0.0
+    assert result["candidate_recommendation_ids"] == ["urec_a", "urec_b"]
+    assert repo.actions == []
 
 
 def test_match_confidence_preserves_zero_instead_of_fabricating_default():

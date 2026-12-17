@@ -8,7 +8,7 @@
 
 - App 数：42
 - 模型数：632
-- 字段数：9760
+- 字段数：9763
 
 口径说明：仅覆盖 `apps/*/infrastructure/` 下的 `models.py`、`models/` 包与 `*_models.py`；字段为类体内显式赋值的 Django 字段，继承字段不展开，动态字段与隐式自增主键不在投影内。
 
@@ -6683,7 +6683,7 @@
 
 | 字段 | 类型 | null | unique | 默认值 | 说明 | 关系目标 |
 | --- | --- | --- | --- | --- | --- | --- |
-| `recommendation_id` | `CharField` |  |  |  | 关联的统一推荐 ID；manual_only 时为空 |  |
+| `recommendation_id` | `CharField` |  |  |  | 关联的统一推荐 ID；manual_only 或 ambiguous 时为空 |  |
 | `transaction_id` | `IntegerField` |  |  |  | account.TransactionModel ID |  |
 | `transaction_source` | `CharField` |  |  | account_transaction | 成交来源：account.TransactionModel 或 simulated_trading.SimulatedTradeModel |  |
 | `account_id` | `CharField` |  |  |  | 账户 ID |  |
@@ -6691,6 +6691,9 @@
 | `actual_action` | `CharField` |  |  |  | 实际动作 buy/sell |  |
 | `match_method` | `CharField` |  |  | auto | 匹配方式 |  |
 | `match_confidence` | `FloatField` |  |  | 0.0 | 匹配置信度 |  |
+| `candidate_recommendation_ids` | `JSONField` |  |  | list | 自动匹配或歧义时保留的全部推荐候选 ID |  |
+| `confirmed_by` | `ForeignKey` | 是 |  |  | 确认人 | settings.AUTH_USER_MODEL |
+| `confirmed_at` | `DateTimeField` | 是 |  |  | 确认时间 |  |
 | `notes` | `TextField` |  |  |  | 备注 |  |
 | `created_at` | `DateTimeField` |  |  |  |  |  |
 

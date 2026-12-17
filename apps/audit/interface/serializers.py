@@ -394,6 +394,10 @@ class ExecutionLinkSerializer(serializers.Serializer[dict[str, Any]]):
     actual_action = serializers.CharField()
     match_method = serializers.CharField()
     match_confidence = serializers.FloatField()
+    match_status = serializers.CharField()
+    candidate_recommendation_ids = serializers.ListField(child=serializers.CharField())
+    confirmed_by_id = serializers.IntegerField(allow_null=True)
+    confirmed_at = serializers.CharField(allow_null=True)
     notes = serializers.CharField(allow_blank=True)
     created_at = serializers.CharField(allow_null=True)
 
@@ -403,3 +407,16 @@ class ExecutionLinkListSerializer(serializers.Serializer[dict[str, Any]]):
 
     success = serializers.BooleanField()
     links = ExecutionLinkSerializer(many=True)
+
+
+class ExecutionLinkConfirmSerializer(serializers.Serializer[dict[str, Any]]):
+    """Validate one human-selected recommendation for an imported execution."""
+
+    recommendation_id = serializers.CharField(max_length=64, trim_whitespace=True)
+
+
+class ExecutionLinkConfirmResponseSerializer(serializers.Serializer[dict[str, Any]]):
+    """Return the confirmed execution-link review state."""
+
+    success = serializers.BooleanField()
+    link = ExecutionLinkSerializer()

@@ -9,7 +9,11 @@ from typing import Any, Protocol
 
 from django.db import transaction
 
+from apps.decision_rhythm.application.execution_link_matching import (
+    assess_imported_execution_candidates,
+)
 from apps.simulated_trading.application.ports import ExecutionLinkRecorderProtocol
+from core.exceptions import AuthorizationError, InvalidInputError
 from shared.numeric import safe_float
 
 logger = logging.getLogger(__name__)
@@ -26,6 +30,15 @@ class ExecutionRecommendationRepositoryProtocol(Protocol):
         side: str,
         traded_at: datetime,
     ) -> Mapping[str, object] | None: ...
+
+    def find_execution_candidates(
+        self,
+        *,
+        account_id: str,
+        security_code: str,
+        side: str,
+        traded_at: datetime,
+    ) -> list[dict[str, Any]]: ...
 
     def update_user_action(
         self,
@@ -48,6 +61,7 @@ class ExecutionRecommendationRepositoryProtocol(Protocol):
         match_method: str,
         match_confidence: float,
         notes: str,
+        candidate_recommendation_ids: list[str] | None = None,
     ) -> Mapping[str, object]: ...
 
 
@@ -253,46 +267,28 @@ class DecisionManualTradeExecutionMatcher:
         ).upper()
         normalized_traded_at = _require_aware_datetime(traded_at, field_name="traded_at")
 
-        match = self.recommendation_repo.find_execution_match(
+        candidates = self.recommendation_repo.find_execution_candidates(
             account_id=normalized_account_id,
             security_code=normalized_security_code,
             side=side,
             traded_at=normalized_traded_at,
         )
-        if match is None:
-            return _execution_link_payload(
-                self.recommendation_repo.record_execution_link(
-                    recommendation_id="",
-                    transaction_id=normalized_transaction_id,
-                    account_id=normalized_account_id,
-                    security_code=normalized_security_code,
-                    actual_action=normalized_action,
-                    match_method="manual_only",
-                    match_confidence=0.0,
-                    notes="No matching system recommendation",
-                )
-            )
-
-        recommendation_id, match_confidence = _match_identity(match)
-        with transaction.atomic():
-            updated = self.recommendation_repo.update_user_action(
-                recommendation_id=recommendation_id,
-                user_action="ADOPTED",
-                note=f"Matched imported transaction {normalized_transaction_id}",
-                account_id=normalized_account_id,
-            )
-            if updated is None:
-                raise ValueError("recommendation not found for execution link")
-            payload = self.recommendation_repo.record_execution_link(
-                recommendation_id=recommendation_id,
-                transaction_id=normalized_transaction_id,
-                account_id=normalized_account_id,
-                security_code=normalized_security_code,
-                actual_action=normalized_action,
-                match_method="auto",
-                match_confidence=match_confidence,
-                notes="Matched by account/security/side/time window",
-            )
+        assessment = assess_imported_execution_candidates(candidates)
+        payload = self.recommendation_repo.record_execution_link(
+            recommendation_id=assessment.recommendation_id,
+            transaction_id=normalized_transaction_id,
+            account_id=normalized_account_id,
+            security_code=normalized_security_code,
+            actual_action=normalized_action,
+            match_method=assessment.match_method,
+            match_confidence=assessment.match_confidence,
+            candidate_recommendation_ids=list(assessment.candidate_recommendation_ids),
+            notes=(
+                "No matching system recommendation"
+                if assessment.match_method == "manual_only"
+                else "Imported execution candidates retained without automatic adoption"
+            ),
+        )
         return _execution_link_payload(payload)
 
 
@@ -306,6 +302,54 @@ def build_manual_trade_execution_matcher() -> DecisionManualTradeExecutionMatche
     """Build the default manual-trade execution matcher."""
 
     return DecisionManualTradeExecutionMatcher()
+
+
+def confirm_decision_execution_link(
+    *,
+    current_user_id: int | None,
+    is_admin: bool,
+    link_id: int,
+    recommendation_id: str,
+) -> dict[str, Any]:
+    """Confirm one account-owned imported-trade attribution without automatic matching."""
+
+    if current_user_id is None or isinstance(current_user_id, bool) or current_user_id <= 0:
+        raise AuthorizationError("认证用户缺少有效身份", code="EXECUTION_LINK_ACTOR_REQUIRED")
+    try:
+        normalized_link_id = _require_positive_id(link_id, field_name="link_id")
+        normalized_recommendation_id = _require_nonempty_text(
+            recommendation_id, field_name="recommendation_id"
+        )
+    except ValueError as error:
+        raise InvalidInputError(str(error), code="EXECUTION_LINK_CONFIRMATION_INVALID") from error
+    if len(normalized_recommendation_id) > 64:
+        raise InvalidInputError(
+            "recommendation_id must be at most 64 characters",
+            code="EXECUTION_LINK_CONFIRMATION_INVALID",
+        )
+
+    account_ids: list[str] | None = None
+    if not is_admin:
+        from apps.simulated_trading.application.repository_provider import (
+            get_simulated_account_repository,
+        )
+
+        accounts = get_simulated_account_repository().get_by_user(current_user_id)
+        account_ids = [str(account.account_id) for account in accounts]
+
+    from django.utils import timezone
+
+    from apps.decision_rhythm.application.repository_provider import (
+        get_unified_recommendation_repository,
+    )
+
+    return get_unified_recommendation_repository().confirm_execution_link(
+        link_id=normalized_link_id,
+        account_ids=account_ids,
+        actor_user_id=current_user_id,
+        recommendation_id=normalized_recommendation_id,
+        confirmed_at=timezone.now(),
+    )
 
 
 def list_decision_execution_links(

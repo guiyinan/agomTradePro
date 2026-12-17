@@ -54,7 +54,7 @@ from core.integration.decision_execution_links import build_manual_trade_executi
 
 logger = logging.getLogger(__name__)
 MAX_BROKER_TRADE_IMPORT_ROWS = 5000
-RESOLVED_MATCH_OUTCOMES = frozenset({"matched", "manual_only"})
+RESOLVED_MATCH_OUTCOMES = frozenset({"matched", "unconfirmed", "ambiguous", "manual_only"})
 RETRYABLE_FACT_STATES = frozenset(
     {
         BrokerReconciliationState.LEGACY_UNVERIFIED,

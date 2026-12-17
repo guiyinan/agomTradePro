@@ -42251,7 +42251,7 @@
                 "blank": true,
                 "db_index": true,
                 "default": "",
-                "help_text": "关联的统一推荐 ID；manual_only 时为空",
+                "help_text": "关联的统一推荐 ID；manual_only 或 ambiguous 时为空",
                 "max_length": 64
               },
               "name": "recommendation_id",
@@ -42331,6 +42331,42 @@
                 "help_text": "匹配置信度"
               },
               "name": "match_confidence",
+              "positional_args": []
+            },
+            {
+              "field_type": "JSONField",
+              "kwargs": {
+                "blank": true,
+                "default": "list",
+                "help_text": "自动匹配或歧义时保留的全部推荐候选 ID"
+              },
+              "name": "candidate_recommendation_ids",
+              "positional_args": []
+            },
+            {
+              "field_type": "ForeignKey",
+              "kwargs": {
+                "blank": true,
+                "null": true,
+                "on_delete": "models.PROTECT",
+                "related_name": "confirmed_decision_execution_links",
+                "verbose_name": "确认人"
+              },
+              "name": "confirmed_by",
+              "null": true,
+              "positional_args": [
+                "settings.AUTH_USER_MODEL"
+              ]
+            },
+            {
+              "field_type": "DateTimeField",
+              "kwargs": {
+                "blank": true,
+                "null": true,
+                "verbose_name": "确认时间"
+              },
+              "name": "confirmed_at",
+              "null": true,
               "positional_args": []
             },
             {

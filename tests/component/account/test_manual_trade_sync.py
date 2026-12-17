@@ -29,6 +29,7 @@ from apps.decision_rhythm.infrastructure.models import (
     UnifiedRecommendationModel,
 )
 from apps.simulated_trading.infrastructure.models import SimulatedTradeModel
+from core.integration.decision_execution_links import confirm_decision_execution_link
 
 
 def _csv(rows: list[str]) -> bytes:
@@ -376,7 +377,7 @@ def test_transaction_failure_rolls_back_position_side_effects(
 
 
 @pytest.mark.django_db
-def test_import_matches_recommendation_and_marks_adopted(owner_portfolio):
+def test_import_preserves_unconfirmed_recommendation_until_owner_confirms(owner_portfolio):
     user, portfolio = owner_portfolio
     account_id = PortfolioApiRepository().ensure_real_account(portfolio)
     UnifiedRecommendationModel.objects.create(
@@ -404,10 +405,24 @@ def test_import_matches_recommendation_and_marks_adopted(owner_portfolio):
 
     assert result.imported_rows == 1
     recommendation = UnifiedRecommendationModel.objects.get(recommendation_id="rec_manual_1")
-    assert recommendation.user_action == "ADOPTED"
+    assert recommendation.user_action == "PENDING"
     link = DecisionExecutionLinkModel.objects.get(recommendation_id="rec_manual_1")
     assert link.match_method == "auto"
+    assert link.candidate_recommendation_ids == ["rec_manual_1"]
+    assert link.confirmed_by is None
+    assert link.confirmed_at is None
     assert link.transaction_id == TransactionModel.objects.get(asset_code="000002.SZ").id
+
+    confirmed = confirm_decision_execution_link(
+        current_user_id=user.id,
+        is_admin=False,
+        link_id=link.id,
+        recommendation_id="rec_manual_1",
+    )
+    assert confirmed["match_method"] == "manual"
+    assert confirmed["match_status"] == "manual_confirmed"
+    recommendation.refresh_from_db()
+    assert recommendation.user_action == "ADOPTED"
 
     response = DecisionReplayBacktestUseCase().execute(
         DecisionReplayBacktestRequest(
@@ -424,6 +439,49 @@ def test_import_matches_recommendation_and_marks_adopted(owner_portfolio):
     assert trade["shares"] == 80.0
     assert trade["price"] == 9.5
     assert trade["recommendation_id"] == "rec_manual_1"
+
+
+@pytest.mark.django_db
+def test_import_preserves_multiple_recommendation_candidates_as_ambiguous(owner_portfolio):
+    user, portfolio = owner_portfolio
+    account_id = PortfolioApiRepository().ensure_real_account(portfolio)
+    for suffix, score in (("a", 88.0), ("b", 87.0)):
+        recommendation = UnifiedRecommendationModel.objects.create(
+            recommendation_id=f"rec_ambiguous_{suffix}",
+            account_id=str(account_id),
+            security_code="000002.SZ",
+            side="BUY",
+            composite_score=score,
+            confidence=0.8,
+            created_at=datetime(2026, 5, 20, 9, 0, tzinfo=UTC),
+        )
+        UnifiedRecommendationModel.objects.filter(pk=recommendation.pk).update(
+            created_at=datetime(2026, 5, 20, 9, 0, tzinfo=UTC)
+        )
+
+    result = ManualTradeImportUseCase().confirm(
+        user_id=user.id,
+        portfolio_id=portfolio.id,
+        broker_name="demo",
+        filename="ambiguous.csv",
+        content=_csv(["2026-05-20T10:00:00,buy,000002.SZ,100,10.00,t-ambiguous,ambiguous"]),
+    )
+
+    assert result.imported_rows == 1
+    assert result.rows[0]["matching_status"] == "ambiguous"
+    transaction = TransactionModel.objects.get(asset_code="000002.SZ")
+    link = DecisionExecutionLinkModel.objects.get(
+        transaction_id=transaction.id,
+        match_method="ambiguous",
+    )
+    assert link.recommendation_id == ""
+    assert link.candidate_recommendation_ids == ["rec_ambiguous_a", "rec_ambiguous_b"]
+    assert link.confirmed_by is None
+    assert set(
+        UnifiedRecommendationModel.objects.filter(
+            recommendation_id__in=["rec_ambiguous_a", "rec_ambiguous_b"]
+        ).values_list("user_action", flat=True)
+    ) == {"PENDING"}
 
 
 @pytest.mark.django_db

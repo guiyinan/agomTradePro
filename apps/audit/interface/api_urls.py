@@ -10,6 +10,7 @@ from .attribution_report_api_views import (
     GenerateAttributionReportView,
     PreviewAttributionReportView,
 )
+from .execution_link_api_views import ExecutionLinkConfirmView
 from .forecast_scoreboard_api_views import ForecastScoreboardView
 from .threshold_config_api_views import PreviewThresholdLevelsView, UpdateThresholdLevelsView
 from .tui_views import (
@@ -54,6 +55,7 @@ class AuditApiRootView(APIView):
                     "decision_traces": "/api/audit/decision-traces/",
                     "decision_trace_detail": "/api/audit/decision-traces/{request_id}/",
                     "execution_links": "/api/audit/execution-links/",
+                    "execution_link_confirm": "/api/audit/execution-links/{link_id}/confirm/",
                     "health": "/api/audit/health/",
                     "failure_counter": "/api/audit/failure-counter/",
                     "metrics": "/api/audit/metrics/",
@@ -156,6 +158,11 @@ urlpatterns = [
         name="decision-trace-detail",
     ),
     path("execution-links/", views.ExecutionLinkListView.as_view(), name="execution-link-list"),
+    path(
+        "execution-links/<int:link_id>/confirm/",
+        ExecutionLinkConfirmView.as_view(),
+        name="execution-link-confirm",
+    ),
     path("health/", views.AuditHealthCheckView.as_view(), name="audit-health-check"),
     path("failure-counter/", views.AuditFailureCounterView.as_view(), name="audit-failure-counter"),
     path("metrics/", views.AuditMetricsView.as_view(), name="audit-metrics"),

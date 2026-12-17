@@ -14,7 +14,10 @@ from apps.backtest.application.repository_provider import (
     DjangoBacktestRepository,
     get_backtest_repository,
 )
-from core.integration.decision_execution_links import list_decision_execution_links
+from core.integration.decision_execution_links import (
+    confirm_decision_execution_link,
+    list_decision_execution_links,
+)
 
 from .repository_provider import (
     export_audit_metrics,
@@ -754,6 +757,23 @@ def list_execution_links_payload(
         recommendation_id=recommendation_id,
         transaction_source=transaction_source,
         limit=limit,
+    )
+
+
+def confirm_execution_link_payload(
+    *,
+    current_user_id: int | None,
+    is_admin: bool,
+    link_id: int,
+    recommendation_id: str,
+) -> dict[str, Any]:
+    """Confirm one owner-scoped imported-trade recommendation attribution."""
+
+    return confirm_decision_execution_link(
+        current_user_id=current_user_id,
+        is_admin=is_admin,
+        link_id=link_id,
+        recommendation_id=recommendation_id,
     )
 
 

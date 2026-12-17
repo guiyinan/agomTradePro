@@ -30,7 +30,9 @@ ProjectionOutcomeKind: TypeAlias = Literal[
     "awaiting_baseline",
     "blocked",
 ]
-MatchingOutcomeKind: TypeAlias = Literal["matched", "manual_only", "deferred", "failed"]
+MatchingOutcomeKind: TypeAlias = Literal[
+    "matched", "unconfirmed", "ambiguous", "manual_only", "deferred", "failed"
+]
 
 JsonScalar: TypeAlias = str | int | float | bool | None
 JsonValue: TypeAlias = JsonScalar | list["JsonValue"] | dict[str, "JsonValue"]
