@@ -18755,6 +18755,11 @@
           "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory257.dpapi",
           "size_bytes": 6582,
           "ciphertext_sha256": "1c76df707d414b3e290203ce8fbe499f99f1612bdeae68e24008a10fcffa90c0"
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory274.dpapi",
+          "size_bytes": 9110,
+          "ciphertext_sha256": "a8b308eef00ae21b80e8e32e00c2aa6782d4e65eae5e4333b058063b421e7aff"
         }
       ],
       "schema_generation_logs": [
@@ -19901,6 +19906,56 @@
       "production_writes": 0,
       "new_supplier_requests": 0,
       "days_credited": 0,
+      "data02_exit_met": false,
+      "data03_started": false
+    },
+    "balance_statement_reconciliation": {
+      "checked_at_utc": "2026-12-17T14:43:34.811526+00:00",
+      "development_baseline": "2e0821499df3fb35b8d8f1cf5faef9274ea30d6b",
+      "baseline_push_success": {
+        "Engineering progress dashboard": 50069619318,
+        "Security Scan": 50069619352,
+        "Architecture Layer Guard": 50069619178,
+        "Consistency Check": 50069619277,
+        "CI Fast Feedback": 50069619321
+      },
+      "production_candidate": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+      "retained_originals": {
+        "issuer_documents": 14,
+        "audited_responses": 28,
+        "read_only": true,
+        "distinct_backend_from_type_review": true
+      },
+      "balance_recheck": {
+        "verified_headers": 14,
+        "opening_cells": 42,
+        "closing_cells": 42,
+        "balanced_openings": 14,
+        "balanced_closings": 14,
+        "issuer_cny_explicit": 8,
+        "issuer_scale_only": 6,
+        "thousands_scale": 1
+      },
+      "method": "Anchor the consolidated balance heading before the total assets row. One later mention is outside that table. Reopen each printed amount by its label and column, retaining the original coordinates. Five older bounding boxes also picked up adjacent text. The exact glyph boxes returned the original 42 closing amounts and 42 opening comparators.",
+      "supplier_check": {
+        "main_liability_exact_matches": 14,
+        "asset_direct_matches": 0,
+        "equity_direct_matches": 0,
+        "liability_ratio_matches_at_ten_places": 14,
+        "amount_mutations_rejected": 42,
+        "ratio_mutations_rejected": 14
+      },
+      "limits": "LIABILITY on each CNY-labelled Main response matches the corresponding Balance amount. This is numerical corroboration within the same provider. No currency or semantic authority transfers between endpoints. Keep all 42 missing currency labels, one correction notice, metric definitions, date governance and qualification holds. No live day credit.",
+      "evidence": {
+        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory274.dpapi",
+        "size_bytes": 9110,
+        "ciphertext_sha256": "a8b308eef00ae21b80e8e32e00c2aa6782d4e65eae5e4333b058063b421e7aff"
+      },
+      "production_writes": 0,
+      "new_supplier_requests": 0,
+      "qualified_filings": 0,
+      "days_credited": 0,
+      "market_current_changed": false,
       "data02_exit_met": false,
       "data03_started": false
     }
