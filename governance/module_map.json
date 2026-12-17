@@ -3276,6 +3276,9 @@
         "application/execution_price_guard.py": [
           "require_current_execution_price"
         ],
+        "application/execution_quality.py": [
+          "build_order_execution_quality_report"
+        ],
         "application/management_use_cases.py": [
           "AccountBindingIdentityProviderProtocol",
           "AccountProjectionProviderProtocol",
@@ -3475,8 +3478,8 @@
         ]
       },
       "layers": {
-        "application": 31,
-        "domain": 13,
+        "application": 32,
+        "domain": 14,
         "infrastructure": 40,
         "interface": 7,
         "root": 12

@@ -13,6 +13,7 @@ from apps.broker_execution.domain.entities import LiveOrderStatus
 from .audit_projection import project_broker_audit_event
 from .authorization import action_permissions, require_action
 from .connection_status import project_connection_status
+from .execution_quality import build_order_execution_quality_report
 from .order_catalog import project_broker_order_catalog_item
 from .order_detail_evidence import project_broker_order_detail
 from .overview_status import OverviewRawFacts, project_broker_overview
@@ -261,6 +262,7 @@ class BrokerExecutionQueryService:
             evaluated_at=self._now(),
             actor_authorization=actor_authorization,
         ).to_payload()
+        result["execution_quality"] = build_order_execution_quality_report(order)
 
         if include_checkpoint:
             codes = self.repository.inspect_owned_order_checkpoint(

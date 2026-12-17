@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-17.v678",
+  "version": "2026-12-17.v679",
   "updated_at": "2026-12-16",
   "execution_focus": {
     "unit_id": "DATA-18",
@@ -12,7 +12,7 @@
     "parallel_preparation": [
       {
         "unit_id": "ASH-10",
-        "scope": "Isolated ASH-10 slices: completed cash-flow/value reconciliation plus the active recommendation-lineage slice. Preserve ambiguous manual-trade candidates without automatic adoption and add owner-scoped human confirmation. No execution-quality implementation, production write, deployment, or whole-unit closure.",
+        "scope": "Isolated ASH-10 slices: committed cash-flow/value reconciliation and recommendation lineage plus the active read-only execution-quality report. Reuse broker order/fill facts, preserve benchmark source clocks, and degrade missing evidence. No production write, deployment, or whole-unit closure.",
         "owner": "kimi-ash10-reconciliation",
         "isolated_workspace": true,
         "shared_git_serialized": true,
