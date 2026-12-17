@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-17.v674",
+  "version": "2026-12-17.v675",
   "updated_at": "2026-12-16",
   "execution_focus": {
     "unit_id": "DATA-18",
@@ -965,7 +965,7 @@
             "See current_financial_market_date_rehearsal.pre_reservation_target_review in docs/testing/data02-current-acceptance-2026-11-15.json for the isolated 5582-code destination scan and no-reservation checks. All 89 occupied targets remain protected. No new release or historical reuse is authorized.",
             "See current_financial_market_date_rehearsal.market_exit_coverage_recheck in docs/testing/data02-current-acceptance-2026-11-15.json for the 5582-stock read-only coverage comparison, 5471 pending issuer records and three separate historical date replays. No production authority or DATA-03 transition.",
             "2026-12-16 Owner L1 decision supersedes historical full-market closure criteria. In docs/testing/data02-current-acceptance-2026-11-15.json retain the private scope reference/digest and aggregate coverage, value/time and isolation checks, dated daily observations, verified restore and unresolved gaps per release blocker plan §3. No portfolio details in Git.",
-            "See current_personal_daily_research_l1 in docs/testing/data02-current-acceptance-2026-11-15.json. All 24 members matched exchange directories or paired announcement lists. Isolated vendor attempts 28/28, public reads 47/48, six statement originals verified. Seven missing identities and one type conflict rehearsed locally only. Production unchanged. No live coverage credit, 0/5 days, recovery verified. DATA-03 remains waiting."
+            "See current_personal_daily_research_l1 in docs/testing/data02-current-acceptance-2026-11-15.json. Reopened 14/14 Q3 filings with 28 matching notice dates. 108/140 numerical comparisons agreed and 32 lacked comparable references. Read-only production preflight found holds on all 24 members. Financial and NAV pointers absent. Restore verified, 0/5 real sessions. DATA-03 remains waiting."
           ],
           "authorization_required": [
             "Start, retry or alter a production backfill, delete/correct production rows or change governed tolerances."

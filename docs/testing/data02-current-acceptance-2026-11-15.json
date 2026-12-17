@@ -18295,7 +18295,7 @@
     }
   },
   "current_personal_daily_research_l1": {
-    "checked_at_utc": "2026-12-17T00:48:46.444964+00:00",
+    "checked_at_utc": "2026-12-17T01:42:15.851790+00:00",
     "owner_standard_commit": "b053326efd43a46793c649edad8a8f8de683ba69",
     "status": "personal_scope_blocked",
     "scope": {
@@ -18696,6 +18696,11 @@
           "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/manifest53.dpapi",
           "size_bytes": 55078,
           "ciphertext_sha256": "1ff5834d23d2596150988e0655d392dbbddd0e93b1a64e5e86f3fbed25185814"
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory675.dpapi",
+          "size_bytes": 16998,
+          "ciphertext_sha256": "1650f09c0db4b4126f57915603c06977f6a6a60f9cbc4576af666a33a4fd3eef"
         }
       ],
       "schema_generation_logs": [
@@ -18722,7 +18727,7 @@
     "market_current_changed": false,
     "data02_exit_met": false,
     "data03_started": false,
-    "remaining": "Keep the independent ASH05 failure open. Resolve the seven missing and one disputed identity through a separately governed repair. Obtain the other eight statement originals and resolve correction, unit, ratio, source and time holds. Complete governed live coverage and independent readback for the full frozen scope. Verify anomaly isolation and observe five consecutive real trading days on one valid candidate. No backfill, release, current promotion or DATA-03 activation.",
+    "remaining": "Keep the independent ASH05 failure open. Resolve seven missing identities and one type conflict under governed repair. Address financial reference, currency, correction, provenance, time and publication holds. Restore stock and ETF daily coverage, verify the research path and isolation, then observe five consecutive real sessions without backfill or mixed candidates. No DATA-03 activation.",
     "identity_review": {
       "candidate": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
       "observed_at": "2026-12-16 11:25:30.382988+00:00",
@@ -19283,6 +19288,121 @@
       "required_checks": 442,
       "accepted_checks_from_supplement": 0,
       "days_credited": 0
+    },
+    "originals_and_daily_preflight": {
+      "preflight_commit": "6ab86b0368809017c668d7bf2a7596f652ef075a",
+      "independent_filings": {
+        "source": "CNINFO disclosure index and original PDF, paired SSE announcement lists",
+        "request_ceiling": 18,
+        "requests": 17,
+        "directory": 1,
+        "notices": 8,
+        "attachments": 8,
+        "automatic_retries": 0,
+        "additional_vendor_requests": 0,
+        "reopened_q3_filings": 14,
+        "checks": "Eight added PDFs matched exchange identity, report period and announcement date. One cover required page two for the security code. Eight balance sheets tied to liabilities plus equity. Seven were in yuan and one in thousands of yuan. Preserved printed values, units and cell locations.",
+        "disclosure_limit": "Date precision only. No assumed publication clock. The separate SZSE accounting correction delay notice remains quarantined."
+      },
+      "combined_comparison": {
+        "financial_endpoints": 28,
+        "issuer_dates_matched": 28,
+        "required": 140,
+        "exact_amount": 69,
+        "printed_precision": 39,
+        "missing_comparable_original": 32,
+        "numeric_mismatches": 0,
+        "eligible_for_publication": 0,
+        "limits": "No directly comparable reference for 28 ratios, three growth items and one revenue amount. Overlapping holds include 42 unverified currency labels, 11 numerical growth comparisons without direct total-revenue growth evidence and one correction notice affecting ten fields. No imputed ratios, source qualification or intraday use."
+      },
+      "live_read_only_preflight": {
+        "candidate": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+        "observed_at": "2026-12-17 01:21:15.363668+00:00",
+        "required_cells": 442,
+        "metadata_holds": 24,
+        "credit": 0,
+        "datasets": {
+          "quote": {
+            "applicable": 24,
+            "required_fields": 48,
+            "stored": 15,
+            "published_members": 14,
+            "latest_fact_dates": {
+              "2026-09-30": 14,
+              "2026-12-16": 1
+            },
+            "latest_published_dates": {
+              "2026-09-30": 14
+            },
+            "review": {
+              "prior_date_review": 14,
+              "facts_absent": 9,
+              "not_a_member": 1
+            }
+          },
+          "price": {
+            "applicable": 24,
+            "required_fields": 168,
+            "stored": 17,
+            "published_members": 14,
+            "latest_fact_dates": {
+              "2026-11-10": 6,
+              "2026-09-30": 8,
+              "2026-07-03": 3
+            },
+            "latest_published_dates": {
+              "2026-09-30": 14
+            },
+            "review": {
+              "prior_date_review": 14,
+              "facts_absent": 7,
+              "not_a_member": 3
+            }
+          },
+          "valuation": {
+            "applicable": 14,
+            "required_fields": 56,
+            "stored": 14,
+            "published_members": 14,
+            "latest_fact_dates": {
+              "2026-10-09": 12,
+              "2026-12-16": 2
+            },
+            "latest_published_dates": {
+              "2026-09-30": 14
+            },
+            "review": {
+              "prior_date_review": 14
+            }
+          },
+          "financial": {
+            "applicable": 14,
+            "required_fields": 140,
+            "stored": 14,
+            "published_members": 0,
+            "latest_fact_dates": {
+              "2026-06-30": 14
+            },
+            "latest_published_dates": {},
+            "review": {
+              "no_publication": 14
+            }
+          },
+          "nav": {
+            "applicable": 10,
+            "required_fields": 30,
+            "stored": 0,
+            "published_members": 0,
+            "latest_fact_dates": {},
+            "latest_published_dates": {},
+            "review": {
+              "facts_absent": 10
+            }
+          }
+        }
+      },
+      "workflow": "The protected metadata preflight checks all five datasets against the frozen scope. It only identifies gaps and never grants a day. After-close checks require an actual trading session, the same valid release and scope, independent research reads and verified handling of exceptions. No historical credit.",
+      "checks": "108 targeted tests passed, including 16 metadata preflight cases. The live result was reproduced from the protected snapshot. Read-only metadata review does not exercise full daily research or authorize any production change."
     }
   }
 }
