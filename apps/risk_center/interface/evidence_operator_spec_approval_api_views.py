@@ -29,8 +29,8 @@ from apps.risk_center.interface.evidence_operator_spec_approval_serializers impo
     ApproveOperatorSpecSerializer,
     RegisterOperatorSpecApprovalSubjectSerializer,
 )
-from apps.risk_center.evidence_operator_spec_approval_composition import (
-    build_evidence_operator_spec_approval_write_runtime,
+from core.integration.evidence_operator_spec_governance import (
+    build_operator_spec_approval_write_runtime,
 )
 
 logger = logging.getLogger(__name__)
@@ -54,9 +54,7 @@ class RegisterEvidenceOperatorSpecApprovalSubjectView(_HumanStaffApprovalWriteVi
         serializer.is_valid(raise_exception=True)
         values = serializer.validated_data
         try:
-            runtime = build_evidence_operator_spec_approval_write_runtime(
-                authenticated_user=request.user
-            )
+            runtime = build_operator_spec_approval_write_runtime(authenticated_user=request.user)
             subject = runtime.register_subject.execute(
                 RegisterEvidenceOperatorSpecApprovalSubjectCommand(
                     subject_id=cast(str, values["subject_id"]),
@@ -101,9 +99,7 @@ class ApproveEvidenceOperatorSpecView(_HumanStaffApprovalWriteView):
         serializer.is_valid(raise_exception=True)
         values = serializer.validated_data
         try:
-            runtime = build_evidence_operator_spec_approval_write_runtime(
-                authenticated_user=request.user
-            )
+            runtime = build_operator_spec_approval_write_runtime(authenticated_user=request.user)
             approval = runtime.approve.execute(
                 ApproveEvidenceOperatorSpecCommand(
                     subject_id=cast(str, values["subject_id"]),

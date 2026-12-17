@@ -9928,6 +9928,7 @@
           "experiments/",
           "trials/",
           "trials/<str:trial_id>/promotion/",
+          "evidence/operator-spec-activations/",
           "evidence/operator-specs/<str:operator_id>/versions/<str:operator_version>/",
           "evidence/track-records/<str:snapshot_id>/versions/<str:snapshot_version>/",
           "evidence/envelopes/<str:output_owner>/<str:output_artifact_type>/<str:output_artifact_id>/versions/<str:output_artifact_version>/"

@@ -469,6 +469,25 @@ def build_owner_tenant_authority_v3_facade(
     )
 
 
+def read_provisional_owner_tenant_authority_v3(
+    *,
+    authority_id: str,
+    authority_version: str,
+    expected_content_hash: str,
+    using: str = "default",
+) -> OwnerTenantAuthorityV3 | None:
+    """Read one sealed winner for later full current-graph revalidation."""
+
+    repository = DjangoOwnerTenantAuthorityV3Repository(using=using)
+    record = repository.get_provisional_winner(
+        authority_id=authority_id,
+        authority_version=authority_version,
+        expected_content_hash=expected_content_hash,
+        as_of=repository.now(),
+    )
+    return None if record is None else record.authority
+
+
 def _require_database_alias(value: object) -> str:
     """Validate one exact, bounded database alias before construction."""
 
@@ -486,4 +505,5 @@ def _require_database_alias(value: object) -> str:
 __all__ = [
     "OwnerTenantAuthorityV3Facade",
     "build_owner_tenant_authority_v3_facade",
+    "read_provisional_owner_tenant_authority_v3",
 ]

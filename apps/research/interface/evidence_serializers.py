@@ -66,7 +66,17 @@ class EnvelopeExactReadSerializer(ExactEvidenceReadSerializer):
     output_artifact_version = EvidenceIdentityField()
 
 
+class ActivateOperatorSpecSerializer(StrictFieldsSerializer):
+    """Accept only exact definition and approval identities for activation."""
+
+    operator_id = EvidenceIdentityField()
+    operator_version = EvidenceIdentityField()
+    approval_id = EvidenceIdentityField()
+    approval_version = EvidenceIdentityField()
+
+
 __all__ = [
+    "ActivateOperatorSpecSerializer",
     "EnvelopeExactReadSerializer",
     "ExactEvidenceReadSerializer",
     "EvidenceIdentityField",

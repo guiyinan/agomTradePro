@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
 
 from apps.research.application.evidence_operator_spec_lifecycle import (
     ActivateEvidenceOperatorSpec,
@@ -11,6 +10,9 @@ from apps.research.application.evidence_operator_spec_lifecycle import (
     GetActiveOperatorSpec,
     GetExactActivatedOperatorSpec,
     RiskCenterEvidenceOperatorSpecApprovalQuery,
+)
+from apps.research.infrastructure.evidence_operator_spec_definition_provider import (
+    DjangoEvidenceOperatorSpecDefinitionProvider,
 )
 from apps.research.infrastructure.evidence_operator_spec_lifecycle_repository import (
     DjangoEvidenceOperatorSpecLifecycleRepository,
@@ -51,7 +53,17 @@ def build_django_evidence_operator_spec_runtime(
     )
 
 
+def build_evidence_operator_spec_definition_provider(
+    *,
+    using: str = "default",
+) -> ExactEvidenceOperatorSpecDefinitionProvider:
+    """Build the trusted Research definition reader on one explicit alias."""
+
+    return DjangoEvidenceOperatorSpecDefinitionProvider(using=using)
+
+
 __all__ = [
     "DjangoEvidenceOperatorSpecRuntime",
     "build_django_evidence_operator_spec_runtime",
+    "build_evidence_operator_spec_definition_provider",
 ]

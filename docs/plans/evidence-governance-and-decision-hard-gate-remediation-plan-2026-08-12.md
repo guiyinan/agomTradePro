@@ -6222,3 +6222,67 @@ fail-closed corrective-profile activation 路径；不得原地改写 v14、回�
 23:44:04（北京时间）对 release `20261213152411` / `edc21898fa23fbe1047aebaf4113966961b079e4` 采集只读可重复读快照，前后源码、镜像及标签一致。15 项迁移均已应用，V5 主体、证据、回执和 Owner V3 授权各 13 条，Owner V3 撤销和 Evidence 范围来源均为 0。严格记录结果为 `blocked_unverified_authority`。重放得到同一摘要，未重复写入。仍缺真实范围、当前来源和撤销的请求级验收及签收。
 
 本机 `.tmp/closure-night-1214/` 保留 `authority-154450812444.json`、`inventory-v3.json`、首次记录和回放日志。报告 SHA-256 为 `c8fe4d5bdabfbe28d874dd41b34e6321e7cf5d5a886d8cb337d4011ba950a39a`。旧实现两项新增测试失败见 `red.xml`，修改后记录器、历史证据和操作员生命周期共 37 项通过见 `green.xml`。
+
+## 2026-12-17 EVID-01/02 合并验收准备包
+
+本包只合并准备、采集和取证编排，不合并 canonical unit、退出门或签收。`EVID-01`、`EVID-02` 均继续保持 `awaiting_production`，分别形成结论；任一单元通过不得替代另一单元，也不恢复 `EVID-03`。本包与 DATA-02 并行期间只执行本地验证和生产只读采集，生产写入仍按各动作真实权限、审计和 Owner 授权分别放行。
+
+### 共用冻结输入
+
+一次执行只使用一组显式输入，并在采集前后核对：
+
+- 候选身份：完整源码 SHA、release、OCI 镜像和运行环境；本地开发 SHA 不得与已部署候选混用。
+- 业务范围：真实 user、tenant、owner、account、actor、权限和请求动作，以及 `as_of`、有效期和预期允许/拒绝结果。
+- 人员决定：真实 Owner 授权、真实 reviewer 审批决定及复核角色身份；同一 Owner 可依既有个人项目授权兼任 owner/root/reviewer，但自动化不得代替真人作出审批或最终签收。只保存可核验引用，不在包内复制会话、凭证或密钥。
+- 数据库与恢复：PostgreSQL 候选绑定、迁移状态、只读快照隔离级别、执行窗口、停止线和恢复点。隔离并发库必须为空且 disposable；其合成数据结果只证明软件机制。
+- 证据索引：每份原始输入、规范化报告、日志和失败原件的路径与 SHA-256，以及它们所属的 unit、候选和采集时刻。
+
+### 一次编排、两组独立证据
+
+1. **本地预检。** 复用 `record_evid_01_authority_inventory.py` 的 V3 合同、`record_evid_02_head_audit.py` 的 SELECT-only/严格合同和 `record_evid_02_postgres_evidence.py` 的隔离 PostgreSQL 合同。无 `--write` 时只做 dry-run；追加本地证据时沿用 content-addressed writer，禁止覆盖或补写历史。
+2. **同候选只读采集。** 一次冻结候选并采集 Account 0050–0064、25 张 EVID-01 表、actor/Owner 当前头和连接、scope 当前头与撤销、operator approval/activation 当前头。前后身份不一致、非只读或查询失败均保留原件并停止，不用空结果代验。
+3. **真实输入门。** Owner 确认精确范围和授权，reviewer 本人而非自动化作出审批决定。现有 actor/Owner 计数不能代替 scope，合成审批不能代替真实决定；输入未齐时两个单元分别保持阻断。
+4. **分动作验收。** EVID-01 验证请求级 user/tenant/owner/account composition、current source、越权拒绝和撤销后拒绝；EVID-02 验证真实审批绑定下的 first-winner、successor、current-head、撤销和 rollback。生产写动作逐次核对权限与审计，隔离 PostgreSQL 重放不能冒充生产退出。
+5. **独立复验与签署。** 从原始字节重放规范化报告和摘要，独立技术复验检查范围、候选、时间及负例，再分别记录 EVID-01 和 EVID-02 的 Owner/reviewer 签收；同一 Owner 可按既有个人项目授权兼任角色，但不得由代理代签。共同索引只汇总引用，不生成共享 `passed`。
+
+### 当前起点与阻断
+
+现有最近只读输入绑定 release `20261213152411`、源码 `edc21898fa23fbe1047aebaf4113966961b079e4`、镜像 `sha256:3fc23d5a2f2a1e8045ce5c7d4b4d179142b571714771cf5073bd92c2819fd224`。V3 inventory 覆盖 Account 0050–0064 和 25 张表，严格记录结果为 `blocked_unverified_authority`；当时 `research_evidence_scope_source_v1`、匹配的有效 scope、operator approval 和 activation 均为 0。本地隔离 PostgreSQL 已覆盖范围来源和操作员审批的并发、接续、撤销与回滚，但身份和审批为合成样本。
+
+这些输入只作为历史起点，不是 2026-12-17 的冻结执行候选。实际执行前必须重新核对生产身份与 DATA-02 窗口；若候选、范围或授权变化，整包重绑，禁止拼接不同候选的通过项。当前 EVID-01 缺真实 scope/current/revocation 请求级证据与签收，EVID-02 缺真实 reviewer 决定及同候选、同范围的审批并发和回滚证据与签收。
+
+### 最小执行入口
+
+```bash
+python scripts/record_evid_01_authority_inventory.py --input <inventory-v3.json>
+python scripts/record_evid_02_head_audit.py --input <select-only-capture.json> --input-format select-only
+python scripts/record_evid_02_postgres_evidence.py --input <isolated-harness-result.json> --source-kind local_postgresql_harness
+```
+
+准备包完成的标准是共用输入、采集顺序、停止线、独立结果槽和恢复边界齐全；不代表任何生产退出门已通过。
+
+## 2026-12-17 EVID-01/02 合并验收执行：技术证据通过、生产退出阻断
+
+Owner 在本次会话授权执行验收。该授权允许按本包采集和验证，不代替技术退出门或最终 Owner/reviewer 签收；既有个人项目授权仍允许同一 Owner 兼任角色，但自动化不得代造真人审批。
+
+**候选与只读事实。** 当前生产为 release `20261214162136`、源码 `7c8f46bae7cace7337b8d21c99b8df957773fd1e`、镜像 `sha256:38ec499672cb3b7e8e541ffeb3f4ee1665dd3f7c0dcf96be0df82ec5ab168196`，采集前后身份一致。PostgreSQL 16.15 事务为 `REPEATABLE READ READ ONLY` 并回滚。Account 0050–0064 和 25 张权限表齐全；有效 actor/Owner 连接为 1，但 scope 总行、有效 scope、匹配 scope 均为 0。Research operator spec、Risk subject/approval、Research approval receipt/activation 也均为 0；活跃 staff 为 1。原始只读快照 SHA-256 为 `811435610ec1a9afe9d38ffeea393c06a2275e870739d3cbc0148b95d933b996`。
+
+**本地技术证据。** 三个离线记录器合同回归 65 项通过。独立空库 PostgreSQL 16 上，scope first-winner/successor/rollback、失效或撤销头、operator 幂等/竞争/接续/回滚共 9 项通过；真实 admin session 经 V5/V3 形成请求级 owner-scope 并拒绝替换的组件用例 1 项通过。临时容器已删除，合成身份和审批不记为生产事实。首轮容器初始化、采集模块路径和误用 SQLite settings 的准备失败均未计为通过；纠正后以上测试实际执行，未沿用旧绿结果。
+
+**生产可执行性。** 部署源码复核确认：Research scope issuer 和 operator activation 没有业务 HTTP/CLI 调用方；Risk Center 两个审批写路由虽然存在，但视图未注入可信 definition provider，而 composition 在缺失时明确失败关闭。其 Domain 还禁止相同 actor/user 自批，不能以个人项目最终签收规则绕过实际写合同。故本轮没有合法路径创建真实 scope、定义、审批和激活，不以直接 SQL 或合成身份绕过。
+
+**分项结论。** EVID-01 为 `blocked_unverified_authority`，规范化报告 SHA-256 `a00c726167737f59d90f7e42ad9ea5ce2d648f35de590d701ce7ca24b65f5593`；EVID-02 的 approval/activation 链为空且 `human_approval_status=not_collected`，报告 SHA-256 `7f1ce0c53531277812017adfe2babb7c7d5eb63d0b27e8acf1ba58525772b3e8`。两份 content-addressed 报告重放摘要一致，第二次均未重复写入。两个 canonical unit 继续保持 `awaiting_production`，未恢复 EVID-03。
+
+Risk Center 默认 HTTP 组合的可信定义提供方缺失阻断另有 1 项组件契约复验通过。最终只读保全复查仍绑定上述候选，scope、Risk subject/approval、Research receipt/activation 全部保持 0；未执行业务 DML、部署、数据库恢复或 DATA-02 窗口变更。共同索引为 `.tmp/evid-acceptance-20261217/acceptance-index.json`，SHA-256 `8f32c30e36f22d0d64178fd14de50ae4dfd5a76db1cc662d28d868d2cc5acf71`；原始日志、JUnit、部署源码摘要和失败定位保留在同目录。
+
+## 2026-12-18 EVID-01/02 生产接线开发候选
+
+在既有 EVID 生产单元内完成与 DATA-02 路径不重叠的有界仓库前置，不改变唯一 repository focus 或单元状态。Risk Center 注册/审批视图经 Core composition 注入 Research 的可信定义提供方；Research 新增 session+CSRF、staff-only 的 ID-only activation API，并通过 Core 适配器复读 Risk 的精确审批。非自批 Domain 防线不变，未创建第二个模拟真人账号。
+
+Evidence 三类 detail GET 不再使用无 selector 的默认 facade。Core 复用 active audited runtime 中的服务端 Account Authority V3 selector，核对真实登录用户与 actor/Owner 身份，按 canonical artifact 构造请求级 allowlist，再由 Account `with_current` 持锁复验读取、用户替换和撤销。该路径不回接 Owner Authority V1 空表，也不接受客户端选择权限、范围或前驱。
+
+定向 HTTP 注册、审批、activation、幂等和负例共 3 项通过；真实 admin session 的 PostgreSQL V5/V3 图增加 HTTP 正读、其他 staff 替换拒绝及撤销后 404，1 项组件通过。扩大回归覆盖 Risk Domain/Application/repository、Research lifecycle/adapter 和 Core scope，已取得 60 项通过；两个旧 builder mock 引用修正后与组件组合复验共 8 项通过。标准迁移仓库复验 6 项通过，未用 `--no-migrations` 跳过 authority-generation 初始化。
+
+mypy 增量与债务门、Ruff、Black、isort、完整及增量架构、module map、路由、文档/SDK 一致性均通过。治理复核曾拒绝 Core 新增 3 个 Infrastructure import；构造与 provisional read 已收回 Account/Research/Risk 各自 composition root，最终 governance violations=0，最终 HTTP 组合与 PostgreSQL V3 场景再次通过。同 SHA CI 仍须独立取得。
+
+本候选尚未部署，未改变生产候选或 DATA-02 窗口。即使接线部署完成，仍须以真实批准的 Operator Spec/Evidence 定义做正向生产验收；当前生产定义、真实审批和激活为 0，不能沿用测试 `sector-score` 或合成 reviewer 关闭 EVID-01/02。开发与验证原件位于 `.tmp/evid-wiring-20261217/`。

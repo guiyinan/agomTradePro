@@ -457,6 +457,51 @@ def test_authenticated_admin_materializes_owner_scope_and_denies_substitution(
             == spec
         )
 
+        from apps.audit.application.system_audit_authority_provider import (
+            SystemAuditAuthorityBundleSelector,
+        )
+        from apps.audit.application.system_audit_authority_schema import (
+            SYSTEM_AUDIT_SCOPE_SCHEMA_V3,
+        )
+        from core.integration.evidence_read_runtime import (
+            read_owner_scoped_operator_spec as production_read,
+        )
+
+        authority_bundle = SystemAuditAuthorityBundleSelector(
+            actor_source_id=actor_row.source_id,
+            actor_source_version=actor_row.source_version,
+            actor_content_hash=actor_row.content_hash,
+            scope_source_id=authority.authority_id,
+            scope_source_version=authority.authority_version,
+            scope_content_hash=authority.content_hash,
+            scope_schema=SYSTEM_AUDIT_SCOPE_SCHEMA_V3,
+        )
+        monkeypatch.setattr(
+            "core.integration.evidence_read_runtime._load_evidence_authority_selector",
+            lambda *, environment: authority_bundle,
+        )
+
+        def read_through_http(**selectors):
+            return production_read(**selectors, using=alias)
+
+        monkeypatch.setattr(
+            "apps.research.interface.evidence_api_views.read_owner_scoped_operator_spec",
+            read_through_http,
+        )
+        read_url = (
+            f"/api/research/evidence/operator-specs/{spec.operator_id}/"
+            f"versions/{spec.operator_version}/"
+        )
+        read_query = {
+            "expected_content_hash": spec.content_hash,
+            "as_of": authority.recorded_at.isoformat(),
+        }
+        with override_settings(ROOT_URLCONF="core.urls"):
+            http_read = client.get(read_url, read_query)
+        assert http_read.status_code == 200, http_read.content
+        assert http_read["Content-Type"].startswith("application/json")
+        assert http_read.json()["content_hash"] == spec.content_hash
+
         other_user, _ = _new_user(alias, username="other-owner")
         other_principal = AuthenticatedAccountPrincipalV3(
             actor_row.principal_id,
@@ -476,6 +521,11 @@ def test_authenticated_admin_materializes_owner_scope_and_denies_substitution(
             using=alias,
         )
         assert other_authority.get_current(selector) is None
+        other_client = Client()
+        other_client.force_login(other_user)
+        with override_settings(ROOT_URLCONF="core.urls"):
+            substituted_http_read = other_client.get(read_url, read_query)
+        assert substituted_http_read.status_code == 404
 
         mismatched_tenant = build_owner_tenant_authority_v3_facade(
             principal=principal,
@@ -539,3 +589,6 @@ def test_authenticated_admin_materializes_owner_scope_and_denies_substitution(
             )
             is None
         )
+        with override_settings(ROOT_URLCONF="core.urls"):
+            revoked_http_read = client.get(read_url, read_query)
+        assert revoked_http_read.status_code == 404

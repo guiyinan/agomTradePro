@@ -7,6 +7,7 @@ from datetime import datetime
 
 from apps.risk_center.application.evidence_operator_spec_approval import (
     ApproveEvidenceOperatorSpec,
+    EvidenceOperatorSpecApprovalRepository,
     EvidenceOperatorSpecApprovalUnavailable,
     ExactEvidenceOperatorSpecApprovalDefinitionProvider,
     RegisterEvidenceOperatorSpecApprovalSubject,
@@ -110,8 +111,18 @@ def _actor_from_authenticated_user(user: object) -> EvidenceOperatorSpecApproval
     )
 
 
+def build_evidence_operator_spec_approval_repository(
+    *,
+    using: str = "default",
+) -> EvidenceOperatorSpecApprovalRepository:
+    """Build the strict Risk approval read/write port on one explicit alias."""
+
+    return DjangoEvidenceOperatorSpecApprovalRepository(using=using)
+
+
 __all__ = [
     "EvidenceOperatorSpecApprovalWriteRuntime",
+    "build_evidence_operator_spec_approval_repository",
     "build_evidence_operator_spec_approval_write_runtime",
 ]
 

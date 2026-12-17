@@ -20,6 +20,9 @@ from apps.research.domain.evidence_contracts import (
     EvidenceOperatorSpec,
     MethodKind,
 )
+from apps.research.domain.evidence_operator_spec_lifecycle import (
+    EvidenceOperatorSpecDefinition,
+)
 from apps.research.infrastructure.evidence_repository import _build_evidence_store
 from apps.risk_center.infrastructure.evidence_operator_spec_approval_models import (
     EvidenceOperatorSpecApprovalRecordModel,
@@ -68,7 +71,7 @@ def _append_canonical_spec() -> EvidenceOperatorSpec:
 
 
 @pytest.mark.django_db
-def test_staff_csrf_write_stays_blocked_without_trusted_definition_provider() -> None:
+def test_staff_csrf_writes_use_the_trusted_research_definition_provider() -> None:
     spec = _append_canonical_spec()
     register_url = reverse("api_risk_center:evidence-operator-spec-approval-subject-register")
     register_payload = {
@@ -86,10 +89,33 @@ def test_staff_csrf_write_stays_blocked_without_trusted_definition_provider() ->
         content_type="application/json",
         HTTP_X_CSRFTOKEN=requester_csrf,
     )
-    assert response.status_code == 409
-    assert response.json()["code"] == "operator_spec_approval_subject_unavailable"
-    assert EvidenceOperatorSpecApprovalSubjectModel._default_manager.count() == 0
+    assert response.status_code == 201
+    assert response["Content-Type"].startswith("application/json")
+    expected_definition_hash = EvidenceOperatorSpecDefinition.create(
+        operator_spec=spec,
+        supersedes_activation_hash=None,
+    ).content_hash
+    assert response.json()["data"]["definition_hash"] == expected_definition_hash
+    assert EvidenceOperatorSpecApprovalSubjectModel._default_manager.count() == 1
     assert EvidenceOperatorSpecApprovalRecordModel._default_manager.count() == 0
+
+    reviewer_client, _, reviewer_csrf = _staff_client(username="reviewer")
+    approval = reviewer_client.post(
+        reverse("api_risk_center:evidence-operator-spec-approve"),
+        {
+            "subject_id": "operator-subject:sector-score:v1",
+            "subject_version": "1",
+            "approval_id": "operator-approval:sector-score:v1",
+            "approval_version": "1",
+        },
+        content_type="application/json",
+        HTTP_X_CSRFTOKEN=reviewer_csrf,
+    )
+    assert approval.status_code == 201
+    assert approval["Content-Type"].startswith("application/json")
+    assert approval.json()["data"]["subject_hash"] == response.json()["data"]["content_hash"]
+    assert EvidenceOperatorSpecApprovalSubjectModel._default_manager.count() == 1
+    assert EvidenceOperatorSpecApprovalRecordModel._default_manager.count() == 1
 
 
 @pytest.mark.django_db

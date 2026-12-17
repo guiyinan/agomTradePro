@@ -128,7 +128,7 @@ def test_register_view_passes_request_user_and_id_only_command(
 
     monkeypatch.setattr(
         views,
-        "build_evidence_operator_spec_approval_write_runtime",
+        "build_operator_spec_approval_write_runtime",
         build_runtime,
     )
     user = SimpleNamespace(is_authenticated=True, is_staff=True, pk=41)
@@ -177,7 +177,7 @@ def test_approve_view_passes_request_user_and_id_only_command(
     user = SimpleNamespace(is_authenticated=True, is_staff=True, pk=42)
     monkeypatch.setattr(
         views,
-        "build_evidence_operator_spec_approval_write_runtime",
+        "build_operator_spec_approval_write_runtime",
         lambda *, authenticated_user: SimpleNamespace(
             register_subject=register,
             approve=approve,

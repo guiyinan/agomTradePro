@@ -1296,6 +1296,37 @@ The resulting policy supplies a source for later owner assignment. EVID-07 now p
 versioned V5 approval and AuthorityV3/scope implementation in repository code, while real
 production publication, approval and acceptance remain EVID-01/02 production work.
 
+## Owner-scoped Evidence reads and operator activation
+
+The canonical Research Evidence detail endpoints use Django Session authentication and require
+an active staff admin. The server loads its exact Account Authority V3 actor/scope selector from
+the active audited runtime configuration, verifies that its user matches the logged-in user, and
+holds the Account current-source transaction through the Evidence read. Clients provide only the
+artifact identity, expected content hash and PIT `as_of`; they cannot select authority, owner,
+tenant, account, actor or a scope hash. Missing, substituted, expired or revoked authority returns
+the same non-enumerating 404 as a missing artifact.
+
+`POST /api/research/evidence/operator-spec-activations/` additionally requires CSRF and exactly
+these JSON string fields:
+
+```json
+{
+  "operator_id": "<existing canonical operator ID>",
+  "operator_version": "<existing canonical operator version>",
+  "approval_id": "<existing Risk Center approval ID>",
+  "approval_version": "<existing Risk Center approval version>"
+}
+```
+
+The Risk Center subject-registration and approval endpoints resolve the trusted Research
+definition server-side through the cross-App composition root. Research activation then rereads
+that exact approval and definition; caller-supplied definition hashes, approvers, validity clocks
+or predecessor hashes are rejected as unknown fields. Success and exact replay return HTTP 201
+with the activated definition/approval receipt. Invalid input returns 400, anonymous/CSRF or
+non-staff denial returns 403, unavailable/conflicting state returns 409, and integrity failure
+returns 503. These routes do not create a canonical business definition or a human approval by
+themselves; deployment and genuine candidate-bound EVID-01/02 acceptance remain separate.
+
 ## Alpha / Screen Notes
 
 - `/api/dashboard/alpha/stocks/` JSON 同时返回 `data.items` 和 `data.top_candidates`，供首页 HTMX 和 `/equity/screen/` 共用。

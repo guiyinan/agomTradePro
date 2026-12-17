@@ -6,22 +6,39 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import cast
 
+from django.utils import timezone
+from rest_framework import status
+from rest_framework.authentication import SessionAuthentication
 from rest_framework.exceptions import NotFound
 from rest_framework.permissions import BasePermission, IsAdminUser, IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.research.application.evidence_operator_spec_lifecycle import (
+    EvidenceOperatorSpecConflict,
+    EvidenceOperatorSpecCorruption,
+    EvidenceOperatorSpecUnavailable,
+)
 from apps.research.domain.evidence_contracts import (
     EvidenceEnvelope,
     EvidenceOperatorSpec,
     TrackRecordSnapshot,
 )
-from apps.research.evidence_composition import make_evidence_read_facade
+from apps.research.domain.evidence_operator_spec_lifecycle import (
+    ActivatedEvidenceOperatorSpec,
+)
 from apps.research.interface.evidence_serializers import (
+    ActivateOperatorSpecSerializer,
     EnvelopeExactReadSerializer,
     OperatorSpecExactReadSerializer,
     TrackRecordExactReadSerializer,
+)
+from core.integration.evidence_operator_spec_governance import activate_operator_spec
+from core.integration.evidence_read_runtime import (
+    read_owner_scoped_envelope,
+    read_owner_scoped_operator_spec,
+    read_owner_scoped_track_record,
 )
 
 
@@ -30,6 +47,45 @@ class _StaffExactEvidenceReadView(APIView):
 
     permission_classes: list[type[BasePermission]] = [IsAuthenticated, IsAdminUser]
     http_method_names: list[str] = ["get", "head", "options"]
+
+
+class EvidenceOperatorSpecActivateView(APIView):
+    """Activate one provider-owned definition through its exact Risk approval."""
+
+    authentication_classes = [SessionAuthentication]
+    permission_classes: list[type[BasePermission]] = [IsAuthenticated, IsAdminUser]
+    http_method_names: list[str] = ["post", "options"]
+
+    def post(self, request: Request) -> Response:
+        """Validate IDs, invoke the cross-App use case, and format its receipt."""
+
+        serializer = ActivateOperatorSpecSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        values = serializer.validated_data
+        try:
+            activation = activate_operator_spec(
+                operator_id=cast(str, values["operator_id"]),
+                operator_version=cast(str, values["operator_version"]),
+                approval_id=cast(str, values["approval_id"]),
+                approval_version=cast(str, values["approval_version"]),
+                as_of=timezone.now(),
+            )
+        except EvidenceOperatorSpecCorruption:
+            return _activation_error(
+                "operator_spec_activation_integrity_failure",
+                status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        except EvidenceOperatorSpecUnavailable:
+            return _activation_error(
+                "operator_spec_activation_unavailable",
+                status.HTTP_409_CONFLICT,
+            )
+        except (EvidenceOperatorSpecConflict, TypeError, ValueError):
+            return _activation_error(
+                "operator_spec_activation_conflict",
+                status.HTTP_409_CONFLICT,
+            )
+        return Response({"data": _activation_payload(activation)}, status=status.HTTP_201_CREATED)
 
 
 class EvidenceOperatorSpecDetailView(_StaffExactEvidenceReadView):
@@ -47,7 +103,8 @@ class EvidenceOperatorSpecDetailView(_StaffExactEvidenceReadView):
         )
         serializer.is_valid(raise_exception=True)
         values = serializer.validated_data
-        spec = make_evidence_read_facade().get_operator_spec(
+        spec = read_owner_scoped_operator_spec(
+            authenticated_user=request.user,
             operator_id=cast(str, values["operator_id"]),
             operator_version=cast(str, values["operator_version"]),
             expected_content_hash=cast(str, values["expected_content_hash"]),
@@ -73,7 +130,8 @@ class EvidenceTrackRecordDetailView(_StaffExactEvidenceReadView):
         )
         serializer.is_valid(raise_exception=True)
         values = serializer.validated_data
-        snapshot = make_evidence_read_facade().get_track_record(
+        snapshot = read_owner_scoped_track_record(
+            authenticated_user=request.user,
             snapshot_id=cast(str, values["snapshot_id"]),
             snapshot_version=cast(str, values["snapshot_version"]),
             expected_content_hash=cast(str, values["expected_content_hash"]),
@@ -108,7 +166,8 @@ class EvidenceEnvelopeDetailView(_StaffExactEvidenceReadView):
         )
         serializer.is_valid(raise_exception=True)
         values = serializer.validated_data
-        envelope = make_evidence_read_facade().get_envelope(
+        envelope = read_owner_scoped_envelope(
+            authenticated_user=request.user,
             output_owner=cast(str, values["output_owner"]),
             output_artifact_type=cast(str, values["output_artifact_type"]),
             output_artifact_id=cast(str, values["output_artifact_id"]),
@@ -119,6 +178,29 @@ class EvidenceEnvelopeDetailView(_StaffExactEvidenceReadView):
         if envelope is None:
             raise NotFound("Exact evidence was not found at the requested cutoff.")
         return Response(_envelope_payload(envelope))
+
+
+def _activation_error(code: str, http_status: int) -> Response:
+    """Return one stable activation error without leaking internal selectors."""
+
+    return Response({"code": code}, status=http_status)
+
+
+def _activation_payload(activation: ActivatedEvidenceOperatorSpec) -> dict[str, object]:
+    """Serialize the exact activated definition and approval graph."""
+
+    spec = activation.operator_spec
+    return {
+        "operator_id": spec.operator_id,
+        "operator_version": spec.operator_version,
+        "definition_hash": activation.definition.content_hash,
+        "approval_id": activation.approval.approval_id,
+        "approval_version": activation.approval.approval_version,
+        "approval_hash": activation.approval.content_hash,
+        "content_hash": activation.content_hash,
+        "recorded_at": _utc_text(activation.recorded_at),
+        "valid_until": _utc_text(activation.approval.valid_until),
+    }
 
 
 def _selector_payload(request: Request, **identity: str) -> dict[str, object]:
@@ -232,6 +314,7 @@ def _utc_text(value: datetime) -> str:
 
 __all__ = [
     "EvidenceEnvelopeDetailView",
+    "EvidenceOperatorSpecActivateView",
     "EvidenceOperatorSpecDetailView",
     "EvidenceTrackRecordDetailView",
 ]
