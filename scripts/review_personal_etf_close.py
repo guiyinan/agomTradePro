@@ -15,12 +15,16 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 from fractions import Fraction
 from typing import NoReturn, TypedDict
+from uuid import UUID
 
 from apps.data_center.application.formal_exchange_calendar_publication import (
     CurrentPublishedExchangeCalendar,
 )
-from apps.data_center.application.price_response_capture import _exact_price_values_from_row
-from apps.data_center.domain.enums import MarketExchange
+from apps.data_center.application.price_response_capture import (
+    ExactPriceBarValues,
+    _exact_price_values_from_row,
+)
+from apps.data_center.domain.enums import AssetType, MarketExchange, PriceAdjustment
 from apps.data_center.domain.formal_exchange_calendar_publication import (
     validate_current_calendar_publication,
 )
@@ -28,7 +32,9 @@ from apps.data_center.domain.market_time import (
     cn_market_date_from_observation,
     cn_market_session_close_utc,
 )
+from apps.equity.application.research_snapshot import EquityResearchSnapshotResult
 from core.exceptions import TushareError
+from shared.numeric import safe_float
 
 _CODE = re.compile(r"[0-9]{6}\.(?:SH|SZ)")
 _VALUES = ("open", "high", "low", "close", "vol", "amount")
@@ -65,10 +71,26 @@ def _require(condition: bool) -> None:
 
 def _instant(value: object) -> datetime:
     if not isinstance(value, str):
-        raise ValueError("Missing NAV evidence clock")
+        raise ValueError("Missing daily evidence clock")
     stamp = datetime.fromisoformat(value)
     _require(stamp.utcoffset() is not None)
     return stamp
+
+
+def _verify_session(
+    calendar: CurrentPublishedExchangeCalendar, code: str, day: date, cutoff: datetime
+) -> None:
+    _require(type(calendar) is CurrentPublishedExchangeCalendar and calendar.as_of == cutoff)
+    validate_current_calendar_publication(
+        calendar.record, calendar.pointer, as_of=cutoff.astimezone(UTC)
+    )
+    exchange = MarketExchange.SSE if code.endswith(".SH") else MarketExchange.SZSE
+    session = cn_market_date_from_observation(cutoff)
+    snapshot = calendar.record.seal.snapshot
+    _require(snapshot.exchange == exchange.value and type(day) is date and day == session)
+    _require(
+        any(entry.calendar_date == session and entry.is_open is True for entry in snapshot.days)
+    )
 
 
 def verify_etf_nav_readback(
@@ -104,19 +126,8 @@ def verify_etf_nav_readback(
             for t in (expected.available_at, expected.fetched_at, cutoff)
         )
     )
-    _require(type(calendar) is CurrentPublishedExchangeCalendar and calendar.as_of == cutoff)
-    validate_current_calendar_publication(
-        calendar.record, calendar.pointer, as_of=cutoff.astimezone(UTC)
-    )
-    exchange = MarketExchange.SSE if expected.fund_code.endswith(".SH") else MarketExchange.SZSE
-    session = cn_market_date_from_observation(cutoff)
-    snapshot = calendar.record.seal.snapshot
-    _require(
-        snapshot.exchange == exchange.value
-        and type(expected.nav_date) is date
-        and expected.nav_date == session
-    )
-    _require(any(day.calendar_date == session and day.is_open is True for day in snapshot.days))
+    _verify_session(calendar, expected.fund_code, expected.nav_date, cutoff)
+    session = expected.nav_date
     _require(
         cn_market_session_close_utc(session)
         <= expected.available_at
@@ -232,3 +243,164 @@ def review_etf_close(
         decision_eligible=False,
         publication_allowed=False,
     )
+
+
+@dataclass(frozen=True)
+class DailyBarEvidence:
+    """Independent pins from the scope, original response, audit and frozen price member."""
+
+    asset_code: str
+    api_name: str
+    session: date
+    completed_at: datetime
+    body_sha256: str
+    ingested_run_id: str
+    recorded_at: datetime
+    publication_id: str
+    publication_hash: str
+
+
+def _original_bar(
+    body: bytes, *, code: str, session: date, body_sha256: str
+) -> ExactPriceBarValues:
+    """Select a unique row without changing the provider or inferring missing values."""
+    _require(hashlib.sha256(body).hexdigest() == body_sha256)
+    target: dict[str, object] | None = None
+    seen: set[str] = set()
+    for row in _rows(body):
+        ticker = row["ts_code"]
+        if not isinstance(ticker, str) or not _CODE.fullmatch(ticker) or ticker in seen:
+            raise ValueError("daily_bar_original_identity")
+        seen.add(ticker)
+        _require(row["trade_date"] == session.strftime("%Y%m%d"))
+        if ticker == code:
+            target = row
+    if target is None or not _consistent_values(target):
+        raise ValueError("daily_bar_original_unverified")
+    return _exact_price_values_from_row(target)
+
+
+def _price_member(
+    snapshot: EquityResearchSnapshotResult,
+    expected: DailyBarEvidence,
+    cutoff: datetime,
+) -> Mapping[str, object]:
+    code = expected.asset_code
+    kind = {"daily": AssetType.STOCK, "fund_daily": AssetType.ETF}.get(expected.api_name)
+    identity = snapshot.identity
+    _require(
+        kind is not None
+        and snapshot.stock_code == code
+        and snapshot.must_not_use_for_decision is False
+        and snapshot.status in ("fresh", "partial")
+        and identity.status == "fresh"
+        and identity.must_not_use_for_decision is False
+        and identity.block_reason_code == ""
+        and isinstance(identity.data, dict)
+        and identity.data.get("code") == code
+        and identity.data.get("asset_type") == kind.value
+        and identity.data.get("is_active") is True
+        and identity.data.get("exchange")
+        == (MarketExchange.SSE.value if code.endswith(".SH") else MarketExchange.SZSE.value)
+        and identity.data.get("currency") == "CNY"
+    )
+    section = snapshot.sections.get("price_history")
+    if section is None or not isinstance(section.data, dict):
+        raise ValueError("daily_bar_history_missing")
+    gate = section.data
+    _require(
+        section.required is True
+        and section.status == "fresh"
+        and section.must_not_use_for_decision is False
+        and section.block_reason_code == ""
+        and gate.get("must_not_use_for_decision") is False
+        and gate.get("blocked_reason") == ""
+        and gate.get("freshness_status") in ("fresh", "latest_completed_session")
+        and gate.get("freshness_scope") == "asset"
+        and gate.get("asset_code") == code
+        and gate.get("dataset_key") == "equity.price.bar"
+        and gate.get("publication_key") == "current"
+        and gate.get("publication_outcome") == "success"
+        and gate.get("selected_source") == "tushare"
+        and gate.get("publication_id") == expected.publication_id
+        and gate.get("publication_hash") == expected.publication_hash
+    )
+    published = _instant(gate.get("published_at"))
+    close = cn_market_session_close_utc(expected.session)
+    _require(
+        _instant(gate.get("observed_at")) == close
+        and close <= _instant(gate.get("as_of")) <= published
+        and close <= expected.completed_at <= expected.recorded_at <= published <= cutoff
+    )
+    rows = gate.get("rows")
+    if not isinstance(rows, list) or not rows:
+        raise ValueError("daily_bar_rows_missing")
+    previous: str | None = None
+    for row in rows:
+        if not isinstance(row, dict) or row.get("asset_code") != code:
+            raise ValueError("daily_bar_member_mismatch")
+        day = row.get("timestamp")
+        if not isinstance(day, str) or date.fromisoformat(day).isoformat() != day:
+            raise ValueError("daily_bar_invalid_session")
+        _require(
+            (previous is None or day > previous)
+            and row.get("must_not_use_for_decision", False) is False
+            and not row.get("blocked_reason")
+            and row.get("quality_status", "accepted") == "accepted"
+            and row.get("period") == "1d"
+            and row.get("adjustment") == PriceAdjustment.NONE.value
+        )
+        previous = day
+    _require(previous == expected.session.isoformat())
+    if not isinstance(row, dict):
+        raise ValueError("daily_bar_member_missing")
+    return row
+
+
+def verify_daily_bar_readback(
+    snapshot: EquityResearchSnapshotResult,
+    expected: DailyBarEvidence,
+    *,
+    body: bytes,
+    calendar: CurrentPublishedExchangeCalendar,
+    cutoff: datetime,
+) -> None:
+    """Compare the seven L1 price fields with the independently audited daily table.
+
+    The caller authenticates the research snapshot, security and source eligibility,
+    the publication member and the unique successful audit binding its ingestion
+    run to the response. Interval end and local completion are not quote clocks.
+    A successful comparison grants no publication authority or day credit.
+    """
+    code = expected.asset_code
+    _require(
+        _CODE.fullmatch(code) is not None
+        and type(expected.session) is date
+        and all(
+            isinstance(t, datetime) and t.utcoffset() is not None
+            for t in (expected.completed_at, expected.recorded_at, cutoff)
+        )
+        and bool(expected.publication_id.strip())
+        and re.fullmatch("[0-9a-f]{64}", expected.publication_hash) is not None
+        and str(UUID(expected.ingested_run_id)) == expected.ingested_run_id
+        and UUID(expected.ingested_run_id).int != 0
+    )
+    _verify_session(calendar, code, expected.session, cutoff)
+    original = _original_bar(
+        body, code=code, session=expected.session, body_sha256=expected.body_sha256
+    )
+    row = _price_member(snapshot, expected, cutoff)
+    _require(
+        row.get("source") == "tushare"
+        and row.get("ingested_run_id") == expected.ingested_run_id
+        and ("raw_payload_hash" not in row or row["raw_payload_hash"] == expected.body_sha256)
+        and _instant(row.get("fetched_at")) == expected.recorded_at
+    )
+    for key in ("open", "high", "low", "close", "volume", "amount"):
+        value = row.get(key)
+        if (
+            type(value) not in (int, float)
+            or safe_float(value) is None
+            or Decimal(str(value)) != getattr(original, key)
+        ):
+            raise ValueError(f"daily_bar_{key}_mismatch")

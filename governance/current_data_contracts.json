@@ -5775,6 +5775,31 @@
           "test_function": "test_fetch_price_bar_payload_preserves_adjustment_batch_and_source_clock"
         },
         {
+          "case": "daily_price_research_matches_original_units",
+          "test_file": "tests/unit/test_review_personal_etf_close.py",
+          "test_function": "test_session_price_readback_uses_audited_volume_and_turnover"
+        },
+        {
+          "case": "daily_price_research_requires_bound_member",
+          "test_file": "tests/unit/test_review_personal_etf_close.py",
+          "test_function": "test_session_price_readback_rejects_mismatched_row"
+        },
+        {
+          "case": "daily_price_research_requires_eligible_publication",
+          "test_file": "tests/unit/test_review_personal_etf_close.py",
+          "test_function": "test_session_price_readback_rejects_unverified_publication"
+        },
+        {
+          "case": "daily_price_research_requires_bound_master",
+          "test_file": "tests/unit/test_review_personal_etf_close.py",
+          "test_function": "test_session_price_readback_requires_matching_master"
+        },
+        {
+          "case": "daily_price_research_requires_calendar_and_original",
+          "test_file": "tests/unit/test_review_personal_etf_close.py",
+          "test_function": "test_session_price_readback_rejects_misbound_inputs"
+        },
+        {
           "case": "price_metadata_keeps_chronological_order",
           "test_file": "tests/unit/data_center/test_published_query_ports.py",
           "test_function": "test_fetch_price_bar_payloads_remain_oldest_to_newest"

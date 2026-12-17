@@ -19,9 +19,16 @@ from apps.data_center.domain.exchange_calendar import (
 from apps.data_center.domain.formal_exchange_calendar_publication import (
     calendar_snapshot_natural_key,
 )
+from apps.equity.application.research_snapshot import (
+    EquityResearchSnapshotRequest,
+    EquityResearchSnapshotResult,
+    EquityResearchSnapshotUseCase,
+)
 from scripts.review_personal_etf_close import (
+    DailyBarEvidence,
     EtfNavEvidence,
     review_etf_close,
+    verify_daily_bar_readback,
     verify_etf_nav_readback,
 )
 from tests.unit.data_center.test_formal_exchange_calendar_publication import (
@@ -31,6 +38,7 @@ from tests.unit.data_center.test_formal_exchange_calendar_publication import (
     _seal,
     _snapshot,
 )
+from tests.unit.equity.test_research_snapshot_use_case import FakeResearchSnapshotReader
 
 _DAY = date(2026, 12, 17)
 _END = datetime(2026, 12, 17, 11, tzinfo=UTC)
@@ -259,3 +267,208 @@ def test_prior_or_preclose_nav_is_not_valid_even_when_both_sources_agree(
     original = replace(_nav_original(), nav_date=day, available_at=available)
     with pytest.raises(ValueError):
         verify_etf_nav_readback(_nav_payload(original), original, cutoff=_END, calendar=_calendar())
+
+
+def _bar_expected(api: str = "fund_daily") -> DailyBarEvidence:
+    return DailyBarEvidence(
+        asset_code="000000.SH",
+        api_name=api,
+        session=_DAY,
+        completed_at=_END - timedelta(minutes=3),
+        body_sha256=hashlib.sha256(_body(_ROW)).hexdigest(),
+        ingested_run_id="c70c6261-663a-462a-9dea-c157d8dcac67",
+        recorded_at=_END - timedelta(minutes=2),
+        publication_id="bar-fixture",
+        publication_hash="b" * 64,
+    )
+
+
+def _bar_snapshot(
+    *,
+    kind: str = "etf",
+    change: dict[str, object] | None = None,
+    gate: dict[str, object] | None = None,
+    duplicate: bool = False,
+) -> EquityResearchSnapshotResult:
+    evidence = _bar_expected()
+    code = evidence.asset_code
+    row = {
+        "asset_code": code,
+        "timestamp": _DAY.isoformat(),
+        "period": "1d",
+        "adjustment": "none",
+        "open": 1.2,
+        "high": 1.3,
+        "low": 1.1,
+        "close": 1.25,
+        "volume": 201.0,
+        "amount": 250.0,
+        "source": "tushare",
+        "fetched_at": evidence.recorded_at.isoformat(),
+        "ingested_run_id": evidence.ingested_run_id,
+        **(change or {}),
+    }
+    reader = FakeResearchSnapshotReader()
+    reader.identity = {
+        "code": code,
+        "asset_type": kind,
+        "name": "sample",
+        "is_active": True,
+        "exchange": "SSE",
+        "currency": "CNY",
+    }
+    reader.overrides["price_history"] = {
+        "asset_code": code,
+        "dataset_key": "equity.price.bar",
+        "publication_key": "current",
+        "publication_id": evidence.publication_id,
+        "publication_hash": evidence.publication_hash,
+        "publication_outcome": "success",
+        "published_at": (_END - timedelta(minutes=1)).isoformat(),
+        "as_of": _END.replace(hour=7).isoformat(),
+        "observed_at": _END.replace(hour=7).isoformat(),
+        "selected_source": "tushare",
+        "must_not_use_for_decision": False,
+        "blocked_reason": "",
+        "freshness_status": "fresh",
+        "freshness_scope": "asset",
+        "rows": [row, row] if duplicate else [row],
+        **(gate or {}),
+    }
+    return EquityResearchSnapshotUseCase(reader).execute(EquityResearchSnapshotRequest(code))
+
+
+@pytest.mark.parametrize(("api", "kind"), [("fund_daily", "etf"), ("daily", "stock")])
+def test_session_price_readback_uses_audited_volume_and_turnover(api: str, kind: str) -> None:
+    verify_daily_bar_readback(
+        _bar_snapshot(kind=kind),
+        _bar_expected(api),
+        body=_body(_ROW),
+        cutoff=_END,
+        calendar=_calendar(),
+    )
+
+
+@pytest.mark.parametrize(
+    ("field", "bad"),
+    [
+        ("timestamp", "2026-12-16"),
+        ("timestamp", "2026-12-18"),
+        ("open", 1.2001),
+        ("high", 1.31),
+        ("low", 1.09),
+        ("close", 1.251),
+        ("volume", 2.01),
+        ("amount", 0.25),
+        ("amount", None),
+        ("volume", True),
+        ("adjustment", "forward"),
+        ("period", "5m"),
+        ("asset_code", "000000.SZ"),
+        ("source", "unknown"),
+        ("ingested_run_id", "different"),
+        ("fetched_at", _END.isoformat()),
+        ("must_not_use_for_decision", True),
+        ("quality_status", "conflict"),
+        ("raw_payload_hash", "c" * 64),
+    ],
+)
+def test_session_price_readback_rejects_mismatched_row(field: str, bad: object) -> None:
+    with pytest.raises(ValueError):
+        verify_daily_bar_readback(
+            _bar_snapshot(change={field: bad}),
+            _bar_expected(),
+            body=_body(_ROW),
+            cutoff=_END,
+            calendar=_calendar(),
+        )
+
+
+@pytest.mark.parametrize(
+    "gate",
+    [
+        {"publication_hash": "a" * 64},
+        {"publication_id": "other"},
+        {"publication_key": "execution"},
+        {"publication_outcome": "partial"},
+        {"blocked_reason": "stale"},
+        {"must_not_use_for_decision": True},
+        {"freshness_status": "stale"},
+        {"freshness_scope": "partition"},
+        {"observed_at": _END.replace(hour=6).isoformat()},
+        {"as_of": _END.isoformat()},
+        {"published_at": (_END + timedelta(minutes=1)).isoformat()},
+        {"selected_source": "unknown"},
+    ],
+)
+def test_session_price_readback_rejects_unverified_publication(gate: dict[str, object]) -> None:
+    with pytest.raises(ValueError):
+        verify_daily_bar_readback(
+            _bar_snapshot(gate=gate),
+            _bar_expected(),
+            body=_body(_ROW),
+            cutoff=_END,
+            calendar=_calendar(),
+        )
+
+
+def test_session_price_readback_rejects_misbound_inputs() -> None:
+    source = _bar_expected()
+    snapshot = _bar_snapshot()
+    cal = _calendar()
+    raw = _body(_ROW)
+    for bad in (
+        replace(source, completed_at=_END),
+        replace(source, completed_at=_END.replace(hour=6)),
+        replace(source, recorded_at=_END.replace(tzinfo=None)),
+        replace(source, api_name="daily"),
+        replace(source, api_name="daily_basic"),
+        replace(source, body_sha256="0" * 64),
+    ):
+        with pytest.raises(ValueError):
+            verify_daily_bar_readback(snapshot, bad, body=raw, cutoff=_END, calendar=cal)
+    for wrong in (
+        _calendar(is_open=False),
+        _calendar(exchange="SZSE"),
+        _calendar(cutoff=_END - timedelta(seconds=1)),
+    ):
+        with pytest.raises(ValueError):
+            verify_daily_bar_readback(snapshot, source, body=raw, cutoff=_END, calendar=wrong)
+    for changed in (
+        _bar_snapshot(duplicate=True),
+        replace(snapshot, must_not_use_for_decision=True),
+    ):
+        with pytest.raises(ValueError):
+            verify_daily_bar_readback(changed, source, body=raw, cutoff=_END, calendar=cal)
+    for body in (
+        _body(_ROW, _ROW),
+        _body(["000000.SZ", *_ROW[1:]]),
+        _body([_ROW[0], "20261216", *_ROW[2:]]),
+        _body([*_ROW[:-1], 0.26]),
+    ):
+        with pytest.raises(ValueError):
+            verify_daily_bar_readback(
+                snapshot,
+                replace(source, body_sha256=hashlib.sha256(body).hexdigest()),
+                body=body,
+                cutoff=_END,
+                calendar=cal,
+            )
+
+
+@pytest.mark.parametrize(
+    "key,value",
+    [("is_active", False), ("exchange", "SZSE"), ("currency", "USD"), ("currency", None)],
+)
+def test_session_price_readback_requires_matching_master(key: str, value: object) -> None:
+    snapshot = _bar_snapshot()
+    assert isinstance(snapshot.identity.data, dict)
+    identity = replace(snapshot.identity, data={**snapshot.identity.data, key: value})
+    with pytest.raises(ValueError):
+        verify_daily_bar_readback(
+            replace(snapshot, identity=identity),
+            _bar_expected(),
+            body=_body(_ROW),
+            cutoff=_END,
+            calendar=_calendar(),
+        )
