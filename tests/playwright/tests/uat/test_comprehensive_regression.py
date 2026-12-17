@@ -1027,16 +1027,45 @@ def _seed_signal(asset_code: str, django_db_blocker, *, status: str = "pending")
     _run_db_operation(django_db_blocker, _create)
 
 
-def _cleanup_account(account_name: str, django_db_blocker) -> None:
-    """Delete a created investment account by its unique test name."""
+def _retire_created_account(account_name: str, django_db_blocker) -> None:
+    """Keep the UI account and its immutable evidence in the disposable local database."""
+    if _remote_uat_active():
+        return
 
+    def _retire() -> None:
+        from apps.simulated_trading.infrastructure.models import SimulatedAccountModel
+
+        account = SimulatedAccountModel.objects.select_related("ownership_anchor").get(
+            user__username=config.admin_username,
+            account_name=account_name,
+            account_type="simulated",
+        )
+        anchor = account.ownership_anchor
+        assert anchor.owner_user_id == account.user_id
+        assert anchor.account_created_at == account.created_at
+        assert anchor.anchor_kind == anchor.ZERO_ORIGIN
+        assert anchor.quantity == 0
+        account.is_active = False
+        account.auto_trading_enabled = False
+        account.save(update_fields=("is_active", "auto_trading_enabled", "updated_at"))
+        account.refresh_from_db()
+        assert not account.is_active and not account.auto_trading_enabled
+        assert account.ownership_anchor.evidence_sha256 == anchor.evidence_sha256
+
+    _run_db_operation(django_db_blocker, _retire)
+
+
+def _cleanup_seeded_account(account_id: int, django_db_blocker) -> None:
+    """Remove only the unanchored row returned by the local test factory."""
     if _remote_uat_active():
         return
 
     def _delete() -> None:
         from apps.simulated_trading.infrastructure.models import SimulatedAccountModel
 
-        SimulatedAccountModel.objects.filter(account_name=account_name).delete()
+        SimulatedAccountModel.objects.filter(
+            pk=account_id, user__username=config.admin_username, account_type="simulated"
+        ).delete()
 
     _run_db_operation(django_db_blocker, _delete)
 
@@ -1485,25 +1514,23 @@ class TestComprehensiveInteractiveFlows:
         """Creating an investment account from the modal should surface a new account card."""
         account_name = f"Phase3-UAT-{_uat_suffix()}"
 
-        try:
-            response = _goto(authenticated_page, config.simulated_trading_positions_url)
-            _assert_http_success(response, config.simulated_trading_positions_url)
-            _assert_simulated_accounts_contract(authenticated_page)
+        response = _goto(authenticated_page, config.simulated_trading_positions_url)
+        _assert_http_success(response, config.simulated_trading_positions_url)
+        _assert_simulated_accounts_contract(authenticated_page)
 
-            authenticated_page.click('button:has-text("创建新账户")')
-            assert authenticated_page.locator("#createModal").is_visible()
+        authenticated_page.click('button:has-text("创建新账户")')
+        assert authenticated_page.locator("#createModal").is_visible()
 
-            authenticated_page.fill("#account_name", account_name)
-            authenticated_page.select_option("#account_type", "simulated")
-            authenticated_page.click("#createModal .quick-option-btn:nth-child(2)")
+        authenticated_page.fill("#account_name", account_name)
+        authenticated_page.select_option("#account_type", "simulated")
+        authenticated_page.click("#createModal .quick-option-btn:nth-child(2)")
 
-            with authenticated_page.expect_navigation(wait_until="networkidle"):
-                authenticated_page.click('#createModal button[type="submit"]:has-text("创建")')
+        with authenticated_page.expect_navigation(wait_until="networkidle"):
+            authenticated_page.click('#createModal button[type="submit"]:has-text("创建")')
 
-            _assert_simulated_accounts_contract(authenticated_page)
-            assert authenticated_page.locator(f"text={account_name}").count() >= 1
-        finally:
-            _cleanup_account(account_name, django_db_blocker)
+        _assert_simulated_accounts_contract(authenticated_page)
+        assert authenticated_page.locator(f"text={account_name}").count() >= 1
+        _retire_created_account(account_name, django_db_blocker)
 
     def test_backtest_form_blocks_invalid_date_range(self, authenticated_page: Page) -> None:
         """Submitting a reversed date range should raise the client-side validation alert."""
@@ -1615,10 +1642,11 @@ class TestComprehensiveActionRegression:
         """Selecting two seeded accounts should enable batch delete and remove both cards."""
         suffix = _uat_suffix()
         account_names = [f"UAT-Batch-{suffix}-A", f"UAT-Batch-{suffix}-B"]
-        for name in account_names:
-            _seed_account(name, django_db_blocker)
-
+        account_ids: list[int] = []
         try:
+            for name in account_names:
+                account_ids.append(_seed_account(name, django_db_blocker))
+
             response = _goto(authenticated_page, config.simulated_trading_positions_url)
             _assert_http_success(response, config.simulated_trading_positions_url)
             _assert_simulated_accounts_contract(authenticated_page)
@@ -1641,8 +1669,8 @@ class TestComprehensiveActionRegression:
             for name in account_names:
                 assert authenticated_page.locator(f"text={name}").count() == 0
         finally:
-            for name in account_names:
-                _cleanup_account(name, django_db_blocker)
+            for account_id in account_ids:
+                _cleanup_seeded_account(account_id, django_db_blocker)
 
     def test_ops_center_frontend_card_link_opens_a_usable_page(
         self, authenticated_page: Page
@@ -1716,4 +1744,4 @@ class TestComprehensiveActionRegression:
                 "#workspace-total-value"
             ).inner_text().replace(".00", "")
         finally:
-            _cleanup_account(account_name, django_db_blocker)
+            _cleanup_seeded_account(account_id, django_db_blocker)
