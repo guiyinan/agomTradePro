@@ -18775,6 +18775,11 @@
           "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory334.dpapi",
           "size_bytes": 13830,
           "ciphertext_sha256": "35f80ce751ab0c71f11b9fe7172c43f66722dddfee5caa695039a0cdc6e770c6"
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory353.dpapi",
+          "size_bytes": 9590,
+          "ciphertext_sha256": "546167bd56e71929ec279493f72faed7e1c7b17de101c29243a358c3752c1cfa"
         }
       ],
       "schema_generation_logs": [
@@ -20132,6 +20137,71 @@
       },
       "production_writes": 0,
       "new_supplier_requests": 0,
+      "days_credited": 0,
+      "market_current_changed": false,
+      "data02_exit_met": false,
+      "data03_started": false
+    },
+    "daily_price_and_amendment_review": {
+      "checked_at_utc": "2026-12-17T20:19:32.781166+00:00",
+      "development_candidate": "76876caecf564697a20b6be681d8c8fa5b6dd0cc",
+      "production_candidate": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+      "previous_push": {
+        "candidate": "aeaa38e75cb19ea92103f06bbedbfc43afda1a63",
+        "passed": 7
+      },
+      "status": "offline_only_not_deployed",
+      "issuer_screen": {
+        "issuers": 14,
+        "paired_listing_reads": 28,
+        "listing_start": "2026-10-01",
+        "listing_end": "2026-12-16",
+        "single_q3_candidates": 14,
+        "review_flags": 2,
+        "correction_extensions": 1,
+        "adviser_role_title_only": 1,
+        "cleared": 0,
+        "negative_controls": 10,
+        "finding": "Both PDF extractors agree. A same-day notice defers special assurance on prior errors. Its forecast is not a completed correction or evidence that Q3 is unaffected. The broader screen also matches an adviser personnel change. Only its title was verified. Keep both flagged for review. No inference beyond the captured listings.",
+        "recheck": "Revalidate the issuer register, original assurance report, corrected statements and affected periods before clearing. Keep all currency, timing, source and scope checks."
+      },
+      "daily_price": {
+        "required_fields_per_security": 7,
+        "scope_count": 24,
+        "retained_etf_session": "2026-12-17",
+        "retained_etf_rows": 10,
+        "dates_checked": 10,
+        "exact_measures": 60,
+        "projection_precision_differences": 0,
+        "live_research_reads": 0,
+        "method": "Reopened the audited fund_daily body. Compared lot and turnover conversions using rational arithmetic against the in-memory price serializer. Tested the independent research snapshot check with isolated stock and ETF fixtures, including formal calendar, source, ingestion identity, publication, clock, unit and rejection paths.",
+        "limits": "No stock daily response was recovered from the timeout. The comparison requires independently verified source and audit-to-member linkage. The interval end is not a quote observation. No NAVs, publications, source eligibility, or qualifying sessions inferred."
+      },
+      "final_checks": {
+        "pytest_passed": 279,
+        "daily_price_cases": 38,
+        "skipped": 0,
+        "suites": [
+          "tests/unit/test_review_personal_etf_close.py",
+          "tests/unit/test_review_personal_valuation.py",
+          "tests/unit/test_review_personal_daily_coverage.py",
+          "tests/unit/equity/test_research_snapshot_use_case.py",
+          "tests/unit/data_center/test_formal_exchange_calendar_publication.py"
+        ],
+        "replay": [
+          "amend345.py verify",
+          "actual351.py save"
+        ],
+        "static": "Black, isort, Ruff, mypy regression and debt, current data, governance, projections and size checks"
+      },
+      "retained_failures": "The two-title screen invalidated the prior assumption of one keyword hit. The new tests initially failed import and mypy found an unverified member return type. The formatter and a local file write initially failed. All original logs retained and the final checks passed.",
+      "evidence": {
+        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory353.dpapi",
+        "size_bytes": 9590,
+        "ciphertext_sha256": "546167bd56e71929ec279493f72faed7e1c7b17de101c29243a358c3752c1cfa"
+      },
+      "new_supplier_requests": 0,
+      "production_writes": 0,
       "days_credited": 0,
       "market_current_changed": false,
       "data02_exit_met": false,
