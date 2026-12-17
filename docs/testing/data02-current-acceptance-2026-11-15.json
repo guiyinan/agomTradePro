@@ -18740,6 +18740,11 @@
           "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory205.dpapi",
           "size_bytes": 28054,
           "ciphertext_sha256": "0968582dbd0251fd6bc797c83c7651171d58b88880cb22bafe48bfd4ed00b0ed"
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory229.dpapi",
+          "size_bytes": 7990,
+          "ciphertext_sha256": "ce2e87684f064837ec0a2ab78ad6bf9ec1a2ed726379be3d0a2422bdef5457e8"
         }
       ],
       "schema_generation_logs": [
@@ -19753,6 +19758,47 @@
       },
       "days_credited": 0,
       "consecutive_valid_sessions": 0,
+      "market_current_changed": false,
+      "data02_exit_met": false,
+      "data03_started": false
+    },
+    "issuer_clock_and_source_authority": {
+      "checked_at_utc": "2026-12-17T12:42:42.882546+00:00",
+      "production_candidate": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+      "development_candidate": "a816d3c81efefec2e7e5401b75cc6784a96ce1e8",
+      "inventory_commit": "af96af731337c199549c376c91165e4a0760cf7d",
+      "change": "The isolated market date check rejects issuer review before the notice date in China or after the actual UTC cutoff. Reopening requires the original review time. A later review does not replace the next session clock or supply a release timestamp.",
+      "isolated_review": {
+        "verified_issuer_clocks": 14,
+        "early_or_future_mutations_blocked": 28,
+        "tests_passed": 138,
+        "checks": "Black, isort, Ruff, incremental mypy and debt ceiling, 124 current contracts, governance and Data Center projections. The stale generated entrypoint list was corrected separately for one previously committed test and rechecked. Local checks only."
+      },
+      "production_readonly": {
+        "distinct_backend_snapshots": 2,
+        "source_records": 257,
+        "revoked": 158,
+        "unrevoked_expired": 99,
+        "issuer_body_hash_matches": 0,
+        "issuer_applicability_matches": 0,
+        "szse_next_sessions_in_both_windows": 3,
+        "szse_required": 6,
+        "sse_governance_rows": 0,
+        "sse_matching_capture_rows": 0,
+        "sse_required": 8,
+        "formal_qualification_claimed": false
+      },
+      "source_review": "Reopened both retained exchange rules. SZSE revision matches the indexed production rule and retained PDF. SSE notice, DOCX and deferred articles match the registered hashes. Tested a disabled local profile with the exact document size and MIME type, using the historical SZSE profile age only in isolation. All five malformed profiles rejected. No production profile, source capture, policy or eligibility granted.",
+      "evidence": {
+        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory229.dpapi",
+        "size_bytes": 7990,
+        "ciphertext_sha256": "ce2e87684f064837ec0a2ab78ad6bf9ec1a2ed726379be3d0a2422bdef5457e8"
+      },
+      "production_deployed": false,
+      "production_writes": 0,
+      "new_supplier_requests": 0,
+      "qualified_filings": 0,
+      "days_credited": 0,
       "market_current_changed": false,
       "data02_exit_met": false,
       "data03_started": false

@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-17.v683",
+  "version": "2026-12-17.v684",
   "updated_at": "2026-12-17",
   "execution_focus": {
     "unit_id": "DATA-18",
@@ -965,7 +965,7 @@
             "See current_financial_market_date_rehearsal.pre_reservation_target_review in docs/testing/data02-current-acceptance-2026-11-15.json for the isolated 5582-code destination scan and no-reservation checks. All 89 occupied targets remain protected. No new release or historical reuse is authorized.",
             "See current_financial_market_date_rehearsal.market_exit_coverage_recheck in docs/testing/data02-current-acceptance-2026-11-15.json for the 5582-stock read-only coverage comparison, 5471 pending issuer records and three separate historical date replays. No production authority or DATA-03 transition.",
             "2026-12-16 Owner L1 decision supersedes historical full-market closure criteria. In docs/testing/data02-current-acceptance-2026-11-15.json retain the private scope reference/digest and aggregate coverage, value/time and isolation checks, dated daily observations, verified restore and unresolved gaps per release blocker plan §3. No portfolio details in Git.",
-            "See current_personal_daily_research_l1 in docs/testing/data02-current-acceptance-2026-11-15.json. All 24 identities checked. The two calendars published and independently verified on Dec 17 are historical only after expiry. Isolated close failed with a stock daily timeout, 5 missing PE values and 10 missing same-day NAVs. All 24 remain held across 442 required cells. Preserve currency, timing, source and correction holds. Restore verified, 0/5 valid sessions. No market current change. DATA-03 waiting."
+            "See current_personal_daily_research_l1 in docs/testing/data02-current-acceptance-2026-11-15.json. All 24 identities checked, 442 cells required. Dec 17 calendars expired after verified publication. Isolated close failed. 14 issuer clocks verified, 0 qualified filings. Only 3 of 14 next sessions fit both existing governance windows. The catalog has 158 revoked and 99 expired entries. No market current change. Restore verified, 0/5 valid sessions. DATA-03 waiting."
           ],
           "authorization_required": [
             "Start, retry or alter a production backfill, delete/correct production rows or change governed tolerances."
