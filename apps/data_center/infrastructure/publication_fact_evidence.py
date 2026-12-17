@@ -16,7 +16,10 @@ from django.db import models
 from apps.data_center.domain.control_plane import PublicationFactReference
 from apps.data_center.domain.entities import FundNavFact, QuoteChangePctEvidence
 from apps.data_center.domain.financial_source_evidence import FinancialFactDecisionEvidence
-from apps.data_center.domain.market_time import cn_market_date_start_utc
+from apps.data_center.domain.market_time import (
+    cn_market_date_from_observation,
+    cn_market_date_start_utc,
+)
 
 from .financial_numeric_storage import decode_financial_numeric_row
 from .models import FinancialFactModel, FundNavFactModel, QuoteSnapshotModel
@@ -421,6 +424,24 @@ def publication_fact_reference_for_dataset(
     )
 
 
+def nav_source_time(m: FundNavFactModel) -> datetime | None:
+    """Expose only a source clock consistent with its retained NAV evidence."""
+
+    available = m.available_at
+    if available is not None and (
+        not m.source_record_id
+        or len(m.raw_payload_hash) != 64
+        or any(c not in "0123456789abcdef" for c in m.raw_payload_hash)
+        or available.tzinfo is None
+        or m.fetched_at.tzinfo is None
+        or available > m.fetched_at
+        or cn_market_date_from_observation(available) < m.nav_date
+    ):
+        # Historical invalid clocks remain subject to the publication read gate.
+        available = None
+    return available
+
+
 def nav_row_matches(row: FundNavFactModel, fact: FundNavFact) -> bool:
     """Compare stored NAV values and evidence after matching fund, date and source."""
 
@@ -445,6 +466,7 @@ __all__ = [
     "canonical_fact_content_hash",
     "financial_v3_body_scope",
     "nav_row_matches",
+    "nav_source_time",
     "publication_fact_reference",
     "publication_fact_reference_for_dataset",
     "require_financial_source_evidence",

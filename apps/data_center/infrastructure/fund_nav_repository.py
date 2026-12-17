@@ -12,12 +12,11 @@ from django.db.models import Max
 
 from apps.data_center.domain.control_plane import PublicationFactReference
 from apps.data_center.domain.entities import FundNavFact
-from apps.data_center.domain.market_time import cn_market_date_from_observation
 from apps.data_center.infrastructure.models import FundNavFactModel
 from core.exceptions import DataFetchError
 from shared.numeric import safe_float
 
-from .publication_fact_evidence import nav_row_matches, publication_fact_reference_for_dataset
+from . import publication_fact_evidence
 
 
 def _exact_nav_number(value: Decimal | float) -> float:
@@ -48,18 +47,7 @@ class FundNavRepository:
 
     @staticmethod
     def _from_model(m: FundNavFactModel) -> FundNavFact:
-        available = m.available_at
-        if available is not None and (
-            not m.source_record_id
-            or len(m.raw_payload_hash) != 64
-            or any(c not in "0123456789abcdef" for c in m.raw_payload_hash)
-            or available.tzinfo is None
-            or m.fetched_at.tzinfo is None
-            or available > m.fetched_at
-            or cn_market_date_from_observation(available) < m.nav_date
-        ):
-            # Historical invalid clocks remain subject to the publication read gate.
-            available = None
+        available = publication_fact_evidence.nav_source_time(m)
         return FundNavFact(
             fund_code=m.fund_code,
             nav_date=m.nav_date,
@@ -133,11 +121,11 @@ class FundNavRepository:
                             fetched_at=fact.fetched_at
                         )
                         row.refresh_from_db()
-                        if not nav_row_matches(row, fact):
+                        if not publication_fact_evidence.nav_row_matches(row, fact):
                             raise ValueError("fund_nav_verified_roundtrip_mismatch")
                     continue
                 if row.available_at is not None or row.source_record_id or row.raw_payload_hash:
-                    if not nav_row_matches(row, fact):
+                    if not publication_fact_evidence.nav_row_matches(row, fact):
                         raise ValueError("fund_nav_verified_row_conflict")
                     continue
                 if fact.available_at is not None:
@@ -172,7 +160,7 @@ class FundNavRepository:
             fact_pk = str(row.pk)
             seen_fact_pks.add(fact_pk)
             references.append(
-                publication_fact_reference_for_dataset(
+                publication_fact_evidence.publication_fact_reference_for_dataset(
                     row,
                     dataset_key="fund.nav",
                 )
