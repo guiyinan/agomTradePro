@@ -65,12 +65,6 @@
             "domain"
           ]
         },
-        "decision_rhythm": {
-          "imports": 1,
-          "target_layers": [
-            "application"
-          ]
-        },
         "events": {
           "imports": 2,
           "target_layers": [
@@ -5993,9 +5987,6 @@
     },
     "decision_rhythm": {
       "depended_by": {
-        "account": {
-          "imports": 1
-        },
         "agent_runtime": {
           "imports": 2
         },
@@ -6501,7 +6492,7 @@
       "layers": {
         "application": 35,
         "domain": 15,
-        "infrastructure": 20,
+        "infrastructure": 21,
         "interface": 20,
         "management": 4,
         "root": 4

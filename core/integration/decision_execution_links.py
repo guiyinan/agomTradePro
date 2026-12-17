@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import datetime
-from typing import Any, Protocol
+from typing import Any, Protocol, TypedDict
 
 from django.db import transaction
 
@@ -224,6 +224,29 @@ class DecisionExecutionLinkRecorder(ExecutionLinkRecorderProtocol):
             return None
 
 
+class ImportedExecutionFields(TypedDict):
+    """Decision-owned fields persisted by the two imported-trade adapters."""
+
+    recommendation_id: str
+    match_method: str
+    match_confidence: float
+    candidate_recommendation_ids: list[str]
+
+
+def imported_execution_fields(
+    candidates: Sequence[Mapping[str, object]],
+) -> ImportedExecutionFields:
+    """Resolve candidate evidence via the Decision application boundary."""
+
+    assessment = assess_imported_execution_candidates(candidates)
+    return {
+        "recommendation_id": assessment.recommendation_id,
+        "match_method": assessment.match_method,
+        "match_confidence": assessment.match_confidence,
+        "candidate_recommendation_ids": list(assessment.candidate_recommendation_ids),
+    }
+
+
 class DecisionManualTradeExecutionMatcher:
     """Match imported manual trades to decision-rhythm recommendations."""
 
@@ -273,19 +296,16 @@ class DecisionManualTradeExecutionMatcher:
             side=side,
             traded_at=normalized_traded_at,
         )
-        assessment = assess_imported_execution_candidates(candidates)
+        fields = imported_execution_fields(candidates)
         payload = self.recommendation_repo.record_execution_link(
-            recommendation_id=assessment.recommendation_id,
+            **fields,
             transaction_id=normalized_transaction_id,
             account_id=normalized_account_id,
             security_code=normalized_security_code,
             actual_action=normalized_action,
-            match_method=assessment.match_method,
-            match_confidence=assessment.match_confidence,
-            candidate_recommendation_ids=list(assessment.candidate_recommendation_ids),
             notes=(
                 "No matching system recommendation"
-                if assessment.match_method == "manual_only"
+                if fields["match_method"] == "manual_only"
                 else "Imported execution candidates retained without automatic adoption"
             ),
         )

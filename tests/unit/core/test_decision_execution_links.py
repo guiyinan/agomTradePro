@@ -253,3 +253,17 @@ def test_recorder_redacts_repository_failure(caplog):
     assert result is None
     assert "RuntimeError" in caplog.text
     assert "postgres://user:secret@internal-host" not in caplog.text
+
+
+def test_manual_link_fields_preserve_ambiguity_without_choosing_a_recommendation() -> None:
+    from core.integration.decision_execution_links import imported_execution_fields
+
+    raw = [{"recommendation_id": "first"}, {"recommendation_id": "second"}]
+    assert imported_execution_fields(raw) == {
+        "match_method": "ambiguous",
+        "recommendation_id": "",
+        "candidate_recommendation_ids": ["first", "second"],
+        "match_confidence": 0.0,
+    }
+    with pytest.raises(ValueError):
+        imported_execution_fields([raw[0], raw[0]])

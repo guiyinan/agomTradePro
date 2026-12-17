@@ -17,9 +17,7 @@ from apps.account.application.broker_trade_reconciliation_contracts import (
     MatchingOutcomeKind,
     NormalizedTradeRow,
 )
-from apps.decision_rhythm.application.execution_link_matching import (
-    assess_imported_execution_candidates,
-)
+from core.integration.decision_execution_links import imported_execution_fields
 
 _logger = logging.getLogger(__name__)
 RESOLVED_MATCH_OUTCOMES = frozenset({"matched", "unconfirmed", "ambiguous", "manual_only"})
@@ -49,7 +47,6 @@ class _RepositoryBackedExecutionMatcher:
         """Invoke the old repository methods and narrow mapping results."""
         side = "BUY" if actual_action == "buy" else "SELL"
         find = _optional_method(self._recommendation_repo, "find_execution_match")
-        record = _optional_method(self._recommendation_repo, "record_execution_link")
         find_all = _optional_method(self._recommendation_repo, "find_execution_candidates")
         record = _optional_method(self._recommendation_repo, "record_execution_link")
         if find is None or record is None:
@@ -71,16 +68,13 @@ class _RepositoryBackedExecutionMatcher:
             raw_candidates = [] if raw_match is None else [raw_match]
         if not isinstance(raw_candidates, Sequence) or isinstance(raw_candidates, (str, bytes)):
             raise TypeError("Recommendation candidates must be a sequence")
-        assessment = assess_imported_execution_candidates(raw_candidates)
+        fields = imported_execution_fields(raw_candidates)
         response = record(
-            recommendation_id=assessment.recommendation_id,
+            **fields,
             transaction_id=transaction_id,
             account_id=account_id,
             security_code=security_code,
             actual_action=actual_action,
-            match_method=assessment.match_method,
-            match_confidence=assessment.match_confidence,
-            candidate_recommendation_ids=list(assessment.candidate_recommendation_ids),
             notes="Imported execution candidates retained without automatic adoption",
         )
         return response if isinstance(response, Mapping) else {}

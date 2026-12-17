@@ -39,7 +39,7 @@
   "counts": {
     "approved_non_data_http_imports": 5,
     "cross_app_orm_imports": 47,
-    "current_surface_references": 7917,
+    "current_surface_references": 7919,
     "data_write_task_decorators": 66,
     "direct_data_center_imports_outside_data_center": 0,
     "external_http_imports_for_review": 0,
@@ -7321,6 +7321,10 @@
     {
       "path": "apps/audit/interface/api_urls.py",
       "text": "path(\"summary/\", views.AuditSummaryView.as_view(), name=\"audit-summary\"),"
+    },
+    {
+      "path": "apps/audit/interface/execution_link_api_views.py",
+      "text": "summary=\"人工确认手工成交的推荐关联\","
     },
     {
       "path": "apps/audit/interface/serializers.py",
@@ -15909,6 +15913,10 @@
     {
       "path": "apps/decision_rhythm/infrastructure/consistency_snapshots.py",
       "text": "\"\"\"Return the latest persisted Alpha ranking snapshot.\"\"\""
+    },
+    {
+      "path": "apps/decision_rhythm/infrastructure/execution_link_confirmation.py",
+      "text": "\"\"\"Return the complete current match and human-confirmation review state.\"\"\""
     },
     {
       "path": "apps/decision_rhythm/infrastructure/feature_providers.py",
