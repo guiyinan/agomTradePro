@@ -123,25 +123,13 @@ def query_financial_facts(
     """Return raw facts, optionally constrained to exact source knowledge."""
 
     repository = get_financial_fact_repository()
-    if fact_pks is None and knowledge_cutoff is None:
-        facts = repository.get_facts(asset_code, limit=limit, end=end)
-    elif fact_pks is None:
-        facts = repository.get_facts(
-            asset_code,
-            limit=limit,
-            end=end,
-            knowledge_cutoff=knowledge_cutoff,
-        )
-    elif knowledge_cutoff is None:
-        facts = repository.get_facts(asset_code, limit=limit, end=end, fact_pks=fact_pks)
-    else:
-        facts = repository.get_facts(
-            asset_code,
-            limit=limit,
-            end=end,
-            fact_pks=fact_pks,
-            knowledge_cutoff=knowledge_cutoff,
-        )
+    facts = repository.get_facts(
+        asset_code,
+        limit=limit,
+        end=end,
+        fact_pks=fact_pks,
+        knowledge_cutoff=knowledge_cutoff,
+    )
     return [fact.to_dict() for fact in facts]
 
 
