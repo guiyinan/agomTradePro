@@ -18735,6 +18735,11 @@
           "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory676.dpapi",
           "size_bytes": 15062,
           "ciphertext_sha256": "4092928a0819756a94fb3f02e3dc9f0c19122c0aa4e57c47ad5838185ac3c1d4"
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory205.dpapi",
+          "size_bytes": 28054,
+          "ciphertext_sha256": "0968582dbd0251fd6bc797c83c7651171d58b88880cb22bafe48bfd4ed00b0ed"
         }
       ],
       "schema_generation_logs": [
@@ -19579,6 +19584,178 @@
         "requires_isolated_pass_before_later_days": true,
         "market_current_mutation": false
       }
+    },
+    "dec17_calendar_and_isolated_close": {
+      "checked_at_utc": "2026-12-17T12:11:01.870396+00:00",
+      "session": "2026-12-17",
+      "calendar_publication": {
+        "calendars": {
+          "SSE": {
+            "publication_id": "7ec2f261-0a08-47c0-a069-bccb9c28adab",
+            "activation_id": "48bc0657-ee16-4fe8-b74d-42ac4521ff2a",
+            "publication_hash": "530e438b38153d24eaa35b818ccf4ecba0a18ede8099e8c265ff79aa8ace971b",
+            "body_sha256": "510221a09dfb8c7b89254a3472897bcaf773ef314675940ac911e64313f9c243",
+            "published_at": "2026-12-17T10:25:32.951977Z",
+            "verified_at": "2026-12-17 10:26:00.877356+00:00",
+            "expires_at": "2026-12-17T11:22:42.893277Z"
+          },
+          "SZSE": {
+            "publication_id": "761b69a1-ff18-4347-b3b8-911a613bd256",
+            "activation_id": "70121c48-9c6c-4645-af2b-5fe8d1758e6d",
+            "publication_hash": "6ad24f3f71f194f5c02714330474da8ed5063867f0c7b12e337028d2845bc01d",
+            "body_sha256": "6a1d9f64fde84954f32eb14fd50c785a8dd5cc959dc0ab418cb519efbe8097d1",
+            "published_at": "2026-12-17T10:26:35.501003Z",
+            "verified_at": "2026-12-17 10:27:01.191372+00:00",
+            "expires_at": "2026-12-17T11:23:39.191351Z"
+          }
+        },
+        "production": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+        "backup_sha256": "6b7a2ea04b45c23fc217461f36447277e181673f781a78166ff3d97340471add",
+        "requests": 2,
+        "calendar_days_each": 92,
+        "open_days_each": 61,
+        "verified_scope": [
+          "2026-10-01",
+          "2026-12-31"
+        ],
+        "reference_only": true,
+        "distinct_read_sessions": 6,
+        "market_current_changed": false,
+        "backup": "postgres-20261217T101413Z.dump",
+        "verification": "Both exchange calendars passed replay, authenticated preview, expected pointer comparison, confirmation and independent readback before expiry. One-hour validity elapsed. Retain for historical checks only."
+      },
+      "production_readonly": {
+        "observed_at": "2026-12-17 10:31:53.919720+00:00",
+        "candidate": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+        "required_cells": 442,
+        "metadata_holds": 24,
+        "counts_by_dataset": {
+          "quote": {
+            "stored": 15,
+            "published_members": 14,
+            "review": {
+              "prior_date_review": 14,
+              "not_a_member": 1,
+              "facts_absent": 9
+            }
+          },
+          "price": {
+            "stored": 17,
+            "published_members": 14,
+            "review": {
+              "prior_date_review": 14,
+              "not_a_member": 3,
+              "facts_absent": 7
+            }
+          },
+          "valuation": {
+            "stored": 14,
+            "published_members": 14,
+            "review": {
+              "prior_date_review": 14
+            }
+          },
+          "financial": {
+            "stored": 14,
+            "published_members": 0,
+            "review": {
+              "no_publication": 14
+            }
+          },
+          "nav": {
+            "stored": 0,
+            "published_members": 0,
+            "review": {
+              "facts_absent": 10
+            }
+          }
+        }
+      },
+      "financial_date_replay": {
+        "issuer_originals": 14,
+        "provider_dates": 28,
+        "calendar_session_pairs": 14,
+        "negative_controls": 12,
+        "issuer_currency_amounts_matched": 42,
+        "balanced_statements": 14,
+        "qualified": 0,
+        "verification": "Verified the first trading date strictly after each notice using the two calendar reads retained during their validity window. No exact time inferred. Keep 42 missing provider currency labels, source and metric semantics, availability and one correction review open."
+      },
+      "isolated_close": {
+        "charged_attempts": 13,
+        "first_day_limit": 72,
+        "total_limit": 432,
+        "automatic_retries": false,
+        "stock_daily": "One attempt charged. ReadTimeoutError while reading the response. No retained body or provider audit row. Upstream completion unconfirmed. No retry.",
+        "fund_daily": "One audited request. Ten ETF rows matched isolated day and unit checks. No NAV or decision eligibility.",
+        "stock_valuation": "One audited request. Both market capitalization precision discrepancies resolved in offline replay. Fourteen market caps and book multiples agreed. Nine rows complete. Five original rows explicitly returned null for both PE and trailing PE.",
+        "fund_nav": {
+          "attempts": 10,
+          "verified_http_200": 10,
+          "latest_observed_dates": {
+            "2026-12-16": 10
+          },
+          "target_date_missing": 10,
+          "source_available_time_inferred": false,
+          "first_response": "Initial compact declaration parse failure retained. Original response replayed without refetch."
+        },
+        "qualification": false,
+        "followup_days_released": false,
+        "market_facts_published": false
+      },
+      "development": {
+        "initial": "57bc6470ae9250f2487dd22dc0052b316688a6d3",
+        "failed_push_runs": {
+          "Consistency Check": 50000176097,
+          "CI Fast Feedback": 50000176252
+        },
+        "failure": "Stale entrypoint inventory. Regenerated and verified in the next commit.",
+        "projection_fix": "c2038efd11ba9e2e9aa245c71b689f054021f58b",
+        "isolated_tests_on_projection_fix": 218,
+        "cancelled_publication_run": 50002938297,
+        "cancelled_attempts": [
+          1,
+          2
+        ],
+        "baseline": "88b2e641335eb35596aad892bbb15d3d4e9bd2c3",
+        "baseline_push_checks": {
+          "Consistency Check": 50025510146,
+          "Security Scan": 50025510172,
+          "Quote Metric PostgreSQL contracts": 50025510298,
+          "Engineering progress dashboard": 50025510150,
+          "Architecture Layer Guard": 50025510173,
+          "CI Fast Feedback": 50025510255,
+          "Publication PostgreSQL contracts": 50025510197
+        },
+        "baseline_isolated_tests": 250,
+        "nav_and_transport": "6dec20c363caafedefc38340e8439f6e467dee15",
+        "market_cap": "b8d00a9f91cf4fe23e508b51aa34b4c0eb183059",
+        "push_checks": {
+          "Engineering progress dashboard": 50041383271,
+          "Security Scan": 50041383239,
+          "Architecture Layer Guard": 50041383146,
+          "Quote Metric PostgreSQL contracts": 50041383131,
+          "Consistency Check": 50041383254,
+          "CI Fast Feedback": 50041383202,
+          "Publication PostgreSQL contracts": 50041383249
+        },
+        "tests": {
+          "nav_and_transport": 117,
+          "valuation": 54
+        },
+        "checks": "Isolated source checks passed for mypy regression and debt, Black, isort, Ruff, governance, 124 current contracts and Data Center projections. Preserved the concurrent working-tree projection mismatch separately. No deployment or release eligibility inferred.",
+        "production_deployed": false
+      },
+      "evidence": {
+        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory205.dpapi",
+        "size_bytes": 28054,
+        "ciphertext_sha256": "0968582dbd0251fd6bc797c83c7651171d58b88880cb22bafe48bfd4ed00b0ed"
+      },
+      "days_credited": 0,
+      "consecutive_valid_sessions": 0,
+      "market_current_changed": false,
+      "data02_exit_met": false,
+      "data03_started": false
     }
   }
 }
