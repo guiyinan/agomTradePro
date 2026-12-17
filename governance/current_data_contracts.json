@@ -5788,6 +5788,46 @@
           "test_function": "test_fetch_price_bar_payload_preserves_adjustment_batch_and_source_clock"
         },
         {
+          "case": "personal_quote_member_clock",
+          "test_file": "tests/unit/test_review_personal_quote.py",
+          "test_function": "test_quote_review_preserves_member_time_through_research"
+        },
+        {
+          "case": "personal_quote_refuses_clock_substitution",
+          "test_file": "tests/unit/test_review_personal_quote.py",
+          "test_function": "test_quote_review_refuses_unbound_or_synthetic_clocks"
+        },
+        {
+          "case": "personal_quote_binds_single_egress_attempt",
+          "test_file": "tests/unit/test_review_personal_quote.py",
+          "test_function": "test_quote_review_binds_exact_request_and_audit"
+        },
+        {
+          "case": "personal_quote_requires_original",
+          "test_file": "tests/unit/test_review_personal_quote.py",
+          "test_function": "test_quote_readback_reopens_retention_reference"
+        },
+        {
+          "case": "personal_quote_requires_published_freshness",
+          "test_file": "tests/unit/test_review_personal_quote.py",
+          "test_function": "test_quote_readback_requires_current_and_fresh_gate"
+        },
+        {
+          "case": "personal_quote_requires_verified_values",
+          "test_file": "tests/unit/test_review_personal_quote.py",
+          "test_function": "test_quote_readback_rejects_price_clock_and_provenance_drift"
+        },
+        {
+          "case": "personal_quote_requires_session",
+          "test_file": "tests/unit/test_review_personal_quote.py",
+          "test_function": "test_quote_readback_rechecks_calendar_identity_and_master"
+        },
+        {
+          "case": "personal_quote_roundtrip_and_tamper",
+          "test_file": "tests/component/data_center/test_personal_quote_readback.py",
+          "test_function": "test_isolated_personal_quote_snapshot_checks_all_24_and_refuses_tamper"
+        },
+        {
           "case": "daily_price_research_matches_original_units",
           "test_file": "tests/unit/test_review_personal_etf_close.py",
           "test_function": "test_session_price_readback_uses_audited_volume_and_turnover"
