@@ -18295,7 +18295,7 @@
     }
   },
   "current_personal_daily_research_l1": {
-    "checked_at_utc": "2026-12-16T16:09:22.243675+00:00",
+    "checked_at_utc": "2026-12-17T00:48:46.444964+00:00",
     "owner_standard_commit": "b053326efd43a46793c649edad8a8f8de683ba69",
     "status": "personal_scope_blocked",
     "scope": {
@@ -18691,6 +18691,11 @@
           "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/trial45/statuses.dpapi",
           "size_bytes": 5004,
           "ciphertext_sha256": "edd171260ef6c64ab370ae05d8b1ae8b253034cef5db115e14c5897846a32c83"
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/manifest53.dpapi",
+          "size_bytes": 55078,
+          "ciphertext_sha256": "1ff5834d23d2596150988e0655d392dbbddd0e93b1a64e5e86f3fbed25185814"
         }
       ],
       "schema_generation_logs": [
@@ -18711,13 +18716,13 @@
         }
       ]
     },
-    "new_financial_capture_requests": 0,
+    "new_financial_capture_requests": 28,
     "production_writes": 0,
     "publication_authorized": false,
     "market_current_changed": false,
     "data02_exit_met": false,
     "data03_started": false,
-    "remaining": "Keep the failed ASH05 empty-window check separate from the L1 scope and unresolved for release. Confirm authoritative identity and fix seven missing and one disputed member, fill governed daily data for the complete scope, verify originals, tolerances, source times and anomaly blocking on the actual daily path. Require five consecutive real trading days on one valid candidate and scope. No backfill, no activation and no DATA-03 handoff.",
+    "remaining": "Keep the independent ASH05 failure open. Resolve the seven missing and one disputed identity through a separately governed repair. Obtain the other eight statement originals and resolve correction, unit, ratio, source and time holds. Complete governed live coverage and independent readback for the full frozen scope. Verify anomaly isolation and observe five consecutive real trading days on one valid candidate. No backfill, release, current promotion or DATA-03 activation.",
     "identity_review": {
       "candidate": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
       "observed_at": "2026-12-16 11:25:30.382988+00:00",
@@ -19197,6 +19202,87 @@
         }
       ],
       "release_authorized": false
+    },
+    "protected_source_supplement": {
+      "branch_checks": {
+        "commit": "5de027e052acc6629527df46a6160e6f46a71e39",
+        "checks": [
+          49939546958,
+          49939547027,
+          49939547175,
+          49939547020,
+          49939547003
+        ],
+        "security_scan": 49939547027,
+        "prior_failed_security_scan": 49936587666,
+        "result": "Five push workflows passed on the combined branch tip. Only the historical R7 selection fixture fingerprint was classified. A different commit with the same fixture still triggered one finding. No scan scope change or history rewrite."
+      },
+      "production_readback": {
+        "candidate": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+        "read_only": true,
+        "checked_at": [
+          "2026-12-17 00:26:43.297847+00:00",
+          "2026-12-17 00:47:07.467345+00:00"
+        ],
+        "distinct_backends": true,
+        "unchanged_pointers": 3,
+        "unchanged_master_projection": true,
+        "accepted_repairs": 0,
+        "production_writes": 0
+      },
+      "isolated_capture": {
+        "candidate": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+        "database_oid": 648584,
+        "maximum_requests": 28,
+        "recovery": "The pilot stored its encrypted body before the receipt path lookup failed. The same audit and ciphertext were reopened and verified before requesting the other role. No second request for the first role. The local SSH result channel timed out during the remainder. An independent reader pinned the running probe digest, reopened the original remote completion record and compared the full isolated audit ledger. The request batch was never resubmitted.",
+        "result": {
+          "requests": 28,
+          "audit_rows": 28,
+          "encrypted_originals": 28,
+          "issuer_date_comparison": {
+            "agree": 28
+          },
+          "date_or_transport_holds": 0,
+          "pdf_field_comparison": {
+            "exact_amount": 30,
+            "printed_precision": 18,
+            "no_issuer_value": 12
+          },
+          "overlapping_holds": {
+            "no_live_eligibility": 60,
+            "correction": 10,
+            "numeric_only": 6,
+            "currency": 18
+          },
+          "eligible_for_approval": 0,
+          "physical_retries": 0
+        }
+      },
+      "public_reads": {
+        "ceiling": 48,
+        "attempted": 47,
+        "automatic_retries": 0,
+        "exchange_etf_matches": 10,
+        "etf_label_and_listing_date_checks": 10,
+        "stock_listing_pairs": 14,
+        "verified_statement_pdfs": 6,
+        "held": "One accounting correction delay notice retained. Eight SSE links returned 301. One separate static host sample returned HTML. No issuer amounts inferred from a redirect or HTML. Directory NAV lacks an independently established availability time."
+      },
+      "identity_rehearsal": {
+        "created_inactive": 7,
+        "corrected_in_memory": 1,
+        "unchanged_existing_etfs": 2,
+        "aliases_unchanged": true,
+        "replayed_changes": 0,
+        "conflict_rejected": true,
+        "rolled_back": true,
+        "production_corrections": 0
+      },
+      "time_control": "Three SSH clock samples placed the workstation about 61 to 64 seconds ahead of the VPS, which reported synchronized NTP. No source timestamps adjusted. No retrospective eligibility, intraday use or scope transfer.",
+      "assessment": "Diagnostic comparison only. Direct amounts and ratios at printed precision do not establish currency, point-in-time availability, source qualification or publication. No valid live coverage or observation day credited.",
+      "required_checks": 442,
+      "accepted_checks_from_supplement": 0,
+      "days_credited": 0
     }
   }
 }
