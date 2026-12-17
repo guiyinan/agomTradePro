@@ -274,7 +274,7 @@ Alpha Qlib 推理缓存必须按 `asof_date` 核对请求交易日；旧源日�
 4. **降级必须显式**：历史收盘、代理值和不完整数据必须发布明确的 freshness/source/fallback 状态。
 5. **决策输出必须失败关闭**：数据不可靠时发布 `must_not_use_for_decision=true` 和稳定的 `blocked_reason`，不得继续生成确定性建议。
 
-日频 A 股 quote/price/valuation 的自然小时预算到期后，只允许在所有 Publication member 都精确绑定最近已收盘交易日时标记为 `latest_completed_session`；quote 只在盘后、开盘前或休市日沿用最近已收盘交易日，新的交易时段一旦完成便必须重新发布。这不会改变源观测时间。全市场 current Publication 必须按冻结 universe 原子发布，单标的或中间批次同步只写 fact，不得缩小既有 current member 集合。
+日频 A 股 quote/price/valuation 的自然小时预算到期后，只允许在所有 Publication member 都精确绑定最近已收盘交易日时标记为 `latest_completed_session`；quote 只在盘后、开盘前或休市日沿用最近已收盘交易日，新的交易时段一旦完成便必须重新发布。报价和日线即使只查一只，也须先逐项核实整份发布的沪深北证券代码和同一中国市场日期，报价观测不得早于收盘，日线观测必须为该日收盘时刻。超出日历查询窗口或成员不符时直接保留过期阻断，不发起日历查询。其余候选仍须通过最近已完成交易日校验，缺少日历时保持阻断。有效期内的盘中报价沿用原规则，执行用途不适用豁免。这不会改变源观测时间。全市场 current Publication 必须按冻结 universe 原子发布，单标的或中间批次同步只写 fact，不得缩小既有 current member 集合。
 
 全市场任务的冻结分母同时绑定 universe refresh 报告、规范化代码集合及集合 SHA-256；数量或身份摘要不一致即以 `MARKET_UNIVERSE_SCOPE_INVALID` 失败关闭。Provider 缺行不构成停牌、未上市或退市证据；valuation seed 未完整覆盖冻结分母时发布 `CURRENT_VALUATION_SCOPE_INCOMPLETE`，保留缺失代码并禁止创建缩小范围的 current Publication。
 

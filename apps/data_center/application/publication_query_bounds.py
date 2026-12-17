@@ -2,7 +2,16 @@
 
 from __future__ import annotations
 
+import re
+from collections.abc import Callable
 from datetime import UTC, date, datetime
+
+from apps.data_center.application.market_calendar import CALENDAR_LOOKBACK_DAYS
+from apps.data_center.domain.control_plane import PublicationMember
+from apps.data_center.domain.market_time import (
+    cn_market_date_from_observation,
+    cn_market_session_close_utc,
+)
 
 
 def blocked_publication_result(
@@ -61,6 +70,34 @@ def bounded_end_date(requested: date | None, publication_as_of: date | None) -> 
     if requested is None:
         return publication_as_of
     return min(requested, publication_as_of)
+
+
+def all_members_match_completed_session(
+    members: tuple[PublicationMember, ...],
+    oldest: datetime | None,
+    reference: datetime,
+    completed_session: Callable[[datetime], date | None],
+) -> bool:
+    """Check the whole publication before consulting the bounded CN calendar."""
+
+    if not members or oldest is None or oldest.utcoffset() is None:
+        return False
+    day = cn_market_date_from_observation(oldest)
+    if not 0 <= (cn_market_date_from_observation(reference) - day).days <= CALENDAR_LOOKBACK_DAYS:
+        return False
+    close = cn_market_session_close_utc(day)
+    for member in members:
+        observed = member.observed_at
+        if (
+            not re.match(r"[0-9]{6}\.(?:SH|SZ|BJ):", member.natural_key)
+            or observed is None
+            or observed.utcoffset() is None
+            or cn_market_date_from_observation(observed) != day
+            or observed < close
+            or (member.dataset_key == "equity.price.bar" and observed != close)
+        ):
+            return False
+    return completed_session(reference) == day
 
 
 def publication_freshness_gate(

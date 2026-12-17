@@ -5503,6 +5503,7 @@
         "apps/equity/research_snapshot_composition.py",
         "apps/data_center/application/current_publication_evidence.py",
         "apps/data_center/application/query_services.py",
+        "apps/data_center/application/publication_query_bounds.py",
         "apps/data_center/publication_read_composition.py",
         "apps/data_center/infrastructure/publication_read_snapshot.py",
         "apps/data_center/domain/publication_snapshot_policy.py",
@@ -5545,8 +5546,15 @@
         "apps/data_center/application/query_services.py": [
           "current_publication_evidence_blocked_reason",
           "publication_snapshot",
+          "all_members_match_completed_session",
           "latest_completed_session",
           "cn_market_date_from_observation"
+        ],
+        "apps/data_center/application/publication_query_bounds.py": [
+          "def all_members_match_completed_session(",
+          "CALENDAR_LOOKBACK_DAYS",
+          "cn_market_session_close_utc",
+          "completed_session(reference) == day"
         ],
         "apps/data_center/publication_read_composition.py": [
           "consistent_publication_read",
@@ -5698,6 +5706,11 @@
           "case": "requested_publication_key_scope_mismatch_blocked",
           "test_file": "tests/component/data_center/test_current_publication_evidence_gate.py",
           "test_function": "test_current_gate_rejects_repository_publication_outside_requested_scope"
+        },
+        {
+          "case": "market_session_waiver_requires_every_close_before_calendar",
+          "test_file": "tests/unit/data_center/test_published_query_ports.py",
+          "test_function": "test_market_session_waiver_checks_all_members_before_calendar"
         },
         {
           "case": "market_publication_accepts_latest_completed_session_after_hour_ttl",

@@ -537,7 +537,7 @@ def _member(
         publication_id=publication_id,
         dataset_key=dataset_key,
         natural_key=(
-            f"{'600000.SH' if dataset_key in {'equity.price.bar', 'equity.valuation.fact', 'equity.financial.fact'} else 'test'}:"
+            f"{'600000.SH' if dataset_key in {'equity.quote.snapshot', 'equity.price.bar', 'equity.valuation.fact', 'equity.financial.fact'} else 'test'}:"
             f"{dataset_key}:{fact_pk}"
         ),
         source="test",
@@ -1300,6 +1300,110 @@ def test_published_gate_blocks_old_member_observation_even_when_publication_is_n
     assert result["publication_id"] == "pub-new"
     assert result["freshness_status"] == "stale"
     assert result["blocked_reason"] == "canonical_publication_stale"
+
+
+@pytest.mark.parametrize("dataset", ["equity.quote.snapshot", "equity.price.bar"])
+@pytest.mark.parametrize(
+    ("case", "expected", "calendar_calls"),
+    [
+        ("two_closes", "latest_completed_session", 1),
+        ("pre_open_mix", "stale", 0),
+        ("prior_session_mix", "stale", 0),
+        ("intraday", "stale", 0),
+        ("unrecognized_market", "stale", 0),
+        ("outside_lookback", "stale", 0),
+        ("one_second_later", "stale", 0),
+        ("no_calendar", "stale", 1),
+        ("fresh_intraday", "fresh", 0),
+    ],
+)
+def test_market_session_waiver_checks_all_members_before_calendar(
+    monkeypatch, dataset, case, expected, calendar_calls
+) -> None:
+    """A previous close must not legitimize another member's clock, even for one asset."""
+    close = datetime(2026, 9, 24, 7, tzinfo=UTC)
+    reference = datetime(2026, 9, 25, 1, 25, tzinfo=UTC)
+    first = second = close
+    second_code = "000001.SZ"
+    if case == "pre_open_mix":
+        second = reference - timedelta(minutes=5)
+    elif case == "prior_session_mix":
+        second = close - timedelta(days=1)
+    elif case in {"intraday", "fresh_intraday"}:
+        first = second = close - timedelta(hours=5)
+        if case == "fresh_intraday":
+            reference = first + timedelta(minutes=1)
+    elif case == "unrecognized_market":
+        second_code = "000001.HK"
+    elif case == "outside_lookback":
+        reference += timedelta(days=60)
+    elif case == "one_second_later":
+        second += timedelta(seconds=1)
+        if dataset == "equity.quote.snapshot":
+            expected, calendar_calls = "latest_completed_session", 1
+
+    publication = _publication(
+        dataset_key=dataset, as_of=max(first, second), published_at=max(first, second)
+    )
+    members = tuple(
+        replace(
+            _member(
+                publication_id=publication.publication_id,
+                dataset_key=dataset,
+                fact_pk=str(index),
+                observed_at=clock,
+            ),
+            natural_key=(
+                f"{code}:{clock.isoformat()}:test"
+                if dataset == "equity.quote.snapshot"
+                else f"{code}:{clock.date()}:1d:none:test"
+            ),
+        )
+        for index, (code, clock) in enumerate((("600000.SH", first), (second_code, second)), 1)
+    )
+    publication = replace(
+        publication,
+        member_count=2,
+        publication_hash=publication_hash(
+            tuple(member_reference(m) for m in sorted(members, key=lambda item: item.natural_key))
+        ),
+        coverage=replace(
+            publication.coverage, requested_count=2, eligible_count=2, selected_count=2
+        ),
+    )
+    repository = SimpleNamespace(
+        get_current=lambda *_: publication,
+        list_members=lambda _: members,
+        get_fact_content_hashes=lambda _: {
+            (m.fact_table, m.fact_pk): m.fact_content_hash for m in members
+        },
+        get_oldest_member_observed_at=lambda _: min(first, second),
+    )
+    calls = []
+
+    def completed(now: datetime) -> date | None:
+        calls.append(now)
+        return None if case == "no_calendar" else close.date()
+
+    monkeypatch.setattr(query_services, "latest_completed_cn_market_session", completed)
+    monkeypatch.setattr(query_services, "get_canonical_publication_repository", lambda: repository)
+    monkeypatch.setattr(
+        _DatasetContractRepository,
+        "get_active",
+        lambda *_: SimpleNamespace(freshness_seconds=14400),
+    )
+    gate = query_services._publication_gate(
+        dataset,
+        "current",
+        now=reference,
+        asset_code="600000.SH" if dataset == "equity.price.bar" else None,
+    )
+    assert gate is not None
+    assert gate["freshness_status"] == expected
+    assert gate["must_not_use_for_decision"] is (expected == "stale")
+    if expected == "stale":
+        assert gate["blocked_reason"] == "canonical_publication_stale"
+    assert calls == [reference] * calendar_calls
 
 
 def test_market_publication_accepts_latest_completed_session_after_hour_ttl(

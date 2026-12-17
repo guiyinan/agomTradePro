@@ -5511,6 +5511,7 @@
           "project_publication_quality"
         ],
         "application/publication_query_bounds.py": [
+          "all_members_match_completed_session",
           "blocked_publication_members_result",
           "blocked_publication_result",
           "bounded_end_date",

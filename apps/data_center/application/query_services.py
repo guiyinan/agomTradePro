@@ -17,6 +17,9 @@ from apps.data_center.application.publication_member_scope import (
     select_asset_members_for_freshness,
 )
 from apps.data_center.application.publication_query_bounds import (
+    all_members_match_completed_session as _same_close,
+)
+from apps.data_center.application.publication_query_bounds import (
     blocked_publication_members_result as _blocked_publication_members_result,
 )
 from apps.data_center.application.publication_query_bounds import (
@@ -444,11 +447,7 @@ def _publication_gate(
         freshness_gate.get("blocked_reason") == "canonical_publication_stale"
         and publication_key != "execution"
         and dataset_key in {"equity.quote.snapshot", "equity.price.bar"}
-        and oldest_observed_at is not None
-        and oldest_observed_at.tzinfo is not None
-        and oldest_observed_at.utcoffset() is not None
-        and cn_market_date_from_observation(oldest_observed_at)
-        == latest_completed_cn_market_session(reference)
+        and _same_close(members, oldest_observed_at, reference, latest_completed_cn_market_session)
     ):
         freshness_gate.update(
             must_not_use_for_decision=False,
