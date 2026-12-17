@@ -171,6 +171,27 @@ class FundNetValueSerializer(serializers.Serializer[dict[str, Any]]):
     daily_return = serializers.FloatField(allow_null=True, required=False)
 
 
+class PublishedFundNetValueSerializer(FundNetValueSerializer):
+    """Preserve published NAV precision and bound evidence without inferring times."""
+
+    unit_nav = serializers.DecimalField(max_digits=18, decimal_places=6)
+    accum_nav = serializers.DecimalField(max_digits=18, decimal_places=6, allow_null=True)
+    available_at = serializers.CharField(required=False)
+    fetched_at = serializers.CharField(required=False)
+
+    def to_representation(self, instance: dict[str, Any]) -> dict[str, Any]:
+        """Keep the existing four-place rendering when it is lossless."""
+        result = super().to_representation(instance)
+        # DRF reserves Serializer.source for field binding.
+        if "available_at" in result:
+            result["source"] = instance["source"]
+        for key in ("unit_nav", "accum_nav"):
+            value = result.get(key)
+            if isinstance(value, str) and value.endswith("00"):
+                result[key] = value[:-2]
+        return result
+
+
 class FundHoldingSerializer(serializers.Serializer[dict[str, Any]]):
     """基金持仓序列化器"""
 

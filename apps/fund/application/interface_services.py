@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from datetime import date
-from decimal import Decimal
+from datetime import UTC, date, datetime
+from decimal import Decimal, InvalidOperation
 from typing import Any, TypedDict
 
 from apps.asset_analysis.domain.value_objects import ScoreContext
 from apps.data_center.application.public import get_published_fund_nav_series
+from apps.data_center.domain.market_time import cn_market_date_from_observation
 from apps.fund.application.repository_provider import (
     get_fund_asset_repository,
     get_fund_repository,
@@ -32,6 +33,7 @@ from apps.policy.application.repository_provider import get_current_policy_repos
 from apps.regime.application.current_regime import resolve_current_regime
 from apps.sentiment.application.current_sentiment import resolve_current_sentiment
 from apps.signal.application.repository_provider import get_signal_repository
+from shared.numeric import safe_float
 
 
 class FundMultiDimPayload(TypedDict):
@@ -198,6 +200,61 @@ def get_fund_nav(
     )
 
 
+def _nav_timestamp(value: object) -> datetime:
+    if not isinstance(value, str):
+        raise ValueError("Missing NAV timestamp")
+    timestamp = datetime.fromisoformat(value)
+    if timestamp.utcoffset() is None:
+        raise ValueError("Naive NAV timestamp")
+    return timestamp
+
+
+def _nav_number(value: object, *, is_return: bool = False) -> Decimal:
+    if isinstance(value, bool) or safe_float(value) is None:
+        raise ValueError("Invalid NAV number")
+    number = Decimal(str(value))
+    if not is_return and number <= 0:
+        raise ValueError("Non-positive NAV")
+    if number.adjusted() >= (4 if is_return else 12) or number != number.quantize(
+        Decimal("0.000001")
+    ):
+        raise ValueError("NAV exceeds storage precision")
+    return number
+
+
+def _published_nav_row(
+    row: Mapping[str, object], code: str, published_at: datetime
+) -> dict[str, object]:
+    day = row.get("nav_date")
+    if row.get("fund_code") != code or not isinstance(day, str):
+        raise ValueError("NAV identity mismatch")
+    nav_date = date.fromisoformat(day)
+    if nav_date.isoformat() != day or nav_date > cn_market_date_from_observation(published_at):
+        raise ValueError("Invalid NAV day")
+    cumulative = row.get("acc_nav")
+    change = row.get("daily_return")
+    result: dict[str, object] = {
+        "fund_code": code,
+        "nav_date": day,
+        "unit_nav": _nav_number(row.get("nav")),
+        "accum_nav": _nav_number(cumulative) if cumulative is not None else None,
+        "daily_return": _nav_number(change, is_return=True) if change is not None else None,
+    }
+    if "available_at" in row:
+        source = row.get("source")
+        available = _nav_timestamp(row["available_at"])
+        fetched = _nav_timestamp(row.get("fetched_at"))
+        if (
+            not isinstance(source, str)
+            or source.strip().casefold() in {"", "unknown"}
+            or cn_market_date_from_observation(available) < nav_date
+            or not available <= fetched <= published_at
+        ):
+            raise ValueError("Inconsistent NAV availability")
+        result.update(source=source, available_at=row["available_at"], fetched_at=row["fetched_at"])
+    return result
+
+
 def get_published_fund_nav_payload(
     fund_code: str,
     *,
@@ -226,20 +283,37 @@ def get_published_fund_nav_payload(
             "blocked_reason": "canonical_publication_query_failed",
         }
     rows = payload.get("rows")
-    normalized_rows: list[dict[str, Any]] = []
-    if isinstance(rows, list):
+    if (
+        payload.get("must_not_use_for_decision") is not False
+        or payload.get("freshness_status") != "fresh"
+        or payload.get("blocked_reason")
+        or not payload.get("publication_id")
+    ):
+        return {
+            **payload,
+            "rows": [],
+            "must_not_use_for_decision": True,
+            "blocked_reason": payload.get("blocked_reason") or "canonical_publication_unverified",
+        }
+    normalized_rows: list[dict[str, object]] = []
+    try:
+        published = _nav_timestamp(payload.get("published_at"))
+        if published > datetime.now(UTC) or not isinstance(rows, list) or not rows:
+            raise ValueError("Invalid published NAV series")
         for row in rows:
             if not isinstance(row, Mapping):
-                continue
-            normalized_rows.append(
-                {
-                    "fund_code": str(row.get("fund_code") or normalized_code),
-                    "nav_date": row.get("nav_date"),
-                    "unit_nav": row.get("nav"),
-                    "accum_nav": row.get("acc_nav"),
-                    "daily_return": row.get("daily_return"),
-                }
-            )
+                raise ValueError("Invalid NAV row")
+            normalized_rows.append(_published_nav_row(row, normalized_code, published))
+        if len({"available_at" in row for row in normalized_rows}) != 1:
+            raise ValueError("Mixed NAV evidence versions")
+    except (ValueError, InvalidOperation, OverflowError):
+        return {
+            **payload,
+            "rows": [],
+            "freshness_status": "unverified",
+            "must_not_use_for_decision": True,
+            "blocked_reason": "fund_nav_member_mismatch",
+        }
     return {**payload, "rows": normalized_rows}
 
 

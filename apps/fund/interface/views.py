@@ -280,26 +280,23 @@ class FundNavView(APIView):
         current_contract: dict[str, object] | None = None
         if start_date is None and end_date is None:
             published_payload = interface_services.get_published_fund_nav_payload(fund_code)
-            nav_list = list(published_payload.get("rows") or [])
+            reason = str(published_payload.get("blocked_reason") or "")
+            blocked = (
+                published_payload.get("must_not_use_for_decision") is not False
+                or published_payload.get("freshness_status") != "fresh"
+                or bool(reason)
+            )
             current_contract = {
                 "publication_id": published_payload.get("publication_id"),
                 "published_at": published_payload.get("published_at"),
                 "as_of": published_payload.get("as_of"),
                 "observed_at": published_payload.get("observed_at"),
                 "freshness_status": published_payload.get("freshness_status", "missing"),
-                "must_not_use_for_decision": bool(
-                    published_payload.get("must_not_use_for_decision", True)
-                ),
-                "blocked_reason": str(
-                    published_payload.get("blocked_reason") or "canonical_publication_missing"
-                ),
+                "must_not_use_for_decision": blocked,
+                "blocked_reason": reason or ("canonical_publication_missing" if blocked else ""),
                 "mode": "published",
             }
-        else:
-            nav_list = interface_services.get_fund_nav(fund_code, start_date, end_date)
-
-        if not nav_list:
-            if current_contract is not None and current_contract["must_not_use_for_decision"]:
+            if blocked:
                 return Response(
                     {
                         "success": False,
@@ -309,14 +306,24 @@ class FundNavView(APIView):
                     },
                     status=status.HTTP_409_CONFLICT,
                 )
+            nav_list = list(published_payload.get("rows") or [])
+        else:
+            nav_list = interface_services.get_fund_nav(fund_code, start_date, end_date)
+
+        if not nav_list:
             return Response(
                 {"success": False, "error": f"基金 {fund_code} 暂无净值数据"},
                 status=status.HTTP_404_NOT_FOUND,
             )
 
-        from .serializers import FundNetValueSerializer
+        from .serializers import FundNetValueSerializer, PublishedFundNetValueSerializer
 
-        serializer = FundNetValueSerializer(instance=cast(Any, nav_list), many=True)
+        serializer_type = (
+            PublishedFundNetValueSerializer
+            if current_contract is not None
+            else FundNetValueSerializer
+        )
+        serializer = serializer_type(instance=cast(Any, nav_list), many=True)
 
         response_payload: dict[str, object] = {
             "success": True,

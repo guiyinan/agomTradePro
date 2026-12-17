@@ -346,8 +346,134 @@ def test_fund_nav_default_reads_published_current_series(authenticated_client):
     payload = response.json()
     assert payload["contract"]["publication_id"] == "fund-pub-1"
     assert payload["contract"]["must_not_use_for_decision"] is False
+    assert payload["contract"]["blocked_reason"] == ""
     assert payload["nav_data"][0]["unit_nav"] == "1.2345"
+    assert "available_at" not in payload["nav_data"][0]
     mock_nav.assert_called_once_with("000001")
+
+
+def _published_nav():
+    return {
+        "publication_id": "fund-pub-2",
+        "published_at": "2026-07-09T13:00:00+00:00",
+        "as_of": "2026-07-09T07:00:00+00:00",
+        "freshness_status": "fresh",
+        "must_not_use_for_decision": False,
+        "blocked_reason": "",
+        "rows": [
+            {
+                "fund_code": "510300.SH",
+                "nav_date": "2026-07-09",
+                "nav": 1.234567,
+                "acc_nav": 2.345678,
+                "daily_return": None,
+                "source": "test-provider",
+                "available_at": "2026-07-09T19:30:00+08:00",
+                "fetched_at": "2026-07-09T12:00:00+00:00",
+                "extra": {"unreviewed": "not exposed"},
+            }
+        ],
+    }
+
+
+@pytest.mark.django_db
+def test_current_nav_keeps_member_times_source_and_precision(authenticated_client):
+    with patch(
+        "apps.fund.application.interface_services.get_published_fund_nav_series",
+        return_value=_published_nav(),
+    ) as read:
+        response = authenticated_client.get("/api/fund/nav/510300.SH/")
+    assert response.status_code == 200 and response["Content-Type"].startswith("application/json")
+    read.assert_called_once_with("510300.SH", publication_key="current", limit=500)
+    payload = response.json()
+    assert payload["contract"]["blocked_reason"] == ""
+    assert payload["nav_data"] == [
+        {
+            "fund_code": "510300.SH",
+            "nav_date": "2026-07-09",
+            "unit_nav": "1.234567",
+            "accum_nav": "2.345678",
+            "daily_return": None,
+            "source": "test-provider",
+            "available_at": "2026-07-09T19:30:00+08:00",
+            "fetched_at": "2026-07-09T12:00:00+00:00",
+        }
+    ]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"available_at": None},
+        {"available_at": "2026-07-09T19:30:00"},
+        {"available_at": "2026-07-08T15:59:59+00:00"},
+        {"available_at": "2026-07-09T12:00:01+00:00"},
+        {"fetched_at": "2026-07-09T13:00:01+00:00"},
+        {"fund_code": "510300.SZ"},
+        {"fund_code": ""},
+        {"source": "unknown"},
+        {"nav": 1.2345678},
+        {"nav": 0},
+        {"acc_nav": False},
+        {"daily_return": float("inf")},
+        {"nav_date": "2026-07-10"},
+    ],
+)
+def test_current_nav_quarantines_the_entire_inconsistent_series(authenticated_client, change):
+    payload = _published_nav()
+    payload["rows"].append({**payload["rows"][0], **change})
+    with patch(
+        "apps.fund.application.interface_services.get_published_fund_nav_series",
+        return_value=payload,
+    ):
+        response = authenticated_client.get("/api/fund/nav/510300.SH/")
+    assert response.status_code == 409 and response["Content-Type"].startswith("application/json")
+    assert response.json()["contract"]["blocked_reason"] == "fund_nav_member_mismatch"
+    assert "nav_data" not in response.json()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("mode", ["legacy", "mixed", "stale"])
+def test_current_nav_keeps_legacy_clock_unbound_and_rejects_mixed_or_stale(
+    authenticated_client, mode
+):
+    payload = _published_nav()
+    legacy = payload["rows"][0].copy()
+    legacy.pop("available_at")
+    if mode == "legacy":
+        payload["rows"] = [legacy]
+    elif mode == "mixed":
+        payload["rows"].append(legacy)
+    else:
+        payload["freshness_status"] = "stale"
+    with patch(
+        "apps.fund.application.interface_services.get_published_fund_nav_series",
+        return_value=payload,
+    ):
+        response = authenticated_client.get("/api/fund/nav/510300.SH/")
+    assert response["Content-Type"].startswith("application/json")
+    if mode == "legacy":
+        assert response.status_code == 200
+        assert not {"source", "available_at", "fetched_at"} & response.json()["nav_data"][0].keys()
+    else:
+        assert response.status_code == 409
+        assert response.json()["contract"]["must_not_use_for_decision"] is True
+        assert "nav_data" not in response.json()
+
+
+@pytest.mark.django_db
+def test_current_nav_does_not_serialize_blocked_rows(authenticated_client):
+    payload = _published_nav()
+    payload.update(must_not_use_for_decision=True, blocked_reason="canonical_publication_stale")
+    with patch(
+        "apps.fund.interface.views.interface_services.get_published_fund_nav_payload",
+        return_value=payload,
+    ):
+        response = authenticated_client.get("/api/fund/nav/510300.SH/")
+    assert response.status_code == 409 and response["Content-Type"].startswith("application/json")
+    assert response.json()["contract"]["blocked_reason"] == "canonical_publication_stale"
+    assert "nav_data" not in response.json()
 
 
 @pytest.mark.django_db

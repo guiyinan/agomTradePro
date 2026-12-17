@@ -4150,7 +4150,7 @@
           "imports": 1
         },
         "fund": {
-          "imports": 5
+          "imports": 6
         },
         "hedge": {
           "imports": 2
@@ -7323,7 +7323,7 @@
           ]
         },
         "data_center": {
-          "imports": 5,
+          "imports": 6,
           "target_layers": [
             "application",
             "domain"

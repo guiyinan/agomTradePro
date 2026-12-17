@@ -6950,6 +6950,7 @@
       "surface": "GET /api/fund/nav/{fund_code}/ default current NAV",
       "source_files": [
         "apps/fund/application/interface_services.py",
+        "apps/fund/interface/serializers.py",
         "apps/fund/interface/views.py",
         "apps/fund/infrastructure/repositories.py",
         "apps/data_center/application/public.py"
@@ -6957,8 +6958,15 @@
       "required_markers": {
         "apps/fund/application/interface_services.py": [
           "def get_published_fund_nav_payload(",
+          "fund_nav_member_mismatch",
+          "_published_nav_row(",
           "get_published_fund_nav_series(",
           "publication_key=\"current\""
+        ],
+        "apps/fund/interface/serializers.py": [
+          "class PublishedFundNetValueSerializer(",
+          "available_at",
+          "fetched_at"
         ],
         "apps/fund/interface/views.py": [
           "get_published_fund_nav_payload(fund_code)",
@@ -6980,6 +6988,26 @@
           "case": "fund_default_nav_is_publication_gated",
           "test_file": "tests/api/test_fund_api_edges.py",
           "test_function": "test_fund_nav_default_reads_published_current_series"
+        },
+        {
+          "case": "fund_current_nav_member_evidence",
+          "test_file": "tests/api/test_fund_api_edges.py",
+          "test_function": "test_current_nav_keeps_member_times_source_and_precision"
+        },
+        {
+          "case": "fund_current_nav_member_conflict",
+          "test_file": "tests/api/test_fund_api_edges.py",
+          "test_function": "test_current_nav_quarantines_the_entire_inconsistent_series"
+        },
+        {
+          "case": "fund_current_nav_stale_and_legacy",
+          "test_file": "tests/api/test_fund_api_edges.py",
+          "test_function": "test_current_nav_keeps_legacy_clock_unbound_and_rejects_mixed_or_stale"
+        },
+        {
+          "case": "fund_current_nav_blocked_rows",
+          "test_file": "tests/api/test_fund_api_edges.py",
+          "test_function": "test_current_nav_does_not_serialize_blocked_rows"
         },
         {
           "case": "fund_missing_publication_blocks",
