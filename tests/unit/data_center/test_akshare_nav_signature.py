@@ -75,3 +75,8 @@ def test_nav_rejects_unknown_signature_without_call(monkeypatch, caplog) -> None
     with pytest.raises(DataFetchError):
         _adapter().fetch_fund_nav("510300.SH", date(2024, 1, 1), date(2024, 1, 3))
     assert "signature is unsupported" in caplog.text
+
+
+def test_nav_missing_endpoint_keeps_empty_result(monkeypatch) -> None:
+    monkeypatch.setattr(_provider_adapter_akshare, "get_akshare_module", SimpleNamespace)
+    assert _adapter().fetch_fund_nav("510300.SH", date(2024, 1, 1), date(2024, 1, 3)) == []

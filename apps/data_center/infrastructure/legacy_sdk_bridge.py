@@ -7,10 +7,20 @@ from collections.abc import Callable
 from importlib import import_module
 from inspect import Parameter, signature
 from types import ModuleType
+from typing import Literal, Protocol, cast
 
 from core.exceptions import DataFetchError
 
 logger = logging.getLogger(__name__)
+
+
+class _NavFrame(Protocol):
+    """Only the SDK frame operations consumed by the NAV adapter."""
+
+    @property
+    def empty(self) -> bool: ...
+
+    def to_dict(self, orient: Literal["records"]) -> list[dict[str, object]]: ...
 
 
 def get_akshare_module() -> ModuleType:
@@ -40,4 +50,14 @@ def akshare_nav_code_parameter(fetcher: Callable[..., object]) -> str:
     raise DataFetchError("AKShare NAV signature unsupported", code="AKSHARE_NAV_SIGNATURE_INVALID")
 
 
-__all__ = ["akshare_nav_code_parameter", "get_akshare_module"]
+def fetch_nav(module: ModuleType, fund_code: str) -> _NavFrame | None:
+    """Request the NAV series once, using the installed SDK's code parameter."""
+    fetcher = getattr(module, "fund_open_fund_info_em", None)
+    if fetcher is None:
+        return None
+    key = akshare_nav_code_parameter(fetcher)
+    data = fetcher(**{key: fund_code.split(".")[0], "indicator": "单位净值走势"})
+    return cast("_NavFrame | None", data)
+
+
+__all__ = ["akshare_nav_code_parameter", "fetch_nav", "get_akshare_module"]

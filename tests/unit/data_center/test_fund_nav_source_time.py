@@ -131,3 +131,28 @@ def test_nav_database_rounding_rejects_entire_verified_batch(field: str) -> None
     with pytest.raises(ValueError, match="verified_roundtrip_mismatch"):
         FundNavRepository(_ExactVerifier()).bulk_upsert([first, second])
     assert not FundNavFactModel.objects.exists()
+
+
+def test_nav_accepts_the_local_midnight_boundary_and_rejects_the_previous_day() -> None:
+    fact = _fact()
+    midnight = datetime(2026, 8, 2, 16, tzinfo=UTC)
+    assert replace(fact, available_at=midnight).available_at == midnight
+    with pytest.raises(ValueError, match="availability"):
+        replace(fact, available_at=datetime(2026, 8, 2, 15, 59, 59, tzinfo=UTC))
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"fund_code": ""},
+        {"nav": 0.0},
+        {"nav": True},
+        {"acc_nav": -1.0},
+        {"acc_nav": float("inf")},
+        {"daily_return": float("nan")},
+        {"daily_return": False},
+    ],
+)
+def test_nav_value_validation_preserves_source_constraints(changes: dict[str, object]) -> None:
+    with pytest.raises(ValueError, match="FundNavFact"):
+        replace(_fact(), **changes)

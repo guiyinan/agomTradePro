@@ -30,7 +30,7 @@ from apps.data_center.domain.financial_source_evidence import (
     FinancialFactDecisionEvidence,
     FinancialFactSourceEvidence,
 )
-from apps.data_center.domain.market_time import cn_market_date_from_observation
+from apps.data_center.domain.fund_nav import validate_nav_availability, validate_nav_values
 from apps.data_center.domain.quote_change_pct import (
     QuoteChangePctCandidate as QuoteChangePctCandidate,
 )
@@ -495,37 +495,15 @@ class FundNavFact:
     raw_payload_hash: str = ""
 
     def __post_init__(self) -> None:
-        if not self.fund_code:
-            raise ValueError("FundNavFact.fund_code cannot be empty")
-        if isinstance(self.nav, bool) or not math.isfinite(self.nav) or self.nav <= 0:
-            raise ValueError(f"FundNavFact.nav must be positive and finite: {self.nav}")
-        for field_name, value in (
-            ("acc_nav", self.acc_nav),
-            ("daily_return", self.daily_return),
-        ):
-            if value is not None and (
-                isinstance(value, bool)
-                or not isinstance(value, (int, float))
-                or not math.isfinite(value)
-            ):
-                raise ValueError(f"FundNavFact.{field_name} must be finite")
-        if self.acc_nav is not None and self.acc_nav <= 0:
-            raise ValueError("FundNavFact.acc_nav must be positive")
-        if self.available_at is not None:
-            if (
-                not isinstance(self.available_at, datetime)
-                or self.available_at.tzinfo is None
-                or self.available_at.utcoffset() is None
-                or self.fetched_at.tzinfo is None
-                or self.fetched_at.utcoffset() is None
-                or self.available_at > self.fetched_at
-                or cn_market_date_from_observation(self.available_at) < self.nav_date
-                or not self.source.strip()
-                or not self.source_record_id.strip()
-                or len(self.raw_payload_hash) != 64
-                or any(c not in "0123456789abcdef" for c in self.raw_payload_hash)
-            ):
-                raise ValueError("FundNavFact availability requires aware, bounded source evidence")
+        validate_nav_values(self.fund_code, self.nav, self.acc_nav, self.daily_return)
+        validate_nav_availability(
+            nav_date=self.nav_date,
+            available_at=self.available_at,
+            fetched_at=self.fetched_at,
+            source=self.source,
+            source_record_id=self.source_record_id,
+            raw_payload_hash=self.raw_payload_hash,
+        )
 
     def to_dict(self) -> dict[str, Any]:
         return {

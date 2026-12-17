@@ -71,10 +71,7 @@ from apps.data_center.infrastructure.financial_source_time_matchers import (
     AkshareNoticeDateSourceTimeMatcher,
     akshare_notice_date_match_contract,
 )
-from apps.data_center.infrastructure.legacy_sdk_bridge import (
-    akshare_nav_code_parameter,
-    get_akshare_module,
-)
+from apps.data_center.infrastructure.legacy_sdk_bridge import fetch_nav, get_akshare_module
 from apps.data_center.infrastructure.macro_sources import AKShareAdapter
 from apps.data_center.infrastructure.sse_investor_accounts import fetch_investor_account_facts
 from core.exceptions import DataFetchError
@@ -639,13 +636,7 @@ class AkshareUnifiedProviderAdapter(BaseUnifiedProviderAdapter):
         end_date: date,
     ) -> list[FundNavFact]:
         """Read the dated NAV history using a single compatible SDK call."""
-        ak = get_akshare_module()
-        normalized_code = fund_code.split(".")[0]
-        fetcher = getattr(ak, "fund_open_fund_info_em", None)
-        if fetcher is None:
-            return []
-        code_parameter = akshare_nav_code_parameter(fetcher)
-        df = fetcher(**{code_parameter: normalized_code, "indicator": "单位净值走势"})
+        df = fetch_nav(get_akshare_module(), fund_code)
         if df is None or df.empty:
             return []
 
