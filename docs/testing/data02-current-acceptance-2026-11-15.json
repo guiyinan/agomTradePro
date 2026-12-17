@@ -18745,6 +18745,11 @@
           "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory229.dpapi",
           "size_bytes": 7990,
           "ciphertext_sha256": "ce2e87684f064837ec0a2ab78ad6bf9ec1a2ed726379be3d0a2422bdef5457e8"
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory249.dpapi",
+          "size_bytes": 18390,
+          "ciphertext_sha256": "a10415b4e3665d61250d23ef4ce0c87c7b205c8e54879634b2f7fb4538eee0ca"
         }
       ],
       "schema_generation_logs": [
@@ -19793,6 +19798,75 @@
         "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory229.dpapi",
         "size_bytes": 7990,
         "ciphertext_sha256": "ce2e87684f064837ec0a2ab78ad6bf9ec1a2ed726379be3d0a2422bdef5457e8"
+      },
+      "production_deployed": false,
+      "production_writes": 0,
+      "new_supplier_requests": 0,
+      "qualified_filings": 0,
+      "days_credited": 0,
+      "market_current_changed": false,
+      "data02_exit_met": false,
+      "data03_started": false
+    },
+    "response_time_and_valuation_review": {
+      "checked_at_utc": "2026-12-17T13:35:26.405529+00:00",
+      "production_candidate": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+      "development_candidate": "d4a2d3c7223930b0197d151428af4ba74124fb71",
+      "baseline_ci": {
+        "candidate": "e2b2d9fcb14a999dce211a0e0460d52272928b7a",
+        "push_runs": {
+          "CI Fast Feedback": 50056885729,
+          "Consistency Check": 50056885708,
+          "Engineering progress dashboard": 50056885858,
+          "Architecture Layer Guard": 50056885968,
+          "Security Scan": 50056885847,
+          "Quote Metric PostgreSQL contracts": 50056885804,
+          "Publication PostgreSQL contracts": 50056885850
+        },
+        "passed": 7,
+        "applies_to_valuation_change": false
+      },
+      "source_scope": "Of 99 unrevoked catalog records expired at inspection, the same 79 intervals covered all 28 original response completions. Reconstructed 79 qualification hashes and matched the first-ten approval readback. None match the current issuer scope or row context. No backdating or inherited approval.",
+      "isolated_response_review": {
+        "audited_bodies_reopened": 28,
+        "numeric_values": 140,
+        "main_context_matches": 14,
+        "balance_context_matches": 14,
+        "missing_rejected": 112,
+        "mutations_rejected": 238,
+        "issuer_amounts_checked": 42,
+        "missing_supplier_currency": 42,
+        "qualification_granted": false
+      },
+      "issuer_cells": {
+        "direct_reopened": 112,
+        "supporting_reopened": 86,
+        "direct_exact": 83,
+        "printed_precision_only": 25,
+        "derived_with_rounding": 31,
+        "indirect_amount_only": 1,
+        "qualified": 0
+      },
+      "ratio_diagnostic": "Checked both periods in 14 originals. 14 revenue and 11 parent profit changes agree at 12 decimal places. One agrees at its reported 10 places and two differ by at most 1e-12 percentage point. No tolerance or semantics changed. Keep currency, correction, metric definitions and next-session governance holds.",
+      "valuation_check": {
+        "local_tests": 169,
+        "valuation_tests": 41,
+        "checks": "Formatting, Ruff, incremental and full mypy, current contracts, governance, module map and regenerated Data Center inventory. The initial inventory check lacked the new review script. Regeneration added only its candidate-review row.",
+        "actual_originals": {
+          "market_cap_matches": 14,
+          "pb_matches": 14,
+          "pe_ttm_matches": 9,
+          "missing_pe_ttm": 5,
+          "drift_rejected": 37,
+          "null_controls_rejected": 20
+        },
+        "research_readback_verified": false,
+        "limits": "Use verify_valuation_readback with the actual research snapshot and independent source and publication evidence. Tested with unit fixtures. Only the numeric comparison was replayed against the retained close response. No live valuation publication or coverage inferred."
+      },
+      "evidence": {
+        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory249.dpapi",
+        "size_bytes": 18390,
+        "ciphertext_sha256": "a10415b4e3665d61250d23ef4ce0c87c7b205c8e54879634b2f7fb4538eee0ca"
       },
       "production_deployed": false,
       "production_writes": 0,
