@@ -7,6 +7,9 @@ from collections.abc import Iterator, Mapping
 from datetime import UTC, datetime
 from typing import Protocol
 
+from urllib3.exceptions import HTTPError as Urllib3Error
+from urllib3.exceptions import ReadTimeoutError
+
 from apps.data_center.domain.provider_response import (
     ProviderResponseCapture,
     ProviderResponseTransport,
@@ -87,6 +90,15 @@ def capture_provider_response_body(
             chunks.append(chunk)
     except ProviderResponseCaptureError:
         raise
+    except Urllib3Error as exc:
+        # A streamed request already reached the response body. Keep this
+        # attempt auditable without permitting another route to replay it.
+        code = (
+            "PROVIDER_RESPONSE_STREAM_TIMEOUT"
+            if isinstance(exc, ReadTimeoutError)
+            else "PROVIDER_RESPONSE_STREAM_ERROR"
+        )
+        raise ProviderResponseCaptureError("Provider 响应流中断。", code=code) from exc
     except (OSError, TypeError, ValueError) as exc:
         raise ProviderResponseCaptureError(
             "Provider 响应读取未完整完成。",

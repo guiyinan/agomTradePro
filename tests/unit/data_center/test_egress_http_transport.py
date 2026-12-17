@@ -11,7 +11,7 @@ from uuid import uuid4
 import pytest
 import requests
 from django.test import override_settings
-from urllib3.exceptions import ProtocolError
+from urllib3.exceptions import ProtocolError, ReadTimeoutError
 
 from apps.config_center.domain.egress import EgressEndpoint
 from apps.data_center.application import egress_service
@@ -25,6 +25,7 @@ from apps.data_center.domain.provider_document_response import ProviderDocumentR
 from apps.data_center.domain.provider_response import ProviderResponseTransport
 from apps.data_center.infrastructure import egress_transport as transport_module
 from apps.data_center.infrastructure.egress_target import PublicTargetError
+from core.exceptions import DataFetchError
 
 
 def _context() -> EgressRequestContext:
@@ -533,6 +534,64 @@ def test_document_capture_public_target_guard_blocks_before_http(
     assert result.error_code == "EGRESS_PRIVATE_TARGET"
     assert capture is None
     session_factory.assert_not_called()
+
+
+@pytest.mark.parametrize("limit", [1, 2])
+@pytest.mark.parametrize("timeout", [True, False])
+def test_json_stream_failure_is_audited_without_another_request(
+    monkeypatch: pytest.MonkeyPatch, limit: int, timeout: bool
+) -> None:
+    """Raw stream errors cannot escape the attempt ledger or trigger fallback."""
+    context = _context()
+    repository = Mock()
+    repository.list.return_value = (
+        EgressRouteRule(
+            rule_id=7,
+            provider_id=context.provider_id,
+            dataset_key=context.dataset_key,
+            domain_pattern="data.example.com",
+            deployment_region=context.deployment_region,
+            strategy=EgressStrategy.DIRECT_FALLBACK,
+            fixed_egress_id=17,
+            priority=10,
+            enabled=True,
+        ),
+    )
+    error = ReadTimeoutError(None, "/private", "read failed") if timeout else ProtocolError("EOF")
+    response = _DocumentResponse(content_type="application/json", stream_error=error)
+    session = _Session(response=response)
+    monkeypatch.setattr(session, "post", session.get, raising=False)
+    audit, release = Mock(), Mock()
+    monkeypatch.setattr(egress_service, "_rule_repository", repository)
+    monkeypatch.setattr(egress_service, "_audit_writer", audit)
+    monkeypatch.setattr(egress_service, "_transport", transport_module.EgressHttpTransport())
+    monkeypatch.setattr(transport_module, "get_egress_endpoint", lambda _: _endpoint())
+    target = SimpleNamespace(
+        url="https://93.184.216.34/history",
+        scheme="https",
+        host_header="data.example.com",
+        adapter=None,
+    )
+    monkeypatch.setattr(transport_module, "_validate_public_target", lambda _: target)
+    monkeypatch.setattr(transport_module.requests, "Session", lambda: session)
+    state = transport_module._shared_state
+    monkeypatch.setattr(state, "circuit_open", lambda _: False)
+    monkeypatch.setattr(state, "shared_state_unavailable", lambda: False)
+    monkeypatch.setattr(state, "acquire", lambda *args, **kwargs: True)
+    monkeypatch.setattr(state, "release", release)
+    with pytest.raises(DataFetchError) as failure:
+        egress_service.execute_provider_response_request(
+            context, method="POST", json_body={"api_name": "daily"}, max_attempts=limit
+        )
+    expected = "PROVIDER_RESPONSE_STREAM_TIMEOUT" if timeout else "PROVIDER_RESPONSE_STREAM_ERROR"
+    assert failure.value.code == expected and "/private" not in str(failure.value)
+    assert len(session.calls) == response.raw.calls == 1
+    assert session.calls[0][1]["allow_redirects"] is False and response.closed and session.closed
+    release.assert_called_once_with("data_center:egress:concurrency:0")
+    audit.record.assert_called_once()
+    record = audit.record.call_args.kwargs
+    assert record["attempt"] == 1 and record["outcome"] == "failed"
+    assert record["error_code"] == expected and record["dataset_key"] == context.dataset_key
 
 
 def test_document_capture_retries_urllib3_read_error_and_audits_both_routes(

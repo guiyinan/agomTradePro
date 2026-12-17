@@ -829,6 +829,8 @@ M1 内部编排只接受一个 Tushare provider、一个规范 A 股代码和明
 
 从数据库读出后逐项比对十进制原值与转换结果。无法精确还原时以 `fund_nav_precision_loss` 阻断整组。L1 回读使用 `scripts.review_personal_etf_close.verify_etf_nav_readback`，核对已认证接口与独立验证的原件及发布标识。调用方先核对来源资格、适用日历和目标日期。旧版无可用时间、同日重复行、过期、时点晚于截止时间或原值不符均不可计入覆盖。
 
+净值原件的离线解析通过 `scripts.parse_fund_nav_declarations.nav_declaration` 定位数据声明并保留原文区间。允许同行声明，不执行脚本，拒绝重复声明、重复键和非数据表达式。日期标签不代表可用时刻。非财务 JSON 原始响应流发生 urllib3 读取超时或协议错误时，分别记录 `PROVIDER_RESPONSE_STREAM_TIMEOUT` 或 `PROVIDER_RESPONSE_STREAM_ERROR`，按一次失败尝试处理，不换路重发。审计缺失时保留隔离和原始请求意图，不能推定额度未使用。
+
 净值写入须在原件重验通过后才接收带时区的可用时间、原始记录标识和内容摘要。数据库写入后按原精度核对数值、抓取时间与证据，任一项不符须回滚整批。既有证据不得被无时间的同步覆盖，历史行补充可用时间须另走修订流程。当前来源缺少可验证时刻时继续隔离。
 
 日净值实体仍由 `domain.entities.FundNavFact` 构造。`domain.fund_nav` 校验数值、可得时点和原件标识，按中国市场当地日界判断净值日期。`legacy_sdk_bridge.fetch_nav` 在请求前选择 SDK 参数，接口缺失时返回空结果，调用出错后不得换参数试探重发。写入时先按基金、净值日和来源定位记录，再由 `publication_fact_evidence.nav_row_matches` 按原始时点、来源凭证和精确数值核对，任一冲突回滚整批。
