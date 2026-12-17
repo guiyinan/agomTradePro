@@ -300,7 +300,8 @@ def test_nightly_api_migrations_keep_bounded_xdist_and_junit_contract() -> None:
     assert "--dist=load" in run
     assert "--max-worker-restart=0" in run
     assert "-p no:cacheprovider" in run
-    assert "-o faulthandler_timeout=180" in run
+    assert api_migrations["env"]["PYTHONFAULTHANDLER"] == "1"
+    assert "-o faulthandler_timeout=0" in run
     assert "--timeout=300" in run
     assert "--timeout-method=thread" in run
     assert "--durations=20" in run
