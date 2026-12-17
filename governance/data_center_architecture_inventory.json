@@ -39,7 +39,7 @@
   "counts": {
     "approved_non_data_http_imports": 5,
     "cross_app_orm_imports": 47,
-    "current_surface_references": 7919,
+    "current_surface_references": 7926,
     "data_write_task_decorators": 66,
     "direct_data_center_imports_outside_data_center": 0,
     "external_http_imports_for_review": 0,
@@ -22129,6 +22129,34 @@
     {
       "path": "apps/research/order_execution_evidence_composition.py",
       "text": "summary: dict[str, str | int | bool]"
+    },
+    {
+      "path": "apps/research/r2_registration_composition.py",
+      "text": "_verify_publication(current)"
+    },
+    {
+      "path": "apps/research/r2_registration_composition.py",
+      "text": "current = read_r2_authorization(as_of)"
+    },
+    {
+      "path": "apps/research/r2_registration_composition.py",
+      "text": "current.policy.policy_id,"
+    },
+    {
+      "path": "apps/research/r2_registration_composition.py",
+      "text": "current.policy.policy_version,"
+    },
+    {
+      "path": "apps/research/r2_registration_composition.py",
+      "text": "if current != self.release or (policy_id, policy_version) != ("
+    },
+    {
+      "path": "apps/research/r2_registration_composition.py",
+      "text": "raise Unavailable(\"R2 current complete publication unavailable\")"
+    },
+    {
+      "path": "apps/research/r2_registration_composition.py",
+      "text": "return current.policy"
     },
     {
       "path": "apps/research/r4_research_control_composition.py",
