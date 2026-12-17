@@ -18792,9 +18792,9 @@
           "ciphertext_sha256": "9fd46fe175b0d94876aa0953f99a557deaca681191e05a22fe2b4f866ee71656"
         },
         {
-          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory409.dpapi",
-          "size_bytes": 5334,
-          "ciphertext_sha256": "ad37b868a5015f61a23105172a81a287e8aaf93e701e6e04a94e2aa366d429ce"
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory413.dpapi",
+          "size_bytes": 6774,
+          "ciphertext_sha256": "102d148463a74fbacf6ffd6b37f2e903faaa2c9b01a918e715dfcfff0bef85f0"
         }
       ],
       "schema_generation_logs": [
@@ -20369,16 +20369,23 @@
       "next_check": "Keep the affected history and dependent calculations isolated. Require authenticated prior originals, amendment scope and assurance, dates and eligible source evidence before reconsideration. Preserve both versions. No computed or static PE substitution.",
       "verification": "archive400.py, prior405.py, compare407.py and proof408.py in the protected workspace. Replayed 14 valuations and checked report cells, growth precision and contrary historical values. Preserved the failed table lookup, ambiguous text matches and local script failures.",
       "evidence": {
-        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory409.dpapi",
-        "size_bytes": 5334,
-        "ciphertext_sha256": "ad37b868a5015f61a23105172a81a287e8aaf93e701e6e04a94e2aa366d429ce"
+        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory413.dpapi",
+        "size_bytes": 6774,
+        "ciphertext_sha256": "102d148463a74fbacf6ffd6b37f2e903faaa2c9b01a918e715dfcfff0bef85f0"
       },
       "production_writes": 0,
       "new_supplier_requests": 0,
       "days_credited": 0,
       "market_current_changed": false,
       "data02_exit_met": false,
-      "data03_started": false
+      "data03_started": false,
+      "superseded_inventory": {
+        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory409.dpapi",
+        "size_bytes": 5334,
+        "ciphertext_sha256": "ad37b868a5015f61a23105172a81a287e8aaf93e701e6e04a94e2aa366d429ce",
+        "valid": false,
+        "reason": "The writer included its own open stdout log before the final status line. The other 34 hashes matched. The new inventory verifies all 35 closed files and retains the original manifest and failed check."
+      }
     }
   }
 }
