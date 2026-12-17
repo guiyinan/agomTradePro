@@ -4236,12 +4236,14 @@
           "class PublicationReadScope:"
         ],
         "apps/data_center/infrastructure/fund_nav_repository.py": [
+          "FUND_NAV_PRECISION_LOSS",
           "fund_nav_source_time_unverified",
           "fund_nav_verified_row_conflict",
           "fund_nav_legacy_row_requires_revision"
         ],
         "apps/data_center/application/published_fund_nav.py": [
           "def read_fund_nav_members(",
+          "fund_nav_precision_loss",
           "data_center_fund_nav_fact",
           "fund_nav_member_mismatch",
           "fund_nav_member_conflict",
@@ -4353,6 +4355,16 @@
           "case": "nav_time_retained_after_verification",
           "test_file": "tests/unit/data_center/test_fund_nav_source_time.py",
           "test_function": "test_nav_verified_clock_round_trips_and_is_bound_to_publication"
+        },
+        {
+          "case": "fund_nav_hydration_requires_exact_values",
+          "test_file": "tests/unit/data_center/test_fund_nav_source_time.py",
+          "test_function": "test_nav_hydration_rejects_inexact_storage_conversion"
+        },
+        {
+          "case": "fund_nav_inexact_series_blocked",
+          "test_file": "tests/unit/data_center/test_published_query_ports.py",
+          "test_function": "test_published_nav_precision_loss_blocks_the_series"
         },
         {
           "case": "nav_batch_rejects_partial_evidence",
@@ -6993,6 +7005,11 @@
           "case": "fund_current_nav_member_evidence",
           "test_file": "tests/api/test_fund_api_edges.py",
           "test_function": "test_current_nav_keeps_member_times_source_and_precision"
+        },
+        {
+          "case": "fund_nav_daily_research_independent_read",
+          "test_file": "tests/unit/test_review_personal_etf_close.py",
+          "test_function": "test_research_nav_requires_a_bound_clock_and_exact_original"
         },
         {
           "case": "fund_current_nav_member_conflict",

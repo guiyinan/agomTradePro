@@ -31,6 +31,7 @@ from apps.data_center.domain.entities import (
 )
 from apps.data_center.domain.enums import PriceAdjustment
 from apps.data_center.domain.market_time import CN_MARKET_TIMEZONE
+from core.exceptions import DataFetchError
 
 pytestmark = pytest.mark.django_db
 
@@ -1122,6 +1123,17 @@ def _nav_publication(monkeypatch, *, versioned: bool = False, available: bool = 
         query_services, "get_fund_nav_repository", lambda: SimpleNamespace(get_series=reader)
     )
     return repo, reader, fact
+
+
+def test_published_nav_precision_loss_blocks_the_series(monkeypatch) -> None:
+    _, reader, fact = _nav_publication(monkeypatch, versioned=True)
+    reader.side_effect = DataFetchError(code="FUND_NAV_PRECISION_LOSS")
+    result = query_services.query_published_fund_nav_series(fact.fund_code)
+    assert result["rows"] == [] and result["must_not_use_for_decision"] is True
+    assert result["blocked_reason"] == "fund_nav_precision_loss"
+    reader.side_effect = DataFetchError(code="OTHER_FAILURE")
+    with pytest.raises(DataFetchError):
+        query_services.query_published_fund_nav_series(fact.fund_code)
 
 
 def test_published_fund_nav_uses_only_publication_members(monkeypatch) -> None:

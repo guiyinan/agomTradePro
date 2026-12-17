@@ -9,6 +9,8 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
 from fractions import Fraction
@@ -36,9 +38,79 @@ class EtfCloseReview(TypedDict):
     publication_allowed: bool
 
 
+@dataclass(frozen=True)
+class EtfNavEvidence:
+    """Expected values from the verified original and independent publication read."""
+
+    fund_code: str
+    source: str
+    nav_date: date
+    nav: Decimal
+    available_at: datetime
+    fetched_at: datetime
+    publication_id: str
+
+
 def _require(condition: bool) -> None:
     if not condition:
         raise ValueError("Invalid isolated ETF close evidence")
+
+
+def _instant(value: object) -> datetime:
+    if not isinstance(value, str):
+        raise ValueError("Missing NAV evidence clock")
+    stamp = datetime.fromisoformat(value)
+    _require(stamp.utcoffset() is not None)
+    return stamp
+
+
+def verify_etf_nav_readback(
+    payload: Mapping[str, object], expected: EtfNavEvidence, *, cutoff: datetime
+) -> None:
+    """Compare the authenticated current NAV API to a separately verified daily original.
+
+    The caller verifies the target NAV date against the trading calendar and
+    source qualification. A legacy response never supplies an eligible clock.
+    """
+    _require(payload.get("success") is True and payload.get("fund_code") == expected.fund_code)
+    _require(_CODE.fullmatch(expected.fund_code) is not None)
+    _require(expected.source.strip().casefold() not in {"", "unknown"})
+    _require(expected.nav.is_finite() and expected.nav > 0)
+    _require(bool(expected.publication_id.strip()))
+    contract, rows = payload.get("contract"), payload.get("nav_data")
+    if not isinstance(contract, dict) or not isinstance(rows, list):
+        raise ValueError("Unpublished ETF NAV")
+    _require(contract.get("mode") == "published" and contract.get("freshness_status") == "fresh")
+    _require(contract.get("publication_id") == expected.publication_id)
+    _require(
+        contract.get("must_not_use_for_decision") is False and contract.get("blocked_reason") == ""
+    )
+    published = _instant(contract.get("published_at"))
+    _require(
+        all(t.utcoffset() is not None for t in (expected.available_at, expected.fetched_at, cutoff))
+    )
+    _require(expected.available_at <= expected.fetched_at <= published <= cutoff)
+    _require(cn_market_date_from_observation(expected.available_at) >= expected.nav_date)
+    _require(type(payload.get("count")) is int and payload["count"] == len(rows))
+    matches = 0
+    for row in rows:
+        if not isinstance(row, dict) or row.get("fund_code") != expected.fund_code:
+            raise ValueError("Unexpected NAV member")
+        day = row.get("nav_date")
+        if not isinstance(day, str) or date.fromisoformat(day).isoformat() != day:
+            raise ValueError("Invalid NAV day")
+        _require(day <= expected.nav_date.isoformat())
+        if day != expected.nav_date.isoformat():
+            continue
+        matches += 1
+        _require(row.get("source") == expected.source)
+        _require(_instant(row.get("available_at")) == expected.available_at)
+        _require(_instant(row.get("fetched_at")) == expected.fetched_at)
+        value = row.get("unit_nav")
+        if not isinstance(value, str) or not re.fullmatch(r"[0-9]{1,12}\.[0-9]{4,6}", value):
+            raise ValueError("Missing or invalid NAV amount")
+        _require(Decimal(value) == expected.nav)
+    _require(matches == 1)
 
 
 def _unique(pairs: list[tuple[str, object]]) -> dict[str, object]:

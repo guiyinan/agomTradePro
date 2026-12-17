@@ -13,6 +13,7 @@ from apps.data_center.application.publication_query_bounds import blocked_public
 from apps.data_center.domain.control_plane import PublicationMember
 from apps.data_center.domain.market_time import cn_market_date_from_observation
 from apps.data_center.domain.protocols import FundNavRepositoryProtocol
+from core.exceptions import DataFetchError
 
 
 def read_fund_nav_members(
@@ -53,7 +54,14 @@ def read_fund_nav_members(
             selected[member.natural_key] = member
     if not selected:
         return blocked_publication_members_result(gate)
-    facts = repository.get_series(code, start, end, fact_pks=[m.fact_pk for m in selected.values()])
+    try:
+        facts = repository.get_series(
+            code, start, end, fact_pks=[m.fact_pk for m in selected.values()]
+        )
+    except DataFetchError as error:
+        if error.code != "FUND_NAV_PRECISION_LOSS":
+            raise
+        return blocked_publication_members_result(gate, reason="fund_nav_precision_loss")
     if not facts:
         return blocked_publication_members_result(gate)
     rows: list[dict[str, object]] = []

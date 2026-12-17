@@ -3,10 +3,15 @@
 import hashlib
 import json
 from datetime import UTC, date, datetime
+from decimal import Decimal
 
 import pytest
 
-from scripts.review_personal_etf_close import review_etf_close
+from scripts.review_personal_etf_close import (
+    EtfNavEvidence,
+    review_etf_close,
+    verify_etf_nav_readback,
+)
 
 _DAY = date(2026, 12, 17)
 _END = datetime(2026, 12, 17, 11, tzinfo=UTC)
@@ -96,3 +101,54 @@ def test_etf_close_never_substitutes_another_source_or_clock() -> None:
     for end in (_END.replace(hour=6), _END.replace(hour=12), _END.replace(tzinfo=None)):
         with pytest.raises(ValueError):
             _check(_body(_ROW), end=end)
+
+
+def test_research_nav_requires_a_bound_clock_and_exact_original() -> None:
+    original = EtfNavEvidence(
+        fund_code="000000.SH",
+        source="test-provider",
+        nav_date=_DAY,
+        nav=Decimal("1.234567"),
+        available_at=_END.replace(hour=9),
+        fetched_at=_END.replace(hour=10),
+        publication_id="verified-publication",
+    )
+    contract = {
+        "mode": "published",
+        "publication_id": original.publication_id,
+        "published_at": _END.isoformat(),
+        "must_not_use_for_decision": False,
+        "blocked_reason": "",
+        "freshness_status": "fresh",
+    }
+    row = {
+        "fund_code": original.fund_code,
+        "source": original.source,
+        "unit_nav": str(original.nav),
+        "nav_date": _DAY.isoformat(),
+        "available_at": "2026-12-17T17:00:00+08:00",
+        "fetched_at": original.fetched_at.isoformat(),
+    }
+    payload = {
+        "success": True,
+        "fund_code": original.fund_code,
+        "contract": contract,
+        "count": 1,
+        "nav_data": [row],
+    }
+    verify_etf_nav_readback(payload, original, cutoff=_END)
+    legacy = {k: v for k, v in row.items() if k not in {"source", "available_at", "fetched_at"}}
+    for invalid in (
+        {"nav_data": [legacy]},
+        {"nav_data": [dict(row, unit_nav="1.2346")]},
+        {"nav_data": [dict(row, source="other")]},
+        {"nav_data": [dict(row, available_at=_END.isoformat())]},
+        {"nav_data": [dict(row, nav_date="2026-12-16")]},
+        {"nav_data": [row, row], "count": 2},
+        {"contract": dict(contract, publication_id="other")},
+        {"contract": dict(contract, must_not_use_for_decision=0)},
+        {"contract": dict(contract, freshness_status="stale")},
+        {"contract": dict(contract, published_at=_END.replace(hour=12).isoformat())},
+    ):
+        with pytest.raises(ValueError):
+            verify_etf_nav_readback({**payload, **invalid}, original, cutoff=_END)

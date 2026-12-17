@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from datetime import date
+from decimal import Decimal
 from typing import Protocol
 
 from django.db import transaction
@@ -13,8 +14,21 @@ from apps.data_center.domain.control_plane import PublicationFactReference
 from apps.data_center.domain.entities import FundNavFact
 from apps.data_center.domain.market_time import cn_market_date_from_observation
 from apps.data_center.infrastructure.models import FundNavFactModel
+from core.exceptions import DataFetchError
+from shared.numeric import safe_float
 
 from .publication_fact_evidence import nav_row_matches, publication_fact_reference_for_dataset
+
+
+def _exact_nav_number(value: Decimal | float) -> float:
+    converted = safe_float(value)
+    if (
+        isinstance(value, bool)
+        or converted is None
+        or Decimal(str(converted)) != Decimal(str(value))
+    ):
+        raise DataFetchError(code="FUND_NAV_PRECISION_LOSS")
+    return converted
 
 
 class FundNavSourceTimeVerifier(Protocol):
@@ -49,9 +63,9 @@ class FundNavRepository:
         return FundNavFact(
             fund_code=m.fund_code,
             nav_date=m.nav_date,
-            nav=float(m.nav),
-            acc_nav=float(m.acc_nav) if m.acc_nav is not None else None,
-            daily_return=float(m.daily_return) if m.daily_return is not None else None,
+            nav=_exact_nav_number(m.nav),
+            acc_nav=_exact_nav_number(m.acc_nav) if m.acc_nav is not None else None,
+            daily_return=_exact_nav_number(m.daily_return) if m.daily_return is not None else None,
             source=m.source,
             fetched_at=m.fetched_at,
             extra=m.extra or {},

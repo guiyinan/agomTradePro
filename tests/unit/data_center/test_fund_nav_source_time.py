@@ -2,12 +2,14 @@
 
 from dataclasses import replace
 from datetime import UTC, date, datetime
+from decimal import Decimal
 
 import pytest
 
 from apps.data_center.domain.entities import FundNavFact
 from apps.data_center.infrastructure.fund_nav_repository import FundNavRepository
 from apps.data_center.infrastructure.models import FundNavFactModel
+from core.exceptions import DataFetchError
 
 AVAILABLE = datetime(2026, 8, 3, 12, tzinfo=UTC)
 FETCHED = datetime(2026, 8, 4, 12, tzinfo=UTC)
@@ -31,6 +33,25 @@ class _Verifier:
 
     def verify(self, fact: FundNavFact) -> bool:
         return fact == _fact()
+
+
+@pytest.mark.parametrize("field", ["nav", "acc_nav"])
+def test_nav_hydration_rejects_inexact_storage_conversion(field: str) -> None:
+    row = FundNavFactModel(
+        fund_code="TEST",
+        nav_date=AVAILABLE.date(),
+        source="test-provider",
+        fetched_at=FETCHED,
+        nav=Decimal("1.234567"),
+        acc_nav=Decimal("2.345678"),
+        daily_return=Decimal("-0.000001"),
+    )
+    fact = FundNavRepository._from_model(row)
+    assert (fact.nav, fact.acc_nav, fact.daily_return) == (1.234567, 2.345678, -0.000001)
+    setattr(row, field, Decimal("999999999999.123456"))
+    with pytest.raises(DataFetchError) as failure:
+        FundNavRepository._from_model(row)
+    assert failure.value.code == "FUND_NAV_PRECISION_LOSS"
 
 
 @pytest.mark.parametrize("case", ["naive", "future", "early", "missing_id", "bad_hash"])
