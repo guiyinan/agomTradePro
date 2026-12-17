@@ -123,9 +123,9 @@ def test_fast_suite_collects_only_the_pinned_inventory_once(tmp_path: Path) -> N
     files = ["tests/unit/nested/test_selected.py"]
     inventory = tmp_path / "inventory.json"
 
-    def collect(*args: str, stale: bool = False) -> subprocess.CompletedProcess[str]:
+    def collect(*, stale: bool = False) -> subprocess.CompletedProcess[str]:
         inventory.write_text(json.dumps({"fast_files": files}), encoding="utf-8")
-        command = build_pytest_command(files, ["--collect-only", *args], inventory=inventory)
+        command = build_pytest_command(files, ["--collect-only"], inventory=inventory)
         assert "tests/unit" in command and files[0] not in command
         if stale:
             inventory.write_text(json.dumps({"fast_files": files[:-1]}), encoding="utf-8")
@@ -155,8 +155,21 @@ def test_fast_suite_collects_only_the_pinned_inventory_once(tmp_path: Path) -> N
     files.pop()
     other = unit / "test_other.py"
     other.write_text("def test_extra(): pass\n", encoding="utf-8")
-    result = collect(str(other))
-    assert result.returncode != 0 and "test_other.py" in result.stdout
+    # Explicit paths under a selected directory can be deduplicated by pytest.
+    # Force a second file into collection through a higher-priority plugin.
+    plugin = unit / "conftest.py"
+    plugin.write_text(
+        "import pytest\n\n"
+        "@pytest.hookimpl(tryfirst=True)\n"
+        "def pytest_ignore_collect(collection_path):\n"
+        "    if collection_path.name == 'test_other.py':\n"
+        "        return False\n",
+        encoding="utf-8",
+    )
+    result = collect()
+    assert result.returncode != 0, result.stdout
+    assert "Fast inventory mismatch" in result.stdout and "test_other.py" in result.stdout
+    plugin.unlink()
     selected.write_text("def test_read(db): pass\n", encoding="utf-8")
     result = collect()
     assert result.returncode != 0 and "fixtures=db" in result.stdout
