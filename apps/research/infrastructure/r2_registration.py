@@ -49,6 +49,9 @@ class R2OwnerRelease:
     calendar_id: str
     etfs: frozenset[str]
     etf_series: str
+    foreign_series: str
+    foreign_scope: str
+    lag_months: int
 
 
 def _canonical(value: object) -> bytes:
@@ -67,6 +70,17 @@ def _read_release(raw: bytes, as_of: datetime) -> R2OwnerRelease:
     )
     spec = json.loads((_BUSINESS / "strat-01-r2-registration.json").read_bytes())
     scope = selection["selection"]
+    cross = spec["cross_border"]
+    expected_series = [
+        cross["series"] if item["series_code"] == cross["replaces"] else item
+        for item in scope["series"]
+    ]
+    if (
+        expected_series == scope["series"]
+        or type(cross["lag_months"]) is not int
+        or cross["lag_months"] <= 0
+    ):
+        raise Unavailable("R2 cross-border profile differs")
     policy = decode_r2_trial_policy(data["policy"])
     if (
         set(data)
@@ -97,7 +111,7 @@ def _read_release(raw: bytes, as_of: datetime) -> R2OwnerRelease:
         or policy.active_until != datetime.fromisoformat(spec["active_until"])
         or policy.active_from != datetime.fromisoformat(spec["active_from"])
         or hashlib.sha256(_canonical(data["periods"])).hexdigest() != spec["periods_sha256"]
-        or [item.payload() for item in policy.measure_semantics] != scope["series"]
+        or [item.payload() for item in policy.measure_semantics] != expected_series
     ):
         raise Unavailable("R2 approval identity, scope or validity differs")
     if (
@@ -158,6 +172,9 @@ def _read_release(raw: bytes, as_of: datetime) -> R2OwnerRelease:
         spec["calendar_id"],
         frozenset(scope["etf_codes"]),
         spec["etf_series"],
+        cross["series"]["series_code"],
+        cross["scope_code"],
+        cross["lag_months"],
     )
 
 

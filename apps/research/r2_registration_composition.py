@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from django.db import connection, transaction
 from django.utils import timezone
@@ -67,6 +68,16 @@ def _verify_scope(release: R2OwnerRelease, rows: list[PublicationMember]) -> Non
         if role not in {"member", "observation"}:
             continue
         month = identity.partition("|")[0]
+        if (
+            row.observed_at is None
+            or row.observed_at.astimezone(ZoneInfo("Asia/Shanghai")).strftime("%Y%m") != month
+        ):
+            raise Unavailable("R2 observation month differs")
+        foreign = role == "observation" and identity.split("|")[1] == release.foreign_series
+        if foreign:
+            # Source keys keep the actual observation month. Only the research cell is shifted.
+            year, index = divmod(int(month[4:]) - 1 + release.lag_months, 12)
+            month = f"{int(month[:4])+year:04d}{index+1:02d}"
         period = periods.get(month)
         if (
             period is None
@@ -87,9 +98,13 @@ def _verify_scope(release: R2OwnerRelease, rows: list[PublicationMember]) -> Non
                 row.fact_table != _PIT
                 or ref not in refs
                 or row.source != series[code].source
-                or not period.period_start <= row.observed_at <= row.source_published_at
-                or asset
-                not in (release.etfs if code == release.etf_series else release.members[month])
+                or row.observed_at > row.source_published_at
+                or (foreign and asset != "market:" + release.foreign_scope)
+                or (
+                    not foreign
+                    and asset
+                    not in (release.etfs if code == release.etf_series else release.members[month])
+                )
             ):
                 raise Unavailable("R2 observation binding differs")
             refs.remove(ref)
@@ -152,6 +167,10 @@ def _verify_publication(release: R2OwnerRelease) -> None:
     ):
         raise Unavailable("R2 publication membership or knowledge clocks differ")
     _verify_scope(release, rows)
+    if repository.get_fact_content_hashes(tuple(rows)) != {
+        (r.fact_table, r.fact_pk): r.fact_content_hash for r in rows
+    }:
+        raise Unavailable("R2 current fact readback differs")
     refs = [member_reference(row) for row in rows]
     if publication_hash(refs, policy_identity=root.policy_version) != root.publication_hash:
         raise Unavailable("R2 published member digest differs")

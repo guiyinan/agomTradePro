@@ -1,6 +1,6 @@
 {
   "policy_id": "strat.r2.explanatory-trial.policy",
-  "policy_version": "1.0.0",
+  "policy_version": "1.1.0",
   "calendar_id": "strat.r2.cn-monthly-market-structure",
   "owner": "agomtradepro-personal-project-owner",
   "active_from": "2026-09-01T00:00:00+08:00",
@@ -24,5 +24,23 @@
       "0.01"
     ]
   },
-  "etf_series": "SSE_ETF_MONTH_END_TOT_VOL"
+  "etf_series": "SSE_ETF_MONTH_END_TOT_VOL",
+  "cross_border": {
+    "replaces": "STAR50_CONNECT_HOLDING",
+    "scope_code": "CN_DOMESTIC_RMB_EQUITIES",
+    "lag_months": 3,
+    "series": {
+      "series_code": "PBOC_OVERSEAS_RMB_EQUITIES",
+      "series_version": "1.0.0",
+      "actor_code": "foreign_investor",
+      "measure_kind": "stock",
+      "unit": "CNY",
+      "frequency": "monthly",
+      "source": "PBOC",
+      "revision_policy_ref": "R2 1.1.0: exact M-3 stock known by the M cutoff. No carry or backfill.",
+      "is_proxy": true,
+      "proxy_target_actor_code": "foreign_investor",
+      "proxy_methodology_ref": "CN_DOMESTIC_RMB_EQUITIES: PBOC overseas institutions and individuals, domestic RMB equity stock at M-3. Market context only. No STAR 50 attribution or flow inference."
+    }
+  }
 }

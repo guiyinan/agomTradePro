@@ -14,6 +14,7 @@ from .financial_decision_evidence_codec import (
     FinancialDecisionEvidenceCodecError,
     decode_financial_decision_evidence,
 )
+from .market_structure_snapshot import MARKET_STRUCTURE_DATASET, verify_market_structure_members
 from .models import FinancialFactModel, PriceBarModel
 from .price_session_evidence import verified_price_session_pks
 from .publication_fact_evidence import financial_v3_body_scope, stored_fact_evidence
@@ -89,6 +90,10 @@ def publication_fact_content_hashes_and_ingested_runs(
     lock_rows: bool = False,
 ) -> tuple[dict[tuple[str, str], str], dict[tuple[str, str], str | None]]:
     """Read exact fact hashes and ingestion identities with the same bounded queries."""
+
+    if any(m.dataset_key == MARKET_STRUCTURE_DATASET for m in members):
+        exact = verify_market_structure_members(members, lock_rows=lock_rows)
+        return exact, dict.fromkeys(exact)
 
     dataset_models = publication_fact_model_registry()
     registry: dict[str, type[models.Model]] = {

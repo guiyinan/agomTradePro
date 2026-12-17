@@ -45,6 +45,11 @@ from core.integration.data_center_audit import (
 )
 
 from .fact_and_operational_models import RawAuditModel
+from .market_structure_snapshot import (
+    MARKET_STRUCTURE_DATASET,
+    MARKET_STRUCTURE_TABLES,
+    validate_market_structure_scope,
+)
 from .publication_fact_identity import publication_fact_model_registry
 from .publication_fact_write_lock import acquire_publication_fact_activation_locks
 from .publication_group_activation_repository import (
@@ -290,11 +295,15 @@ class DjangoPublicationActivationRepository:
                 "activation requires the complete fence's outermost transaction"
             )
 
-        fact_model = publication_fact_model_registry().get(request.dataset_key)
-        if fact_model is None:
-            raise PublicationActivationError("activation fact model is not registered")
+        if request.dataset_key == MARKET_STRUCTURE_DATASET:
+            fact_models = MARKET_STRUCTURE_TABLES
+        else:
+            fact_model = publication_fact_model_registry().get(request.dataset_key)
+            if fact_model is None:
+                raise PublicationActivationError("activation fact model is not registered")
+            fact_models = (fact_model,)
         try:
-            acquire_publication_fact_activation_locks((fact_model,), using=self._using)
+            acquire_publication_fact_activation_locks(fact_models, using=self._using)
         except DatabaseError as error:
             raise PublicationActivationError(
                 "publication fact activation fence is unavailable"
@@ -583,7 +592,16 @@ class DjangoPublicationActivationRepository:
         if raw_audit is None:
             raise PublicationActivationError("publication raw audit evidence is missing")
         if (
-            raw_audit.content_hash != observation.raw_audit_content_hash
+            (
+                publication.dataset_key == MARKET_STRUCTURE_DATASET
+                and (
+                    raw_audit.response_payload_hash != publication.publication_hash
+                    or raw_audit.status != "ok"
+                    or raw_audit.row_count != publication.member_count
+                    or raw_audit.fetched_at > activation_at
+                )
+            )
+            or raw_audit.content_hash != observation.raw_audit_content_hash
             or (str(raw_audit.run_id) if raw_audit.run_id else "") != observation.run_id
             or (str(raw_audit.ingested_run_id) if raw_audit.ingested_run_id else "")
             != observation.ingested_run_id
@@ -622,6 +640,11 @@ class DjangoPublicationActivationRepository:
     ) -> None:
         """Validate exact candidate/member identity before any state change."""
 
+        if publication.dataset_key == MARKET_STRUCTURE_DATASET:
+            try:
+                validate_market_structure_scope(publication, members)
+            except ValueError as exc:
+                raise PublicationActivationError("R2 publication scope differs") from exc
         if (
             publication.as_of is None
             or publication.coverage.publication_id != publication.publication_id

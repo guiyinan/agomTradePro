@@ -382,6 +382,14 @@ def test_formal_r2_signed_scope_and_atomic_roundtrip(
         "choices"
     ]["R2"]
     scope = selection["selection"]
+    cross = spec["cross_border"]
+    assert spec["policy_version"] == "1.1.0" and cross["lag_months"] == 3
+    assert cross["series"]["is_proxy"] and cross["series"]["measure_kind"] == "stock"
+    assert cross["series"]["unit"] == "CNY" and cross["series"]["source"] == "PBOC"
+    assert cross["scope_code"] not in scope["etf_codes"]
+    for index, old in enumerate(scope["series"]):
+        if old["series_code"] == cross["replaces"]:
+            scope["series"][index] = cross["series"]
     series = tuple(
         R2MeasureSemantic(**{**s, "measure_kind": R2MeasureKind(s["measure_kind"])})
         for s in scope["series"]
@@ -436,10 +444,17 @@ def test_formal_r2_signed_scope_and_atomic_roundtrip(
             add(f"member:{month}|SSE.000688|r1|{asset}", "pit_fact_version", start)
         for s in series:
             asset = scope["etf_codes"][0] if s.series_code == spec["etf_series"] else codes[0]
+            at = end - timedelta(hours=9)
+            if s.series_code == cross["series"]["series_code"]:
+                asset = "market:" + cross["scope_code"]
+                at = start
+                for _ in range(cross["lag_months"]):
+                    at = (at - timedelta(days=1)).replace(day=1)
+                at = at + timedelta(days=14)
             row = add(
-                f"observation:{month}|{s.series_code}|{asset}",
+                f"observation:{at:%Y%m}|{s.series_code}|{asset}",
                 "pit_fact_version",
-                end - timedelta(hours=9),
+                at,
                 s.source,
             )
             obs = (R2EvidenceRef(row.fact_pk, "1", row.fact_content_hash),)
@@ -489,6 +504,9 @@ def test_formal_r2_signed_scope_and_atomic_roundtrip(
     )
     monkeypatch.setattr(runtime, "get_canonical_publication_repository", lambda: repo)
     repo.list_members.return_value = rows
+    repo.get_fact_content_hashes.return_value = {
+        (r.fact_table, r.fact_pk): r.fact_content_hash for r in rows
+    }
     repo.get_current.return_value = root
     base = build_r2_scenario().policy
     policy = replace(
@@ -571,6 +589,18 @@ def test_formal_r2_signed_scope_and_atomic_roundtrip(
     with pytest.raises(CommandError, match="publication"):
         run(*args)
     repo.get_current.return_value = root
+    ix = next(i for i, r in enumerate(rows) if r.source == "PBOC")
+    early = rows[ix]
+    assert early.natural_key.startswith("observation:202008|")
+    for wrong in (
+        early.natural_key.replace("202008", "202011"),
+        early.natural_key.replace(cross["scope_code"], codes[0]),
+        early.natural_key.replace("market:", ""),
+    ):
+        rows[ix] = replace(early, natural_key=wrong)
+        with pytest.raises(CommandError):
+            run(*args)
+    rows[ix] = early
     original = rows[-1]
     rows[-1] = replace(original, fetched_at=published)
     with pytest.raises(CommandError, match="PIT"):
@@ -582,6 +612,10 @@ def test_formal_r2_signed_scope_and_atomic_roundtrip(
     with pytest.raises(CommandError, match="observation"):
         run(*args)
     rows[-1] = original
+    repo.get_fact_content_hashes.side_effect = ValueError("owner mismatch")
+    with pytest.raises(CommandError):
+        run(*args)
+    repo.get_fact_content_hashes.side_effect = None
     repo.get_current.side_effect = [root, root, None]
     with pytest.raises(CommandError):
         run(*args)
