@@ -4,8 +4,11 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from inspect import signature
+from pathlib import Path
 
 import pytest
+
+from scripts.run_fast_tests import fast_files_digest, load_fast_files
 
 FORBIDDEN_FIXTURES = frozenset(
     {
@@ -23,6 +26,49 @@ FORBIDDEN_FIXTURES = frozenset(
         "transactional_db",
     }
 )
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    """Expose the runner's pinned file list to each xdist worker."""
+    parser.addoption("--fast-inventory", type=Path)
+    parser.addoption("--fast-inventory-digest")
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    """Install directory selection only for a manifest-driven invocation."""
+    inventory = config.getoption("fast_inventory")
+    digest = config.getoption("fast_inventory_digest")
+    if inventory is None and digest is None:
+        return
+    if inventory is None or digest is None:
+        raise pytest.UsageError("Fast inventory and digest must be supplied together")
+    files = load_fast_files(inventory)
+    if fast_files_digest(files) != digest:
+        raise pytest.UsageError("Fast inventory changed after launching pytest")
+    config.pluginmanager.register(_FastSelection(config.rootpath, files))
+
+
+class _FastSelection:
+    """Traverse each selected directory once, then verify actual collected files."""
+
+    def __init__(self, root: Path, files: list[str]) -> None:
+        self.expected = {root / name for name in files}
+        if len(self.expected) != len(files):
+            raise pytest.UsageError("Duplicate fast inventory paths")
+        self.paths = self.expected | {parent for path in self.expected for parent in path.parents}
+
+    def pytest_ignore_collect(self, collection_path: Path) -> bool | None:
+        """Leave normal pytest and conftest rules in place for selected paths."""
+        return None if collection_path in self.paths else True
+
+    @pytest.hookimpl(trylast=True)
+    def pytest_collection_modifyitems(self, items: list[pytest.Item]) -> None:
+        """Fail before execution if discovery lost or added any test file."""
+        actual = {item.path for item in items}
+        if actual != self.expected:
+            missing = sorted(str(p) for p in self.expected - actual)
+            extra = sorted(str(p) for p in actual - self.expected)
+            raise pytest.UsageError(f"Fast inventory mismatch: missing={missing}, extra={extra}")
 
 
 def pytest_collection_modifyitems(items: Iterable[pytest.Item]) -> None:

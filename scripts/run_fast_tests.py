@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import subprocess
 import sys
@@ -33,13 +34,29 @@ def load_budget(path: Path) -> float:
     return float(payload["fast_suite"]["maximum_seconds"])
 
 
-def build_pytest_command(files: Sequence[str], extra_args: Sequence[str]) -> list[str]:
-    """Build the isolated pytest invocation."""
+def fast_files_digest(files: Sequence[str]) -> str:
+    """Bind every worker to the ordered set of files selected by the launcher."""
+    return hashlib.sha256(json.dumps(list(files)).encode("utf-8")).hexdigest()
+
+
+def build_pytest_command(
+    files: Sequence[str], extra_args: Sequence[str], *, inventory: Path | None = None
+) -> list[str]:
+    """Walk the governed unit tree once, retaining explicit paths for ad hoc runs."""
+    targets = [*files]
+    if inventory is not None:
+        targets = [
+            "tests/unit",
+            "--fast-inventory",
+            str(inventory.resolve()),
+            "--fast-inventory-digest",
+            fast_files_digest(files),
+        ]
     return [
         sys.executable,
         "-m",
         "pytest",
-        *files,
+        *targets,
         "-q",
         "--strict-markers",
         "--durations=20",
@@ -70,7 +87,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     extra_args = list(args.pytest_args)
     if extra_args[:1] == ["--"]:
         extra_args = extra_args[1:]
-    command = build_pytest_command(files, extra_args)
+    command = build_pytest_command(
+        files, extra_args, inventory=args.inventory if args.inventory == DEFAULT_INVENTORY else None
+    )
     started = time.perf_counter()
     result = subprocess.run(command, cwd=REPO_ROOT, check=False)
     elapsed = time.perf_counter() - started

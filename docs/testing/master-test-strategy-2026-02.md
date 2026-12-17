@@ -205,6 +205,12 @@ P2（持续优化）：
 
 ## 9. 测试执行记录
 
+### 2026-12-17 无数据库快速套件的收集与校验
+
+默认入口 `python scripts/run_fast_tests.py` 仍读取 `governance/test_tier_inventory.json` 的 `fast_files`。每个 pytest 工作进程从 `tests/unit` 遍历一次，只收集清单列出的文件。每个进程先核对启动时清单的 SHA-256，再核对实际收集的文件集合。清单重复、内容变化、缺少或多出测试文件均阻断。数据库标记和夹具检查继续生效。自定义清单沿用逐文件传参。
+
+CI 仍在两个工作进程中执行完整套件，120 秒预算包含 pytest 启动、收集、执行和退出。修改收集方式时应比对完整用例 ID 和顺序，并以同一提交的 CI 外层耗时验收。本次本机对照基线 `2e0821499`，847 个文件、14,103 个用例的 ID 与顺序一致。原件与复验索引位于本机 `.tmp/ci17-fast/.tmp/RESULT.md`。
+
 ### 2026-07-24 分层测试与 TDD 反馈环收口
 
 1. 建立 `.coveragerc`、`governance/testing_quality_baseline.json`、`governance/test_tier_inventory.json` 和测试 ID 迁移映射四个机器真源。

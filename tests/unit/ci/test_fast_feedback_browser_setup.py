@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
 from pathlib import Path
 
 import yaml
+
+from scripts.run_fast_tests import build_pytest_command
 
 
 def test_python_chromium_is_installed_before_any_runtime_pytest_step() -> None:
@@ -104,3 +108,55 @@ def test_no_database_suite_uses_two_workers_and_keeps_full_inventory_budget() ->
     )
     assert "files = load_fast_files(args.inventory)" in runner_source
     assert "*files" in runner_source
+
+
+def test_fast_suite_collects_only_the_pinned_inventory_once(tmp_path: Path) -> None:
+    """Run real pytest collection, including stale inventory and database rejection."""
+    root = Path(__file__).resolve().parents[3]
+    unit = tmp_path / "tests" / "unit"
+    nested = unit / "nested"
+    nested.mkdir(parents=True)
+    (tmp_path / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
+    (unit / "test_other.py").write_text("raise AssertionError('not selected')", encoding="utf-8")
+    selected = nested / "test_selected.py"
+    selected.write_text("def test_read(): pass\n", encoding="utf-8")
+    files = ["tests/unit/nested/test_selected.py"]
+    inventory = tmp_path / "inventory.json"
+
+    def collect(*args: str, stale: bool = False) -> subprocess.CompletedProcess[str]:
+        inventory.write_text(json.dumps({"fast_files": files}), encoding="utf-8")
+        command = build_pytest_command(files, ["--collect-only", *args], inventory=inventory)
+        assert "tests/unit" in command and files[0] not in command
+        if stale:
+            inventory.write_text(json.dumps({"fast_files": files[:-1]}), encoding="utf-8")
+        return subprocess.run(
+            command,
+            cwd=tmp_path,
+            env={
+                **os.environ,
+                "PYTHONPATH": str(root),
+                "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
+                "PYTEST_ADDOPTS": "",
+            },
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            check=False,
+        )
+
+    result = collect()
+    assert result.returncode == 0, result.stdout
+    assert result.stdout.count("::test_read") == 1
+    files.append("tests/unit/test_missing.py")
+    result = collect()
+    assert result.returncode != 0 and "test_missing.py" in result.stdout
+    result = collect(stale=True)
+    assert result.returncode != 0 and "inventory changed" in result.stdout
+    files.pop()
+    other = unit / "test_other.py"
+    other.write_text("def test_extra(): pass\n", encoding="utf-8")
+    result = collect(str(other))
+    assert result.returncode != 0 and "test_other.py" in result.stdout
+    selected.write_text("def test_read(db): pass\n", encoding="utf-8")
+    result = collect()
+    assert result.returncode != 0 and "fixtures=db" in result.stdout
