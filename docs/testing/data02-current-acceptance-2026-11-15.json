@@ -18790,6 +18790,11 @@
           "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory393.dpapi",
           "size_bytes": 12150,
           "ciphertext_sha256": "9fd46fe175b0d94876aa0953f99a557deaca681191e05a22fe2b4f866ee71656"
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory409.dpapi",
+          "size_bytes": 5334,
+          "ciphertext_sha256": "ad37b868a5015f61a23105172a81a287e8aaf93e701e6e04a94e2aa366d429ce"
         }
       ],
       "schema_generation_logs": [
@@ -20337,6 +20342,36 @@
         "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory393.dpapi",
         "size_bytes": 12150,
         "ciphertext_sha256": "9fd46fe175b0d94876aa0953f99a557deaca681191e05a22fe2b4f866ee71656"
+      },
+      "production_writes": 0,
+      "new_supplier_requests": 0,
+      "days_credited": 0,
+      "market_current_changed": false,
+      "data02_exit_met": false,
+      "data03_started": false
+    },
+    "valuation_comparative_review": {
+      "checked_at_utc": "2026-12-17T23:16:16.380853+00:00",
+      "development_candidate": "d00cc481ebddff6d47d631c7f7545ae55eeb5777",
+      "previous_push_checks_passed": 6,
+      "status": "historical_conflict_quarantined",
+      "inputs": "Retained 2026-12-17 daily_basic body, 14 original Q3 statements, previously audited Main responses and a historical production backup. No new provider call.",
+      "historical_check": {
+        "legacy_net_income_rows": 28,
+        "authenticated_originals_for_legacy_rows": 0,
+        "prior_ytd_compared": 14,
+        "prior_ytd_equal": 13,
+        "opposite_sign": 1,
+        "same_day_valuation_alternative_in_backup": 0
+      },
+      "discrepancy": "The 2025 nine-month comparative disagrees with the archived value for the issuer already held for pending special assurance. Both the printed and provider growth rates reconcile at their own precision only with the filing comparative. Neither a sign flip nor subtraction of the archived interim amount reconciles the old value. The scope of the announced correction remains unconfirmed.",
+      "diagnostic": "Five explicit null pairs for static and trailing PE coincide with negative legacy annual income and a negative trailing sign using either comparative. The other nine agree on a positive sign. Legacy inputs lack raw source identity. The pattern cannot establish vendor causality, qualify a denominator or replace a missing multiple.",
+      "next_check": "Keep the affected history and dependent calculations isolated. Require authenticated prior originals, amendment scope and assurance, dates and eligible source evidence before reconsideration. Preserve both versions. No computed or static PE substitution.",
+      "verification": "archive400.py, prior405.py, compare407.py and proof408.py in the protected workspace. Replayed 14 valuations and checked report cells, growth precision and contrary historical values. Preserved the failed table lookup, ambiguous text matches and local script failures.",
+      "evidence": {
+        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory409.dpapi",
+        "size_bytes": 5334,
+        "ciphertext_sha256": "ad37b868a5015f61a23105172a81a287e8aaf93e701e6e04a94e2aa366d429ce"
       },
       "production_writes": 0,
       "new_supplier_requests": 0,
