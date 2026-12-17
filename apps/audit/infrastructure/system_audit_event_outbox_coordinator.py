@@ -726,7 +726,10 @@ class DjangoSystemAuditEventOutboxCoordinator:
             raise SystemAuditEventOutboxConflict(
                 "exact outbox winner reads require a caller-owned event/outbox scope"
             )
-        winners = self._outbox_repository.get_identity_winners_targeted((event,))
+        if self._read_active and not self._active:
+            winners = self._outbox_repository.get_identity_winners_targeted((event,), lock=False)
+        else:
+            winners = self._outbox_repository.get_identity_winners_targeted((event,))
         record = winners.get(event.event_id)
         if record is None:
             return None

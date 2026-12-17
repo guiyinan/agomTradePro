@@ -237,20 +237,22 @@ class DjangoSystemAuditOutboxRepository:
     def get_identity_winners_targeted(
         self,
         events: tuple[SystemAuditEvent, ...],
+        *,
+        lock: bool = True,
     ) -> dict[str, SystemAuditOutboxRecord]:
-        """Lock existing outbox winners for an exact event group in one query."""
+        """Validate exact winners, locking by default for write/replay callers."""
 
+        if type(lock) is not bool:
+            raise SystemAuditOutboxConflict("outbox winner lock mode is invalid")
         if not events or len({event.event_id for event in events}) != len(events):
             raise SystemAuditOutboxConflict("outbox event group identities are invalid")
         selector = Q()
         for event in events:
             selector |= Q(event_id=event.event_id) | Q(idempotency_key=event.idempotency_key)
-        rows = tuple(
-            SystemAuditOutboxModel._default_manager.using(self._using)
-            .select_for_update()
-            .filter(selector)
-            .order_by("created_at", "outbox_id")
-        )
+        queryset = SystemAuditOutboxModel._default_manager.using(self._using)
+        if lock:
+            queryset = queryset.select_for_update()
+        rows = tuple(queryset.filter(selector).order_by("created_at", "outbox_id"))
         winners: dict[str, SystemAuditOutboxRecord] = {}
         for row in rows:
             record = self._restore(row)
