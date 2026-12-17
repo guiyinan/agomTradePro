@@ -18765,6 +18765,11 @@
           "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory289.dpapi",
           "size_bytes": 5654,
           "ciphertext_sha256": "97357d91a88810bf57793054ce04edb5603873f4c34cd4ba8d00407f0387082d"
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory300.dpapi",
+          "size_bytes": 15654,
+          "ciphertext_sha256": "13b42145178d8423662b83d187c53c4199b6ebfaac697489bc362a26dcf1e4b8"
         }
       ],
       "schema_generation_logs": [
@@ -19996,6 +20001,72 @@
         "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory289.dpapi",
         "size_bytes": 5654,
         "ciphertext_sha256": "97357d91a88810bf57793054ce04edb5603873f4c34cd4ba8d00407f0387082d"
+      },
+      "production_writes": 0,
+      "new_supplier_requests": 0,
+      "days_credited": 0,
+      "market_current_changed": false,
+      "data02_exit_met": false,
+      "data03_started": false
+    },
+    "financial_member_readback": {
+      "checked_at_utc": "2026-12-17T16:58:43.327659+00:00",
+      "development_candidate": "e56be2b85e769187662bd5fbbbcfbac166056cb1",
+      "initial_financial_commit": "f7e86ddc33572eb2e2ebe88b3a179d09f2a7027c",
+      "production_candidate": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+      "previous_push": {
+        "candidate": "a375d9fcd704041de6b556f95b94bec906646184",
+        "passed": 5
+      },
+      "defect": "Main and Balance SQLite fixtures reproduced a current provenance conflict and a silent omission at a historical cutoff. With a mixed frozen selection the legacy metric could replace the omitted V3 row under limit 1.",
+      "correction": "Apply time bounds before ordering frozen members. Compare the original UTC witness with the same instant in UTC. Keep explicit verification mandatory. A financial provenance conflict blocks the published read without exposing partial results or exception text.",
+      "tests": {
+        "sqlite_reproduced": 4,
+        "sqlite_fixed": 4,
+        "postgres_version": "16.15",
+        "postgres_migrated_passed": 222,
+        "postgres_by_suite": {
+          "test_financial_v3_e1_verifier": 15,
+          "test_published_query_ports": 64,
+          "test_core_fact_bulk_upserts": 6,
+          "test_financial_v3_e1_repository_postgres": 16,
+          "test_financial_decision_query": 1,
+          "test_financial_decision_instant_ports": 22,
+          "test_research_snapshot_use_case": 91,
+          "test_published_stock_context": 7
+        },
+        "checks": "Formatting, lint, incremental and full mypy, current contracts, legacy imports, projections and governance passed."
+      },
+      "isolation": "Shared working tree checks flagged three concurrent integration imports and stale architecture and module projections. A fresh export of the parent plus these six files passed consistency, projections and all current data contracts. The independent PostgreSQL and SQLite tests are development checks, not release attestations.",
+      "integration": {
+        "parent": "746ff91212f5249302000ca66d7d10f78c83a8ff",
+        "prior_consistency_failure": 50098270795,
+        "projection_fix": "c455208de4be31d49e2f6ac1b06831925e6913ed",
+        "scope": "One generated R2 current reference. The six financial files matched the initial test scope. Repeated consistency, all three projections, 124 contracts and 206 SQLite regressions on the new base.",
+        "isolated_sqlite_passed": 206
+      },
+      "final_checks": {
+        "postgres_migrated_passed": 240,
+        "postgres_by_suite": {
+          "test_financial_v3_e1_verifier": 15,
+          "test_published_query_ports": 64,
+          "test_core_fact_bulk_upserts": 6,
+          "test_financial_native_decimal_repository": 18,
+          "test_financial_v3_e1_repository_postgres": 16,
+          "test_financial_decision_query": 1,
+          "test_financial_decision_instant_ports": 22,
+          "test_research_snapshot_use_case": 91,
+          "test_published_stock_context": 7
+        },
+        "headroom": "The initial query file grew from 1120 to 1126 lines. Consolidated equivalent calls to 1114 lines. Repeated static checks, the three projections, governance and the current contracts on the revised code.",
+        "base_fast_failure": "50098270890 on 746ff9121 flagged a separate R2 file growing from 999 to 1002 lines. No pass inferred for that push."
+      },
+      "retained_failures": "The expanded PostgreSQL migration suite first exhausted shared locks while flushing the scratch database. Native rows remained and the reverse guard refused to discard them. With a fresh local instance and higher lock capacity the same 240 tests passed, no skips. Concurrent work introduced three unrelated mypy errors in the shared tree. Full and incremental checks passed in the exact isolated source export.",
+      "limits": "Mixed rows use synthetic evidence. The default research reader has no approved V3 verifier. The positive control uses an explicit request and an isolated verifier. No production daily authorization, issuer qualification, full field comparison or live research readback follows.",
+      "evidence": {
+        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory300.dpapi",
+        "size_bytes": 15654,
+        "ciphertext_sha256": "13b42145178d8423662b83d187c53c4199b6ebfaac697489bc362a26dcf1e4b8"
       },
       "production_writes": 0,
       "new_supplier_requests": 0,
