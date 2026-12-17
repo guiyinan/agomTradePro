@@ -1,0 +1,28 @@
+{
+  "policy_id": "strat.r2.explanatory-trial.policy",
+  "policy_version": "1.0.0",
+  "calendar_id": "strat.r2.cn-monthly-market-structure",
+  "owner": "agomtradepro-personal-project-owner",
+  "active_from": "2026-09-01T00:00:00+08:00",
+  "active_until": "2027-08-31T23:59:59+08:00",
+  "periods_sha256": "2397c078eb70aa2a0a9a459b68a9bad9e6d832cbb65884b201fe04c2649978ba",
+  "minimum_observations_per_series_period": 1,
+  "minimum_monitoring_sample_count": 12,
+  "maximum_monitoring_age_days": 45,
+  "maximum_adjusted_p_value": "0.05",
+  "thresholds": {
+    "coverage_ratio": [
+      "0.90",
+      "0.85"
+    ],
+    "stability_score": [
+      "0.70",
+      "0.60"
+    ],
+    "incremental_explanatory_power": [
+      "0.02",
+      "0.01"
+    ]
+  },
+  "etf_series": "SSE_ETF_MONTH_END_TOT_VOL"
+}

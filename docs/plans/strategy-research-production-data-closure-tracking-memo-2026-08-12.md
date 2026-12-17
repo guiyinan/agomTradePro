@@ -775,3 +775,27 @@ R2 登记预演要求每个成员 ID 与每个底层事实的表名、主键组�
 **其他六项。** R1 益丰药房的 12 个研究季加前置季有 9 个季度查到财务行，只有 1 季查到可得时间不晚于抓取时间的行，未见门店指标定义或配对试验。R3 的制造业 PMI、全国 CPI 同比、一年期 LPR、DR007 可对齐目录和单位。社融增量同比不能替代存量同比，通用中间价缺币对、单位规则及事实。R3/R4/R8 的候选资产中 `518880.SH` 未匹配，`511010.SH` 登记类型为 `bond`，需核准分类。R4 与 R8 仍须独立核实组合约束、形成时点和政策。R5 缺券级、曲线、现金流和成本证据及外部久期对账。R6 缺可回读的状态指派与人工政策资格。上述目录结果都不代表正式范围。
 
 专项回归 96 项通过。复核原件、时间口径、可重放草案和证据摘要见本机 `.tmp/strat01-seven-1217/RESULT.md`。
+
+### 2026-12-17｜R2 正式登记命令与交易所原件复核
+
+**生产结论。** 北京时间 22:15:54 在同一只读事务内复核 `20261214162136 / 7c8f46bae`，前后身份相同。Research 与 Portfolio 目标表中仅有 R7 政策和审批各一条。R2 的目标组、序列、观测与月历仍缺失。未写生产、未沿用 R7 委托、未切换站点、未调用供应商或使用 DATA-02 的账号和请求额度。STRAT-01 仍为 `awaiting_production`，1/8，未启用策略或启动 STRAT-02。
+
+**登记入口。** Research 管理命令 `register_r2_trial_policy` 使用独立的服务端定义源，默认在原有只追加台账内执行后回滚。正式调用须同时提供 `--apply --confirm <预演返回的 fingerprint>`。签名、期限、完整月历、成员、发布版本、两项投影、逐格观测与 PIT 证据均须匹配。相同政策只回读首条回执，版本冲突和事务中证据变化阻断。普通运行时仍不暴露写能力。本轮只交付开发入口，生产无 R2 专用发布包、受控授权或合格根发布。
+
+- 按[批准定义](../business/strategy-research/strat-01/r2-market-structure.md)、[选用记录](../business/strategy-research/strat-01-selection-2026-12-16.json)及[核对参数](../business/strategy-research/strat-01-r2-registration.json)验收。核对参数中的 `periods_sha256` 锁定 72 个月份的 `{YYYYMM: {cutoff, members}}` 规范 JSON。cutoff 使用带时区的紧凑日期，成员按代码升序。该散列不证明正式组修订或市场周期成立。
+- 受保护的只读目录 `/etc/agomtradepro/research/r2/` 由发布环境固定，任务不可写。`owner.pub` 是独立配置的原始 Ed25519 公钥。`approval.sig` 对 ASCII 字节 `agomtradepro:strat-01:r2:v1`、单个零字节和完整 `approval.json` 依次签名。正文用 UTF-8、键升序、无额外空白、非 ASCII 原文。唯一字段为 `action=register-strat-01-r2.v1`、`owner`、`approval_id`、`definition_sha256`、正整数 `group_revision`、`periods`、`encode_r2_trial_policy` 生成的 `policy` 和带时区的 `expires_at`。预演和写入均不接受调用方指定的路径、时钟或政策正文。未生成正式密钥或代签。
+- 待 Data Center 支持受控的 `research.market_structure.v1` 发布，按资产组查询同一 P2 根。快照截至时间须覆盖末次月度截止且不晚于发布，发布不晚于政策登记，台账登记严格早于选择。通用 P2 发布器的事实映射当前只支持每个数据集一种表，无法签出这里需要的多表根。专项测试以合成发布仓验证 Research 消费端，未验证生产发布。不得通过数据库直写、候选根或降级散列绕过。待接通真实发布后，仍需独立发布预检、备份、回滚和生产回读。
+
+**R2 历史证据。** 用[港交所沪股通原表](https://www3.hkexnews.hk/sdw/search/mutualmarket.aspx?t=sh)与原月末名单交叉核对。2025-12、2026-03、06、09 月分别匹配 49、49、47、46 只，合计 191 个成员月。原始非空格由 248 增至 252，正式引用仍为 0/288。按[上交所调整通知](https://www.sse.com.cn/lawandrules/sselawsrules2025/global/hkexsc/c/c_20250613_10781806.shtml)及[互联互通交易日历](https://www.hkex.com.hk/-/media/HKEX-Market/Mutual-Market/Stock-Connect/Reference-Materials/Trading-Hour%2C-Trading-and-Settlement-Calendar/2026-Calendar_pdf_e.pdf)，2026-03、06 两期规定披露日为 4 月 10 日、7 月 8 日，均晚于 4 月 8 日、7 月 7 日截止。另两期规定披露日为 1 月 9 日、10 月 14 日，缺当日 18 点前发布和可得的凭证。未用抓取时间倒推。
+
+| 余缺 | 格数 | 处理 |
+| --- | ---: | --- |
+| 沪股通 2020-11 至 2021-01 | 3 | [科创板首次纳入](https://www.sse.com.cn/aboutus/mediacenter/conference/c/c_20210122_5308956.shtml)前，无该渠道可观测值 |
+| 2021-06、2022-06、2024-03 | 3 | 缺当期原表，不用相邻交易日替代 |
+| 2024-09 至 2025-09 的季末 | 5 | 超出港交所查询留存窗口，需同期归档 |
+| 2024-08 至 2026-10 的非季末 | 18 | 已停按月公开披露，不平摊或前填季度数 |
+| 2021-03 至 09 回购 | 7 | 无可核实的方案金额，不从公告缺席推定为零 |
+
+**其他六项。** R1 益丰药房 13 个季度节点均有报告原件，逐季归母净利润为正。半年报累计扣减当年一季报，四季度直接采用年报分季披露。12 个目标季度可复原期初直营店和净变动，仍缺连续同店销售、客单价、订单量及完整时点、费用和试验凭证。R3 已核对[人民银行存量表](https://www.pbc.gov.cn/diaochatongjisi/attachDir/2025/11/2025111416274070278.pdf)与[外汇局历史中间价](https://www.safe.gov.cn/safe/2020/1218/17833.html)，仍需目录、单位、版本和运行规范。上交所原件确认 [511010](https://www.sse.com.cn/disclosure/fund/announcement/c/new/2026-03-20/511010_20260320_Y87H.pdf) 和 [518880](https://www.sse.com.cn/disclosure/fund/announcement/c/new/2026-12-15/518880_20261215_LYUB.pdf) 的 ETF 身份，未修改 R3/R4/R8 资产主数据或推断持仓。R4、R5、R6、R8 仍缺各自组合、券级、人工状态及监控范围证据。
+
+原件、测试及失败记录见本机 `.tmp/strat01-r2-gate-1217/RESULT.md`。
