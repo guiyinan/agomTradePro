@@ -6283,6 +6283,6 @@ Evidence 三类 detail GET 不再使用无 selector 的默认 facade。Core 复�
 
 定向 HTTP 注册、审批、activation、幂等和负例共 3 项通过；真实 admin session 的 PostgreSQL V5/V3 图增加 HTTP 正读、其他 staff 替换拒绝及撤销后 404，1 项组件通过。扩大回归覆盖 Risk Domain/Application/repository、Research lifecycle/adapter 和 Core scope，已取得 60 项通过；两个旧 builder mock 引用修正后与组件组合复验共 8 项通过。标准迁移仓库复验 6 项通过，未用 `--no-migrations` 跳过 authority-generation 初始化。
 
-mypy 增量与债务门、Ruff、Black、isort、完整及增量架构、module map、路由、文档/SDK 一致性均通过。治理复核曾拒绝 Core 新增 3 个 Infrastructure import；构造与 provisional read 已收回 Account/Research/Risk 各自 composition root，最终 governance violations=0，最终 HTTP 组合与 PostgreSQL V3 场景再次通过。同 SHA CI 仍须独立取得。
+mypy 增量与债务门、Ruff、Black、isort、完整及增量架构、module map、路由、文档/SDK 一致性均通过。治理复核曾拒绝 Core 新增 3 个 Infrastructure import；构造与 provisional read 已收回 Account/Research/Risk 各自 composition root，最终 governance violations=0，最终 HTTP 组合与 PostgreSQL V3 场景再次通过。引用方复核另将三个 detail view 的旧 facade mock 改为对应 owner-scoped reader 并校验登录用户传递，composition guard 同步要求逐视图专用 reader；相关 22 项单测及生产 guard 通过。同 SHA CI 仍须独立取得。
 
 本候选尚未部署，未改变生产候选或 DATA-02 窗口。即使接线部署完成，仍须以真实批准的 Operator Spec/Evidence 定义做正向生产验收；当前生产定义、真实审批和激活为 0，不能沿用测试 `sector-score` 或合成 reviewer 关闭 EVID-01/02。开发与验证原件位于 `.tmp/evid-wiring-20261217/`。

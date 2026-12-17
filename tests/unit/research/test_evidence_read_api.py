@@ -181,8 +181,8 @@ def test_operator_api_rejects_anonymous_and_non_staff_before_reading() -> None:
     factory = APIRequestFactory()
     facade = _FakeFacade(operator=_operator())
     with patch(
-        "apps.research.interface.evidence_api_views.make_evidence_read_facade",
-        return_value=facade,
+        "apps.research.interface.evidence_api_views.read_owner_scoped_operator_spec",
+        side_effect=facade.get_operator_spec,
     ):
         anonymous = EvidenceOperatorSpecDetailView.as_view()(
             _operator_request(factory), "operator-1", "v1"
@@ -204,8 +204,8 @@ def test_operator_api_requires_exact_hash_and_as_of_then_returns_canonical_paylo
     force_authenticate(request, user=_staff())
 
     with patch(
-        "apps.research.interface.evidence_api_views.make_evidence_read_facade",
-        return_value=facade,
+        "apps.research.interface.evidence_api_views.read_owner_scoped_operator_spec",
+        side_effect=facade.get_operator_spec,
     ):
         response = EvidenceOperatorSpecDetailView.as_view()(request, "operator-1", "v1")
 
@@ -216,6 +216,7 @@ def test_operator_api_requires_exact_hash_and_as_of_then_returns_canonical_paylo
         (
             "operator",
             {
+                "authenticated_user": request.user,
                 "operator_id": "operator-1",
                 "operator_version": "v1",
                 "expected_content_hash": operator.content_hash,
@@ -253,8 +254,8 @@ def test_exact_lookup_miss_is_non_enumerating_not_found() -> None:
     request = _operator_request(factory)
     force_authenticate(request, user=_staff())
     with patch(
-        "apps.research.interface.evidence_api_views.make_evidence_read_facade",
-        return_value=_FakeFacade(),
+        "apps.research.interface.evidence_api_views.read_owner_scoped_operator_spec",
+        return_value=None,
     ):
         response = EvidenceOperatorSpecDetailView.as_view()(request, "operator-1", "v1")
 
@@ -276,8 +277,8 @@ def test_track_record_api_preserves_decimal_text_and_pit_selector() -> None:
     force_authenticate(request, user=_staff())
 
     with patch(
-        "apps.research.interface.evidence_api_views.make_evidence_read_facade",
-        return_value=facade,
+        "apps.research.interface.evidence_api_views.read_owner_scoped_track_record",
+        side_effect=facade.get_track_record,
     ):
         response = EvidenceTrackRecordDetailView.as_view()(request, "track-1", "v1")
 
@@ -299,8 +300,8 @@ def test_envelope_api_requires_output_owner_in_path_and_passes_it_to_application
     force_authenticate(request, user=_staff())
 
     with patch(
-        "apps.research.interface.evidence_api_views.make_evidence_read_facade",
-        return_value=facade,
+        "apps.research.interface.evidence_api_views.read_owner_scoped_envelope",
+        side_effect=facade.get_envelope,
     ):
         response = EvidenceEnvelopeDetailView.as_view()(
             request,

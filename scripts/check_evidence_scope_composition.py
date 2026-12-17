@@ -17,6 +17,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 COMPOSITION_ROOT = "apps/research/evidence_composition.py"
 API_VIEWS = "apps/research/interface/evidence_api_views.py"
+SCOPED_API_READERS = {
+    "EvidenceOperatorSpecDetailView": "read_owner_scoped_operator_spec",
+    "EvidenceTrackRecordDetailView": "read_owner_scoped_track_record",
+    "EvidenceEnvelopeDetailView": "read_owner_scoped_envelope",
+}
+EVIDENCE_READ_RUNTIME = "core.integration.evidence_read_runtime"
 FORBIDDEN_SYMBOLS = frozenset(
     {
         "DjangoEvidenceRepository",
@@ -210,8 +216,8 @@ def _scan_api_views(root: Path) -> tuple[CompositionGuardViolation, ...]:
     violations: list[CompositionGuardViolation] = []
     has_factory_import = any(
         isinstance(node, ast.ImportFrom)
-        and node.module == "apps.research.evidence_composition"
-        and any(alias.name == "make_evidence_read_facade" for alias in node.names)
+        and node.module == EVIDENCE_READ_RUNTIME
+        and any(alias.name in SCOPED_API_READERS.values() for alias in node.names)
         for node in tree.body
     )
     if not has_factory_import:
@@ -219,7 +225,7 @@ def _scan_api_views(root: Path) -> tuple[CompositionGuardViolation, ...]:
             CompositionGuardViolation(
                 relative,
                 1,
-                "canonical Evidence API views must import make_evidence_read_facade",
+                "canonical Evidence API views must import owner-scoped readers from the Core composition root",
             )
         )
     scoped_view_count = 0
@@ -229,8 +235,18 @@ def _scan_api_views(root: Path) -> tuple[CompositionGuardViolation, ...]:
         if not any(_dotted_name(base) == "_StaffExactEvidenceReadView" for base in node.bases):
             continue
         scoped_view_count += 1
+        required_reader = SCOPED_API_READERS.get(node.name)
+        if required_reader is None:
+            violations.append(
+                CompositionGuardViolation(
+                    relative,
+                    node.lineno,
+                    f"{node.name} has no registered owner-scoped Evidence reader",
+                )
+            )
+            continue
         has_factory_call = any(
-            isinstance(child, ast.Call) and _symbol_name(child.func) == "make_evidence_read_facade"
+            isinstance(child, ast.Call) and _symbol_name(child.func) == required_reader
             for child in ast.walk(node)
         )
         if not has_factory_call:
@@ -238,7 +254,7 @@ def _scan_api_views(root: Path) -> tuple[CompositionGuardViolation, ...]:
                 CompositionGuardViolation(
                     relative,
                     node.lineno,
-                    f"{node.name} must call make_evidence_read_facade before an Evidence read",
+                    f"{node.name} must call {required_reader} before an Evidence read",
                 )
             )
     if scoped_view_count == 0:

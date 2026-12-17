@@ -15,14 +15,14 @@ def _write(root: Path, relative: str, source: str) -> None:
 
 def _valid_api_views() -> str:
     return """
-from apps.research.evidence_composition import make_evidence_read_facade
+from core.integration.evidence_read_runtime import read_owner_scoped_operator_spec
 
 class _StaffExactEvidenceReadView:
     pass
 
-class EvidenceDetailView(_StaffExactEvidenceReadView):
+class EvidenceOperatorSpecDetailView(_StaffExactEvidenceReadView):
     def get(self):
-        return make_evidence_read_facade()
+        return read_owner_scoped_operator_spec()
 """
 
 
@@ -52,9 +52,9 @@ def test_guard_requires_each_staff_scoped_api_view_to_call_the_factory(tmp_path:
     _write(
         tmp_path,
         "apps/research/interface/evidence_api_views.py",
-        "from apps.research.evidence_composition import make_evidence_read_facade\n"
+        "from core.integration.evidence_read_runtime import read_owner_scoped_operator_spec\n"
         "class _StaffExactEvidenceReadView: pass\n"
-        "class EvidenceDetailView(_StaffExactEvidenceReadView):\n"
+        "class EvidenceOperatorSpecDetailView(_StaffExactEvidenceReadView):\n"
         "    def get(self):\n"
         "        return None\n",
     )
@@ -62,7 +62,7 @@ def test_guard_requires_each_staff_scoped_api_view_to_call_the_factory(tmp_path:
     violations = scan_evidence_scope_composition(tmp_path)
 
     assert len(violations) == 1
-    assert "must call make_evidence_read_facade" in violations[0].message
+    assert "must call read_owner_scoped_operator_spec" in violations[0].message
 
 
 def test_guard_rejects_wildcard_imports_from_evidence_implementation_modules(
