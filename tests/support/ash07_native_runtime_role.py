@@ -139,6 +139,8 @@ def isolated_ash07_runtime_role(
             "test_data02_first_ten",
             "c2_financial_availability_publication_test",
             "test_c2_financial_availability_nightly",
+            # The full current-data manifest replays the native capacity tests here.
+            "test_agomtradepro_critical_aud05",
         }:
             raise RuntimeError("runtime-role setup refuses an unassigned financial test database")
         physical_port = 5432
