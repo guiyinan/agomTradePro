@@ -39,7 +39,7 @@
   "counts": {
     "approved_non_data_http_imports": 5,
     "cross_app_orm_imports": 47,
-    "current_surface_references": 7927,
+    "current_surface_references": 7929,
     "data_write_task_decorators": 66,
     "direct_data_center_imports_outside_data_center": 0,
     "external_http_imports_for_review": 0,
@@ -4469,6 +4469,10 @@
     {
       "path": "apps/account/owner_tenant_authority_v3_composition.py",
       "text": "\"\"\"Adapt the public Evidence V5 current facade to the V3 reader port.\"\"\""
+    },
+    {
+      "path": "apps/account/owner_tenant_authority_v3_composition.py",
+      "text": "\"\"\"Read one sealed winner for later full current-graph revalidation.\"\"\""
     },
     {
       "path": "apps/account/owner_tenant_authority_v3_composition.py",
@@ -31153,6 +31157,10 @@
     {
       "path": "core/integration/data_center_readiness.py",
       "text": "\"\"\"Owner facade consumed by Config Center readiness and summary screens.\"\"\""
+    },
+    {
+      "path": "core/integration/evidence_operator_spec_governance.py",
+      "text": "\"\"\"Return one current approval after exact authority and selector checks.\"\"\""
     },
     {
       "path": "core/integration/owner_tenant_evidence_scope_v1.py",
