@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-17.v681",
+  "version": "2026-12-17.v682",
   "updated_at": "2026-12-16",
   "execution_focus": {
     "unit_id": "DATA-18",
@@ -395,7 +395,7 @@
       "priority": "P0/P1",
       "owner": "portfolio+risk_center+data_center+simulated_trading+backtest+broker_execution+terminal",
       "status": "active",
-      "next_gate": "ASH-10 completed its repository unit under the Owner's explicit downgrade acceptance in A-share plan §14.5; missing native PostgreSQL concurrency/rollback evidence remains an accepted limitation, not a passed check. ASH-11 remains planned under its existing dependencies and production gates. ASH-06 and ASH-12 remain deferred.",
+      "next_gate": "ASH-10 completed its repository unit under A-share plan §14.5; the accepted native PostgreSQL limitation was subsequently closed by the isolated Docker verification and concurrency fix in §14.6. ASH-11 remains planned under its existing dependencies and production gates. ASH-06 and ASH-12 remain deferred.",
       "documents": [
         {
           "path": "docs/plans/a-share-usability-implementation-plan-2026-10-16.md",
@@ -1933,7 +1933,7 @@
           "ASH-05",
           "ASH-08"
         ],
-        "exit_gate": "Returns distinguish external cash flows, dividends, actual costs and valuation with explicit benchmark and weighting method. Exact recommendation/plan/order/fill lineage is reused; uncertain manual matches and attribution residuals stay visible. Cash-flow, duplicate/partial-fill, corporate-action and unmatched-trade golden cases reconcile to the ledger at declared precision, with report limitations when reconciliation is incomplete. A versioned execution-quality report distinguishes decision, arrival and limit benchmarks from actual fill VWAP and covers buy/sell direction, fee inclusion, filled/unfilled quantities, price slippage, delay cost and opportunity cost with explicit source observation/availability times. Missing benchmark or timestamp evidence produces unavailable/limited rather than zero-slippage or current-price backfill. Repository closure accepted by Owner on 2026-12-17 under the explicit downgrade in A-share plan §14.5: native PostgreSQL confirmation concurrency/rollback evidence remains missing and is not claimed as passed; ASH-11 and production qualification remain separate."
+        "exit_gate": "Returns distinguish external cash flows, dividends, actual costs and valuation with explicit benchmark and weighting method. Exact recommendation/plan/order/fill lineage is reused; uncertain manual matches and attribution residuals stay visible. Cash-flow, duplicate/partial-fill, corporate-action and unmatched-trade golden cases reconcile to the ledger at declared precision, with report limitations when reconciliation is incomplete. A versioned execution-quality report distinguishes decision, arrival and limit benchmarks from actual fill VWAP and covers buy/sell direction, fee inclusion, filled/unfilled quantities, price slippage, delay cost and opportunity cost with explicit source observation/availability times. Missing benchmark or timestamp evidence produces unavailable/limited rather than zero-slippage or current-price backfill. Repository closure accepted by Owner on 2026-12-17 under the explicit downgrade in A-share plan §14.5. Native PostgreSQL confirmation concurrency/rollback evidence was subsequently completed with five isolated Docker tests and the transaction-wide lock fix in §14.6; the former accepted limitation is resolved. ASH-11 and production qualification remain separate."
       },
       {
         "id": "ASH-11",

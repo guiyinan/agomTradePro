@@ -67,11 +67,20 @@ class ExecutionLinkConfirmationMixin:
             raise InvalidInputError("确认时间必须包含时区", code="CONFIRMATION_TIME_REQUIRED")
         try:
             with transaction.atomic():
-                link = (
+                selector = DecisionExecutionLinkModel.objects.filter(pk=link_id).first()
+                if selector is None:
+                    raise ResourceNotFoundError(
+                        "推荐执行关联不存在", code="EXECUTION_LINK_NOT_FOUND"
+                    )
+                related = list(
                     DecisionExecutionLinkModel.objects.select_for_update()
-                    .filter(pk=link_id)
-                    .first()
+                    .filter(
+                        transaction_source=selector.transaction_source,
+                        transaction_id=selector.transaction_id,
+                    )
+                    .order_by("pk")
                 )
+                link = next((row for row in related if row.pk == link_id), None)
                 if link is None:
                     raise ResourceNotFoundError(
                         "推荐执行关联不存在", code="EXECUTION_LINK_NOT_FOUND"
@@ -85,6 +94,29 @@ class ExecutionLinkConfirmationMixin:
                         "只有手工导入成交可以人工确认推荐关联",
                         code="EXECUTION_LINK_NOT_MANUAL_IMPORT",
                     )
+                for other in related:
+                    if other.pk == link.pk:
+                        continue
+                    if (
+                        other.account_id != link.account_id
+                        or other.security_code != link.security_code
+                        or other.actual_action != link.actual_action
+                    ):
+                        raise BusinessLogicError(
+                            "同一成交的关联范围不一致",
+                            code="EXECUTION_LINK_SCOPE_CONFLICT",
+                            status_code=409,
+                        )
+                    if (
+                        other.match_method == "manual"
+                        and other.confirmed_by_id is not None
+                        and other.confirmed_at is not None
+                    ):
+                        raise BusinessLogicError(
+                            "该成交已确认其他推荐，不能覆盖",
+                            code="EXECUTION_LINK_ALREADY_CONFIRMED",
+                            status_code=409,
+                        )
                 if (
                     link.match_method == "manual"
                     and link.recommendation_id

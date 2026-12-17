@@ -373,6 +373,15 @@ Owner 在取得 §14.4 的完整功能结果和原生 PostgreSQL 环境阻塞说
 - Registry 将 ASH-10 改为 `completed` 并释放 `parallel_preparation`，workstream 的下一生产门仍属于 ASH-11。此关闭不授予 ASH-11、真实账户、QMT、信号晋级、交易启用、部署或生产资格，也不要求恢复 ASH-06/ASH-12 等 deferred 单元。
 - 本节是 Owner 明确降级接受的技术收口依据；不伪造原生 PostgreSQL 签收，不新增生产声明。关闭后的新功能改动仍须按对应门禁重新验收，不能沿用本次降级覆盖新风险。
 
+### 14.6 本地 Docker 原生 PostgreSQL 补验与竞争修复（2026-12-17）
+
+应 Owner 要求，启动本机 Docker Desktop 29.7.2，使用仅绑定 `127.0.0.1:55432` 的专用 PostgreSQL 16.15 容器和独立 `ash10_source/ash10_test` 数据库补验 §14.5 的接受缺口。测试模块为 `tests/component/decision_rhythm/test_execution_link_confirmation_postgres.py`，普通 SQLite 设置下明确跳过，只有 `core.settings.critical_postgres_test` 且连接隔离原生库时执行。
+
+- 原生测试核对 `0017` 的三个新增列，覆盖同候选双连接并发与幂等、不同候选竞争唯一终态、外层事务回滚、多历史关联第二终态拒绝以及唯一冲突后原歧义行/推荐保全。首次完整运行得到 4 passed、1 failed，真实发现同一成交的不同关联行可以分别确认，未把该红测改写为通过。
+- 修复位于 `apps/decision_rhythm/infrastructure/execution_link_confirmation.py`：先读取事务选择器，再按主键固定顺序锁定同一成交的全部关联，校验关联范围并拒绝任何其他已确认终态。既保留同候选幂等和不同候选竞争拒绝，也封住跨关联行的第二个终态归因。默认 API 回归新增对应反例。
+- 修复后定向原生多关联用例 1 passed；最终同版本完整原生套件 **5 passed、0 skipped**，耗时 1687.29 秒。首次 15 分钟迁移工具超时后复用同一隔离测试库继续，最终 5 项为连续同进程结果，不拼接超时进程。增量 mypy、全量债务门、Black/isort/Ruff 和架构检查通过。
+- 本节形成 §14.5 所缺原生 PostgreSQL 证据，原 Owner 降级接受保留为历史决定，但当前该限制已解除。ASH-10 保持 `completed`，仍不扩展为 ASH-11、生产 UAT、QMT 或交易资格。原生命令与失败原件位于 `.tmp/ash10-unit-closure/`。
+
 ## 15. 验收矩阵与质量门禁
 
 ### 15.1 必须覆盖的业务反例

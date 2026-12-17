@@ -113,6 +113,50 @@ def test_confirmed_link_cannot_be_reassigned_to_another_candidate() -> None:
     assert other.user_action == "PENDING"
 
 
+def test_second_link_cannot_create_a_second_terminal_attribution() -> None:
+    owner = User.objects.create_user(username="second-link-owner", password="pass123")
+    account = _account(owner)
+    selected = _recommendation(account, "a")
+    _recommendation(account, "b")
+    link = _ambiguous_link(account)
+    other = DecisionExecutionLinkModel.objects.create(
+        recommendation_id="rec-b",
+        transaction_id=link.transaction_id,
+        account_id=link.account_id,
+        security_code=link.security_code,
+        actual_action="buy",
+        match_method="auto",
+        candidate_recommendation_ids=["rec-b"],
+    )
+    client = APIClient()
+    client.force_authenticate(user=owner)
+    assert (
+        client.post(
+            f"/api/audit/execution-links/{link.pk}/confirm/",
+            {"recommendation_id": selected.recommendation_id},
+            format="json",
+        ).status_code
+        == 200
+    )
+
+    response = client.post(
+        f"/api/audit/execution-links/{other.pk}/confirm/",
+        {"recommendation_id": "rec-b"},
+        format="json",
+    )
+
+    assert response.status_code == 409
+    other.refresh_from_db()
+    assert other.match_method == "auto"
+    assert other.confirmed_by_id is None
+    assert (
+        DecisionExecutionLinkModel.objects.filter(
+            transaction_id=link.transaction_id, match_method="manual"
+        ).count()
+        == 1
+    )
+
+
 def test_cross_account_user_cannot_confirm_or_adopt_recommendation() -> None:
     owner = User.objects.create_user(username="scope-owner", password="pass123")
     outsider = User.objects.create_user(username="scope-outsider", password="pass123")
