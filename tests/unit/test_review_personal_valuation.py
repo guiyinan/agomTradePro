@@ -26,6 +26,7 @@ EXPECTED = ValuationEvidence(
     body_sha256="a" * 64,
     publication_id="valuation-1",
     publication_hash="b" * 64,
+    market_cap_multiplier=10_000,
 )
 RAW = {
     "ts_code": EXPECTED.asset_code,
@@ -77,6 +78,17 @@ def _snapshot(
     return EquityResearchSnapshotUseCase(reader).execute(
         EquityResearchSnapshotRequest(EXPECTED.asset_code)
     )
+
+
+@pytest.mark.parametrize("factor", [True, 0, 1, 1000, 10000.0])
+def test_wrong_or_untyped_independent_scale_is_held(factor: int) -> None:
+    with pytest.raises(ValueError, match="valuation_units"):
+        verify_valuation_readback(
+            _snapshot(),
+            replace(EXPECTED, market_cap_multiplier=factor),
+            original=RAW,
+            cutoff=CUTOFF,
+        )
 
 
 def test_valuation_matches_only_the_independently_checked_close() -> None:

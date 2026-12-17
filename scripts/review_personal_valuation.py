@@ -13,9 +13,6 @@ from apps.data_center.domain.market_time import (
     cn_market_date_from_observation,
     cn_market_session_close_utc,
 )
-from apps.data_center.infrastructure.tushare_replay_parser import (
-    TUSHARE_MARKET_CAP_MULTIPLIER_TO_CNY,
-)
 from apps.equity.application.research_snapshot import EquityResearchSnapshotResult
 from shared.numeric import safe_float
 
@@ -30,6 +27,7 @@ class ValuationEvidence:
     body_sha256: str
     publication_id: str
     publication_hash: str
+    market_cap_multiplier: int
 
 
 def _require(condition: bool, reason: str) -> None:
@@ -69,7 +67,8 @@ def verify_valuation_readback(
     """Check one L1 session without granting publication, trading or day credit.
 
     The caller authenticates the research result, session, publication and
-    source qualification, and selects the unique daily_basic row from the
+    source qualification and unit contract independently of the readback.
+    It selects the unique daily_basic row from the
     digest-verified response decoded with decimal numbers. Static PE and
     older rows cannot fill an absent trailing multiple.
     """
@@ -178,14 +177,15 @@ def verify_valuation_readback(
         and _instant(extra.get("response_completed_at")) == end,
         "valuation_provenance",
     )
-    multiplier = TUSHARE_MARKET_CAP_MULTIPLIER_TO_CNY
+    multiplier = expected.market_cap_multiplier
     _require(
-        extra.get("market_cap_multiplier_to_storage") == multiplier
-        and multiplier.is_integer()
+        type(multiplier) is int
+        and multiplier > 1
+        and extra.get("market_cap_multiplier_to_storage") == multiplier
         and extra.get("market_cap_original_unit") == "万元"
         and extra.get("market_cap_canonical_unit") == "元",
         "valuation_units",
     )
     _compare(target, "pe_ttm", original.get("pe_ttm"))
     _compare(target, "pb", original.get("pb"))
-    _compare(target, "market_cap", original.get("total_mv"), int(multiplier))
+    _compare(target, "market_cap", original.get("total_mv"), multiplier)
