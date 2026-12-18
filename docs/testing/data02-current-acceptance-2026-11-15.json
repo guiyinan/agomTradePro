@@ -18840,6 +18840,11 @@
           "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit626.dpapi",
           "size_bytes": 7942,
           "ciphertext_sha256": "9b81bf427ac2714fd79081be780b70003ee90a50bf85a91dd1e6459d4f505585"
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit638.dpapi",
+          "size_bytes": 9270,
+          "ciphertext_sha256": "0f739d23bda37a4794328514af13c353c1dac9d864efb63a151be8e7d0e54a9b"
         }
       ],
       "schema_generation_logs": [
@@ -21100,6 +21105,64 @@
         "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit626.dpapi",
         "size_bytes": 7942,
         "ciphertext_sha256": "9b81bf427ac2714fd79081be780b70003ee90a50bf85a91dd1e6459d4f505585"
+      },
+      "production_deployed": false,
+      "production_writes": 0,
+      "new_supplier_requests": 0,
+      "market_current_changed": false,
+      "days_credited": 0,
+      "data02_exit_met": false,
+      "data03_started": false
+    },
+    "isolated_close_quote_staging": {
+      "checked_at_utc": "2026-12-18T19:23:41.329509+00:00",
+      "development_candidate": "db18a7acf31ab384f77f11683780b11e95a51ee4",
+      "production_candidate": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+      "prior_documentation_commit": "0574450a88834799d30ab1cce300304b3cdc5a4c",
+      "push_runs": {
+        "Engineering progress dashboard": 50365123204,
+        "Security Scan": 50365123295,
+        "Architecture Layer Guard": 50365123257,
+        "Quote Metric PostgreSQL contracts": 50365123262,
+        "Consistency Check": 50365123267,
+        "CI Fast Feedback": 50365123339,
+        "Publication PostgreSQL contracts": 50365123374
+      },
+      "status": "isolated_checks_only",
+      "archive_sha256": "e91fa9e488fcf76dec4a47eb38dd475da9854687ca00727c7ee5a4224663c5f3",
+      "archive_not_live": true,
+      "archived_eligible": 0,
+      "verified": "The isolated batch staged 24 synthetic single-member close originals using a server-issued execution identity. Each quote carried its audited request ID and original reference. The transaction also committed 24 RawAudit rows, 24 canonical fetch events with separate slice ordinals and 24 matching outbox records. No pointer change on staging or replay.",
+      "rollback": "Existing keys and replays were blocked. A failure after the second real audit append and a separate authority expiry before commit each rolled back identities, originals, facts, raw audits, events and outbox rows. Readback rechecked the request ID in the source record and ingestion audit.",
+      "regression": {
+        "postgres_passed": 758,
+        "postgres_files": 23,
+        "sqlite_focused_passed": 134,
+        "legacy_transaction_checks": 7,
+        "static_checks": [
+          "active_plan_registry",
+          "current_data_contracts",
+          "data_center_governance_projections",
+          "data_center_legacy_entrypoints",
+          "debt",
+          "format",
+          "governance_consistency",
+          "module_map",
+          "mypy",
+          "ruff",
+          "sort"
+        ],
+        "simulated_quote_receipts": 24,
+        "route_holds_per_boundary": 8,
+        "scope_rejections": 16,
+        "prior_postgres_cases_included": 686,
+        "failures_retained": "The first unit test could not import the new use case until implementation."
+      },
+      "limit": "Isolated composition only. Authorization, eligible provider, open calendars and independent request ledger must come from a trusted authority. No production wiring or live collection. No activation grant. Historical multi-member responses without original bytes remain excluded.",
+      "evidence": {
+        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit638.dpapi",
+        "size_bytes": 9270,
+        "ciphertext_sha256": "0f739d23bda37a4794328514af13c353c1dac9d864efb63a151be8e7d0e54a9b"
       },
       "production_deployed": false,
       "production_writes": 0,
