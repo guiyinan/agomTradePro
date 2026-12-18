@@ -18817,9 +18817,9 @@
           "ciphertext_sha256": "dd93d6a1a6bd660a08f0da5e7556e983fd2399284e55e00375b36a7519bcd956"
         },
         {
-          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory536.dpapi",
-          "size_bytes": 53382,
-          "ciphertext_sha256": "e712c2d67e1916e57056c0eb887afd7d863921dbf1ec5da8a9525d617fe96eb5"
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/final539.dpapi",
+          "size_bytes": 55446,
+          "ciphertext_sha256": "9f142d1a16eab7c5db660d793c38b8322f8b78c7566088903f21940bd8320d4c"
         }
       ],
       "schema_generation_logs": [
@@ -20749,15 +20749,40 @@
       },
       "remaining": "Resolve the failed quote route, missing multiples, NAV timing, financial qualifications, currency and amendment evidence. Require complete production coverage and independently verified reads. Isolated pass required before the five real sessions.",
       "evidence": {
-        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory536.dpapi",
-        "size_bytes": 53382,
-        "ciphertext_sha256": "e712c2d67e1916e57056c0eb887afd7d863921dbf1ec5da8a9525d617fe96eb5"
+        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/final539.dpapi",
+        "size_bytes": 55446,
+        "ciphertext_sha256": "9f142d1a16eab7c5db660d793c38b8322f8b78c7566088903f21940bd8320d4c"
       },
       "days_credited": 0,
       "consecutive_valid_sessions": 0,
       "market_current_changed": false,
       "data02_exit_met": false,
-      "data03_started": false
+      "data03_started": false,
+      "quote_route_audit": {
+        "checked_at_utc": "2026-12-18T11:41:38.871614+00:00",
+        "matched_attempts": 4,
+        "quote_attempts": 1,
+        "configured_rule": false,
+        "configured_egress": false,
+        "error": "EGRESS_HTTP_502",
+        "attribution": "No configured routing rule or named exit in the isolated audit. The response origin cannot be determined from the retained status alone. No new provider calls."
+      },
+      "inventory_finalization": {
+        "prior_manifest": {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory536.dpapi",
+          "size_bytes": 53382,
+          "ciphertext_sha256": "e712c2d67e1916e57056c0eb887afd7d863921dbf1ec5da8a9525d617fe96eb5"
+        },
+        "prior_commit": "d97693551225185967781f35b7d110d2a5758c6e",
+        "checks": [
+          50286796135,
+          50286795796,
+          50286795603,
+          50286795672,
+          50286795601
+        ],
+        "reason": "The old manifest hashed its own still-open export log. Only that log acquired one completion line. Rechecked every closed original, retained the old manifest and included the five successful push runs."
+      }
     }
   }
 }
