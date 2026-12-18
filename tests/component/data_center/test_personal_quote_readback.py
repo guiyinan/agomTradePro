@@ -12,13 +12,16 @@ from apps.data_center.application.provider_response_payload import (
 )
 from apps.data_center.application.public_published_queries import get_published_latest_quote_payload
 from apps.data_center.application.publication_sync_market import PublishQuoteSnapshotBatchUseCase
+from apps.data_center.application.sync_use_cases import _BaseSyncUseCase
 from apps.data_center.domain.contracts import DatasetKey, PublicationPolicy
 from apps.data_center.domain.entities import QuoteSnapshot
 from apps.data_center.domain.enums import AssetType
 from apps.data_center.domain.raw_landing import raw_payload_record_digest
+from apps.data_center.infrastructure.audited_sync_runtime import DjangoSyncExecutionIdentityIssuer
 from apps.data_center.infrastructure.catalog_models import DatasetContractModel
 from apps.data_center.infrastructure.control_plane_repositories import (
     CanonicalPublicationRepository,
+    SyncExecutionIdentityRepository,
 )
 from apps.data_center.infrastructure.publication_models import CanonicalPublicationPointerModel
 from apps.data_center.infrastructure.publication_policy_repository import (
@@ -42,9 +45,9 @@ from tests.unit.test_review_personal_quote import (
     _CLOSE,
     _CUTOFF,
     _END,
+    _PROVIDER,
     _REQUEST,
     _ROW,
-    _RUN,
     _calendar,
     _capture,
     _receipt,
@@ -101,6 +104,15 @@ def test_isolated_personal_quote_snapshot_checks_all_24_and_refuses_tamper(monke
     )
     originals = RawLandingRepository()
     retain = RetainProviderResponsePayloadUseCase(originals)
+    identities = SyncExecutionIdentityRepository()
+    issued = DjangoSyncExecutionIdentityIssuer(identities).issue(
+        dataset_key=dataset.value, provider_name=_PROVIDER
+    )
+    frozen_identity_hash = issued.identity_hash
+    execution = identities.get_by_identity_hash(frozen_identity_hash)
+    assert execution == issued
+    assert execution is not None
+    assert len({execution.run_id, execution.ingested_run_id, execution.batch_id}) == 3
     quotes = []
     evidence = {}
     for i in range(24):
@@ -121,11 +133,11 @@ def test_isolated_personal_quote_snapshot_checks_all_24_and_refuses_tamper(monke
         assert comparison.observed_at == observed
         ref = retain.execute(
             capture,
-            provider_name="akshare",
+            provider_name=_PROVIDER,
             dataset_key=dataset.value,
             api_name="ulist.np/get",
             request_params=receipt.params,
-            run_id=str(_RUN),
+            run_id=execution.run_id,
         )
         evidence[code] = (capture, receipt, ref, kind)
         quotes.append(
@@ -135,17 +147,22 @@ def test_isolated_personal_quote_snapshot_checks_all_24_and_refuses_tamper(monke
                 fetched_at=_END,
                 current_price=1.239,
                 source="eastmoney",
-                ingested_run_id=str(_RUN),
+                ingested_run_id=execution.ingested_run_id,
                 contract_version=dataset.contract_version,
                 schema_version=dataset.schema_version,
                 extra={
-                    "source_record_id": ref.payload_id,
+                    "source_record_id": str(request_id),
                     "actual_source": "eastmoney",
                     "raw_payload_hash": ref.body_sha256,
                     "raw_payload_scope": "record_response_body",
+                    "provider_response_payload_reference": ref.to_payload(),
                 },
             )
         )
+    quotes = _BaseSyncUseCase._normalize_fact_sources(
+        quotes, source_type="akshare", provider_name=_PROVIDER
+    )
+    assert all(q.source == "akshare" and q.extra["actual_source"] == "eastmoney" for q in quotes)
     facts = QuoteSnapshotRepository()
     assert facts.bulk_upsert(quotes) == 24
     publications = CanonicalPublicationRepository()
@@ -153,9 +170,13 @@ def test_isolated_personal_quote_snapshot_checks_all_24_and_refuses_tamper(monke
         fact_repository=facts, publication_repository=publications, policy_repository=policies
     )
     publication = publish.execute(
-        quotes, provider_name="akshare", published_at=_END + timedelta(seconds=2)
+        quotes,
+        provider_name=_PROVIDER,
+        run_id=execution.run_id,
+        published_at=_END + timedelta(seconds=2),
     )
     assert publication is not None and publication.member_count == 24
+    assert publication.run_id == execution.run_id
     CanonicalPublicationPointerModel.objects.create(
         dataset_key=dataset.value,
         publication_key="current",
@@ -168,8 +189,10 @@ def test_isolated_personal_quote_snapshot_checks_all_24_and_refuses_tamper(monke
     calendars = {venue: _calendar(venue) for venue in ("SSE", "SZSE")}
     for code, (cap, receipt, ref, kind) in evidence.items():
         (member,) = (m for m in members if m.natural_key.partition(":")[0] == code)
-        actual = originals.get_by_id(member.source_record_id)
+        assert member.source_record_id == str(receipt.request_id)
+        actual = originals.get_by_id(ref.payload_id)
         assert actual and raw_payload_record_digest(actual) == ref.record_digest
+        assert ref.verifies(actual)
         assert member.raw_payload_hash == ref.body_sha256
         venue = "SSE" if code.endswith(".SH") else "SZSE"
         reader = FakeResearchSnapshotReader()
@@ -185,7 +208,13 @@ def test_isolated_personal_quote_snapshot_checks_all_24_and_refuses_tamper(monke
         result = EquityResearchSnapshotUseCase(reader).execute(EquityResearchSnapshotRequest(code))
         binding = QuoteBinding(
             asset_type=kind,
-            ingested_run_id=_RUN,
+            ingested_run_id=QuoteSnapshotModel.objects.get(
+                asset_code=code, source_record_id=member.source_record_id
+            ).ingested_run_id,
+            provider_name=_PROVIDER,
+            provider_id=_AUDIT.provider_id,
+            execution=execution,
+            identity_hash=frozen_identity_hash,
             source_record_id=member.source_record_id,
             payload_reference=ref,
             publication_id=publication.publication_id,

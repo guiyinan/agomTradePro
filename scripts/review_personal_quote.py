@@ -22,6 +22,7 @@ from apps.data_center.application.provider_response_payload import (
     ProviderResponsePayloadReference,
     RetainProviderResponsePayloadUseCase,
 )
+from apps.data_center.application.sync_identity import SyncExecutionIdentity
 from apps.data_center.domain.enums import AssetType, MarketExchange
 from apps.data_center.domain.market_time import (
     cn_market_date_from_observation,
@@ -78,10 +79,14 @@ class CloseQuoteReceipt:
 
 @dataclass(frozen=True, slots=True)
 class QuoteBinding:
-    """Independent master, ingestion, immutable response and current pointer evidence."""
+    """Independent master, frozen provider and identity hash, persisted execution and publication."""
 
     asset_type: AssetType
     ingested_run_id: UUID
+    provider_name: str
+    provider_id: int
+    execution: SyncExecutionIdentity
+    identity_hash: str
     source_record_id: str = field(repr=False)
     payload_reference: ProviderResponsePayloadReference
     publication_id: str
@@ -231,13 +236,33 @@ def _verify_retention(
         and bool(binding.publication_id.strip()),
         "quote_binding_missing",
     )
+    # The caller reopens the persisted identity against the independently
+    # frozen hash. RawPayload and the member fact use different foreign keys.
+    execution = binding.execution
+    _check(type(execution) is SyncExecutionIdentity, "quote_execution_missing")
+    execution.__post_init__()
+    _check(
+        execution.identity_hash == binding.identity_hash
+        and execution.dataset_key == receipt.dataset
+        and type(binding.provider_id) is int
+        and binding.provider_id == receipt.provider_id
+        and type(binding.provider_name) is str
+        and 0 < len(binding.provider_name) <= 100
+        and binding.provider_name.strip() == binding.provider_name
+        and execution.provider_name == binding.provider_name
+        and execution.ingested_run_id == str(binding.ingested_run_id)
+        and UUID(execution.run_id).int > 0
+        and UUID(execution.batch_id).int > 0
+        and len({UUID(execution.run_id), binding.ingested_run_id, UUID(execution.batch_id)}) == 3,
+        "quote_execution_mismatch",
+    )
     expected = RetainProviderResponsePayloadUseCase(_InMemoryReplay()).execute(
         capture,
-        provider_name=receipt.provider,
+        provider_name=execution.provider_name,
         dataset_key=_DATASET,
         api_name="ulist.np/get",
         request_params=receipt.params,
-        run_id=str(binding.ingested_run_id),
+        run_id=execution.run_id,
     )
     _check(
         type(binding.payload_reference) is ProviderResponsePayloadReference
@@ -362,14 +387,26 @@ def _compare_close_quote_readback(
     _check(
         data.get("asset_code") == code
         and data.get("ingested_run_id") == str(binding.ingested_run_id)
-        and data.get("source") == "eastmoney"
+        and data.get("source") == receipt.provider
         and isinstance(extra, dict)
+        and extra.get("source_type") == receipt.provider
+        and extra.get("provider_name") == binding.provider_name
         and extra.get("actual_source") == "eastmoney"
         and extra.get("raw_payload_scope") == "record_response_body"
         and extra.get("raw_payload_hash") == receipt.body_sha256
         and extra.get("source_record_id") == binding.source_record_id,
         "quote_origin_mismatch",
     )
+    reference = (
+        extra.get("provider_response_payload_reference") if isinstance(extra, dict) else None
+    )
+    if not isinstance(reference, dict):
+        raise ValueError("quote_origin_mismatch")
+    try:
+        member_reference = ProviderResponsePayloadReference.from_payload(reference)
+    except ValueError:
+        raise ValueError("quote_origin_mismatch") from None
+    _check(member_reference == binding.payload_reference, "quote_origin_mismatch")
     price = data.get("current_price")
     _check(
         type(price) in (float, int)

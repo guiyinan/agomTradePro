@@ -18,6 +18,11 @@ from apps.data_center.application.formal_exchange_calendar_publication import (
 from apps.data_center.application.provider_response_payload import (
     RetainProviderResponsePayloadUseCase,
 )
+from apps.data_center.application.sync_identity import (
+    SyncExecutionIdentity,
+    build_sync_execution_identity,
+)
+from apps.data_center.application.sync_use_cases import _BaseSyncUseCase
 from apps.data_center.domain.contracts import DatasetKey
 from apps.data_center.domain.entities import QuoteSnapshot
 from apps.data_center.domain.enums import AssetType
@@ -62,6 +67,9 @@ _OBS = _CLOSE + timedelta(seconds=3)
 _END = _CLOSE + timedelta(hours=3)
 _CUTOFF = _END + timedelta(minutes=5)
 _RUN = UUID("09947d82-2313-4b2d-ba59-268c036ea5eb")
+_INGESTED = UUID("f7dc7f74-56cd-4662-b331-e2a720eba5dd")
+_BATCH = UUID("efa9e35f-1d4b-42d2-9957-a59a65964a09")
+_PROVIDER = "frozen-quote-provider"
 _REQUEST = UUID("e6f1dbe1-f757-454d-8eb5-bbae056d54d0")
 _AUDIT = QuoteAudit(
     request_id=_REQUEST,
@@ -143,10 +151,21 @@ def _calendar(exchange: str = "SSE", is_open: bool = True) -> CurrentPublishedEx
     return CurrentPublishedExchangeCalendar(record=record, pointer=_pointer(record), as_of=_CUTOFF)
 
 
+def _execution(**changes: str) -> SyncExecutionIdentity:
+    values = {
+        "provider_name": _PROVIDER,
+        "dataset_key": "equity.quote.snapshot",
+        "run_id": str(_RUN),
+        "ingested_run_id": str(_INGESTED),
+        "batch_id": str(_BATCH),
+    }
+    return build_sync_execution_identity(**{**values, **changes})
+
+
 def _binding(cap: ProviderResponseCapture | None = None, code: str = _CODE) -> QuoteBinding:
     ref = RetainProviderResponsePayloadUseCase(SimpleNamespace(save=lambda row: row)).execute(
         cap or _capture(_ROW),
-        provider_name="akshare",
+        provider_name=_PROVIDER,
         dataset_key="equity.quote.snapshot",
         api_name="ulist.np/get",
         request_params=close_quote_params(code),
@@ -155,7 +174,11 @@ def _binding(cap: ProviderResponseCapture | None = None, code: str = _CODE) -> Q
     return QuoteBinding(
         payload_reference=ref,
         asset_type=AssetType.ETF,
-        ingested_run_id=_RUN,
+        ingested_run_id=_INGESTED,
+        provider_name=_PROVIDER,
+        provider_id=7,
+        execution=_execution(),
+        identity_hash=_execution().identity_hash,
         source_record_id="frozen-row",
         publication_id="pub1",
         oldest_observed_at=_CLOSE,
@@ -178,13 +201,19 @@ def _published(
         current_price=1.239,
         source="eastmoney",
         fetched_at=_END,
-        ingested_run_id=str(_RUN),
+        ingested_run_id=str(_INGESTED),
         extra={
+            "provider_response_payload_reference": _binding(
+                cap, code
+            ).payload_reference.to_payload(),
             "raw_payload_hash": cap.body_sha256,
             "raw_payload_scope": "record_response_body",
             "actual_source": "eastmoney",
             "source_record_id": "frozen-row",
         },
+    )
+    quote = _BaseSyncUseCase._normalize_fact_source(
+        quote, source_type="akshare", provider_name=_PROVIDER
     )
     result = {
         "rows": [{**quote.to_dict(), **(change or {})}],
@@ -328,30 +357,8 @@ def test_quote_review_binds_exact_request_and_audit(changes):
     [
         {"source": "unknown"},
         {"extra": {}},
-        {
-            "extra": {
-                "actual_source": "eastmoney",
-                "source_record_id": "frozen-row",
-                "raw_payload_hash": _capture(_ROW).body_sha256,
-                "raw_payload_scope": "batch_response_body",
-            }
-        },
-        {
-            "extra": {
-                "source_record_id": "other",
-                "raw_payload_hash": _capture(_ROW).body_sha256,
-                "actual_source": "eastmoney",
-                "raw_payload_scope": "record_response_body",
-            }
-        },
-        {
-            "extra": {
-                "source_record_id": "frozen-row",
-                "raw_payload_hash": "e" * 64,
-                "actual_source": "eastmoney",
-                "raw_payload_scope": "record_response_body",
-            }
-        },
+        {"source": "eastmoney"},
+        {"ingested_run_id": str(_RUN)},
         {"current_price": 1.24},
         {"current_price": True},
         {"snapshot_at": _CLOSE.isoformat()},
@@ -427,12 +434,82 @@ def test_quote_readback_rechecks_calendar_identity_and_master(monkeypatch):
             )
 
 
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"source_type": "eastmoney"},
+        {"provider_name": "akshare"},
+        {"actual_source": "tencent"},
+        {"actual_source": None},
+        {"raw_payload_scope": "batch_response_body"},
+        {"raw_payload_hash": "e" * 64},
+        {"source_record_id": "other"},
+        {"provider_response_payload_reference": None},
+        {
+            "provider_response_payload_reference": replace(
+                _binding().payload_reference, run_id=str(_INGESTED)
+            ).to_payload()
+        },
+        {"provider_response_payload_reference": {"run_id": str(_RUN)}},
+    ],
+)
+def test_quote_readback_rejects_individual_origin_drift(monkeypatch, changes):
+    cap = _capture(_ROW)
+    snapshot = _published(monkeypatch, cap)
+    snapshot.sections["latest_quote"].data["extra"].update(changes)
+    with pytest.raises(ValueError, match="quote_origin_mismatch"):
+        verify_close_quote_readback(
+            snapshot, cap, _receipt(cap), _binding(), cutoff=_CUTOFF, calendar=_calendar()
+        )
+
+
+def test_quote_readback_requires_independent_execution_and_retention(monkeypatch):
+    cap = _capture(_ROW)
+    binding = _binding()
+    snapshot = _published(monkeypatch, cap)
+    forged = _execution()
+    object.__setattr__(forged, "batch_id", str(_REQUEST))
+    for other in (
+        replace(binding, execution=None),
+        replace(binding, provider_id=8),
+        replace(binding, provider_id=True),
+        replace(binding, provider_name="akshare"),
+        replace(binding, execution=forged),
+        replace(binding, execution=_execution(batch_id=str(_REQUEST))),
+        replace(binding, ingested_run_id=_RUN),
+        replace(binding, identity_hash="f" * 64),
+    ):
+        with pytest.raises(ValueError):
+            verify_close_quote_readback(
+                snapshot, cap, _receipt(cap), other, cutoff=_CUTOFF, calendar=_calendar()
+            )
+    for identity in (
+        _execution(run_id=str(_INGESTED)),
+        _execution(batch_id=str(UUID(int=0))),
+        _execution(batch_id=str(_RUN)),
+        _execution(run_id=str(_REQUEST)),
+        _execution(ingested_run_id=str(_RUN)),
+        _execution(provider_name="akshare"),
+        _execution(dataset_key="equity.price.daily"),
+    ):
+        with pytest.raises(ValueError):
+            verify_close_quote_readback(
+                snapshot,
+                cap,
+                _receipt(cap),
+                replace(binding, execution=identity, identity_hash=identity.identity_hash),
+                cutoff=_CUTOFF,
+                calendar=_calendar(),
+            )
+
+
 def test_quote_readback_reopens_retention_reference(monkeypatch):
     cap = _capture(_ROW)
     snapshot = _published(monkeypatch, cap)
     ref = _binding().payload_reference
     for other in (
         replace(ref, run_id=str(_REQUEST)),
+        replace(ref, run_id=str(_INGESTED)),
         replace(ref, record_digest="sha256:" + "f" * 64),
         replace(
             ref, original_body_retained=False, retained_content_encoding="redacted_canonical_json"

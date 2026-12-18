@@ -5852,6 +5852,16 @@
           "test_function": "test_quote_readback_rejects_price_clock_and_provenance_drift"
         },
         {
+          "case": "personal_quote_binds_sync_and_ingestion",
+          "test_file": "tests/unit/test_review_personal_quote.py",
+          "test_function": "test_quote_readback_requires_independent_execution_and_retention"
+        },
+        {
+          "case": "personal_quote_binds_normalized_and_actual_sources",
+          "test_file": "tests/unit/test_review_personal_quote.py",
+          "test_function": "test_quote_readback_rejects_individual_origin_drift"
+        },
+        {
           "case": "personal_quote_requires_session",
           "test_file": "tests/unit/test_review_personal_quote.py",
           "test_function": "test_quote_readback_rechecks_calendar_identity_and_master"
