@@ -237,7 +237,7 @@ def test_quote_batch_rejects_tencent_fallback_when_overlap_conflicts(
 ) -> None:
     observed = datetime(2026, 9, 23, 7, tzinfo=UTC)
 
-    def quote(code: str, price: str) -> SimpleNamespace:
+    def quote(code: str, price: str, source: str) -> SimpleNamespace:
         return SimpleNamespace(
             stock_code=code,
             observed_at=observed,
@@ -249,26 +249,97 @@ def test_quote_batch_rejects_tencent_fallback_when_overlap_conflicts(
             pre_close=10,
             volume=0,
             amount=0,
-            source="test",
+            source=source,
         )
 
     monkeypatch.setattr(
         "apps.data_center.infrastructure.gateways.akshare_eastmoney_gateway."
         "AKShareEastMoneyGateway.get_quote_snapshots",
-        lambda _self, _codes: [quote("000001.SZ", "10.00")],
+        lambda _self, _codes: [quote("000001.SZ", "10.00", "eastmoney")],
     )
     monkeypatch.setattr(
         "apps.data_center.infrastructure.gateways.tencent_gateway."
         "TencentGateway.get_quote_snapshots",
         lambda _self, _codes: [
-            quote("000001.SZ", "11.00"),
-            quote("000016.SZ", "20.00"),
+            quote("000001.SZ", "11.00", "tencent"),
+            quote("000016.SZ", "20.00", "tencent"),
         ],
     )
 
     result = _adapter().fetch_quote_snapshots(["000001.SZ", "000016.SZ"])
 
     assert [item.asset_code for item in result] == ["000001.SZ"]
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "missing_primary",
+        "foreign_primary",
+        "missing_clock",
+        "stale_overlap",
+        "stale_addition",
+        "wrong_source",
+        "duplicate_overlap",
+        "no_overlap",
+        "above_tolerance",
+        "at_tolerance",
+    ],
+)
+def test_quote_fallback_requires_independent_session_and_exact_tolerance(monkeypatch, case):
+    from apps.data_center.infrastructure.market_gateway_entities import QuoteSnapshot
+
+    now = datetime(2026, 9, 23, 7, tzinfo=UTC)
+    prior = datetime(2026, 9, 22, 7, tzinfo=UTC)
+    first, second = "000001.SZ", "000016.SZ"
+    primary = QuoteSnapshot(
+        first,
+        Decimal("10"),
+        source="tencent" if case == "foreign_primary" else "eastmoney",
+        observed_at=None if case == "missing_clock" else now,
+        fetched_at=now,
+    )
+    overlap = QuoteSnapshot(
+        first,
+        Decimal("10.1000000000000001" if case == "above_tolerance" else "10.10"),
+        source="tencent",
+        observed_at=prior if case == "stale_overlap" else now,
+        fetched_at=now,
+    )
+    addition = QuoteSnapshot(
+        second,
+        Decimal("20"),
+        source="eastmoney" if case == "wrong_source" else "tencent",
+        observed_at=prior if case == "stale_addition" else now,
+        fetched_at=now,
+    )
+    calls = []
+
+    def fallback(_self, codes):
+        calls.append(codes)
+        rows = [] if case == "no_overlap" else [overlap]
+        if case == "duplicate_overlap":
+            rows.append(overlap)
+        return [*rows, addition]
+
+    monkeypatch.setattr(
+        "apps.data_center.infrastructure.gateways.akshare_eastmoney_gateway."
+        "AKShareEastMoneyGateway.get_quote_snapshots",
+        lambda _self, _codes: [] if case == "missing_primary" else [primary],
+    )
+    monkeypatch.setattr(
+        "apps.data_center.infrastructure.gateways.tencent_gateway.TencentGateway.get_quote_snapshots",
+        fallback,
+    )
+    result = _adapter().fetch_quote_snapshots([first, second])
+    if case in {"missing_primary", "foreign_primary", "missing_clock"}:
+        assert not calls
+        assert result == []
+    else:
+        assert calls == [[first, second]]
+        assert [r.asset_code for r in result] == (
+            [first, second] if case == "at_tolerance" else [first]
+        )
 
 
 def test_sector_membership_fails_closed_without_stable_akshare_contract(

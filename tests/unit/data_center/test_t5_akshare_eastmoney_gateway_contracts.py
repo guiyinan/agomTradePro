@@ -644,7 +644,7 @@ def test_quote_fetch_handles_request_failure_and_invalid_price() -> None:
     assert gateway._fetch_quote_snapshot(session, "600000.SH") is None
 
 
-def test_ulist_helpers_cover_empty_invalid_unmapped_and_tencent_failure(
+def test_ulist_helpers_cover_empty_invalid_unmapped_without_tencent(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     gateway = AKShareEastMoneyGateway(request_interval_sec=0)
@@ -660,15 +660,14 @@ def test_ulist_helpers_cover_empty_invalid_unmapped_and_tencent_failure(
     assert _to_tushare_code_from_eastmoney_row({"f12": "600000", "f13": 1}) == "600000.SH"
     assert _to_tushare_code_from_eastmoney_row({"f12": "000001", "f13": 0}) == "000001.SZ"
 
-    class FailingTencent:
-        def get_quote_snapshots(self, _codes: list[str]) -> list[QuoteSnapshot]:
-            raise RuntimeError("fallback failed")
-
+    alternative = MagicMock(side_effect=RuntimeError("unexpected fallback"))
     monkeypatch.setattr(
-        "apps.data_center.infrastructure.gateways.tencent_gateway.TencentGateway",
-        FailingTencent,
+        "apps.data_center.infrastructure.gateways.tencent_gateway.TencentGateway", alternative
     )
-    assert gateway._fallback_quote_snapshots_from_tencent(["600000.SH"]) == []
+    session = MagicMock(trust_env=True)
+    session.get.return_value.json.return_value = {"data": {"diff": []}}
+    assert gateway._fetch_quote_snapshots_from_ulist(session, ["600000.SH"]) == []
+    alternative.assert_not_called()
 
 
 def test_direct_network_context_restores_proxy_environment(

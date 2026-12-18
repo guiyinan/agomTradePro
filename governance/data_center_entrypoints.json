@@ -5701,7 +5701,7 @@
     },
     {
       "category": "current_data_surface",
-      "evidence": "governed current-data contract; source_files=9",
+      "evidence": "governed current-data contract; source_files=12",
       "id": "current_data_surface:governance/current_data_contracts.json:data_center.quote_observation_provenance:Provider quote gateway -> QuoteSnapshot -> Realtime read",
       "locator": "Provider quote gateway -> QuoteSnapshot -> Realtime read",
       "path": "governance/current_data_contracts.json",

@@ -590,14 +590,13 @@ class TestAKShareEastMoneyGateway:
         assert results[0].stock_code == "510300.SH"
         assert results[0].price == Decimal("5.048")
 
-    def test_ulist_quote_falls_back_to_tencent_when_eastmoney_is_unavailable(
+    def test_ulist_quote_never_switches_source_without_comparison(
         self,
         mocker,
     ):
         from apps.data_center.infrastructure.gateways.akshare_eastmoney_gateway import (
             AKShareEastMoneyGateway,
         )
-        from apps.data_center.infrastructure.market_gateway_entities import QuoteSnapshot
 
         class _BlockedSession:
             trust_env = True
@@ -605,19 +604,8 @@ class TestAKShareEastMoneyGateway:
             def get(self, *args, **kwargs):
                 raise ConnectionError("eastmoney unavailable")
 
-        class _TencentGateway:
-            def get_quote_snapshots(self, asset_codes):
-                return [
-                    QuoteSnapshot(
-                        stock_code=asset_codes[0],
-                        price=Decimal("5.048"),
-                        source="tencent",
-                    )
-                ]
-
-        mocker.patch(
-            "apps.data_center.infrastructure.gateways.tencent_gateway.TencentGateway",
-            _TencentGateway,
+        alternative = mocker.patch(
+            "apps.data_center.infrastructure.gateways.tencent_gateway.TencentGateway"
         )
 
         results = AKShareEastMoneyGateway()._fetch_quote_snapshots_from_ulist(
@@ -625,9 +613,8 @@ class TestAKShareEastMoneyGateway:
             ["510300.SH"],
         )
 
-        assert len(results) == 1
-        assert results[0].stock_code == "510300.SH"
-        assert results[0].source == "tencent"
+        alternative.assert_not_called()
+        assert results == []
 
     @patch("apps.data_center.infrastructure.gateways.akshare_eastmoney_gateway.get_akshare_module")
     def test_market_news_uses_sentinel_market_code(self, mock_get_akshare):

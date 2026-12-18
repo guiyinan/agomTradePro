@@ -3753,7 +3753,10 @@
         "apps/data_center/infrastructure/quote_snapshot_orm_mapper.py",
         "apps/realtime/infrastructure/repositories.py",
         "apps/realtime/application/price_polling_service.py",
-        "apps/realtime/domain/entities.py"
+        "apps/realtime/domain/entities.py",
+        "apps/data_center/infrastructure/gateways/akshare_eastmoney_gateway.py",
+        "apps/data_center/infrastructure/_provider_adapter_akshare.py",
+        "apps/data_center/infrastructure/provider_quote_snapshot_mapping.py"
       ],
       "required_markers": {
         "apps/data_center/infrastructure/market_gateway_entities.py": [
@@ -3785,6 +3788,22 @@
         "apps/data_center/infrastructure/quote_snapshot_orm_mapper.py": [
           "fetched_at=model.fetched_at",
           "fetched_at=quote.fetched_at"
+        ],
+        "apps/data_center/infrastructure/gateways/akshare_eastmoney_gateway.py": [
+          "def _fetch_quote_snapshots_from_ulist(",
+          "source=\"eastmoney\"",
+          "_parse_eastmoney_observed_at(row.get(\"f124\"))"
+        ],
+        "apps/data_center/infrastructure/_provider_adapter_akshare.py": [
+          "quotes = checked_akshare_quotes("
+        ],
+        "apps/data_center/infrastructure/provider_quote_snapshot_mapping.py": [
+          "if not primary_by_code:",
+          "quote.source == \"eastmoney\"",
+          "quote.source == \"tencent\"",
+          "and len(sessions) == 1",
+          "and len(fallback_by_code) == len(fallback_quotes)",
+          "abs(primary_by_code[code].price - fallback_by_code[code].price) * 100"
         ]
       },
       "required_tests": [
@@ -3812,6 +3831,21 @@
           "case": "tushare_quote_units",
           "test_file": "tests/unit/data_center/test_tushare_replay_parser.py",
           "test_function": "test_daily_quote_normalizes_fractional_lots_and_rejects_invalid_units"
+        },
+        {
+          "case": "eastmoney_no_unchecked_fallback",
+          "test_file": "tests/unit/data_center/test_market_gateways.py",
+          "test_function": "test_ulist_quote_never_switches_source_without_comparison"
+        },
+        {
+          "case": "akshare_fallback_quote_identity_and_time",
+          "test_file": "tests/unit/data_center/test_t3a_akshare_provider_paths.py",
+          "test_function": "test_quote_fallback_requires_independent_session_and_exact_tolerance"
+        },
+        {
+          "case": "akshare_compared_quote_fill",
+          "test_file": "tests/unit/data_center/test_t3a_akshare_provider_paths.py",
+          "test_function": "test_quote_batch_fills_missing_identity_after_tencent_consistency_check"
         }
       ]
     },

@@ -847,7 +847,7 @@ class AKShareEastMoneyGateway(MarketGatewayProtocol):
         session: requests.Session,
         stock_codes: list[str],
     ) -> list[QuoteSnapshot]:
-        """Fallback to EastMoney ulist quotes when single-stock quote is blocked."""
+        """Keep this primary batch EastMoney-only so the adapter can compare sources."""
         if not stock_codes:
             return []
 
@@ -898,7 +898,7 @@ class AKShareEastMoneyGateway(MarketGatewayProtocol):
                 env_results = self._fetch_quote_snapshots_from_ulist(env_session, stock_codes)
                 if env_results:
                     return env_results
-        return self._fallback_quote_snapshots_from_tencent(stock_codes)
+        return []
 
     @staticmethod
     def _build_quote_snapshot_from_ulist_row(
@@ -932,23 +932,6 @@ class AKShareEastMoneyGateway(MarketGatewayProtocol):
                 "vendor_reported" if row.get("f3") is not None else "unknown"
             ),
         )
-
-    @staticmethod
-    def _fallback_quote_snapshots_from_tencent(stock_codes: list[str]) -> list[QuoteSnapshot]:
-        try:
-            from apps.data_center.infrastructure.gateways.tencent_gateway import TencentGateway
-
-            snapshots = TencentGateway().get_quote_snapshots(stock_codes)
-            if snapshots:
-                logger.info(
-                    "东方财富实时行情降级到腾讯成功: 请求 %d 只, 成功 %d 只",
-                    len(stock_codes),
-                    len(snapshots),
-                )
-            return snapshots
-        except Exception:
-            logger.exception("东方财富实时行情降级腾讯失败: %s", ",".join(stock_codes))
-            return []
 
     @staticmethod
     def _parse_period_days(period: str) -> int | None:
