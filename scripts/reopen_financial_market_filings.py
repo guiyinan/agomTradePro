@@ -654,6 +654,7 @@ def reopen_one_financial_market_filing(
         exchange=MarketExchange.SZSE.value,
         notice_date=selected.published_on,
         announcement_id=str(selected.announcement_id),
+        szse_listing=selected,
         listing_sha256=expected_v2,
         document_sha256=pdf_sha256,
         known_at=known_at,

@@ -63,6 +63,8 @@ def test_reopens_exact_pair_preserving_date_and_local_knowledge(tmp_path):
     assert result.filing.notice_date == date(2026, 10, 28)
     assert result.filing.known_at == datetime(2026, 12, 15, 10, 3, tzinfo=UTC)
     assert result.filing.announcement_id == "1"
+    result.filing.validate_listing_identity()
+    assert result.filing.szse_listing == result.entry
     assert result.entry.raw_publish_time == "2026-10-28 00:00:00"
     assert result.filing.period_end == date(2026, 9, 30)
 

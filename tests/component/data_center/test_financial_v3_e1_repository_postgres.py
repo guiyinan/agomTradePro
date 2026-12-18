@@ -1049,7 +1049,10 @@ def test_market_evidence_reopens_postgres_rows_and_audits(
     assert current.call_count == 4
     for change in (
         {"listing_sha256": "1" * 64},
-        {"announcement_id": "other"},
+        {
+            "announcement_id": "42",
+            "szse_listing": replace(filing.szse_listing, announcement_id=42),
+        },
         {"known_at": filing.known_at - timedelta(seconds=1)},
     ):
         with pytest.raises(DataValidationError, match="issuer listing"):

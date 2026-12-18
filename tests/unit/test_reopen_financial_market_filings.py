@@ -150,6 +150,9 @@ def test_reopens_double_listing_and_exact_report_pdf_with_archived_known_at(
     assert result.filing.period_end == date(2026, 9, 30)
     assert result.filing.notice_date == date(2026, 10, 28)
     assert result.filing.announcement_id == "1225572157"
+    result.filing.validate_listing_identity()
+    assert result.filing.szse_listing.source_document_id == _DOCUMENT_ID
+    assert result.filing.szse_listing.listing_id == _LISTING_ID
     assert result.filing.known_at.isoformat() == "2026-12-15T08:01:00+00:00"
     assert result.listing_id == _LISTING_ID
     assert result.source_document_id == _DOCUMENT_ID

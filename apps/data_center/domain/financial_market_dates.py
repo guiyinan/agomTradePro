@@ -37,6 +37,7 @@ from .formal_exchange_calendar_publication import (
 )
 from .market_time import cn_market_date_from_observation
 from .numeric_tolerance import NumericTolerancePolicyV2
+from .security_disclosure_event import SecurityDisclosureListingEntry
 
 MARKET_DATE_REHEARSAL_VERSION = "market-date-isolated-v1"
 _SHA = re.compile("[0-9a-f]{64}")
@@ -55,6 +56,29 @@ class MarketFiling:
     listing_sha256: str
     document_sha256: str
     known_at: datetime
+    szse_listing: SecurityDisclosureListingEntry | None = None
+
+    def validate_listing_identity(self) -> None:
+        """Bind the SZSE notice to annId, never the listing or attachment UUID."""
+        if (
+            type(self.announcement_id) is not str
+            or not self.announcement_id
+            or self.announcement_id.strip() != self.announcement_id
+        ):
+            raise ValueError("Invalid issuer listing identity")
+        entry = self.szse_listing
+        if self.exchange != MarketExchange.SZSE.value:
+            if entry is not None:
+                raise ValueError("Unexpected SZSE issuer listing for another exchange")
+            return
+        if type(entry) is not SecurityDisclosureListingEntry:
+            raise ValueError("Missing official SZSE issuer listing")
+        entry.__post_init__()
+        if (
+            self.announcement_id != str(entry.announcement_id)
+            or self.notice_date != entry.published_on
+        ):
+            raise ValueError("SZSE issuer listing identity or notice date differs")
 
     def validate_review_window(self, as_of: datetime) -> None:
         """Check when the original was known without inferring a release instant."""
@@ -72,6 +96,7 @@ class MarketFiling:
     def validate(self, item: FinancialScopeDiscoveryAsset, as_of: datetime) -> None:
         """Disallow a provider date conflict even if the numbers agree."""
         self.validate_review_window(as_of)
+        self.validate_listing_identity()
         suffix = {
             MarketExchange.SZSE.value: "SZ",
             MarketExchange.SSE.value: "SH",
@@ -86,8 +111,6 @@ class MarketFiling:
             or self.period_end > self.notice_date
             or f"akshare:{self.asset_code}:{self.period_end}:{self.notice_date}"
             not in item.native_row_ids
-            or not self.announcement_id.strip()
-            or self.announcement_id.strip() != self.announcement_id
             or not _SHA.fullmatch(self.listing_sha256)
             or not _SHA.fullmatch(self.document_sha256)
             or self.listing_sha256 == self.document_sha256
@@ -457,6 +480,7 @@ class MarketDateContract:
                         fact.stored.fact.fetched_at.isoformat(),
                         filing.exchange,
                         filing.announcement_id,
+                        filing.szse_listing.to_manifest_payload() if filing.szse_listing else None,
                         filing.listing_sha256,
                         filing.document_sha256,
                         filing.known_at.isoformat(),

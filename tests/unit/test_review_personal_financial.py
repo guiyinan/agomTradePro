@@ -339,3 +339,14 @@ def test_pending_amendment_blocks_before_original_verification(evidence, status)
 def test_observation_age_is_independent_of_fresh_label(evidence, budget):
     with pytest.raises(ValueError, match="financial_stale|financial_freshness"):
         _check(_snapshot(evidence), replace(evidence, freshness_seconds=budget))
+
+
+def test_personal_read_rejects_attachment_instead_of_announcement(evidence):
+    """A valid native fact and date cannot repair an issuer identity mismatch."""
+    verifier = Mock(verify=Mock(return_value=True))
+    filing = replace(evidence.filing, announcement_id=str(uuid4()))
+    with pytest.raises(ValueError, match="issuer listing"):
+        verify_financial_readback(
+            _snapshot(evidence), replace(evidence, filing=filing), verifier=verifier
+        )
+    verifier.verify.assert_not_called()

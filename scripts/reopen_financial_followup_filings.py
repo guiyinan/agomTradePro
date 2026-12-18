@@ -100,6 +100,7 @@ def _reopen(
         exchange="SZSE",
         notice_date=entry.published_on,
         announcement_id=str(entry.announcement_id),
+        szse_listing=entry,
         listing_sha256=listing_hash,
         document_sha256=pdf,
         known_at=max(completed),

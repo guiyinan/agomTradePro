@@ -5,7 +5,7 @@ from dataclasses import asdict, fields, replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from hashlib import sha256
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -58,6 +58,7 @@ from apps.data_center.domain.numeric_tolerance import (
 )
 from apps.data_center.domain.publication_evidence import validate_publication_evidence
 from apps.data_center.domain.publication_snapshot_policy import validate_publication_snapshot_policy
+from apps.data_center.domain.security_disclosure_event import SecurityDisclosureListingEntry
 from apps.data_center.infrastructure.financial_e1_execution_plan_file import (
     load_pinned_financial_e1_plan,
 )
@@ -249,6 +250,20 @@ def _read(
                 (fetched - timedelta(minutes=1), fetched - timedelta(minutes=1)),
             )
         )
+        document_id = str(UUID(int=1000 + i))
+        listing = (
+            SecurityDisclosureListingEntry(
+                listing_id=str(UUID(int=i)),
+                announcement_id=i,
+                title="三季度报告",
+                published_on=NOTICE,
+                raw_publish_time=f"{NOTICE} 00:00:00",
+                source_document_id=document_id,
+                source_url=f"https://disc.static.szse.cn/test/{document_id}.pdf",
+            )
+            if exchange == "SZSE"
+            else None
+        )
         filings.append(
             MarketFiling(
                 code,
@@ -256,10 +271,11 @@ def _read(
                 row.period_type,
                 exchange,
                 NOTICE,
-                "fixture-" + code,
+                str(i) if listing else "fixture-" + code,
                 _digest("index" + code),
                 _digest("pdf" + code),
                 fetched,
+                szse_listing=listing,
             )
         )
         main_id, balance_id = uuid4(), uuid4()
@@ -889,3 +905,51 @@ def test_only_one_endpoint_changes_notice_even_when_both_amounts_match():
         rehearse_market_dates(
             replace(read, facts=(read.facts[0], replace(fact, witness=changed), *read.facts[2:]))
         )
+
+
+@pytest.mark.parametrize(
+    "bad",
+    ["ec40d2d3-0cce-41ff-9f30-5d919e1c8e27", "0", "01", "1.0", "１２３", "123456789", 1, None],
+)
+def test_market_szse_announcement_must_match_the_official_listing(bad):
+    """An attachment UUID or a different positive number cannot stand in for annId."""
+    read = _read()
+    first, other = read.filings
+    with pytest.raises(ValueError, match="issuer listing"):
+        rehearse_market_dates(replace(read, filings=(replace(first, announcement_id=bad), other)))
+    assert not read.reader.calls
+
+
+def test_szse_listing_binding_cannot_be_missing_reassigned_or_redated():
+    read = _read(("000001.SZ", "600001.SH"))
+    first, other = read.filings
+    entry = first.szse_listing
+    moved = replace(
+        entry,
+        published_on=NOTICE + timedelta(days=1),
+        raw_publish_time=f"{NOTICE + timedelta(days=1)} 00:00:00",
+    )
+    for pair in (
+        (replace(first, szse_listing=None), other),
+        (replace(first, szse_listing=moved), other),
+        (first, replace(other, szse_listing=entry)),
+    ):
+        with pytest.raises(ValueError, match="issuer listing"):
+            rehearse_market_dates(replace(read, filings=pair))
+    assert not read.reader.calls
+
+
+def test_market_readback_seals_original_szse_row():
+    read = _read()
+    original = rehearse_market_dates(read)
+    first, other = read.filings
+    entry = first.szse_listing
+    doc = str(uuid4())
+    for changed in (
+        replace(entry, listing_id=str(uuid4())),
+        replace(entry, source_document_id=doc, source_url=f"https://disc.static.szse.cn/{doc}.pdf"),
+        replace(entry, raw_publish_time=f"{NOTICE} 01:00:00"),
+    ):
+        reopened = replace(read, filings=(replace(first, szse_listing=changed), other))
+        with pytest.raises(ValueError, match="readback differs"):
+            verify_market_date_readback(original, reopened)

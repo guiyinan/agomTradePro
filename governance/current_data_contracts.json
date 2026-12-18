@@ -8669,6 +8669,8 @@
           "ref.source_published_at is not None",
           "class MarketFiling:",
           "self.validate_review_window(as_of)",
+          "self.validate_listing_identity()",
+          "self.announcement_id != str(entry.announcement_id)",
           "cn_market_date_from_observation(self.known_at) < self.notice_date",
           "calendar.verify_resolution(",
           "originals.keys() != required",
@@ -10326,6 +10328,21 @@
           "case": "market_financial_notice_baseline",
           "test_file": "tests/unit/data_center/test_financial_market_dates.py",
           "test_function": "test_complete_market_notice_keeps_exact_clock_absent_and_blocks_generic_publication"
+        },
+        {
+          "case": "market_financial_szse_announcement_identity",
+          "test_file": "tests/unit/data_center/test_financial_market_dates.py",
+          "test_function": "test_market_szse_announcement_must_match_the_official_listing"
+        },
+        {
+          "case": "market_financial_szse_row_readback",
+          "test_file": "tests/unit/data_center/test_financial_market_dates.py",
+          "test_function": "test_market_readback_seals_original_szse_row"
+        },
+        {
+          "case": "personal_financial_announcement_identity",
+          "test_file": "tests/unit/test_review_personal_financial.py",
+          "test_function": "test_personal_read_rejects_attachment_instead_of_announcement"
         },
         {
           "case": "market_financial_issuer_review_window",
