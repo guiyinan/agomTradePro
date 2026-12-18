@@ -1,0 +1,315 @@
+"""Independent evidence comparisons preserve strict deployment and decision gates."""
+
+import hashlib
+from dataclasses import replace
+from datetime import timedelta
+from unittest.mock import Mock
+from uuid import uuid4
+
+import pytest
+
+from apps.data_center.application.formal_exchange_calendar_publication import (
+    CurrentPublishedExchangeCalendar,
+)
+from apps.equity.application.research_snapshot import (
+    EquityResearchSnapshotRequest,
+    EquityResearchSnapshotUseCase,
+)
+from scripts.review_personal_etf_close import verify_daily_bar_readback
+from scripts.review_personal_l1 import (
+    DailyMarketEvidence,
+    FrozenResearchScope,
+    FundEvidence,
+    StockEvidence,
+    compare_research_member,
+    compare_research_pool,
+)
+from scripts.review_personal_quote import verify_close_quote_readback
+from tests.unit import test_review_personal_etf_close as prices
+from tests.unit import test_review_personal_financial as filings
+from tests.unit import test_review_personal_quote as quotes
+from tests.unit import test_review_personal_valuation as values
+from tests.unit.data_center import test_financial_market_dates as reports
+from tests.unit.equity.test_research_snapshot_use_case import FakeResearchSnapshotReader
+from tests.unit.test_review_personal_financial import evidence as evidence
+
+DAY = prices._DAY
+END = prices._END
+CODE = quotes._CODE
+SCOPE = FrozenResearchScope(
+    stocks=frozenset(),
+    funds=frozenset({CODE}),
+    period_end=DAY - timedelta(days=60),
+    metrics=frozenset({"revenue"}),
+)
+
+
+def _runtime():
+    return {
+        "status": "blocked",
+        "must_not_use_for_decision": True,
+        "checks": {
+            "runtime_state": {
+                "status": "blocked",
+                "runtime_status": "blocked",
+                "must_not_use_for_decision": True,
+                "block_reason_code": "decision_runtime_blocked",
+            },
+            **{
+                k: {
+                    "status": "blocked",
+                    "must_not_use_for_decision": True,
+                    "block_reason_code": "decision_readiness_blocked",
+                    "blocked_by": "decision_runtime_blocked",
+                }
+                for k in ("core_coverage", "provider_capabilities", "decision_data")
+            },
+        },
+    }
+
+
+def _fixture(monkeypatch, *, mismatch=False, invalid=None, readiness=None):
+    cap = quotes._capture(quotes._ROW)
+    quote = quotes._published(monkeypatch, cap)
+    price = 1.25 if mismatch else 1.239
+    body = prices._body([*prices._ROW[:5], price, *prices._ROW[6:]])
+    bar = replace(prices._bar_expected(), body_sha256=hashlib.sha256(body).hexdigest())
+    reader = FakeResearchSnapshotReader()
+    reader.identity = quote.identity.data
+    reader.readiness = _runtime() if readiness is None else readiness
+    reader.overrides.update(
+        latest_quote=quote.sections["latest_quote"].data,
+        price_history=prices._bar_snapshot(change={"close": price}).sections["price_history"].data,
+    )
+    for name in ("valuation", "financials"):
+        reader.overrides[name] = {
+            "rows": [],
+            "blocked_reason": "canonical_publication_members_missing",
+            "must_not_use_for_decision": True,
+        }
+    if invalid:
+        reader.overrides[invalid] = {
+            "rows": [],
+            "blocked_reason": "conflict",
+            "must_not_use_for_decision": True,
+        }
+    original = prices._nav_original()
+    snap = EquityResearchSnapshotUseCase(reader).execute(EquityResearchSnapshotRequest(CODE))
+    evidence = DailyMarketEvidence(
+        snapshot=snap,
+        receipt=quotes._receipt(cap),
+        capture=cap,
+        binding=quotes._binding(cap),
+        bar=bar,
+        bar_body=body,
+        calendar=prices._calendar(),
+    )
+    return evidence, FundEvidence(original, prices._nav_payload(original))
+
+
+def _compare(market, fund, scope=SCOPE):
+    return compare_research_member(scope, market, fund, session=DAY, cutoff=END)
+
+
+def test_real_snapshot_stays_blocked_when_etf_inputs_match(monkeypatch):
+    market, fund = _fixture(monkeypatch)
+    before = market.snapshot.to_payload()
+    assert before["outcome"] == "blocked" and before["must_not_use_for_decision"] is True
+    result = _compare(market, fund)
+    assert result.compared_fields == 12 and result.must_not_use_for_decision
+    assert result.snapshot_block_reason == "decision_readiness_blocked"
+    assert result.days_credited == 0 and CODE not in repr(result)
+    assert market.snapshot.to_payload() == before
+    with pytest.raises(ValueError):
+        verify_close_quote_readback(
+            market.snapshot,
+            market.capture,
+            market.receipt,
+            market.binding,
+            calendar=market.calendar,
+            cutoff=END,
+        )
+    with pytest.raises(ValueError):
+        verify_daily_bar_readback(
+            market.snapshot, market.bar, body=market.bar_body, calendar=market.calendar, cutoff=END
+        )
+
+
+@pytest.mark.parametrize("bad", ["latest_quote", "price_history", "financials", "valuation"])
+def test_explicit_conflicts_are_never_an_exemption(monkeypatch, bad):
+    with pytest.raises(ValueError):
+        _compare(*_fixture(monkeypatch, invalid=bad))
+
+
+@pytest.mark.parametrize(
+    "bad",
+    ["unknown_runtime", "missing_check", "detached", "unavailable", "active", "other_failure"],
+)
+def test_unknown_or_unrelated_global_failure_is_not_a_runtime_hold(monkeypatch, bad):
+    r = _runtime()
+    if bad == "unknown_runtime":
+        r["checks"]["runtime_state"]["runtime_status"] = "other"
+    if bad == "missing_check":
+        del r["checks"]["core_coverage"]
+    if bad == "detached":
+        r["checks"]["decision_data"]["blocked_by"] = "another"
+    if bad == "unavailable":
+        r["checks"]["runtime_state"]["status"] = "error"
+    if bad == "active":
+        r["checks"]["runtime_state"]["runtime_status"] = "active"
+    if bad == "other_failure":
+        r["checks"]["decision_data"]["block_reason_code"] = "invalid_data"
+    with pytest.raises(ValueError):
+        _compare(*_fixture(monkeypatch, readiness=r))
+
+
+def test_market_sources_must_agree_at_the_same_unadjusted_close(monkeypatch):
+    with pytest.raises(ValueError, match="close_conflict"):
+        _compare(*_fixture(monkeypatch, mismatch=True))
+
+
+def test_missing_clock_and_wrong_scope_and_replayed_member(monkeypatch):
+    m, f = _fixture(monkeypatch)
+    bad_scope = replace(SCOPE, stocks=frozenset({CODE}), funds=frozenset())
+    with pytest.raises(ValueError):
+        _compare(m, f, bad_scope)
+    with pytest.raises(ValueError):
+        _compare(m, replace(f, original=replace(f.original, fund_code="111111.SH")))
+    with pytest.raises(ValueError):
+        _compare(replace(m, bar_body=m.bar_body + b" "), f)
+    with pytest.raises(ValueError):
+        _compare(replace(m, calendar=prices._calendar(is_open=False)), f)
+    with pytest.raises(ValueError):
+        _compare(replace(m, snapshot=replace(m.snapshot, must_not_use_for_decision=False)), f)
+    rows = ((m, f),)
+    result = compare_research_pool(SCOPE, rows, session=DAY, cutoff=END)
+    assert (
+        result.compared_fields == 12
+        and result.members == 1
+        and result.days_credited == 0
+        and result.must_not_use_for_decision is True
+    )
+    for args in ((), rows + rows):
+        with pytest.raises(ValueError):
+            compare_research_pool(SCOPE, args, session=DAY, cutoff=END)
+    with pytest.raises(ValueError):
+        compare_research_pool(
+            replace(SCOPE, stocks=frozenset({"111111.SH"})), rows, session=DAY, cutoff=END
+        )
+    f.payload["nav_data"][0].pop("available_at")
+    with pytest.raises(ValueError):
+        _compare(m, f)
+
+
+def test_stock_uses_the_same_calendar_and_complete_filing(monkeypatch, evidence):
+    e = evidence
+    d = e.session
+    t = e.cutoff
+    code = e.asset_code
+    end = t - timedelta(minutes=5)
+    close = t.replace(hour=7, minute=0, second=0, microsecond=0)
+    observed = close + timedelta(seconds=3)
+    for k, v in {
+        "_DAY": d,
+        "_END": end,
+        "_CUTOFF": t,
+        "_CLOSE": close,
+        "_OBS": observed,
+        "_AUDIT": replace(quotes._AUDIT, created_at=end + timedelta(seconds=1)),
+    }.items():
+        monkeypatch.setattr(quotes, k, v)
+    cap = quotes._capture(
+        {"f2": 1.239, "f12": code[:6], "f13": 0, "f124": int(observed.timestamp())}
+    )
+    quote = quotes._published(monkeypatch, cap, code=code, kind="stock")
+    monkeypatch.setattr(prices, "_DAY", d)
+    monkeypatch.setattr(prices, "_END", t)
+    day = d.strftime("%Y%m%d")
+    raw = prices._body([code, day, *prices._ROW[2:5], 1.239, *prices._ROW[6:]])
+    bar = replace(
+        prices._bar_expected("daily"), asset_code=code, body_sha256=hashlib.sha256(raw).hexdigest()
+    )
+    history = prices._bar_snapshot(
+        kind="stock",
+        change={"asset_code": code, "close": 1.239},
+        gate={"asset_code": code, "observed_at": close.isoformat(), "as_of": close.isoformat()},
+    )
+    rec, pointer = reports._calendar(
+        exchange="SZSE",
+        start=reports.NOTICE,
+        end=d,
+        open_dates=(reports.MONDAY, d),
+        first_seen_at=t - timedelta(minutes=4),
+        recorded_at=t - timedelta(minutes=3),
+        published_at=t - timedelta(minutes=2),
+    )
+    rec = replace(rec, activation_id="renewed-calendar")
+    pointer = replace(pointer, activation_id=rec.activation_id)
+    e = replace(e, calendar=replace(e.calendar, record=rec, pointer=pointer))
+    calendar = CurrentPublishedExchangeCalendar(record=rec, pointer=pointer, as_of=t)
+    body = values._body([code, day, *values._ROW[2:5], 1.239])
+    multiple = replace(
+        values.EXPECTED, session=d, completed_at=end, body_sha256=hashlib.sha256(body).hexdigest()
+    )
+    for k, v in {
+        "END": end,
+        "CUTOFF": t,
+        "RAW": {**values.RAW, "trade_date": day},
+        "EXPECTED": multiple,
+    }.items():
+        monkeypatch.setattr(values, k, v)
+    reader = FakeResearchSnapshotReader()
+    reader.identity = quote.identity.data
+    reader.readiness = _runtime()
+    reader.overrides.update(
+        latest_quote=quote.sections["latest_quote"].data,
+        price_history=history.sections["price_history"].data,
+        financials=filings._snapshot(e).sections["financials"].data,
+        valuation=values._snapshot(expected=multiple).sections["valuation"].data,
+    )
+    snap = EquityResearchSnapshotUseCase(reader).execute(EquityResearchSnapshotRequest(code))
+    binding = replace(quotes._binding(cap, code), asset_type=quotes.AssetType.STOCK)
+    m = DailyMarketEvidence(snap, quotes._receipt(cap, code), cap, binding, bar, raw, calendar)
+    source = StockEvidence(multiple, body, e, Mock(verify=Mock(return_value=True)))
+    scope = FrozenResearchScope(frozenset({code}), frozenset(), e.period_end, e.metrics)
+
+    def check(frozen=scope, proof=source):
+        return compare_research_pool(frozen, [(m, proof)], session=d, cutoff=t)
+
+    result = check()
+    assert (
+        result.compared_fields == 23
+        and result.members == 1
+        and result.days_credited == 0
+        and result.must_not_use_for_decision
+    )
+    with pytest.raises(ValueError, match="l1_financial_binding"):
+        check(replace(scope, metrics=frozenset({"unexpected"})))
+    with pytest.raises(ValueError, match="l1_financial_binding"):
+        check(proof=replace(source, financial=evidence))
+    with pytest.raises(ValueError):
+        check(proof=replace(source, body=body + b" "))
+    with pytest.raises(ValueError):
+        check(proof=replace(source, verifier=Mock(verify=Mock(return_value=False))))
+    with pytest.raises(ValueError):
+        filings._check(snap, e)
+    with pytest.raises(ValueError):
+        values.verify_valuation_readback(snap, multiple, body=body, calendar=calendar, cutoff=t)
+
+
+def test_duplicate_physical_receipt_and_calendar_drift_are_held(monkeypatch):
+    m, f = _fixture(monkeypatch)
+    other = "111111.SH"
+    scope = replace(SCOPE, funds=frozenset({CODE, other}))
+    duplicate = replace(m.receipt, asset_code=other)
+
+    def run(second):
+        compare_research_pool(scope, ((m, f), (second, f)), session=DAY, cutoff=END)
+
+    with pytest.raises(ValueError, match="l1_quote_replay"):
+        run(replace(m, receipt=duplicate))
+    new = replace(duplicate, request_id=uuid4())
+    with pytest.raises(ValueError, match="l1_calendar_drift"):
+        run(replace(m, receipt=new, calendar=prices._calendar(is_open=False)))
+    with pytest.raises(ValueError, match="l1_runtime_drift"):
+        run(replace(m, receipt=new, snapshot=replace(m.snapshot, decision_readiness={})))

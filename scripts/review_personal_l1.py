@@ -1,0 +1,326 @@
+"""Compare a frozen L1 daily read without changing the decision-facing snapshot.
+
+The caller authenticates the frozen scope, candidate, independent source
+qualifications, current publications and actual reads at the same cutoff. These
+comparisons never activate a runtime, publish facts or certify an observation day.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Literal
+
+from apps.data_center.application.financial_v3_e1_verification import (
+    FinancialV3FactEvidenceVerifier,
+)
+from apps.data_center.application.formal_exchange_calendar_publication import (
+    CurrentPublishedExchangeCalendar,
+)
+from apps.data_center.domain.enums import AssetType
+from apps.data_center.domain.provider_response import ProviderResponseCapture
+from apps.equity.application.research_snapshot import EquityResearchSnapshotResult
+from scripts.review_personal_etf_close import (
+    DailyBarEvidence,
+    EtfNavEvidence,
+    _compare_daily_bar_readback,
+    verify_etf_nav_readback,
+)
+from scripts.review_personal_financial import FinancialReadbackEvidence, _compare_financial_readback
+from scripts.review_personal_quote import (
+    CloseQuoteReceipt,
+    QuoteBinding,
+    _compare_close_quote_readback,
+)
+from scripts.review_personal_valuation import ValuationEvidence, _compare_valuation_readback
+
+
+def _require(ok: bool, reason: str) -> None:
+    if not ok:
+        raise ValueError(reason)
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class FrozenResearchScope:
+    """Independent approved identities and report fields, never derived from observed rows."""
+
+    stocks: frozenset[str]
+    funds: frozenset[str]
+    period_end: date
+    metrics: frozenset[str]
+
+    def __post_init__(self) -> None:
+        _require(
+            type(self.stocks) is frozenset
+            and type(self.funds) is frozenset
+            and bool(self.stocks or self.funds)
+            and not self.stocks & self.funds,
+            "l1_scope",
+        )
+        _require(
+            all(
+                isinstance(c, str) and re.fullmatch(r"[0-9]{6}\.(SH|SZ)", c)
+                for c in self.stocks | self.funds
+            ),
+            "l1_scope",
+        )
+        _require(
+            type(self.period_end) is date
+            and type(self.metrics) is frozenset
+            and bool(self.metrics)
+            and all(isinstance(k, str) and k.strip() == k and k for k in self.metrics),
+            "l1_metrics",
+        )
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class DailyMarketEvidence:
+    """The actual unmodified research read and independently verified session evidence."""
+
+    snapshot: EquityResearchSnapshotResult
+    receipt: CloseQuoteReceipt
+    capture: ProviderResponseCapture
+    binding: QuoteBinding
+    bar: DailyBarEvidence
+    bar_body: bytes
+    calendar: CurrentPublishedExchangeCalendar
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class StockEvidence:
+    """Original daily multiples and independently qualified financial filing."""
+
+    valuation: ValuationEvidence
+    body: bytes
+    financial: FinancialReadbackEvidence
+    verifier: FinancialV3FactEvidenceVerifier
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class FundEvidence:
+    """Original NAV and the authenticated published NAV API response."""
+
+    original: EtfNavEvidence
+    payload: Mapping[str, object]
+
+
+@dataclass(frozen=True, slots=True)
+class DataComparison:
+    """Counts only. Even matching evidence cannot authorize decisions or record a day."""
+
+    compared_fields: int
+    members: int
+    snapshot_block_reason: str
+    must_not_use_for_decision: Literal[True] = field(default=True, init=False)
+    days_credited: Literal[0] = field(default=0, init=False)
+
+
+def _runtime_hold(snapshot: EquityResearchSnapshotResult) -> bool:
+    """Recognize only the explicit strict readiness short circuit of a held runtime."""
+    readiness = snapshot.decision_readiness
+    if not isinstance(readiness, dict) or not isinstance(checks := readiness.get("checks"), dict):
+        raise ValueError("l1_readiness")
+    other = ("core_coverage", "provider_capabilities", "decision_data")
+    _require(set(checks) == {"runtime_state", *other}, "l1_readiness")
+    runtime = checks["runtime_state"]
+    if not isinstance(runtime, dict):
+        raise ValueError("l1_runtime")
+    state = runtime.get("runtime_status")
+    if state == "active":
+        _require(
+            readiness.get("status") == "ok"
+            and readiness.get("must_not_use_for_decision") is False
+            and all(
+                isinstance(v, dict)
+                and v.get("status") == "ok"
+                and v.get("must_not_use_for_decision", False) is False
+                for v in checks.values()
+            ),
+            "l1_readiness",
+        )
+        return False
+    _require(state in ("blocked", "validating", "maintenance"), "l1_runtime")
+    reason = f"decision_runtime_{state}"
+    _require(
+        readiness.get("status") == runtime.get("status") == "blocked"
+        and readiness.get("must_not_use_for_decision")
+        is runtime.get("must_not_use_for_decision")
+        is True
+        and runtime.get("block_reason_code") == reason,
+        "l1_runtime",
+    )
+    for name in other:
+        entry = checks[name]
+        _require(
+            isinstance(entry, dict)
+            and entry.get("status") == "blocked"
+            and entry.get("must_not_use_for_decision") is True
+            and entry.get("block_reason_code") == "decision_readiness_blocked"
+            and entry.get("blocked_by") == reason,
+            "l1_runtime_projection",
+        )
+    return True
+
+
+def _snapshot_reason(snapshot: EquityResearchSnapshotResult, *, is_fund: bool) -> str:
+    """Preserve the root restriction and require every applicable section to pass."""
+    runtime = _runtime_hold(snapshot)
+    stock_absence = False
+    for name in ("latest_quote", "price_history", "valuation", "financials"):
+        section = snapshot.sections.get(name)
+        if section is None or section.required is not True:
+            raise ValueError("l1_section_missing")
+        if (
+            section.status == "fresh"
+            and section.must_not_use_for_decision is False
+            and not section.block_reason_code
+        ):
+            continue
+        absent = (
+            section.status == "missing" and section.block_reason_code == "section_evidence_missing"
+        ) or (
+            section.status == "blocked"
+            and section.block_reason_code
+            in ("canonical_publication_missing", "canonical_publication_members_missing")
+            and isinstance(section.data, dict)
+            and section.data.get("blocked_reason") == section.block_reason_code
+            and section.data.get("must_not_use_for_decision") is True
+            and not section.data.get("rows")
+            and not section.data.get("results")
+        )
+        _require(
+            is_fund
+            and name in ("valuation", "financials")
+            and absent
+            and section.must_not_use_for_decision is True,
+            "l1_section_blocked",
+        )
+        stock_absence = True
+    reason = (
+        "decision_readiness_blocked"
+        if runtime
+        else ("equity_core_evidence_incomplete" if stock_absence else "")
+    )
+    blocked = bool(reason)
+    _require(
+        snapshot.must_not_use_for_decision is blocked
+        and snapshot.status in (("blocked",) if blocked else ("fresh", "partial"))
+        and snapshot.reliability.get("status") == snapshot.status
+        and snapshot.reliability.get("must_not_use_for_decision") is blocked
+        and snapshot.reliability.get("block_reason_code") == reason
+        and snapshot.reliability.get("source") == "agomtradepro_api",
+        "l1_root",
+    )
+    return reason
+
+
+def _compare_market(m: DailyMarketEvidence, session: date, cutoff: datetime) -> None:
+    _require(m.bar.session == m.receipt.session == session, "l1_market_session")
+    _compare_close_quote_readback(
+        m.snapshot, m.capture, m.receipt, m.binding, cutoff=cutoff, calendar=m.calendar
+    )
+    _compare_daily_bar_readback(
+        m.snapshot, m.bar, body=m.bar_body, calendar=m.calendar, cutoff=cutoff
+    )
+    quote = m.snapshot.sections["latest_quote"].data
+    bars = m.snapshot.sections["price_history"].data
+    if (
+        not isinstance(quote, dict)
+        or not isinstance(bars, dict)
+        or not isinstance(rows := bars.get("rows"), list)
+        or not rows
+        or not isinstance(rows[-1], dict)
+    ):
+        raise ValueError("l1_market_read")
+    # The two independently attested reads must describe the same unadjusted close.
+    _require(
+        Decimal(str(quote["current_price"])) == Decimal(str(rows[-1]["close"])), "l1_close_conflict"
+    )
+
+
+def compare_research_member(
+    scope: FrozenResearchScope,
+    market: DailyMarketEvidence,
+    evidence: FundEvidence | StockEvidence,
+    *,
+    session: date,
+    cutoff: datetime,
+) -> DataComparison:
+    """Compare one security under its applicable frozen daily data contract."""
+    code = market.receipt.asset_code
+    is_fund = code in scope.funds
+    _require(
+        type(session) is date and scope.period_end <= session and (is_fund or code in scope.stocks),
+        "l1_membership",
+    )
+    _require(
+        market.binding.asset_type is (AssetType.ETF if is_fund else AssetType.STOCK),
+        "l1_asset_type",
+    )
+    reason = _snapshot_reason(market.snapshot, is_fund=is_fund)
+    _compare_market(market, session, cutoff)
+    if is_fund:
+        if not isinstance(evidence, FundEvidence) or evidence.original.fund_code != code:
+            raise ValueError("l1_nav_binding")
+        verify_etf_nav_readback(
+            evidence.payload, evidence.original, calendar=market.calendar, cutoff=cutoff
+        )
+        return DataComparison(2 + 7 + 3, 1, reason)
+    if not isinstance(evidence, StockEvidence):
+        raise ValueError("l1_stock_evidence")
+    e = evidence.financial
+    _require(
+        evidence.valuation.asset_code == e.asset_code == code
+        and evidence.valuation.session == e.session == session
+        and e.cutoff == cutoff
+        and e.calendar.record == market.calendar.record
+        and e.calendar.pointer == market.calendar.pointer
+        and e.period_end == scope.period_end
+        and e.metrics == scope.metrics,
+        "l1_financial_binding",
+    )
+    _compare_valuation_readback(
+        market.snapshot,
+        evidence.valuation,
+        body=evidence.body,
+        calendar=market.calendar,
+        cutoff=cutoff,
+    )
+    _compare_financial_readback(market.snapshot, e, verifier=evidence.verifier)
+    return DataComparison(2 + 7 + 4 + len(scope.metrics), 1, reason)
+
+
+def compare_research_pool(
+    scope: FrozenResearchScope,
+    reads: Sequence[tuple[DailyMarketEvidence, FundEvidence | StockEvidence]],
+    *,
+    session: date,
+    cutoff: datetime,
+) -> DataComparison:
+    """Reject missing, duplicate and extra reads before comparing a whole frozen pool."""
+    expected = scope.stocks | scope.funds
+    pairs = tuple(reads)
+    _require(
+        len(pairs) == len(expected) and {m.receipt.asset_code for m, _ in pairs} == expected,
+        "l1_pool_membership",
+    )
+    _require(len({m.receipt.request_id for m, _ in pairs}) == len(pairs), "l1_quote_replay")
+    calendars: dict[str, CurrentPublishedExchangeCalendar] = {}
+    for market, _ in pairs:
+        exchange = market.receipt.asset_code[-2:]
+        _require(
+            calendars.setdefault(exchange, market.calendar) == market.calendar, "l1_calendar_drift"
+        )
+    runtime = pairs[0][0].snapshot.decision_readiness
+    _require(all(m.snapshot.decision_readiness == runtime for m, _ in pairs), "l1_runtime_drift")
+    results = [
+        compare_research_member(scope, m, e, session=session, cutoff=cutoff) for m, e in pairs
+    ]
+    reasons = {r.snapshot_block_reason for r in results}
+    _require("decision_readiness_blocked" not in reasons or len(reasons) == 1, "l1_runtime_drift")
+    return DataComparison(
+        sum(r.compared_fields for r in results), len(results), ",".join(sorted(reasons - {""}))
+    )

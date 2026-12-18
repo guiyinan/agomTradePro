@@ -300,6 +300,26 @@ def verify_close_quote_readback(
     calendar: CurrentPublishedExchangeCalendar,
 ) -> None:
     """Match a verified original to the actual research response, preserving both clocks."""
+    if snapshot.must_not_use_for_decision is not False or snapshot.status not in (
+        "fresh",
+        "partial",
+    ):
+        raise ValueError("close_snapshot_blocked")
+    _compare_close_quote_readback(
+        snapshot, capture, receipt, binding, cutoff=cutoff, calendar=calendar
+    )
+
+
+def _compare_close_quote_readback(
+    snapshot: EquityResearchSnapshotResult,
+    capture: ProviderResponseCapture,
+    receipt: CloseQuoteReceipt,
+    binding: QuoteBinding,
+    *,
+    cutoff: datetime,
+    calendar: CurrentPublishedExchangeCalendar,
+) -> None:
+    """Compare only the applicable published data. The caller enforces the read scope."""
     obs = review_close_quote(capture, receipt, cutoff=cutoff)
     _verify_retention(capture, receipt, binding)
     code = receipt.asset_code
@@ -308,8 +328,6 @@ def verify_close_quote_readback(
     identity = snapshot.identity
     _check(
         snapshot.stock_code == code
-        and snapshot.status in ("fresh", "partial")
-        and snapshot.must_not_use_for_decision is False
         and identity.status == "fresh"
         and identity.must_not_use_for_decision is False
         and identity.block_reason_code == ""

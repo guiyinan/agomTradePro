@@ -301,8 +301,6 @@ def _price_member(
     _require(
         kind is not None
         and snapshot.stock_code == code
-        and snapshot.must_not_use_for_decision is False
-        and snapshot.status in ("fresh", "partial")
         and identity.status == "fresh"
         and identity.must_not_use_for_decision is False
         and identity.block_reason_code == ""
@@ -382,6 +380,23 @@ def verify_daily_bar_readback(
     run to the response. Interval end and local completion are not quote clocks.
     A successful comparison grants no publication authority or day credit.
     """
+    if snapshot.must_not_use_for_decision is not False or snapshot.status not in (
+        "fresh",
+        "partial",
+    ):
+        raise ValueError("daily_snapshot_blocked")
+    _compare_daily_bar_readback(snapshot, expected, body=body, calendar=calendar, cutoff=cutoff)
+
+
+def _compare_daily_bar_readback(
+    snapshot: EquityResearchSnapshotResult,
+    expected: DailyBarEvidence,
+    *,
+    body: bytes,
+    calendar: CurrentPublishedExchangeCalendar,
+    cutoff: datetime,
+) -> None:
+    """Compare only the applicable published data. The caller enforces the read scope."""
     code = expected.asset_code
     _require(
         _CODE.fullmatch(code) is not None

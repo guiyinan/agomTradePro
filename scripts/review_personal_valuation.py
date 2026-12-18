@@ -102,6 +102,23 @@ def verify_valuation_readback(
     calendar for this cutoff. Static PE and
     older rows cannot fill an absent trailing multiple.
     """
+    if snapshot.must_not_use_for_decision is not False or snapshot.status not in (
+        "fresh",
+        "partial",
+    ):
+        raise ValueError("valuation_snapshot_blocked")
+    _compare_valuation_readback(snapshot, expected, body=body, calendar=calendar, cutoff=cutoff)
+
+
+def _compare_valuation_readback(
+    snapshot: EquityResearchSnapshotResult,
+    expected: ValuationEvidence,
+    *,
+    body: bytes,
+    calendar: CurrentPublishedExchangeCalendar,
+    cutoff: datetime,
+) -> None:
+    """Compare only the applicable published data. The caller enforces the read scope."""
     code, day, end = expected.asset_code, expected.session, expected.completed_at
     _require(
         type(day) is date and re.fullmatch(r"[0-9]{6}\.(SH|SZ)", code) is not None,
@@ -141,9 +158,7 @@ def verify_valuation_readback(
         "valuation_master",
     )
     _require(
-        snapshot.stock_code == code
-        and snapshot.must_not_use_for_decision is False
-        and snapshot.status in ("fresh", "partial"),
+        snapshot.stock_code == code,
         "valuation_snapshot_blocked",
     )
     section = snapshot.sections.get("valuation")

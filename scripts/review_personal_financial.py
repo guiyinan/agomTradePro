@@ -191,6 +191,21 @@ def verify_financial_readback(
     Use the trusted original-body verifier for the explicit point in time.
     Never derive the metric list or scope from the observed research rows.
     """
+    if snapshot.must_not_use_for_decision is not False or snapshot.status not in (
+        "fresh",
+        "partial",
+    ):
+        raise ValueError("financial_snapshot_blocked")
+    _compare_financial_readback(snapshot, expected, verifier=verifier)
+
+
+def _compare_financial_readback(
+    snapshot: EquityResearchSnapshotResult,
+    expected: FinancialReadbackEvidence,
+    *,
+    verifier: FinancialV3FactEvidenceVerifier,
+) -> None:
+    """Compare only the applicable published data. The caller enforces the read scope."""
     e = expected
     _require(
         type(e.session) is date
@@ -200,9 +215,7 @@ def verify_financial_readback(
         "financial_session",
     )
     _require(
-        snapshot.stock_code == e.asset_code
-        and snapshot.must_not_use_for_decision is False
-        and snapshot.status in ("fresh", "partial"),
+        snapshot.stock_code == e.asset_code,
         "financial_snapshot",
     )
     section = snapshot.sections.get("financials")
