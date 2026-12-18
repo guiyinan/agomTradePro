@@ -4424,6 +4424,21 @@
       },
       "required_tests": [
         {
+          "case": "nav_explicit_verifier_success",
+          "test_file": "tests/unit/data_center/test_fund_nav_source_time.py",
+          "test_function": "test_nav_verifier_requires_explicit_success_for_the_whole_batch"
+        },
+        {
+          "case": "nav_rejects_unbound_historical_clock",
+          "test_file": "tests/unit/data_center/test_fund_nav_source_time.py",
+          "test_function": "test_nav_malformed_historical_clock_never_becomes_publication_evidence"
+        },
+        {
+          "case": "nav_binds_member_to_fact",
+          "test_file": "tests/unit/data_center/test_published_query_ports.py",
+          "test_function": "test_published_nav_requires_member_and_fact_source_agreement"
+        },
+        {
           "case": "nav_time_retained_after_verification",
           "test_file": "tests/unit/data_center/test_fund_nav_source_time.py",
           "test_function": "test_nav_verified_clock_round_trips_and_is_bound_to_publication"

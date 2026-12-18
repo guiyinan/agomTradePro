@@ -1,8 +1,9 @@
 """NAV availability is retained only after explicit source verification."""
 
 from dataclasses import replace
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from typing import cast
 
 import pytest
 
@@ -177,3 +178,42 @@ def test_nav_accepts_the_local_midnight_boundary_and_rejects_the_previous_day() 
 def test_nav_value_validation_preserves_source_constraints(changes: dict[str, object]) -> None:
     with pytest.raises(ValueError, match="FundNavFact"):
         replace(_fact(), **changes)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("verdict", [1, "rejected", {"verified": False}])
+def test_nav_verifier_requires_explicit_success_for_the_whole_batch(verdict: object) -> None:
+    class InvalidVerdict:
+        def verify(self, fact: FundNavFact) -> bool:
+            return True if fact.fund_code == "F000001" else cast(bool, verdict)
+
+    with pytest.raises(ValueError, match="fund_nav_source_time_unverified"):
+        FundNavRepository(InvalidVerdict()).bulk_upsert(
+            [_fact(), replace(_fact(), fund_code="F000002")]
+        )
+    assert not FundNavFactModel.objects.exists()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("name", "bad"),
+    [
+        ("source_record_id", ""),
+        ("source_record_id", "  "),
+        ("raw_payload_hash", ""),
+        ("raw_payload_hash", "F" * 64),
+        ("raw_payload_hash", "0" * 63),
+        ("available_at", FETCHED + timedelta(seconds=1)),
+    ],
+)
+def test_nav_malformed_historical_clock_never_becomes_publication_evidence(
+    name: str, bad: object
+) -> None:
+    fact = _fact()
+    repo = FundNavRepository(_Verifier())
+    assert repo.bulk_upsert([fact]) == 1
+    assert FundNavFactModel.objects.filter(fund_code=fact.fund_code).update(**{name: bad}) == 1
+    actual = repo.get_latest(fact.fund_code)
+    assert actual is not None and actual.available_at is None
+    with pytest.raises(ValueError, match="fund_nav_source_time_unverified"):
+        repo.list_publication_candidates([fact])

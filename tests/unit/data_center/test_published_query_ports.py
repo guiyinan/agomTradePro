@@ -1144,7 +1144,14 @@ def _nav_publication(monkeypatch, *, versioned: bool = False, available: bool = 
         get_oldest_member_observed_at=lambda _: observed,
     )
     fact = FundNavFact(
-        fund_code=codes[0], nav_date=date(2026, 8, 1), nav=1.23, source="test", fetched_at=fetched
+        fund_code=codes[0],
+        nav_date=date(2026, 8, 1),
+        nav=1.23,
+        source="test",
+        fetched_at=fetched,
+        available_at=released if available and versioned else None,
+        source_record_id=members[0].source_record_id if available and versioned else "",
+        raw_payload_hash=members[0].raw_payload_hash if available and versioned else "",
     )
     reader = Mock(return_value=[fact])
     monkeypatch.setattr(query_services, "get_canonical_publication_repository", lambda: repo)
@@ -1232,6 +1239,23 @@ def test_published_nav_rejects_invalid_limits(monkeypatch, limit: object) -> Non
     assert result["blocked_reason"] == "fund_nav_limit_invalid"
     assert result["rows"] == []
     reader.assert_not_called()
+
+
+@pytest.mark.parametrize("case", ["missing", "other_clock", "fetched", "record", "body"])
+def test_published_nav_requires_member_and_fact_source_agreement(monkeypatch, case: str) -> None:
+    """A bound member cannot supply evidence missing from the returned NAV fact."""
+    _, reader, fact = _nav_publication(monkeypatch, versioned=True)
+    drift = {
+        "missing": {"available_at": None, "source_record_id": "", "raw_payload_hash": ""},
+        "other_clock": {"available_at": fact.available_at + timedelta(seconds=1)},
+        "fetched": {"fetched_at": fact.fetched_at + timedelta(seconds=1)},
+        "record": {"source_record_id": "other"},
+        "body": {"raw_payload_hash": "b" * 64},
+    }
+    reader.return_value = [replace(fact, **drift[case])]
+    result = query_services.query_published_fund_nav_series(fact.fund_code, limit=1)
+    assert result["must_not_use_for_decision"] is True
+    assert result["blocked_reason"] == "fund_nav_member_conflict" and result["rows"] == []
 
 
 def test_published_nav_keeps_global_freshness_and_member_digest_checks(monkeypatch) -> None:

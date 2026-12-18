@@ -92,8 +92,9 @@ class FundNavRepository:
         """Persist verified clocks only on new rows and protect existing evidence."""
         for fact in facts:
             if fact.available_at is not None:
-                if self._source_time_verifier is None or not self._source_time_verifier.verify(
-                    fact
+                if (
+                    self._source_time_verifier is None
+                    or self._source_time_verifier.verify(fact) is not True
                 ):
                     raise ValueError("fund_nav_source_time_unverified")
             elif fact.source_record_id or fact.raw_payload_hash:

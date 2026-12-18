@@ -81,7 +81,13 @@ def read_fund_nav_members(
                 return blocked_publication_members_result(
                     gate, reason="fund_nav_availability_missing"
                 )
-            if cn_market_date_from_observation(bound.available_at) < fact.nav_date:
+            if (
+                cn_market_date_from_observation(bound.available_at) < fact.nav_date
+                or fact.available_at != bound.available_at
+                or fact.fetched_at != bound.fetched_at
+                or fact.source_record_id != bound.source_record_id
+                or fact.raw_payload_hash != bound.raw_payload_hash
+            ):
                 return blocked_publication_members_result(gate, reason="fund_nav_member_conflict")
             row["available_at"] = bound.available_at.isoformat()
         rows.append(row)

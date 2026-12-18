@@ -16,10 +16,8 @@ from django.db import models
 from apps.data_center.domain.control_plane import PublicationFactReference
 from apps.data_center.domain.entities import FundNavFact, QuoteChangePctEvidence
 from apps.data_center.domain.financial_source_evidence import FinancialFactDecisionEvidence
-from apps.data_center.domain.market_time import (
-    cn_market_date_from_observation,
-    cn_market_date_start_utc,
-)
+from apps.data_center.domain.fund_nav import validate_nav_availability
+from apps.data_center.domain.market_time import cn_market_date_start_utc
 
 from .financial_numeric_storage import decode_financial_numeric_row
 from .models import FinancialFactModel, FundNavFactModel, QuoteSnapshotModel
@@ -273,6 +271,9 @@ def stored_fact_evidence(
     """Return only evidence that the normalized row can independently substantiate."""
 
     available: object = getattr(row, "available_at", None)
+    # A fallback natural key or normalized digest cannot substantiate a clock.
+    if isinstance(row, FundNavFactModel) and available is not None and nav_source_time(row) is None:
+        raise ValueError("fund_nav_source_time_unverified")
     fetched: object = getattr(row, "fetched_at", None)
     source_published: object = getattr(row, "published_at", None)
     extra: object = getattr(row, "extra", None)
@@ -427,19 +428,19 @@ def publication_fact_reference_for_dataset(
 def nav_source_time(m: FundNavFactModel) -> datetime | None:
     """Expose only a source clock consistent with its retained NAV evidence."""
 
-    available = m.available_at
-    if available is not None and (
-        not m.source_record_id
-        or len(m.raw_payload_hash) != 64
-        or any(c not in "0123456789abcdef" for c in m.raw_payload_hash)
-        or available.tzinfo is None
-        or m.fetched_at.tzinfo is None
-        or available > m.fetched_at
-        or cn_market_date_from_observation(available) < m.nav_date
-    ):
-        # Historical invalid clocks remain subject to the publication read gate.
-        available = None
-    return available
+    try:
+        validate_nav_availability(
+            nav_date=m.nav_date,
+            available_at=m.available_at,
+            fetched_at=m.fetched_at,
+            source=m.source,
+            source_record_id=m.source_record_id,
+            raw_payload_hash=m.raw_payload_hash,
+        )
+    except ValueError:
+        # Historical rows remain readable as untimed observations only.
+        return None
+    return m.available_at
 
 
 def nav_row_matches(row: FundNavFactModel, fact: FundNavFact) -> bool:

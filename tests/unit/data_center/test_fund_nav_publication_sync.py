@@ -155,7 +155,18 @@ def test_fund_nav_repository_candidate_preserves_nav_date_observation() -> None:
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize("case", ["ok", "conflicting_source", "early", "changed"])
+@pytest.mark.parametrize(
+    "case",
+    [
+        "ok",
+        "conflicting_source",
+        "early",
+        "changed",
+        "missing_id",
+        "missing_hash",
+        "malformed_hash",
+    ],
+)
 def test_current_nav_replays_verified_member_time_before_limit(monkeypatch, case: str) -> None:
     """Exercise stored NAV rows, the publication writer, digest check and public reader."""
     from dataclasses import replace
@@ -214,6 +225,19 @@ def test_current_nav_replays_verified_member_time_before_limit(monkeypatch, case
         publication_repository=repository,
         policy_repository=policies,
     )
+    if case in {"early", "missing_id", "missing_hash", "malformed_hash"}:
+        if case == "missing_id":
+            FundNavFactModel.objects.filter(fund_code=code).update(source_record_id="")
+        if case == "missing_hash":
+            FundNavFactModel.objects.filter(fund_code=code).update(raw_payload_hash="")
+        if case == "malformed_hash":
+            FundNavFactModel.objects.filter(fund_code=code).update(raw_payload_hash="z" * 64)
+        with pytest.raises(ValueError, match="fund_nav_source_time_unverified"):
+            publisher.execute(facts, provider_name="provider-main", published_at=PUBLISHED_AT)
+        assert repository.current is None and not repository.published
+        denied = get_published_fund_nav_series(code, limit=1)
+        assert denied["must_not_use_for_decision"] is True and denied["rows"] == []
+        return
     assert publisher.execute(facts, provider_name="provider-main", published_at=PUBLISHED_AT)
     if case == "changed":
         FundNavFactModel.objects.filter(fund_code="F000002").update(nav=9)
