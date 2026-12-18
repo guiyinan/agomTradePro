@@ -831,3 +831,11 @@ STRAT-01 仍为 `awaiting_production`，正式登记 1/8。00:07（北京时间�
 **历史取证。** 从 40 份成分变动相关原件的地址追溯 Internet Archive。21 份回放与 CDX 索引摘要相符，其中 7 份早于相应首次所需月度截止，14 份晚到。另 17 份未命中本次查询，2 份摘要不一致，均不采用。[2022 年 6 月调样](https://www.sse.com.cn/market/sseindex/diclosure/c/c_20220527_5702708.shtml)和[2023 年 3 月调样](https://www.sse.com.cn/market/sseindex/diclosure/c/c_20230224_5716888.shtml)正文逐对匹配 10 组换股。[2024 年 12 月公告](https://www.sse.com.cn/market/sseindex/diclosure/c/c_20241129_10765176.shtml)与[附件](https://www.sse.com.cn/market/sseindex/diclosure/c/10765176/files/0bc6de67d008453bab50fe5fc3180a03.pdf)均显示当次科创 50 样本无变动，附件与留存 PDF 逐字节一致。其余 3 份只确认公告，未核齐对应名单附件。279 份 PDF 未检出嵌入式签名，56 条 ETF 份额旁证对应的 19 个公开 Git 提交均报告未签名。上述快照只能证明部分网页版本的历史存在，不能单独证明全窗成员或签发取得回执。正式观测仍为 0/288。
 
 **密钥配置。** 在主机既定的隔离路径新装两个不同的 Ed25519 公钥，导入公钥 SHA-256 为 `8203cb3ae8119ae1b97e4138b5e8db7c0e66cac3a16a443dcd2638ad6af463fc`，Research Owner 公钥为 `4ffcde2439ac97dd3cb8e20942113294e94cd7e99f814f3ff6c84d8ecf14b425`。两端各两次独立随机挑战通过。导入私钥仅限 VPS root 读取，Research 私钥由本机 Windows 当前用户加密保管，未进入仓库或应用容器。仅验证密钥可用性，未签署导入清单、历史凭据或研究审批。仍需独立保管方的真实回执与已核验的 `capture.pub`，不得用本轮新密钥冒充。若停用，先撤下挂载并按指纹核对，不覆盖旧键或删除历史凭据。原件、逐项差异与复核索引见本机 `.tmp/strat01-custody-1218/RESULT.md`。
+
+### 2026-12-18｜R2 排除收费来源与密钥备份核验
+
+按 Owner 要求停止收费渠道。[上证所信息网络产品说明](https://www.sseinfo.com/services/data/szjr/)将融资融券列入统计数据服务，[公开价目表](https://www.sseinfo.com/services/cpfwjg/)列价 2 万元/年。未申请、订购或付费，不假定该产品提供历史取得证明。
+
+两把签发私钥分别加密备份，恢复密钥与密文分开保存。独立进程从备份在内存中恢复，原公钥随机挑战验签通过，篡改拒绝通过，未替换在线密钥。尚无独立离线恢复密钥副本，不能承诺整机丢失后恢复。备份不授予审批权限。
+
+生产只读复核仍为 `7c8f46bae`，原始摘要匹配和登记资格无新增。R7 保持已登记，其他七项尚未满足登记条件。STRAT-01 保持 `awaiting_production`，未更改 DATA-02。受限交接索引见本机 `.tmp/strat01-recovery-1218/RESULT.md`。
