@@ -18825,6 +18825,11 @@
           "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit555.dpapi",
           "size_bytes": 14246,
           "ciphertext_sha256": "492a35205afcefa7a37221f8f3975a768535d6e774ef87dfedc758fd69f9440b"
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit597.dpapi",
+          "size_bytes": 22422,
+          "ciphertext_sha256": "3c333e6c3f3357852226bbc01a1ba3ab0e7dcba21f88aa32bba897e623655aa7"
         }
       ],
       "schema_generation_logs": [
@@ -20843,6 +20848,110 @@
         "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit555.dpapi",
         "size_bytes": 14246,
         "ciphertext_sha256": "492a35205afcefa7a37221f8f3975a768535d6e774ef87dfedc758fd69f9440b"
+      },
+      "production_deployed": false,
+      "production_writes": 0,
+      "new_supplier_requests": 0,
+      "market_current_changed": false,
+      "days_credited": 0,
+      "data02_exit_met": false,
+      "data03_started": false
+    },
+    "quote_fallback_and_backup_review": {
+      "checked_at_utc": "2026-12-18T15:25:36.289780+00:00",
+      "development_candidate": "19d3ee8209d5a32110b11371852cb6775fe1d6b4",
+      "production_candidate": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+      "prior_documentation_commit": "e7f537e056ca108260ef5ce550ab3b1ac8ab3dad",
+      "push_runs": {
+        "Engineering progress dashboard": 50315901006,
+        "Security Scan": 50315900480,
+        "Architecture Layer Guard": 50315900345,
+        "CI Fast Feedback": 50315900641,
+        "Quote Metric PostgreSQL contracts": 50315900896,
+        "Consistency Check": 50315900596,
+        "Publication PostgreSQL contracts": 50315900839
+      },
+      "status": "isolated_checks_only",
+      "archive_sha256": "e91fa9e488fcf76dec4a47eb38dd475da9854687ca00727c7ee5a4224663c5f3",
+      "archive_created_utc": "2026-12-18T10:23:24Z",
+      "archive_not_live": true,
+      "earlier_archive_comparison": "Same 280 financial and 62 valuation rows across the two retained comparison windows. No raw source identity for 28 legacy earnings rows. The 18 Dec archive held no matching NAV fact, disclosure event or listing coverage. Both previous periods and report dates remain on hold. Catalog qualification intervals ended by 17 Dec Shanghai.",
+      "archived_quotes": {
+        "assets": 1,
+        "counts": {
+          "2026-12-17": 5,
+          "2026-12-18": 4
+        },
+        "observed_at_or_after_close": 5,
+        "linked_audits": 9,
+        "sources": {
+          "both_sources_retained": 0,
+          "eastmoney": 1,
+          "same_row_count": 9,
+          "tencent": 8,
+          "tencent_without_retained_eastmoney_in_batch": 8
+        },
+        "response_bodies": 0,
+        "publication_members": 0,
+        "eligible": 0
+      },
+      "interpretation": "Provider label and actual source differ. The archive cannot prove the price cross-check or attribute an individual request path. It cannot replace the separate failed 502 attempt.",
+      "defect": "EastMoney ulist could return Tencent quotes directly before the adapter checked overlap. Empty or failed batches now stay within EastMoney. Only the adapter can fill gaps after comparing independent common members on the same China market date, within one percent of primary prices. No automatic fallback in the isolated L1 route.",
+      "prior_disclosures": {
+        "adviser": {
+          "exact_listing_identity": true,
+          "matches_reviewed_pdf": null,
+          "retained_pdf_count": 0
+        },
+        "correction": {
+          "exact_listing_identity": true,
+          "matches_reviewed_pdf": true,
+          "retained_pdf_count": 1
+        }
+      },
+      "disclosure_recheck": {
+        "through": "2026-12-18",
+        "limit": 8,
+        "charged": 8,
+        "listing_requests": 4,
+        "attachment_requests": 3,
+        "auto_retries": 0,
+        "paired_lists": 2,
+        "entries": 24,
+        "added": 0,
+        "removed": 0,
+        "eligible": 0,
+        "held": 1,
+        "exact_document_lookups": 1,
+        "adviser_title_false_positive": 1,
+        "matched_pdf_pages": 2,
+        "matching_text_extractors": 2,
+        "negative_controls": 14
+      },
+      "disclosure_limit": "Double exchange listings matched the prior review through 18 Dec. The adviser attachment redirected (301) to HTML (200). A separately authorized exact CNINFO lookup returned one document. The issuer, date, title, document identifier, URL and body matched. Independent readers confirm a personnel change only. This resolves this notice alone. No later assurance report or corrected statement surfaced in the reviewed lists. Prior error, comparative and qualification holds remain.",
+      "regression": {
+        "passed": 641,
+        "red": 10,
+        "focused_passed": 17,
+        "static_checks": [
+          "active_plan_registry",
+          "current_data_contracts",
+          "data_center_governance_projections",
+          "data_center_legacy_entrypoints",
+          "debt",
+          "format",
+          "governance_consistency",
+          "module_map",
+          "mypy",
+          "ruff",
+          "sort"
+        ],
+        "failures_retained": "The first contract edit stopped on a formatting assertion. Used an exact JSON section. The initial adapter exceeded the source length guard. Moved the comparison into the existing quote mapper and reran the full checks. A stale entrypoint projection was regenerated. Only the evidence field for the existing quote observation contract changed."
+      },
+      "evidence": {
+        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit597.dpapi",
+        "size_bytes": 22422,
+        "ciphertext_sha256": "3c333e6c3f3357852226bbc01a1ba3ab0e7dcba21f88aa32bba897e623655aa7"
       },
       "production_deployed": false,
       "production_writes": 0,
