@@ -23,7 +23,7 @@
       "runbook": 7,
       "runtime_config_key": 52,
       "scheduler_writer": 18,
-      "script": 34,
+      "script": 35,
       "sdk": 57,
       "terminal_tui": 32,
       "test_evidence": 175,
@@ -32,11 +32,11 @@
     "by_status": {
       "active_public": 978,
       "adjacent_operational": 351,
-      "candidate-review": 105,
+      "candidate-review": 106,
       "compatibility": 140,
       "retired_blocked": 0
     },
-    "total": 1574
+    "total": 1575
   },
   "entries": [
     {
@@ -12845,6 +12845,16 @@
       "id": "script:scripts/review_personal_etf_close.py:__main__:",
       "locator": "",
       "path": "scripts/review_personal_etf_close.py",
+      "status": "candidate-review",
+      "symbol": "__main__",
+      "target": ""
+    },
+    {
+      "category": "script",
+      "evidence": "static Data Center reference; explicit owner review required",
+      "id": "script:scripts/review_personal_financial.py:__main__:",
+      "locator": "",
+      "path": "scripts/review_personal_financial.py",
       "status": "candidate-review",
       "symbol": "__main__",
       "target": ""

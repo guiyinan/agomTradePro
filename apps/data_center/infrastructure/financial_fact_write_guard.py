@@ -503,6 +503,7 @@ def _validate_fact_decision_evidence(fact: FinancialFact) -> None:
             or row.metric_code != fact.metric_code
             or row.native_row_id != decision.native_row_id
             or row.notice_date != witness_v3.availability.source_date
+            or fact.report_date != row.notice_date
             or row.matched_row_count != 1
         ):
             raise FinancialFactProvenanceConflictError(

@@ -61,6 +61,7 @@ from apps.data_center.infrastructure.financial_fact_write_guard import (
     FinancialFactProvenanceConflictError,
     _model_from_fact,
     _validate_existing_row_update,
+    _validate_fact_decision_evidence,
 )
 from apps.data_center.infrastructure.financial_next_session_witness_codec import (
     encode_financial_next_session_witness_v3,
@@ -376,7 +377,7 @@ def _fact_and_witness(
         value=Decimal(observation.canonical_value),
         unit=_TEST_UNIT,
         source=AKSHARE_PROVIDER_NAME,
-        report_date=_PERIOD_END,
+        report_date=_NOTICE_DATE,
         available_at=witness.available_at,
         fetched_at=reference.evidence.response_completed_at + timedelta(minutes=1),
         source_evidence=FinancialFactSourceEvidence(
@@ -953,3 +954,39 @@ def test_bound_pit_cannot_silently_drop_date_only_members(endpoint: str) -> None
     assert result[0].source_evidence.announced_at is None
     assert result[0].available_at == witness.available_at
     assert numeric.contexts[0].known_at == cutoff
+
+
+@pytest.mark.parametrize(
+    "endpoint", [AKSHARE_MAIN_FINANCIAL_DATA_ENDPOINT, AKSHARE_BALANCE_FINANCIAL_DATA_ENDPOINT]
+)
+@pytest.mark.parametrize("purpose", list(FinancialNumericVerificationPurpose))
+@pytest.mark.parametrize(
+    "reported",
+    [None, _PERIOD_END, _NOTICE_DATE - timedelta(days=1), _NOTICE_DATE + timedelta(days=1)],
+)
+def test_v3_fact_requires_its_own_notice_date_before_qualification(
+    endpoint: str, purpose: FinancialNumericVerificationPurpose, reported: date | None
+) -> None:
+    """A valid raw NOTICE and availability cannot redeem a different stored date."""
+    fact, _, body, main, balance, params = _fact_and_witness(endpoint=endpoint)
+    verifier, gate, numeric = _verifier(
+        endpoint=endpoint,
+        body=body,
+        main_contract=main,
+        balance_contract=balance,
+        request_params=params,
+    )
+    cutoff = (
+        _CURRENT_AT if purpose is FinancialNumericVerificationPurpose.POINT_IN_TIME_READ else None
+    )
+    request = FinancialV3FactVerificationRequest(purpose, cutoff)
+    assert verifier.verify(replace(fact, report_date=reported), request) is False
+    assert not gate.calls and not numeric.contexts
+
+
+@pytest.mark.parametrize("reported", [None, _PERIOD_END, _NOTICE_DATE + timedelta(days=1)])
+def test_v3_write_guard_rejects_unbound_report_date(reported: date | None) -> None:
+    """Reject a mismatched disclosure even before calling the qualified verifier."""
+    fact, *_ = _fact_and_witness(endpoint=AKSHARE_MAIN_FINANCIAL_DATA_ENDPOINT)
+    with pytest.raises(FinancialFactProvenanceConflictError, match="date-only notice"):
+        _validate_fact_decision_evidence(replace(fact, report_date=reported))

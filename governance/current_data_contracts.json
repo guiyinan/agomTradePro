@@ -7676,7 +7676,8 @@
           "self.decision_evidence.to_dict() if self.decision_evidence is not None else None"
         ],
         "apps/data_center/infrastructure/financial_fact_write_guard.py": [
-          "ingested_run_id=ingested_run_id"
+          "ingested_run_id=ingested_run_id",
+          "fact.report_date != row.notice_date"
         ],
         "apps/data_center/infrastructure/financial_decision_evidence_codec.py": [
           "financial-fact-decision-evidence.v1",
@@ -8488,7 +8489,8 @@
           "class FinancialE1RetainedCaptureGateway"
         ],
         "apps/data_center/infrastructure/financial_fact_v3_e1_verifier.py": [
-          "class FinancialFactV3E1EvidenceVerifier"
+          "class FinancialFactV3E1EvidenceVerifier",
+          "fact.report_date != row_binding.notice_date"
         ],
         "apps/data_center/infrastructure/financial_v3_official_source_qualifier.py": [
           "class FinancialV3ConfiguredOfficialSourceQualifier"
@@ -10090,6 +10092,56 @@
           "case": "e1_revocation_after_capture_blocks_pair",
           "test_file": "tests/unit/data_center/test_financial_e1_capture_use_case.py",
           "test_function": "test_post_capture_revocation_recheck_blocks_pair_but_keeps_both_audits"
+        },
+        {
+          "case": "v3_report_date_binds_own_notice",
+          "test_file": "tests/unit/data_center/test_financial_v3_e1_verifier.py",
+          "test_function": "test_v3_fact_requires_its_own_notice_date_before_qualification"
+        },
+        {
+          "case": "v3_write_notice_binding",
+          "test_file": "tests/unit/data_center/test_financial_v3_e1_verifier.py",
+          "test_function": "test_v3_write_guard_rejects_unbound_report_date"
+        },
+        {
+          "case": "v3_mixed_batch_notice_rollback",
+          "test_file": "tests/component/data_center/test_financial_v3_e1_repository_postgres.py",
+          "test_function": "test_unbound_notice_stops_the_whole_v3_write"
+        },
+        {
+          "case": "personal_financial_qualified_group",
+          "test_file": "tests/unit/test_review_personal_financial.py",
+          "test_function": "test_exact_report_group_returns_no_authorization"
+        },
+        {
+          "case": "personal_financial_payload_identity",
+          "test_file": "tests/unit/test_review_personal_financial.py",
+          "test_function": "test_financial_payload_discrepancy_isolated"
+        },
+        {
+          "case": "personal_financial_requires_v3_proof",
+          "test_file": "tests/unit/test_review_personal_financial.py",
+          "test_function": "test_fresh_section_does_not_prove_qualified_date"
+        },
+        {
+          "case": "personal_financial_complete_report",
+          "test_file": "tests/unit/test_review_personal_financial.py",
+          "test_function": "test_exact_frozen_metric_coverage"
+        },
+        {
+          "case": "personal_financial_issuer_hold",
+          "test_file": "tests/unit/test_review_personal_financial.py",
+          "test_function": "test_pending_amendment_blocks_before_original_verification"
+        },
+        {
+          "case": "personal_financial_observation_clock",
+          "test_file": "tests/unit/test_review_personal_financial.py",
+          "test_function": "test_observation_age_is_independent_of_fresh_label"
+        },
+        {
+          "case": "personal_financial_original_conflicts",
+          "test_file": "tests/unit/test_review_personal_financial.py",
+          "test_function": "test_evidence_failures_do_not_inherit_snapshot_status"
         },
         {
           "case": "v3_own_raw_notice_projection",

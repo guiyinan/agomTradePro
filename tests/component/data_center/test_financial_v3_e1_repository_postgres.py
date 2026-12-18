@@ -168,7 +168,7 @@ def _synthetic_v3_fact(*, metric_code: str | None = None) -> FinancialFact:
         value=Decimal(observation.canonical_value),
         unit=unit,
         source=contract.provider,
-        report_date=row.period_end,
+        report_date=row.notice_date,
         available_at=witness.available_at,
         fetched_at=artifact.evidence.response_completed_at + timedelta(seconds=1),
         source_evidence=FinancialFactSourceEvidence(
@@ -273,6 +273,25 @@ def test_v3_write_without_qualified_verifier_blocks_before_any_fact_insert() -> 
     assert after == before == 0
 
 
+@pytest.mark.parametrize("missing", [False, True])
+def test_unbound_notice_stops_the_whole_v3_write(missing: bool) -> None:
+    """One conflicting report date blocks a mixed batch without inserting its peer."""
+    _require_postgres()
+    good = _synthetic_v3_fact()
+    other = _synthetic_v3_fact()
+    changed = replace(other, report_date=None if missing else other.period_end)
+    verifier = _AcceptSyntheticV3()
+    repo = FinancialFactRepository(v3_evidence_verifier=verifier)
+    with pytest.raises(FinancialFactProvenanceConflictError, match="date-only notice"):
+        repo.bulk_upsert(
+            [good, changed],
+            verification_request=_request(FinancialNumericVerificationPurpose.CURRENT_WRITE),
+        )
+    assert not FinancialFactModel._default_manager.filter(
+        metric_code__in=(good.metric_code, other.metric_code)
+    ).exists()
+
+
 def test_v3_readback_pit_selector_and_publication_guard_are_explicit() -> None:
     """A stored ANN-null row is selected for PIT and still needs its real verifier."""
 
@@ -294,6 +313,7 @@ def test_v3_readback_pit_selector_and_publication_guard_are_explicit() -> None:
         metric_code=fact.metric_code
     )
     assert stored.announced_at is None
+    assert stored.report_date == witness.financial_row.notice_date
     assert stored.source_record_id == fact.source_evidence.source_record_id
     assert stored.raw_payload_hash == fact.decision_evidence.artifact_reference.evidence.body_sha256
 

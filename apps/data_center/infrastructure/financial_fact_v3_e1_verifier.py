@@ -794,6 +794,7 @@ class FinancialFactV3E1EvidenceVerifier:
             or row_binding.native_row_id != decision.native_row_id
             or fact.available_at != witness.available_at
             or row_binding.notice_date != witness.availability.source_date
+            or fact.report_date != row_binding.notice_date
             or reference.evidence.request_scope.asset_code != fact.asset_code
             or reference.evidence.request_scope.provider_name != AKSHARE_PROVIDER_NAME
             or reference.evidence.request_scope.dataset_key != FINANCIAL_FACT_DATASET_KEY
