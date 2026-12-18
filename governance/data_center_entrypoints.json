@@ -11,7 +11,7 @@
       "compatibility_facade": 95,
       "current_data_surface": 124,
       "dynamic_import_edge": 15,
-      "management_command": 65,
+      "management_command": 66,
       "management_command_edge": 67,
       "mcp_tool": 40,
       "migration_evidence": 14,
@@ -30,13 +30,13 @@
       "workflow_step": 18
     },
     "by_status": {
-      "active_public": 978,
+      "active_public": 979,
       "adjacent_operational": 351,
       "candidate-review": 106,
       "compatibility": 140,
       "retired_blocked": 0
     },
-    "total": 1575
+    "total": 1576
   },
   "entries": [
     {
@@ -6767,6 +6767,16 @@
       "path": "apps/data_center/management/commands/import_investor_accounts.py",
       "status": "active_public",
       "symbol": "import_investor_accounts",
+      "target": ""
+    },
+    {
+      "category": "management_command",
+      "evidence": "Data Center-owned Django command",
+      "id": "management_command:apps/data_center/management/commands/import_r2_history.py:import_r2_history:",
+      "locator": "",
+      "path": "apps/data_center/management/commands/import_r2_history.py",
+      "status": "active_public",
+      "symbol": "import_r2_history",
       "target": ""
     },
     {
