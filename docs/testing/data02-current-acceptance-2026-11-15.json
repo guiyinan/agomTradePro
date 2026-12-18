@@ -18855,6 +18855,11 @@
           "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit664.dpapi",
           "size_bytes": 10902,
           "ciphertext_sha256": "e7201fd70d8ad9a5e8544b9d163939edc9968e249a76de6a20a1b77467ad595e"
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit678.dpapi",
+          "size_bytes": 8918,
+          "ciphertext_sha256": "6b0c45bcc483508a3c7b51b4c5241e4d52d60f5df1a82bdf9af9c524cf60e264"
         }
       ],
       "schema_generation_logs": [
@@ -21310,6 +21315,85 @@
         "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit664.dpapi",
         "size_bytes": 10902,
         "ciphertext_sha256": "e7201fd70d8ad9a5e8544b9d163939edc9968e249a76de6a20a1b77467ad595e"
+      },
+      "production_deployed": false,
+      "production_writes": 0,
+      "new_supplier_requests": 0,
+      "market_current_changed": false,
+      "days_credited": 0,
+      "data02_exit_met": false,
+      "data03_started": false
+    },
+    "full_daily_table_recheck": {
+      "checked_at_utc": "2026-12-18T22:58:11.669145+00:00",
+      "development_candidate": "0ba5f521148ee3414f1056da7b82ac0bc9c09a59",
+      "production_candidate": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+      "prior_documentation_commit": "d5d8a7d5ffb080bf45a79c1cfb674cbd8cfbee96",
+      "push_runs": {
+        "Engineering progress dashboard": 50404391925,
+        "Security Scan": 50404391877,
+        "Architecture Layer Guard": 50404391864,
+        "Consistency Check": 50404391943,
+        "CI Fast Feedback": 50404391940
+      },
+      "status": "isolated_checks_only",
+      "session": "2026-12-18",
+      "full_table_replay_sha256": "526cdfd90943f3af092ac76b7f031146e18fac882e4ca160c5966a9484ef1ad9",
+      "finding": "The L1 bar reader applied the SH/SZ membership pattern to all 5,578 rows in the stock table. All 14 in-scope stocks were rejected because the table also contained 360 Beijing rows. The separate capture review was unaffected.",
+      "correction": "Validate every stock source row for SH, SZ or BJ identity, session and uniqueness. Keep requested members and fund_daily restricted to SH/SZ. The stock pool comparison now checks the exact daily_basic source close against the verified unadjusted price and quote.",
+      "original_recheck": {
+        "before": {
+          "daily": {
+            "beijing": 360,
+            "identity": 14,
+            "rows": 5578
+          },
+          "daily_basic": {
+            "beijing": 360,
+            "close_present": 14,
+            "rows": 5578
+          },
+          "fund_daily": {
+            "beijing": 0,
+            "passed": 10,
+            "rows": 2191
+          }
+        },
+        "after": {
+          "daily": 14,
+          "exact_measures": 144,
+          "fund_daily": 10,
+          "trailing_null": 5,
+          "valuation_closes": 14
+        },
+        "physical_requests": 0,
+        "production_readback": false,
+        "qualified": 0
+      },
+      "regression": {
+        "unit_passed": 450,
+        "daily_review_passed": 351,
+        "price_source_passed": 99,
+        "static_checks": [
+          "active_plan_registry",
+          "current_data_contracts",
+          "data_center_governance_projections",
+          "data_center_legacy_entrypoints",
+          "debt",
+          "format",
+          "governance_consistency",
+          "module_map",
+          "mypy",
+          "ruff",
+          "sort"
+        ],
+        "failures_retained": "First offline probe denied the local event loop socket. Six regression cases failed before correction. Reopened the same three audited originals again after the development commit."
+      },
+      "limit": "Dates and 144 measures match the in-memory serializer. All 14 daily and valuation closes agree. Five trailing multiples are null. No successful quote, target-day NAV, current eligibility, live membership or session inferred from the replay.",
+      "evidence": {
+        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit678.dpapi",
+        "size_bytes": 8918,
+        "ciphertext_sha256": "6b0c45bcc483508a3c7b51b4c5241e4d52d60f5df1a82bdf9af9c524cf60e264"
       },
       "production_deployed": false,
       "production_writes": 0,
