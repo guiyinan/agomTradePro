@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -9,11 +10,16 @@ from datetime import date, datetime
 from decimal import Decimal
 from fractions import Fraction
 
+from apps.data_center.application.formal_exchange_calendar_publication import (
+    CurrentPublishedExchangeCalendar,
+)
+from apps.data_center.domain.enums import AssetType, MarketExchange
 from apps.data_center.domain.market_time import (
     cn_market_date_from_observation,
     cn_market_session_close_utc,
 )
 from apps.equity.application.research_snapshot import EquityResearchSnapshotResult
+from scripts.review_personal_etf_close import _daily_rows, _verify_session
 from shared.numeric import safe_float
 
 
@@ -57,19 +63,43 @@ def _compare(row: Mapping[str, object], key: str, raw: object, multiplier: int =
         _require(raw > 0, reason)
 
 
+def _original_valuation(body: bytes, expected: ValuationEvidence) -> Mapping[str, object]:
+    """Reject ambiguous batches before selecting a single daily_basic row."""
+    _require(
+        type(body) is bytes and hashlib.sha256(body).hexdigest() == expected.body_sha256,
+        "valuation_body",
+    )
+    stamp = expected.session.strftime("%Y%m%d")
+    seen: set[str] = set()
+    target = None
+    for row in _daily_rows(body, ("pe_ttm", "pb", "total_mv")):
+        code = row["ts_code"]
+        # The full market response can include Beijing outside the frozen SH/SZ scope.
+        if not isinstance(code, str) or re.fullmatch(r"[0-9]{6}\.(SH|SZ|BJ)", code) is None:
+            raise ValueError("valuation_original_identity")
+        _require(code not in seen and row["trade_date"] == stamp, "valuation_original_ambiguous")
+        seen.add(code)
+        if code == expected.asset_code:
+            target = row
+    if target is None:
+        raise ValueError("valuation_original_missing")
+    return target
+
+
 def verify_valuation_readback(
     snapshot: EquityResearchSnapshotResult,
     expected: ValuationEvidence,
     *,
-    original: Mapping[str, object],
+    body: bytes,
+    calendar: CurrentPublishedExchangeCalendar,
     cutoff: datetime,
 ) -> None:
     """Check one L1 session without granting publication, trading or day credit.
 
     The caller authenticates the research result, session, publication and
     source qualification and unit contract independently of the readback.
-    It selects the unique daily_basic row from the
-    digest-verified response decoded with decimal numbers. Static PE and
+    Supply the exact daily_basic response bytes and the independent formal
+    calendar for this cutoff. Static PE and
     older rows cannot fill an absent trailing multiple.
     """
     code, day, end = expected.asset_code, expected.session, expected.completed_at
@@ -93,10 +123,22 @@ def verify_valuation_readback(
         and bool(expected.publication_id.strip()),
         "valuation_identity",
     )
+    _verify_session(calendar, code, day, cutoff)
+    original = _original_valuation(body, expected)
     stamp = day.strftime("%Y%m%d")
+    identity = snapshot.identity
+    exchange = MarketExchange.SSE if code.endswith(".SH") else MarketExchange.SZSE
     _require(
-        original.get("ts_code") == code and original.get("trade_date") == stamp,
-        "valuation_original",
+        identity.status == "fresh"
+        and identity.must_not_use_for_decision is False
+        and identity.block_reason_code == ""
+        and isinstance(identity.data, dict)
+        and identity.data.get("code") == code
+        and identity.data.get("asset_type") == AssetType.STOCK.value
+        and identity.data.get("exchange") == exchange.value
+        and identity.data.get("is_active") is True
+        and identity.data.get("currency") == "CNY",
+        "valuation_master",
     )
     _require(
         snapshot.stock_code == code

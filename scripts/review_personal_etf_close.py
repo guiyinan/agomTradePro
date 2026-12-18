@@ -17,6 +17,7 @@ from fractions import Fraction
 from typing import NoReturn, TypedDict
 from uuid import UUID
 
+from apps.data_center.application.calendar_catalog_bootstrap import CALENDAR_DATASET_KEY
 from apps.data_center.application.formal_exchange_calendar_publication import (
     CurrentPublishedExchangeCalendar,
 )
@@ -84,6 +85,8 @@ def _verify_session(
     validate_current_calendar_publication(
         calendar.record, calendar.pointer, as_of=cutoff.astimezone(UTC)
     )
+    if calendar.record.seal.dataset.value != CALENDAR_DATASET_KEY:
+        raise ValueError("calendar_dataset_mismatch")
     exchange = MarketExchange.SSE if code.endswith(".SH") else MarketExchange.SZSE
     session = cn_market_date_from_observation(cutoff)
     snapshot = calendar.record.seal.snapshot
@@ -167,27 +170,34 @@ def _reject_constant(_: str) -> NoReturn:
     raise ValueError("Non-finite ETF table constant")
 
 
-def _rows(body: bytes) -> list[dict[str, object]]:
+def _daily_rows(body: bytes, required: tuple[str, ...]) -> list[dict[str, object]]:
+    """Decode one complete Tushare table with unique keys and exact decimals."""
     envelope = json.loads(
         body, parse_float=Decimal, object_pairs_hook=_unique, parse_constant=_reject_constant
     )
     if not isinstance(envelope, dict) or type(envelope.get("code")) is not int:
-        raise ValueError("Invalid ETF response")
+        raise ValueError("Invalid daily response")
     table = envelope.get("data")
     if not isinstance(table, dict) or envelope["code"] != 0:
-        raise ValueError("Missing ETF table")
+        raise ValueError("Missing daily table")
     _require(not set(table) - {"items", "fields", "has_more", "count"})
     fields, items = table.get("fields"), table.get("items")
     if not isinstance(fields, list) or not isinstance(items, list):
-        raise ValueError("Malformed ETF table")
+        raise ValueError("Malformed daily table")
     _require(all(isinstance(name, str) and name.strip() == name and name for name in fields))
-    _require(len(set(fields)) == len(fields) and {"ts_code", "trade_date", *_VALUES} <= set(fields))
+    _require(
+        len(set(fields)) == len(fields) and {"ts_code", "trade_date", *required} <= set(fields)
+    )
     _require(table.get("has_more", False) is False and bool(items))
     count = table.get("count", len(items))
     # Tushare can report zero as an unspecified count with explicit has_more=false.
     _require(type(count) is int and (count == len(items) or (count == 0 and "has_more" in table)))
     _require(all(isinstance(row, list) and len(row) == len(fields) for row in items))
     return [dict(zip(fields, row, strict=True)) for row in items]
+
+
+def _rows(body: bytes) -> list[dict[str, object]]:
+    return _daily_rows(body, _VALUES)
 
 
 def _consistent_values(row: dict[str, object]) -> bool:

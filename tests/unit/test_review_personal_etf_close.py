@@ -8,9 +8,11 @@ from decimal import Decimal
 
 import pytest
 
+from apps.data_center.application.calendar_catalog_bootstrap import CALENDAR_DATASET_KEY
 from apps.data_center.application.formal_exchange_calendar_publication import (
     CurrentPublishedExchangeCalendar,
 )
+from apps.data_center.domain.contracts import DatasetKey
 from apps.data_center.domain.exchange_calendar import (
     ExchangeCalendarDay,
     exchange_calendar_request_scope_hash,
@@ -131,11 +133,17 @@ def test_etf_close_never_substitutes_another_source_or_clock() -> None:
 
 
 def _calendar(
-    *, exchange: str = "SSE", day: date = _DAY, is_open: bool = True, cutoff: datetime = _END
+    *,
+    exchange: str = "SSE",
+    day: date = _DAY,
+    is_open: bool = True,
+    cutoff: datetime = _END,
+    dataset: str = CALENDAR_DATASET_KEY,
 ) -> CurrentPublishedExchangeCalendar:
     seed = _snapshot(first_seen_at=cutoff - timedelta(seconds=20))
     raw = replace(
         seed.raw_reference,
+        dataset_key=dataset,
         request_scope_sha256=exchange_calendar_request_scope_hash(exchange, day, day),
     )
     observed = ExchangeCalendarDay(exchange, day, is_open, day - timedelta(days=1))
@@ -150,10 +158,11 @@ def _calendar(
     snapshot = make_exchange_calendar_snapshot(
         candidate, snapshot_id=seed.snapshot_id, recorded_at=seed.recorded_at
     )
+    key = DatasetKey(dataset, "1.0", "1.0")
     member = _member_reference(
-        snapshot, natural_key=calendar_snapshot_natural_key(exchange, day, day)
+        snapshot, dataset=key, natural_key=calendar_snapshot_natural_key(exchange, day, day)
     )
-    record = _record(seal=_seal(snapshot=snapshot, member_reference=member))
+    record = _record(seal=_seal(snapshot=snapshot, dataset=key, member_reference=member))
     return CurrentPublishedExchangeCalendar(record=record, pointer=_pointer(record), as_of=cutoff)
 
 
@@ -471,4 +480,15 @@ def test_session_price_readback_requires_matching_master(key: str, value: object
             body=_body(_ROW),
             cutoff=_END,
             calendar=_calendar(),
+        )
+
+
+def test_a_valid_raw_calendar_seal_cannot_replace_the_published_session() -> None:
+    wrong = _calendar(dataset="tushare.exchange_calendar.raw")
+    original = _nav_original()
+    with pytest.raises(ValueError, match="calendar_dataset"):
+        verify_etf_nav_readback(_nav_payload(original), original, cutoff=_END, calendar=wrong)
+    with pytest.raises(ValueError, match="calendar_dataset"):
+        verify_daily_bar_readback(
+            _bar_snapshot(), _bar_expected(), body=_body(_ROW), cutoff=_END, calendar=wrong
         )
