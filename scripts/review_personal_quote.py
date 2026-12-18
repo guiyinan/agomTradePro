@@ -12,13 +12,24 @@ import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
+from datetime import datetime
 from decimal import Decimal
 from uuid import UUID
 
 from apps.data_center.application.calendar_catalog_bootstrap import CALENDAR_DATASET_KEY
 from apps.data_center.application.formal_exchange_calendar_publication import (
     CurrentPublishedExchangeCalendar,
+)
+from apps.data_center.application.personal_quote_capture import CloseObservation as CloseObservation
+from apps.data_center.application.personal_quote_capture import (
+    CloseQuoteReceipt as CloseQuoteReceipt,
+)
+from apps.data_center.application.personal_quote_capture import QuoteAudit as QuoteAudit
+from apps.data_center.application.personal_quote_capture import (
+    close_quote_params as close_quote_params,
+)
+from apps.data_center.application.personal_quote_capture import (
+    review_close_quote as review_close_quote,
 )
 from apps.data_center.application.provider_response_payload import (
     ProviderResponsePayloadReference,
@@ -28,12 +39,10 @@ from apps.data_center.application.sync_identity import SyncExecutionIdentity
 from apps.data_center.domain.entities import RawAudit, RawAuditReference, raw_audit_content_hash
 from apps.data_center.domain.enums import AssetType, MarketExchange
 from apps.data_center.domain.market_time import (
-    cn_market_date_from_observation,
     cn_market_session_close_utc,
 )
 from apps.data_center.domain.provider_response import (
     ProviderResponseCapture,
-    ProviderResponseTransport,
     parse_provider_response_json,
 )
 from apps.data_center.domain.raw_landing import RawPayload
@@ -42,43 +51,6 @@ from scripts.review_personal_etf_close import _instant, _verify_session
 from shared.numeric import safe_float
 
 _DATASET = "equity.quote.snapshot"
-_HOST = "push2.eastmoney.com"
-
-
-@dataclass(frozen=True, slots=True)
-class QuoteAudit:
-    """One persisted row from the independent egress audit query."""
-
-    request_id: UUID
-    provider_id: int
-    dataset_key: str
-    target_host: str
-    deployment_region: str
-    rule_id: int | None
-    egress_id: int | None
-    attempt: int
-    outcome: str
-    error_code: str
-    created_at: datetime
-
-
-@dataclass(frozen=True, slots=True)
-class CloseQuoteReceipt:
-    """Authenticated request intent, transport receipt and all matching audit rows."""
-
-    asset_code: str = field(repr=False)
-    session: date
-    provider_id: int
-    provider: str
-    dataset: str
-    endpoint: str
-    params: Mapping[str, str] = field(repr=False)
-    request_id: UUID
-    attempts: int
-    requested_at: datetime
-    completed_at: datetime
-    body_sha256: str
-    audits: tuple[QuoteAudit, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,128 +73,9 @@ class QuoteBinding:
     max_age_seconds: int
 
 
-@dataclass(frozen=True, slots=True)
-class CloseObservation:
-    """Exact comparison values only, without execution or publication status."""
-
-    price: Decimal
-    observed_at: datetime
-
-
 def _check(ok: bool, reason: str) -> None:
     if not ok:
         raise ValueError(reason)
-
-
-def close_quote_params(code: str) -> dict[str, str]:
-    """Describe exactly one unscaled ulist quote without fallback or other symbols."""
-    _check(
-        isinstance(code, str) and re.fullmatch(r"[0-9]{6}\.(SH|SZ)", code) is not None,
-        "quote_invalid_code",
-    )
-    market = "1" if code.endswith(".SH") else "0"
-    return {"secids": f"{market}.{code[:6]}", "fields": "f2,f12,f13,f124", "fltt": "2", "invt": "2"}
-
-
-def _verify_request(cap: ProviderResponseCapture, r: CloseQuoteReceipt, cutoff: datetime) -> None:
-    _check(
-        type(cap) is ProviderResponseCapture and type(r) is CloseQuoteReceipt,
-        "quote_invalid_receipt",
-    )
-    cap.__post_init__()
-    _check(
-        cap.transport is ProviderResponseTransport.EGRESS
-        and cap.status_code == 200
-        and cap.body_sha256 == r.body_sha256
-        and cap.response_completed_at == r.completed_at,
-        "quote_transport_mismatch",
-    )
-    _check(
-        r.provider == "akshare"
-        and type(r.provider_id) is int
-        and r.provider_id > 0
-        and r.dataset == _DATASET
-        and r.endpoint == f"https://{_HOST}/api/qt/ulist.np/get"
-        and r.params == close_quote_params(r.asset_code)
-        and type(r.request_id) is UUID
-        and r.request_id.int > 0
-        and type(r.attempts) is int
-        and r.attempts == 1,
-        "quote_request_mismatch",
-    )
-    _check(type(r.audits) is tuple and len(r.audits) == 1, "quote_audit_count")
-    audit = r.audits[0]
-    _check(
-        type(audit) is QuoteAudit
-        and audit.request_id == r.request_id
-        and type(audit.provider_id) is int
-        and audit.provider_id == r.provider_id
-        and audit.dataset_key == _DATASET
-        and audit.target_host == _HOST
-        and audit.deployment_region == "demo-vps"
-        and type(audit.attempt) is int
-        and audit.attempt == 1
-        and audit.outcome == "success"
-        and audit.error_code == "",
-        "quote_audit_mismatch",
-    )
-    # The transport evaluates routing again after preview. Only the audited
-    # attempt can confirm the approved direct path without a routing rule.
-    _check(audit.rule_id is None and audit.egress_id is None, "quote_audit_route")
-    _check(
-        type(r.session) is date
-        and all(
-            type(t) is datetime and t.utcoffset() is not None
-            for t in (r.requested_at, r.completed_at, audit.created_at, cutoff)
-        )
-        and cn_market_date_from_observation(cutoff) == r.session
-        and cn_market_session_close_utc(r.session)
-        <= r.requested_at
-        <= r.completed_at
-        <= audit.created_at
-        <= cutoff,
-        "quote_request_clock",
-    )
-
-
-def review_close_quote(
-    capture: ProviderResponseCapture, receipt: CloseQuoteReceipt, *, cutoff: datetime
-) -> CloseObservation:
-    """Decode one strict original and keep the per-security provider epoch second."""
-    _verify_request(capture, receipt, cutoff)
-    raw = capture.payload_from_body()
-    if not isinstance(raw, dict) or type(raw.get("rc")) is not int or raw["rc"] != 0:
-        raise ValueError("quote_provider_error")
-    data = raw.get("data")
-    if not isinstance(data, dict) or type(data.get("total")) is not int or data["total"] != 1:
-        raise ValueError("quote_response_count")
-    rows = data.get("diff")
-    if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict):
-        raise ValueError("quote_response_shape")
-    row = rows[0]
-    _check(
-        row.get("f12") == receipt.asset_code[:6]
-        and type(row.get("f13")) is int
-        and f"{row['f13']}.{row['f12']}" == receipt.params["secids"],
-        "quote_response_identity",
-    )
-    price, clock = row.get("f2"), row.get("f124")
-    if isinstance(price, bool) or not isinstance(price, (int, Decimal)) or price <= 0:
-        raise ValueError("quote_price")
-    numeric = safe_float(price)
-    if numeric is None or numeric <= 0 or Decimal(str(numeric)) != Decimal(price):
-        raise ValueError("quote_price")
-    if type(clock) is not int:
-        raise ValueError("quote_clock_missing")
-    try:
-        observed = datetime.fromtimestamp(clock, tz=UTC)
-    except (OSError, OverflowError, ValueError):
-        raise ValueError("quote_clock_range") from None
-    _check(
-        cn_market_session_close_utc(receipt.session) <= observed <= receipt.completed_at,
-        "quote_not_session_close",
-    )
-    return CloseObservation(Decimal(price), observed)
 
 
 class _InMemoryReplay:
@@ -267,6 +120,8 @@ def _verify_ingestion_audit(
         and audit.provider_name == binding.provider_name
         and audit.capability == "realtime_quote"
         and audit.extra.get("source_type") == receipt.provider
+        and audit.extra.get("request_id") == str(receipt.request_id)
+        and binding.source_record_id == str(receipt.request_id)
         and audit.request_params == params
         and audit.request_params_hash == params_digest
         and audit.response_payload_hash == binding.payload_reference.payload_hash

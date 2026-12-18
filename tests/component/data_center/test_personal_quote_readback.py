@@ -6,22 +6,39 @@ from uuid import uuid5
 
 import pytest
 
+from apps.audit.application.data_fetch_audit import (
+    AppendDataFetchAuditObservationUseCase,
+    DataFetchAuditObservation,
+)
+from apps.audit.domain.system_audit_event import AuditScopeRef
+from apps.audit.infrastructure.system_audit_event_outbox_coordinator import (
+    DjangoSystemAuditEventOutboxCoordinator,
+)
+from apps.audit.infrastructure.system_audit_models import SystemAuditEventModel
+from apps.audit.infrastructure.system_audit_outbox_models import SystemAuditOutboxModel
 from apps.data_center.application import query_services
-from apps.data_center.application.provider_response_payload import (
-    RetainProviderResponsePayloadUseCase,
+from apps.data_center.application.personal_quote_capture import (
+    FrozenCloseBatch,
+    StageCloseQuoteBatch,
 )
 from apps.data_center.application.public_published_queries import get_published_latest_quote_payload
 from apps.data_center.application.publication_sync_market import PublishQuoteSnapshotBatchUseCase
-from apps.data_center.application.sync_use_cases import _BaseSyncUseCase, _build_sync_audit
 from apps.data_center.domain.contracts import DatasetKey, PublicationPolicy
-from apps.data_center.domain.entities import QuoteSnapshot
 from apps.data_center.domain.enums import AssetType
 from apps.data_center.domain.raw_landing import raw_payload_record_digest
-from apps.data_center.infrastructure.audited_sync_runtime import DjangoSyncExecutionIdentityIssuer
+from apps.data_center.infrastructure.audited_sync_runtime import (
+    DjangoDataCenterSyncUnitOfWork,
+    DjangoSyncExecutionIdentityIssuer,
+)
 from apps.data_center.infrastructure.catalog_models import DatasetContractModel
 from apps.data_center.infrastructure.control_plane_repositories import (
     CanonicalPublicationRepository,
     SyncExecutionIdentityRepository,
+)
+from apps.data_center.infrastructure.fact_and_operational_models import (
+    RawAuditModel,
+    RawPayloadModel,
+    SyncExecutionIdentityModel,
 )
 from apps.data_center.infrastructure.provider_state_repositories import RawAuditRepository
 from apps.data_center.infrastructure.publication_models import CanonicalPublicationPointerModel
@@ -35,6 +52,7 @@ from apps.equity.application.research_snapshot import (
     EquityResearchSnapshotRequest,
     EquityResearchSnapshotUseCase,
 )
+from core.exceptions import DataFetchError
 from scripts.review_personal_quote import (
     QuoteBinding,
     reopen_close_quote_capture,
@@ -46,6 +64,7 @@ from tests.unit.test_review_personal_quote import (
     _AUDIT,
     _CLOSE,
     _CUTOFF,
+    _DAY,
     _END,
     _PROVIDER,
     _REQUEST,
@@ -61,6 +80,72 @@ class _Clock(datetime):
     def now(cls, tz=None):
         assert tz is UTC
         return _CUTOFF
+
+
+class _StageClock:
+    def now(self) -> datetime:
+        return _END + timedelta(seconds=1)
+
+
+class _ScopeProvider:
+    def get_scope(self, *, as_of: datetime) -> AuditScopeRef:
+        assert as_of >= _END
+        return AuditScopeRef("tenant:research", "owner:test")
+
+
+class _FailAfterSecondAudit:
+    def __init__(self, delegate: AppendDataFetchAuditObservationUseCase) -> None:
+        self.delegate = delegate
+        self.count = 0
+
+    @property
+    def database_alias(self) -> str:
+        return self.delegate.database_alias
+
+    def write(self, observation: DataFetchAuditObservation) -> object:
+        result = self.delegate.write(observation)
+        self.count += 1
+        if self.count == 2:
+            raise RuntimeError("failure after second canonical audit append")
+        return result
+
+
+def _stage(receipts, captures, dataset, *, fail_after_second=False, expire=False):
+    """Exercise the production transaction with isolated repositories and audit writer."""
+
+    batch = FrozenCloseBatch(
+        provider_id=_AUDIT.provider_id,
+        provider_name=_PROVIDER,
+        dataset=dataset,
+        session=_DAY,
+        asset_codes=frozenset(receipt.asset_code for receipt in receipts),
+        receipts=tuple(receipts),
+    )
+    facts = QuoteSnapshotRepository()
+    payloads = RawLandingRepository()
+    audits = RawAuditRepository()
+    identities = SyncExecutionIdentityRepository()
+    issuer = DjangoSyncExecutionIdentityIssuer(identities)
+    writer = AppendDataFetchAuditObservationUseCase(
+        DjangoSystemAuditEventOutboxCoordinator(), _ScopeProvider()
+    )
+    if fail_after_second:
+        writer = _FailAfterSecondAudit(writer)
+    unit_of_work = DjangoDataCenterSyncUnitOfWork(
+        participants=(issuer, facts, payloads, audits), audit_writer=writer
+    )
+    approvals = iter([batch, batch, None])
+    use_case = StageCloseQuoteBatch(
+        authorize=(lambda at: next(approvals)) if expire else (lambda at: batch),
+        clock=_StageClock(),
+        unit_of_work=unit_of_work,
+        issuer=issuer,
+        facts=facts,
+        payloads=payloads,
+        audits=audits,
+        writer=writer,
+    )
+    return use_case, tuple(captures)
 
 
 @pytest.mark.django_db
@@ -106,18 +191,10 @@ def test_isolated_personal_quote_snapshot_checks_all_24_and_refuses_tamper(monke
     )
     originals = RawLandingRepository()
     audits = RawAuditRepository()
-    retain = RetainProviderResponsePayloadUseCase(originals)
     identities = SyncExecutionIdentityRepository()
-    issued = DjangoSyncExecutionIdentityIssuer(identities).issue(
-        dataset_key=dataset.value, provider_name=_PROVIDER
-    )
-    frozen_identity_hash = issued.identity_hash
-    execution = identities.get_by_identity_hash(frozen_identity_hash)
-    assert execution == issued
-    assert execution is not None
-    assert len({execution.run_id, execution.ingested_run_id, execution.batch_id}) == 3
-    quotes = []
-    evidence = {}
+    captures = []
+    receipts = []
+    kinds = []
     for i in range(24):
         market = i % 2
         code = f"{i:06d}." + ("SH" if market else "SZ")
@@ -134,63 +211,51 @@ def test_isolated_personal_quote_snapshot_checks_all_24_and_refuses_tamper(monke
         )
         comparison = review_close_quote(capture, receipt, cutoff=_CUTOFF)
         assert comparison.observed_at == observed
-        ref = retain.execute(
-            capture,
-            provider_name=_PROVIDER,
-            dataset_key=dataset.value,
-            api_name="ulist.np/get",
-            request_params=receipt.params,
-            run_id=execution.run_id,
-        )
-        audit = audits.log(
-            replace(
-                _build_sync_audit(
-                    provider_name=_PROVIDER,
-                    capability="realtime_quote",
-                    request_params={
-                        "asset_codes": [code],
-                        "target_trade_date": receipt.session.isoformat(),
-                    },
-                    status="ok",
-                    row_count=1,
-                    latency_ms=3.0,
-                    fetched_at=_END + timedelta(seconds=3),
-                    run_id=execution.run_id,
-                    ingested_run_id=execution.ingested_run_id,
-                    extra={"source_type": "akshare"},
-                ),
-                response_payload_hash=ref.payload_hash,
-            )
-        )
-        frozen_audit_reference = audit.exact_reference()
-        reloaded_audit = audits.get_by_id(frozen_audit_reference.raw_audit_id)
+        captures.append(capture)
+        receipts.append(receipt)
+        kinds.append(kind)
+    stage, staged_captures = _stage(receipts, captures, dataset)
+    staged = stage.execute(staged_captures)
+    frozen_identity_hash = staged.identity.identity_hash
+    execution = identities.get_by_identity_hash(frozen_identity_hash)
+    assert execution == staged.identity
+    assert execution is not None
+    assert len({execution.run_id, execution.ingested_run_id, execution.batch_id}) == 3
+    quotes = list(staged.quotes)
+    evidence = {}
+    for receipt, ref, kind, audit_reference in zip(
+        receipts, staged.payloads, kinds, staged.audits, strict=True
+    ):
+        reloaded_audit = audits.get_by_id(audit_reference.raw_audit_id)
         assert reloaded_audit is not None
-        evidence[code] = (receipt, ref, kind, reloaded_audit, frozen_audit_reference)
-        quotes.append(
-            QuoteSnapshot(
-                asset_code=code,
-                snapshot_at=observed,
-                fetched_at=_END,
-                current_price=1.239,
-                source="eastmoney",
-                ingested_run_id=execution.ingested_run_id,
-                contract_version=dataset.contract_version,
-                schema_version=dataset.schema_version,
-                extra={
-                    "source_record_id": str(request_id),
-                    "actual_source": "eastmoney",
-                    "raw_payload_hash": ref.body_sha256,
-                    "raw_payload_scope": "record_response_body",
-                    "provider_response_payload_reference": ref.to_payload(),
-                },
-            )
-        )
-    quotes = _BaseSyncUseCase._normalize_fact_sources(
-        quotes, source_type="akshare", provider_name=_PROVIDER
-    )
+        assert reloaded_audit.exact_reference() == audit_reference
+        evidence[receipt.asset_code] = (receipt, ref, kind, reloaded_audit, audit_reference)
     assert all(q.source == "akshare" and q.extra["actual_source"] == "eastmoney" for q in quotes)
     facts = QuoteSnapshotRepository()
-    assert facts.bulk_upsert(quotes) == 24
+    events = list(SystemAuditEventModel.objects.filter(event_type="data.fetch.completed"))
+    assert len(events) == 24
+    assert {event.resource_id for event in events} == {ref.raw_audit_id for ref in staged.audits}
+    assert all(event.correlations["run_id"] == execution.run_id for event in events)
+    assert all(
+        event.correlations["ingested_run_id"] == execution.ingested_run_id for event in events
+    )
+    assert {event.idempotency_key.rsplit(":slice:", 1)[-1] for event in events} == {
+        str(i) for i in range(24)
+    }
+    event_hashes = {event.event_id: event.content_hash for event in events}
+    assert all(
+        event_hashes[row.event_id] == row.payload_hash
+        for row in SystemAuditOutboxModel.objects.filter(event_id__in=event_hashes)
+    )
+    assert (
+        SystemAuditOutboxModel.objects.filter(event_id__in=[e.event_id for e in events]).count()
+        == 24
+    )
+    assert not CanonicalPublicationPointerModel.objects.filter(dataset_key=dataset.value).exists()
+    with pytest.raises((ValueError, DataFetchError)):
+        stage.execute(staged_captures)
+    assert QuoteSnapshotModel.objects.count() == 24
+    assert SystemAuditEventModel.objects.filter(event_type="data.fetch.completed").count() == 24
     publications = CanonicalPublicationRepository()
     publish = PublishQuoteSnapshotBatchUseCase(
         fact_repository=facts, publication_repository=publications, policy_repository=policies
@@ -212,6 +277,10 @@ def test_isolated_personal_quote_snapshot_checks_all_24_and_refuses_tamper(monke
     )
     members = publications.list_members(publication.publication_id)
     assert len(members) == len({m.source_record_id for m in members}) == 24
+    with pytest.raises((ValueError, DataFetchError)):
+        stage.execute(staged_captures)
+    pointer = CanonicalPublicationPointerModel.objects.get(dataset_key=dataset.value)
+    assert str(pointer.publication_id) == publication.publication_id
     calendars = {venue: _calendar(venue) for venue in ("SSE", "SZSE")}
     for code, (receipt, ref, kind, raw_audit, audit_reference) in evidence.items():
         (member,) = (m for m in members if m.natural_key.partition(":")[0] == code)
@@ -278,3 +347,83 @@ def test_isolated_personal_quote_snapshot_checks_all_24_and_refuses_tamper(monke
     blocked = get_published_latest_quote_payload(quotes[0].asset_code)
     assert blocked and blocked["must_not_use_for_decision"] is True
     assert blocked["blocked_reason"] == "publication_member_fact_changed"
+
+
+def _two_receipts():
+    captures = []
+    receipts = []
+    for i in range(2):
+        code = f"{i:06d}.SH"
+        observed = _CLOSE + timedelta(seconds=i)
+        capture = _capture({**_ROW, "f12": code[:6], "f13": 1, "f124": int(observed.timestamp())})
+        request_id = uuid5(_REQUEST, code)
+        receipt = replace(
+            _receipt(capture, code),
+            request_id=request_id,
+            audits=(replace(_AUDIT, request_id=request_id),),
+        )
+        captures.append(capture)
+        receipts.append(receipt)
+    return receipts, captures
+
+
+@pytest.mark.django_db
+def test_close_quote_batch_rolls_back_after_second_canonical_audit():
+    receipts, captures = _two_receipts()
+    stage, staged_captures = _stage(
+        receipts,
+        captures,
+        DatasetKey("equity.quote.snapshot", "2.0", "1.0"),
+        fail_after_second=True,
+    )
+    with pytest.raises(RuntimeError, match="failure after second canonical audit"):
+        stage.execute(staged_captures)
+    for model in (
+        QuoteSnapshotModel,
+        RawPayloadModel,
+        RawAuditModel,
+        SyncExecutionIdentityModel,
+        SystemAuditEventModel,
+        SystemAuditOutboxModel,
+        CanonicalPublicationPointerModel,
+    ):
+        assert model.objects.count() == 0
+
+
+@pytest.mark.django_db
+def test_close_quote_append_rejects_existing_key_without_mutation():
+    from django.db import transaction
+
+    receipts, captures = _two_receipts()
+    stage, staged_captures = _stage(
+        receipts, captures, DatasetKey("equity.quote.snapshot", "2.0", "1.0")
+    )
+    result = stage.execute(staged_captures)
+    old_rows = list(QuoteSnapshotModel.objects.order_by("pk").values())
+    with transaction.atomic():
+        with pytest.raises(ValueError, match="existing natural key"):
+            QuoteSnapshotRepository().append_new_batch(
+                [replace(result.quotes[0], current_price=9.99)]
+            )
+    assert list(QuoteSnapshotModel.objects.order_by("pk").values()) == old_rows
+    assert not CanonicalPublicationPointerModel.objects.exists()
+
+
+@pytest.mark.django_db
+def test_close_quote_append_rolls_back_if_authority_expires_before_commit():
+    receipts, captures = _two_receipts()
+    stage, inputs = _stage(
+        receipts, captures, DatasetKey("equity.quote.snapshot", "2.0", "1.0"), expire=True
+    )
+    with pytest.raises(ValueError, match="quote_stage_authority_expired"):
+        stage.execute(inputs)
+    for model in (
+        QuoteSnapshotModel,
+        RawPayloadModel,
+        RawAuditModel,
+        SyncExecutionIdentityModel,
+        SystemAuditEventModel,
+        SystemAuditOutboxModel,
+        CanonicalPublicationPointerModel,
+    ):
+        assert not model.objects.exists()

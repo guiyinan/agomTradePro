@@ -2,10 +2,12 @@
 
 import hashlib
 import json
+from contextlib import nullcontext
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
+from unittest.mock import Mock
 from uuid import UUID
 
 import pytest
@@ -14,6 +16,10 @@ from apps.data_center.application import public_published_queries as public
 from apps.data_center.application.calendar_catalog_bootstrap import CALENDAR_DATASET_KEY
 from apps.data_center.application.formal_exchange_calendar_publication import (
     CurrentPublishedExchangeCalendar,
+)
+from apps.data_center.application.personal_quote_capture import (
+    FrozenCloseBatch,
+    StageCloseQuoteBatch,
 )
 from apps.data_center.application.provider_response_payload import (
     RetainProviderResponsePayloadUseCase,
@@ -185,7 +191,7 @@ def _binding(cap: ProviderResponseCapture | None = None, code: str = _CODE) -> Q
         fetched_at=_END + timedelta(seconds=3),
         run_id=str(_RUN),
         ingested_run_id=str(_INGESTED),
-        extra={"source_type": "akshare"},
+        extra={"source_type": "akshare", "request_id": str(_REQUEST)},
     )
     audit = replace(audit, raw_audit_id="51", response_payload_hash=ref.payload_hash)
     audit = replace(audit, content_hash=raw_audit_content_hash(audit))
@@ -200,7 +206,7 @@ def _binding(cap: ProviderResponseCapture | None = None, code: str = _CODE) -> Q
         provider_id=7,
         execution=_execution(),
         identity_hash=_execution().identity_hash,
-        source_record_id="frozen-row",
+        source_record_id=str(_REQUEST),
         publication_id="pub1",
         oldest_observed_at=_CLOSE,
         max_age_seconds=14400,
@@ -230,7 +236,7 @@ def _published(
             "raw_payload_hash": cap.body_sha256,
             "raw_payload_scope": "record_response_body",
             "actual_source": "eastmoney",
-            "source_record_id": "frozen-row",
+            "source_record_id": str(_REQUEST),
         },
     )
     quote = _BaseSyncUseCase._normalize_fact_source(
@@ -612,7 +618,9 @@ def test_reopen_quote_requires_the_persisted_original_and_matching_audit(monkeyp
     [
         {"provider_name": "akshare"},
         {"capability": "financial"},
-        {"extra": {"source_type": "other"}},
+        {"extra": {"source_type": "other", "request_id": str(_REQUEST)}},
+        {"extra": {"source_type": "akshare", "request_id": str(_RUN)}},
+        {"extra": {"source_type": "akshare"}},
         {"status": "noop"},
         {"error_message": "transport_failed"},
         {"redacted": False},
@@ -655,3 +663,94 @@ def test_retained_quote_refuses_rehashed_audit_outside_scope(changes):
             replace(binding, raw_audit=audit, audit_reference=audit.exact_reference()),
             cutoff=_CUTOFF,
         )
+
+
+def _stage_scope(cap):
+    return FrozenCloseBatch(
+        provider_id=_AUDIT.provider_id,
+        provider_name=_PROVIDER,
+        dataset=DatasetKey("equity.quote.snapshot", "2.0", "1.0"),
+        asset_codes=frozenset({_CODE}),
+        session=_DAY,
+        receipts=(_receipt(cap),),
+    )
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        "no_authority",
+        "scope_drift",
+        "wrong_provider",
+        "wrong_day",
+        "wrong_dataset",
+        "empty_pool",
+        "missing_member",
+        "duplicate_receipt",
+        "mismatched_body",
+        "different_route",
+        "wrong_time",
+        "extra_body",
+        "duplicate_request",
+        "swapped_responses",
+        "cross_transaction",
+        "untrusted_body",
+    ],
+)
+def test_close_stage_rejects_invalid_scope_before_issuing_identity(failure):
+    cap = _capture(_ROW)
+    scope = _stage_scope(cap)
+    receipt = scope.receipts[0]
+    bodies = (cap,)
+    alias = "django:default"
+    if failure == "wrong_provider":
+        scope = replace(scope, provider_id=9)
+    elif failure == "wrong_day":
+        scope = replace(scope, session=_DAY - timedelta(days=1))
+    elif failure == "wrong_dataset":
+        scope = replace(scope, dataset=DatasetKey("equity.price.daily", "2.0", "1.0"))
+    elif failure == "empty_pool":
+        scope = replace(scope, asset_codes=frozenset(), receipts=())
+        bodies = ()
+    elif failure == "missing_member":
+        scope = replace(scope, asset_codes=frozenset({_CODE, "000000.SZ"}))
+    elif failure == "duplicate_receipt":
+        scope = replace(scope, receipts=(receipt, receipt))
+        bodies = (cap, cap)
+    elif failure == "mismatched_body":
+        bodies = (_capture({**_ROW, "f2": 1.238}),)
+    elif failure == "different_route":
+        scope = replace(scope, receipts=(replace(receipt, audits=(replace(_AUDIT, rule_id=3),)),))
+    elif failure == "extra_body":
+        bodies = (cap, cap)
+    elif failure in ("duplicate_request", "swapped_responses"):
+        other = _capture({**_ROW, "f13": 0})
+        r = _receipt(other, "000000.SZ")
+        if failure == "swapped_responses":
+            r = replace(r, request_id=_RUN, audits=(replace(_AUDIT, request_id=_RUN),))
+        scope = replace(scope, asset_codes=frozenset({_CODE, r.asset_code}), receipts=(receipt, r))
+        bodies = (cap, other) if failure == "duplicate_request" else (other, cap)
+    elif failure == "untrusted_body":
+        cap.payload["data"]["diff"][0]["f2"] = 1.237
+    issuer = Mock(unit_of_work_key=alias)
+    auth = Mock(
+        side_effect=[
+            None if failure == "no_authority" else scope,
+            replace(scope, provider_name="changed") if failure == "scope_drift" else scope,
+        ]
+    )
+    now = _END if failure == "wrong_time" else _CUTOFF
+    with pytest.raises(ValueError):
+        StageCloseQuoteBatch(
+            authorize=auth,
+            clock=SimpleNamespace(now=lambda: now),
+            unit_of_work=SimpleNamespace(unit_of_work_key=alias, atomic=nullcontext),
+            issuer=issuer,
+            facts=Mock(unit_of_work_key=alias),
+            audits=Mock(unit_of_work_key=alias),
+            payloads=Mock(
+                unit_of_work_key="django:other" if failure == "cross_transaction" else alias
+            ),
+            writer=Mock(database_alias="default"),
+        ).execute(bodies)
+    issuer.issue.assert_not_called()

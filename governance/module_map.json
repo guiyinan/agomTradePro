@@ -5242,6 +5242,16 @@
           "SyncQuoteUseCaseProtocol",
           "SyncValuationUseCaseProtocol"
         ],
+        "application/personal_quote_capture.py": [
+          "CloseObservation",
+          "CloseQuoteReceipt",
+          "FrozenCloseBatch",
+          "QuoteAudit",
+          "StageCloseQuoteBatch",
+          "StagedCloseBatch",
+          "close_quote_params",
+          "review_close_quote"
+        ],
         "application/pit_provider.py": [
           "PITManifestBinding",
           "configure_pit_providers",
@@ -5957,7 +5967,7 @@
         ]
       },
       "layers": {
-        "application": 211,
+        "application": 212,
         "domain": 75,
         "infrastructure": 332,
         "interface": 36,

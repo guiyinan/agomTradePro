@@ -5872,6 +5872,26 @@
           "test_function": "test_retained_quote_refuses_rehashed_audit_outside_scope"
         },
         {
+          "case": "personal_quote_requires_frozen_scope",
+          "test_file": "tests/unit/test_review_personal_quote.py",
+          "test_function": "test_close_stage_rejects_invalid_scope_before_issuing_identity"
+        },
+        {
+          "case": "personal_quote_atomic_audit",
+          "test_file": "tests/component/data_center/test_personal_quote_readback.py",
+          "test_function": "test_close_quote_batch_rolls_back_after_second_canonical_audit"
+        },
+        {
+          "case": "personal_quote_append_only",
+          "test_file": "tests/component/data_center/test_personal_quote_readback.py",
+          "test_function": "test_close_quote_append_rejects_existing_key_without_mutation"
+        },
+        {
+          "case": "personal_quote_authority_expiry",
+          "test_file": "tests/component/data_center/test_personal_quote_readback.py",
+          "test_function": "test_close_quote_append_rolls_back_if_authority_expires_before_commit"
+        },
+        {
           "case": "personal_quote_requires_session",
           "test_file": "tests/unit/test_review_personal_quote.py",
           "test_function": "test_quote_readback_rechecks_calendar_identity_and_master"
