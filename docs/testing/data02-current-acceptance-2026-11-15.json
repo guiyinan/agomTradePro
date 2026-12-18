@@ -18800,6 +18800,11 @@
           "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory430.dpapi",
           "size_bytes": 11750,
           "ciphertext_sha256": "ee5901fc5a85c97c99bdb366cf360417f66d60d57cde14122f82c248ba73dfc2"
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory448.dpapi",
+          "size_bytes": 6182,
+          "ciphertext_sha256": "ade630e2576d1648ce079cc0ad35980a6879094dcec2b9f0fa2e8dba37a110bf"
         }
       ],
       "schema_generation_logs": [
@@ -20447,6 +20452,49 @@
         "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory430.dpapi",
         "size_bytes": 11750,
         "ciphertext_sha256": "ee5901fc5a85c97c99bdb366cf360417f66d60d57cde14122f82c248ba73dfc2"
+      },
+      "production_writes": 0,
+      "new_supplier_requests": 0,
+      "days_credited": 0,
+      "market_current_changed": false,
+      "data02_exit_met": false,
+      "data03_started": false
+    },
+    "valuation_batch_and_calendar": {
+      "checked_at_utc": "2026-12-18T02:25:01.688243+00:00",
+      "development_candidate": "2acae1cfd300c9b9b0d763d811baff6e1348a0d8",
+      "production_candidate": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+      "prior_push": {
+        "candidate": "52882c90bfb228fe5f6923dd3ee2e4479e64c5a4",
+        "successful_runs": [
+          50189276738,
+          50189276052,
+          50189275995,
+          50189276032,
+          50189276075,
+          50189276313,
+          50189276002
+        ]
+      },
+      "status": "offline_only",
+      "correction": "Bind the exact daily_basic bytes and digest before selecting a row. Reject duplicate identifiers, mixed dates and incomplete pages. Verify the active stock identity, exchange and currency. Valuation, NAV and daily bars require the formal exchange calendar dataset at the independent cutoff.",
+      "replay": {
+        "retained_daily_basic_rows": 5577,
+        "stock_matches": 14,
+        "market_cap": 14,
+        "pb": 14,
+        "pe_ttm": 9,
+        "null_pe_ttm_held": 5,
+        "mutated_responses_rejected": 14,
+        "calendar_datasets_confirmed": 2
+      },
+      "source_clock": "All 16073 retained NAV date markers across ten responses resolve to Shanghai midnight. No verified availability clock. No matching local QMT daily, minute or tick files in the inspected cache. Do not infer publication from the date, cache or retrieval time.",
+      "tests": "455 passed, including 192 repeated after formatting. A raw calendar seal passed before the fix. Both scripts passed strict incremental mypy with explicit package bases after a duplicate module error. Debt, legacy entrypoints, freshness contracts, Ruff, isort and Black passed. Initial formatter failure retained.",
+      "limits": "The sealed calendar originals are historical. Positive research snapshots are fixtures. Live source authority, current calendars, financial and market coverage, production research reads and five consecutive sessions remain open.",
+      "evidence": {
+        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory448.dpapi",
+        "size_bytes": 6182,
+        "ciphertext_sha256": "ade630e2576d1648ce079cc0ad35980a6879094dcec2b9f0fa2e8dba37a110bf"
       },
       "production_writes": 0,
       "new_supplier_requests": 0,
