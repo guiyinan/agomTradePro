@@ -201,7 +201,8 @@ def test_missing_clock_and_wrong_scope_and_replayed_member(monkeypatch):
         _compare(m, f)
 
 
-def test_stock_uses_the_same_calendar_and_complete_filing(monkeypatch, evidence):
+@pytest.mark.parametrize("valuation_close", [1.239, 1.238, None, True, "1.239", 0])
+def test_stock_uses_the_same_calendar_and_complete_filing(monkeypatch, evidence, valuation_close):
     e = evidence
     d = e.session
     t = e.cutoff
@@ -247,7 +248,7 @@ def test_stock_uses_the_same_calendar_and_complete_filing(monkeypatch, evidence)
     pointer = replace(pointer, activation_id=rec.activation_id)
     e = replace(e, calendar=replace(e.calendar, record=rec, pointer=pointer))
     calendar = CurrentPublishedExchangeCalendar(record=rec, pointer=pointer, as_of=t)
-    body = values._body([code, day, *values._ROW[2:5], 1.239])
+    body = values._body([code, day, *values._ROW[2:5], valuation_close])
     multiple = replace(
         values.EXPECTED, session=d, completed_at=end, body_sha256=hashlib.sha256(body).hexdigest()
     )
@@ -276,6 +277,11 @@ def test_stock_uses_the_same_calendar_and_complete_filing(monkeypatch, evidence)
     def check(frozen=scope, proof=source):
         return compare_research_pool(frozen, [(m, proof)], session=d, cutoff=t)
 
+    if valuation_close != 1.239:
+        with pytest.raises(ValueError, match="valuation_close_conflict"):
+            check()
+        source.verifier.verify.assert_not_called()
+        return
     result = check()
     assert (
         result.compared_fields == 23

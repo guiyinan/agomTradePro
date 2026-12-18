@@ -492,3 +492,45 @@ def test_a_valid_raw_calendar_seal_cannot_replace_the_published_session() -> Non
         verify_daily_bar_readback(
             _bar_snapshot(), _bar_expected(), body=_body(_ROW), cutoff=_END, calendar=wrong
         )
+
+
+def test_daily_stock_batch_with_beijing_rows_keeps_sh_sz_targets() -> None:
+    """Both exchanges can share a daily table with valid Beijing securities."""
+    other = ["920001.BJ", *_ROW[1:]]
+    for rows in ((other, _ROW), (_ROW, other)):
+        body = _body(*rows)
+        expected = replace(_bar_expected("daily"), body_sha256=hashlib.sha256(body).hexdigest())
+        verify_daily_bar_readback(
+            _bar_snapshot(kind="stock"), expected, body=body, cutoff=_END, calendar=_calendar()
+        )
+        for bad, kind in (
+            (replace(expected, asset_code=other[0]), "stock"),
+            (replace(expected, api_name="fund_daily"), "etf"),
+        ):
+            with pytest.raises(ValueError):
+                verify_daily_bar_readback(
+                    _bar_snapshot(kind=kind), bad, body=body, cutoff=_END, calendar=_calendar()
+                )
+
+
+@pytest.mark.parametrize("fault", ["duplicate", "other_day", "unknown", "malformed", "missing"])
+def test_daily_stock_batch_checks_every_identity_before_selecting(fault: str) -> None:
+    """The source scope never exempts a non-member from session and identity validation."""
+    other = ["920001.BJ", *_ROW[1:]]
+    rows = [_ROW, other]
+    if fault == "duplicate":
+        rows.append(other)
+    elif fault == "other_day":
+        other[1] = "20261216"
+    elif fault == "unknown":
+        other[0] = "920001.XX"
+    elif fault == "malformed":
+        other[0] = "92001.BJ"
+    else:
+        rows = [other]
+    body = _body(*rows)
+    expected = replace(_bar_expected("daily"), body_sha256=hashlib.sha256(body).hexdigest())
+    with pytest.raises(ValueError):
+        verify_daily_bar_readback(
+            _bar_snapshot(kind="stock"), expected, body=body, cutoff=_END, calendar=_calendar()
+        )

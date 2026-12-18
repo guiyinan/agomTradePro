@@ -19,7 +19,7 @@ from apps.data_center.domain.market_time import (
     cn_market_session_close_utc,
 )
 from apps.equity.application.research_snapshot import EquityResearchSnapshotResult
-from scripts.review_personal_etf_close import _daily_rows, _verify_session
+from scripts.review_personal_etf_close import _STOCK_TABLE_CODE, _daily_rows, _verify_session
 from shared.numeric import safe_float
 
 
@@ -75,7 +75,7 @@ def _original_valuation(body: bytes, expected: ValuationEvidence) -> Mapping[str
     for row in _daily_rows(body, ("pe_ttm", "pb", "total_mv")):
         code = row["ts_code"]
         # The full market response can include Beijing outside the frozen SH/SZ scope.
-        if not isinstance(code, str) or re.fullmatch(r"[0-9]{6}\.(SH|SZ|BJ)", code) is None:
+        if not isinstance(code, str) or _STOCK_TABLE_CODE.fullmatch(code) is None:
             raise ValueError("valuation_original_identity")
         _require(code not in seen and row["trade_date"] == stamp, "valuation_original_ambiguous")
         seen.add(code)
@@ -107,7 +107,9 @@ def verify_valuation_readback(
         "partial",
     ):
         raise ValueError("valuation_snapshot_blocked")
-    _compare_valuation_readback(snapshot, expected, body=body, calendar=calendar, cutoff=cutoff)
+    _compare_valuation_readback(
+        snapshot, expected, body=body, calendar=calendar, cutoff=cutoff, daily_close=None
+    )
 
 
 def _compare_valuation_readback(
@@ -117,6 +119,7 @@ def _compare_valuation_readback(
     body: bytes,
     calendar: CurrentPublishedExchangeCalendar,
     cutoff: datetime,
+    daily_close: Decimal | None,
 ) -> None:
     """Compare only the applicable published data. The caller enforces the read scope."""
     code, day, end = expected.asset_code, expected.session, expected.completed_at
@@ -142,6 +145,12 @@ def _compare_valuation_readback(
     )
     _verify_session(calendar, code, day, cutoff)
     original = _original_valuation(body, expected)
+    if daily_close is not None:
+        original_close = original.get("close")
+        _require(
+            type(original_close) in (int, Decimal) and original_close == daily_close,
+            "valuation_close_conflict",
+        )
     stamp = day.strftime("%Y%m%d")
     identity = snapshot.identity
     exchange = MarketExchange.SSE if code.endswith(".SH") else MarketExchange.SZSE

@@ -217,7 +217,7 @@ def _snapshot_reason(snapshot: EquityResearchSnapshotResult, *, is_fund: bool) -
     return reason
 
 
-def _compare_market(m: DailyMarketEvidence, session: date, cutoff: datetime) -> None:
+def _compare_market(m: DailyMarketEvidence, session: date, cutoff: datetime) -> Decimal:
     _require(m.bar.session == m.receipt.session == session, "l1_market_session")
     _compare_close_quote_readback(
         m.snapshot, m.capture, m.receipt, m.binding, cutoff=cutoff, calendar=m.calendar
@@ -236,9 +236,9 @@ def _compare_market(m: DailyMarketEvidence, session: date, cutoff: datetime) -> 
     ):
         raise ValueError("l1_market_read")
     # The two independently attested reads must describe the same unadjusted close.
-    _require(
-        Decimal(str(quote["current_price"])) == Decimal(str(rows[-1]["close"])), "l1_close_conflict"
-    )
+    daily_close = Decimal(str(rows[-1]["close"]))
+    _require(Decimal(str(quote["current_price"])) == daily_close, "l1_close_conflict")
+    return daily_close
 
 
 def compare_research_member(
@@ -261,7 +261,7 @@ def compare_research_member(
         "l1_asset_type",
     )
     reason = _snapshot_reason(market.snapshot, is_fund=is_fund)
-    _compare_market(market, session, cutoff)
+    daily_close = _compare_market(market, session, cutoff)
     if is_fund:
         if not isinstance(evidence, FundEvidence) or evidence.original.fund_code != code:
             raise ValueError("l1_nav_binding")
@@ -286,6 +286,7 @@ def compare_research_member(
         market.snapshot,
         evidence.valuation,
         body=evidence.body,
+        daily_close=daily_close,
         calendar=market.calendar,
         cutoff=cutoff,
     )

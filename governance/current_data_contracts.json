@@ -5922,6 +5922,21 @@
           "test_function": "test_session_price_readback_uses_audited_volume_and_turnover"
         },
         {
+          "case": "daily_stock_source_exceeds_frozen_scope",
+          "test_file": "tests/unit/test_review_personal_etf_close.py",
+          "test_function": "test_daily_stock_batch_with_beijing_rows_keeps_sh_sz_targets"
+        },
+        {
+          "case": "daily_stock_source_requires_unique_session",
+          "test_file": "tests/unit/test_review_personal_etf_close.py",
+          "test_function": "test_daily_stock_batch_checks_every_identity_before_selecting"
+        },
+        {
+          "case": "daily_stock_valuation_close_agreement",
+          "test_file": "tests/unit/test_review_personal_l1.py",
+          "test_function": "test_stock_uses_the_same_calendar_and_complete_filing"
+        },
+        {
           "case": "daily_price_research_requires_bound_member",
           "test_file": "tests/unit/test_review_personal_etf_close.py",
           "test_function": "test_session_price_readback_rejects_mismatched_row"

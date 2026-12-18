@@ -38,6 +38,8 @@ from core.exceptions import TushareError
 from shared.numeric import safe_float
 
 _CODE = re.compile(r"[0-9]{6}\.(?:SH|SZ)")
+# The stock source is nationwide. The frozen targets and ETF table stay SH/SZ only.
+_STOCK_TABLE_CODE = re.compile(r"[0-9]{6}\.(?:SH|SZ|BJ)")
 _VALUES = ("open", "high", "low", "close", "vol", "amount")
 
 
@@ -271,15 +273,16 @@ class DailyBarEvidence:
 
 
 def _original_bar(
-    body: bytes, *, code: str, session: date, body_sha256: str
+    body: bytes, *, code: str, session: date, body_sha256: str, stock_table: bool = False
 ) -> ExactPriceBarValues:
     """Select a unique row without changing the provider or inferring missing values."""
-    _require(hashlib.sha256(body).hexdigest() == body_sha256)
+    _require(_CODE.fullmatch(code) is not None and hashlib.sha256(body).hexdigest() == body_sha256)
+    source_code = _STOCK_TABLE_CODE if stock_table is True else _CODE
     target: dict[str, object] | None = None
     seen: set[str] = set()
     for row in _rows(body):
         ticker = row["ts_code"]
-        if not isinstance(ticker, str) or not _CODE.fullmatch(ticker) or ticker in seen:
+        if not isinstance(ticker, str) or not source_code.fullmatch(ticker) or ticker in seen:
             raise ValueError("daily_bar_original_identity")
         seen.add(ticker)
         _require(row["trade_date"] == session.strftime("%Y%m%d"))
@@ -412,7 +415,11 @@ def _compare_daily_bar_readback(
     )
     _verify_session(calendar, code, expected.session, cutoff)
     original = _original_bar(
-        body, code=code, session=expected.session, body_sha256=expected.body_sha256
+        body,
+        code=code,
+        session=expected.session,
+        body_sha256=expected.body_sha256,
+        stock_table=expected.api_name == "daily",
     )
     row = _price_member(snapshot, expected, cutoff)
     _require(
