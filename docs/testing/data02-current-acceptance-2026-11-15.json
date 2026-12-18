@@ -18860,6 +18860,11 @@
           "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit678.dpapi",
           "size_bytes": 8918,
           "ciphertext_sha256": "6b0c45bcc483508a3c7b51b4c5241e4d52d60f5df1a82bdf9af9c524cf60e264"
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit688.dpapi",
+          "size_bytes": 6822,
+          "ciphertext_sha256": "c6bbb9bc68ab9d801867bd6ea0a74ca79c00c4d9f8d90eac5b60d7fd1328344a"
         }
       ],
       "schema_generation_logs": [
@@ -21394,6 +21399,66 @@
         "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit678.dpapi",
         "size_bytes": 8918,
         "ciphertext_sha256": "6b0c45bcc483508a3c7b51b4c5241e4d52d60f5df1a82bdf9af9c524cf60e264"
+      },
+      "production_deployed": false,
+      "production_writes": 0,
+      "new_supplier_requests": 0,
+      "market_current_changed": false,
+      "days_credited": 0,
+      "data02_exit_met": false,
+      "data03_started": false
+    },
+    "audit_lease_and_window_review": {
+      "checked_at_utc": "2026-12-18T23:24:35.424704+00:00",
+      "reviewed_commit": "b24fffd326fb356d1a4f5328a03c2fd45fe71f91",
+      "production_candidate": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+      "status": "offline_only",
+      "held_fields_by_metadata_reason": {
+        "facts_absent": 97,
+        "no_publication": 140,
+        "not_a_member": 23,
+        "prior_date_review": 182
+      },
+      "source_observation": "2026-12-18 10:26:42.024390+00:00",
+      "limits": "Counts classify the 442 required fields by their dataset-level hold. They are not counts of missing database values. No new live read or qualification.",
+      "planning": "Both archived calendar pairs agree. Both Dec 18 publications expired. A Dec 21 isolated pass followed by five open days would end Dec 28 at the earliest. All four potential six-session windows through Dec 31 extend beyond the last observed lease. These dates provide no session authority.",
+      "historical_lease": {
+        "observed_utc": [
+          "2026-12-18 05:18:30.899347+00:00",
+          "2026-12-18 05:19:58.983554+00:00"
+        ],
+        "valid_until": "2026-12-26T10:16:36.904049+00:00",
+        "current_validity_verified": false
+      },
+      "readiness": "Recheck the current authority and renewal evidence before protected work. The scheduled guard needs a fresh predecessor-bound envelope. A running scheduler alone cannot prove renewal.",
+      "physical_requests": {
+        "remaining": 405,
+        "isolated_plan": 37,
+        "reserved": 360,
+        "headroom_after_reservation": 8,
+        "calendar_separate": true
+      },
+      "local_preflight": {
+        "runner_sha256": "e0c6738b96fc4111756611c7bf1f9453ca91b6a5423b789e835ebd744525ef76",
+        "probe_sha256": "64440602f85eba764dbc62f252c5a0c2600af06fc96cee9944fdb8a48666c516",
+        "lease_tests": 6,
+        "container_tests": 7,
+        "synthetic_joins": 4,
+        "live_execution": false
+      },
+      "separate_szse_archive_regression": {
+        "issuers": 100,
+        "matching": 91,
+        "conflict": 1,
+        "missing_balance": 8,
+        "rejected_substitutions": 300,
+        "prior_reports_matched": 5,
+        "personal_pool_members": 0
+      },
+      "evidence": {
+        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit688.dpapi",
+        "size_bytes": 6822,
+        "ciphertext_sha256": "c6bbb9bc68ab9d801867bd6ea0a74ca79c00c4d9f8d90eac5b60d7fd1328344a"
       },
       "production_deployed": false,
       "production_writes": 0,
