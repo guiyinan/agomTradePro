@@ -18810,6 +18810,11 @@
           "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory458.dpapi",
           "size_bytes": 2454,
           "ciphertext_sha256": "6de491d62dbe89e6448c63f86a36f0e30b5f4a2f1d21fcbc994a12374d95c69a"
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory488.dpapi",
+          "size_bytes": 8406,
+          "ciphertext_sha256": "dd93d6a1a6bd660a08f0da5e7556e983fd2399284e55e00375b36a7519bcd956"
         }
       ],
       "schema_generation_logs": [
@@ -20538,6 +20543,49 @@
         "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory458.dpapi",
         "size_bytes": 2454,
         "ciphertext_sha256": "6de491d62dbe89e6448c63f86a36f0e30b5f4a2f1d21fcbc994a12374d95c69a"
+      },
+      "production_writes": 0,
+      "new_supplier_requests": 0,
+      "days_credited": 0,
+      "market_current_changed": false,
+      "data02_exit_met": false,
+      "data03_started": false
+    },
+    "independent_daily_comparison": {
+      "checked_at_utc": "2026-12-18T06:08:10.285170+00:00",
+      "development_candidate": "f645d7ebfa549d7968cc87b081df55776fafb309",
+      "production_candidate": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+      "authority": "Owner authorized a separate read-only L1 comparison, one renewed calendar capture per exchange, and a new isolated first observation under the existing total limit. Require isolated success before the five real trading sessions.",
+      "scope": {
+        "stocks": 14,
+        "etfs": 10,
+        "required_cells": 442
+      },
+      "budget_before_close": {
+        "used_including_timeout": 13,
+        "remaining": 419,
+        "maximum_total": 432,
+        "maximum_per_day": 72,
+        "automatic_retries": false
+      },
+      "method": "Compare unmodified Equity research reads and ETF NAV separately. Only the explicit runtime projection and inapplicable missing stock sections on ETFs can be recognized. A match leaves decisions disabled and grants zero days. Original decision checks stay strict.",
+      "verification": {
+        "regression_passed": 470,
+        "push_runs": {
+          "Architecture Layer Guard": 50235731499,
+          "Security Scan": 50235731582,
+          "Engineering progress dashboard": 50235731512,
+          "Consistency Check": 50235731542,
+          "CI Fast Feedback": 50235731529
+        },
+        "gates": "Incremental mypy, debt ceiling, formatting, legacy entrypoints, 124 freshness contracts, governance and projections passed. Synthetic encrypted receipt replay retained 24 complete responses and three before interruption."
+      },
+      "route_check": "Read-only isolated binding for existing AKShare real-time quotes, 14400 seconds, one direct route, no prior attempts observed. Separate production reads retained one historical calendar per exchange. Neither check proves source times or live coverage.",
+      "holds": "Need fresh calendar publications and original requests. Existing financial qualification, amendment, currency and unit holds remain. No replacement for missing trailing PE or the NAV publication clock.",
+      "evidence": {
+        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory488.dpapi",
+        "size_bytes": 8406,
+        "ciphertext_sha256": "dd93d6a1a6bd660a08f0da5e7556e983fd2399284e55e00375b36a7519bcd956"
       },
       "production_writes": 0,
       "new_supplier_requests": 0,
