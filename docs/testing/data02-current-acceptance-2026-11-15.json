@@ -18820,6 +18820,11 @@
           "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/final539.dpapi",
           "size_bytes": 55446,
           "ciphertext_sha256": "9f142d1a16eab7c5db660d793c38b8322f8b78c7566088903f21940bd8320d4c"
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit555.dpapi",
+          "size_bytes": 14246,
+          "ciphertext_sha256": "492a35205afcefa7a37221f8f3975a768535d6e774ef87dfedc758fd69f9440b"
         }
       ],
       "schema_generation_logs": [
@@ -20783,6 +20788,69 @@
         ],
         "reason": "The old manifest hashed its own still-open export log. Only that log acquired one completion line. Rechecked every closed original, retained the old manifest and included the five successful push runs."
       }
+    },
+    "direct_quote_audit_and_nav_history": {
+      "checked_at_utc": "2026-12-18T13:39:50.320451+00:00",
+      "development_candidate": "1307a3868e690b95c623c50dcf1b72227eb6f365",
+      "production_candidate": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+      "prior_documentation_commit": "573a69d0a52e4fba568d3d3d11ec37ddf42da1d6",
+      "push_runs": {
+        "Engineering progress dashboard": 50305282933,
+        "Architecture Layer Guard": 50305282940,
+        "Security Scan": 50305282807,
+        "Consistency Check": 50305282891,
+        "CI Fast Feedback": 50305282944
+      },
+      "status": "isolated_checks_only",
+      "direct_quote": "For this direct-only scope require both route columns from the executed audit. Either non-null blocks even on HTTP 200. The Dec 18 failure has both null. Origin of HTTP 502 remains unknown.",
+      "regression": {
+        "passed": 475,
+        "red": 5,
+        "static_checks": [
+          "active_plan_registry",
+          "current_data_contracts",
+          "data_center_governance_projections",
+          "data_center_legacy_entrypoints",
+          "debt",
+          "format",
+          "governance_consistency",
+          "mypy",
+          "ruff",
+          "sort"
+        ],
+        "synthetic_receipts": 24,
+        "blocked_route_cases_per_stage": 8,
+        "stages": [
+          "capture",
+          "replay"
+        ],
+        "failures_retained": "The initial synthetic replay lacked Django setup. Corrected under memory-only settings. No real quote success inferred."
+      },
+      "days_compared": [
+        "2026-12-17",
+        "2026-12-18"
+      ],
+      "nav_originals": 20,
+      "nav_history": {
+        "lost": 0,
+        "new": 10,
+        "overlap": 16073,
+        "prior_equal": 10,
+        "revised": 0
+      },
+      "nav_timestamp": "All row dates decode to Shanghai midnight. Both batches stop one session short. No per-row publication clock. No transport timestamp used as NAV availability.",
+      "evidence": {
+        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit555.dpapi",
+        "size_bytes": 14246,
+        "ciphertext_sha256": "492a35205afcefa7a37221f8f3975a768535d6e774ef87dfedc758fd69f9440b"
+      },
+      "production_deployed": false,
+      "production_writes": 0,
+      "new_supplier_requests": 0,
+      "market_current_changed": false,
+      "days_credited": 0,
+      "data02_exit_met": false,
+      "data03_started": false
     }
   }
 }
