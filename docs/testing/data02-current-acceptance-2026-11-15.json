@@ -18830,6 +18830,11 @@
           "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit597.dpapi",
           "size_bytes": 22422,
           "ciphertext_sha256": "3c333e6c3f3357852226bbc01a1ba3ab0e7dcba21f88aa32bba897e623655aa7"
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit613.dpapi",
+          "size_bytes": 9510,
+          "ciphertext_sha256": "e969c5d775fb2a88774a7d1781f02308a39f6813c9d462e047be68b20c519446"
         }
       ],
       "schema_generation_logs": [
@@ -20952,6 +20957,68 @@
         "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit597.dpapi",
         "size_bytes": 22422,
         "ciphertext_sha256": "3c333e6c3f3357852226bbc01a1ba3ab0e7dcba21f88aa32bba897e623655aa7"
+      },
+      "production_deployed": false,
+      "production_writes": 0,
+      "new_supplier_requests": 0,
+      "market_current_changed": false,
+      "days_credited": 0,
+      "data02_exit_met": false,
+      "data03_started": false
+    },
+    "quote_identity_readback": {
+      "checked_at_utc": "2026-12-18T16:57:31.603594+00:00",
+      "development_candidate": "296ae74076cc559f21d35a927c6e6902c32cfd81",
+      "production_candidate": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+      "prior_documentation_commit": "c8650465fe2e5dd855bd1f707661f4dbf3e8f4cc",
+      "push_runs": {
+        "CI Fast Feedback": 50335583952,
+        "Architecture Layer Guard": 50335583803,
+        "Security Scan": 50335583954,
+        "Engineering progress dashboard": 50335583991,
+        "Consistency Check": 50335583912,
+        "Publication PostgreSQL contracts": 50335583913
+      },
+      "status": "isolated_checks_only",
+      "archive_sha256": "e91fa9e488fcf76dec4a47eb38dd475da9854687ca00727c7ee5a4224663c5f3",
+      "archive_not_live": true,
+      "archived_rows": 9,
+      "archived_checks": {
+        "actual_eastmoney": 1,
+        "different_ids": 9,
+        "has_ref": 0,
+        "normalized_type": 9,
+        "provider_name_equal_adapter_type": 0,
+        "provider_name_matches_extra": 9
+      },
+      "archived_eligible": 0,
+      "finding": "All nine stored members had distinct sync, ingestion and batch IDs. Provider names matched their execution identities and differed from the adapter type. No retained member reference or audited payload hash was present. These rows remain excluded.",
+      "correction": "Verify the frozen provider ID and configuration name, independently pinned canonical execution identity and exact original. Replay retention with the sync run and configured name. Check the fact ingestion run, normalized adapter type, actual EastMoney origin, source record and embedded original reference independently.",
+      "regression": {
+        "postgres_passed": 668,
+        "postgres_files": 17,
+        "sqlite_focused_passed": 95,
+        "static_checks": [
+          "active_plan_registry",
+          "current_data_contracts",
+          "data_center_governance_projections",
+          "data_center_legacy_entrypoints",
+          "debt",
+          "format",
+          "governance_consistency",
+          "mypy",
+          "ruff",
+          "sort"
+        ],
+        "simulated_quote_receipts": 24,
+        "route_holds_per_boundary": 8,
+        "failures_retained": "First fixture required a new transport parameter. Kept the provider binding independent of transport instead. Initial PostgreSQL preparation expected a different script template and stopped before starting a database."
+      },
+      "limit": "Synthetic originals and a fixture pointer exercised real server identity issuance, persistence, publication assembly and research readback. This does not provide live EastMoney response retention, source qualification, pointer activation, daily credit or coverage.",
+      "evidence": {
+        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit613.dpapi",
+        "size_bytes": 9510,
+        "ciphertext_sha256": "e969c5d775fb2a88774a7d1781f02308a39f6813c9d462e047be68b20c519446"
       },
       "production_deployed": false,
       "production_writes": 0,
