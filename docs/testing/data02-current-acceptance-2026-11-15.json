@@ -18815,6 +18815,11 @@
           "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory488.dpapi",
           "size_bytes": 8406,
           "ciphertext_sha256": "dd93d6a1a6bd660a08f0da5e7556e983fd2399284e55e00375b36a7519bcd956"
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory536.dpapi",
+          "size_bytes": 53382,
+          "ciphertext_sha256": "e712c2d67e1916e57056c0eb887afd7d863921dbf1ec5da8a9525d617fe96eb5"
         }
       ],
       "schema_generation_logs": [
@@ -20590,6 +20595,166 @@
       "production_writes": 0,
       "new_supplier_requests": 0,
       "days_credited": 0,
+      "market_current_changed": false,
+      "data02_exit_met": false,
+      "data03_started": false
+    },
+    "dec18_calendar_and_isolated_close": {
+      "checked_at_utc": "2026-12-18T11:33:49.141764+00:00",
+      "session": "2026-12-18",
+      "production_candidate": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+      "development_candidate": "f645d7ebfa549d7968cc87b081df55776fafb309",
+      "prior_documentation_commit": "893f684db3bba7bd76604ded8e1facd95cfa0930",
+      "prior_push": [
+        {
+          "run_id": 50237488449,
+          "attempt": 1
+        },
+        {
+          "run_id": 50237488473,
+          "attempt": 1
+        },
+        {
+          "run_id": 50237488484,
+          "attempt": 2
+        },
+        {
+          "run_id": 50237488382,
+          "attempt": 2
+        },
+        {
+          "run_id": 50237488288,
+          "attempt": 2
+        }
+      ],
+      "production_readonly": {
+        "candidate": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+        "counts_by_dataset": {
+          "financial": {
+            "published_members": 0,
+            "review": {
+              "no_publication": 14
+            },
+            "stored": 14
+          },
+          "nav": {
+            "published_members": 0,
+            "review": {
+              "facts_absent": 10
+            },
+            "stored": 0
+          },
+          "price": {
+            "published_members": 14,
+            "review": {
+              "facts_absent": 7,
+              "not_a_member": 3,
+              "prior_date_review": 14
+            },
+            "stored": 17
+          },
+          "quote": {
+            "published_members": 14,
+            "review": {
+              "facts_absent": 9,
+              "not_a_member": 1,
+              "prior_date_review": 14
+            },
+            "stored": 15
+          },
+          "valuation": {
+            "published_members": 14,
+            "review": {
+              "prior_date_review": 14
+            },
+            "stored": 14
+          }
+        },
+        "metadata_holds": 24,
+        "observed_at": "2026-12-18 10:26:42.024390+00:00",
+        "required_cells": 442
+      },
+      "calendar_publication": {
+        "backup_bytes": 294125374,
+        "backup_sha256": "e91fa9e488fcf76dec4a47eb38dd475da9854687ca00727c7ee5a4224663c5f3",
+        "calendars": {
+          "SSE": {
+            "activation_id": "1b5c6657-f07c-4207-911a-edd60142a4a0",
+            "body_sha256": "510221a09dfb8c7b89254a3472897bcaf773ef314675940ac911e64313f9c243",
+            "expires_at": "2026-12-18T11:55:40.546740Z",
+            "publication_hash": "208e1538c4687e8f164e82366520ba3f82adf5f33eb5415c6c1b6c04461f506c",
+            "publication_id": "1ec3c51e-f8f4-4e01-aaf6-f469db0431ab",
+            "published_at": "2026-12-18T10:58:18.782863Z",
+            "verified_at": "2026-12-18 10:58:43.815073+00:00"
+          },
+          "SZSE": {
+            "activation_id": "4c8c3780-987f-48e3-865a-d91ad6ea80aa",
+            "body_sha256": "6a1d9f64fde84954f32eb14fd50c785a8dd5cc959dc0ab418cb519efbe8097d1",
+            "expires_at": "2026-12-18T11:56:46.355395Z",
+            "publication_hash": "89c6781e988e1df6b230342705467aa988079ddf6b42d1843763e5fb0083c9cd",
+            "publication_id": "2c9c090a-0017-4970-a7dd-cf57485af598",
+            "published_at": "2026-12-18T10:59:16.514716Z",
+            "verified_at": "2026-12-18 10:59:43.008595+00:00"
+          }
+        },
+        "days_each": 92,
+        "independent_backend_read": true,
+        "market_current_changed": false,
+        "requests": 2
+      },
+      "operations": {
+        "backup": "Verified remote pg_restore listing and full local SHA-256 after block reuse from the previous verified backup. Stopped two redundant copies after verification. No pruning.",
+        "incident": "Two kernel OOM kills in the 1 GiB serving web cgroup coincided with added Django readiness processes. The service restarted. Two unfinished read-only intents retained. No calendar capture had started then.",
+        "isolation": "Retained the failed read-only logging-directory attempt. Replaced in-service probes with independent limited containers, read-only mounts and separate log space. Web remained healthy with the same ID, start time and restart count of three through final checks.",
+        "health_rechecked_utc": "2026-12-18T11:29:23.520973+00:00",
+        "daily": "Weekday 18:15 Shanghai heartbeat now requires luna511, locked to all prior daily directories. Baseline and seven offline tests passed. First live run of this wrapper is pending. Never run the legacy in-service preflight.",
+        "recovery": "The old shared S6 environment directory was absent. The host failed before the first transport. Rebound only the isolated runtime configuration after matching 33 stopped instances on the same image, manifest, role and isolated cluster. Verified the original target database, unchanged route and zero previous audits before first send."
+      },
+      "isolated_close": {
+        "outcome": "blocked",
+        "counts": {
+          "charged_including_prior": 27,
+          "days": 0,
+          "etf_bars": 10,
+          "isolated_market_attempts": 14,
+          "missing_pe": 5,
+          "missing_pe_ttm": 5,
+          "nav_held": 10,
+          "price": 24,
+          "price_valuation_close_equal": 14,
+          "quote_failed": 1,
+          "remaining": 405,
+          "same_members": true,
+          "same_static": true,
+          "stock_bars": 14,
+          "unrequested": 23
+        },
+        "attempts_by_type": {
+          "quote": 1,
+          "stock_daily": 1,
+          "fund_daily": 1,
+          "stock_valuation": 1,
+          "nav": 10
+        },
+        "total_limit": 432,
+        "daily_limit": 72,
+        "calendar_requests_separate": 2,
+        "automatic_retries": false,
+        "quote": "One HTTP 502 on the existing source. Stopped the quote sequence. No fallback, no second attempt and no other quote calls.",
+        "prices": "Both full tables independently decrypted and replayed. All 24 bars passed numeric checks. All 14 stock closes matched daily_basic. No quote clock or production qualification follows.",
+        "valuation": "Nine complete. The same five securities lacked both static and trailing PE on the two successive dates. Kept nulls.",
+        "nav": "Ten HTTP 200 originals. The first compact response was replayed locally with the existing declaration parser before the other nine calls. All series ended on December 17. No publication time inferred from HTTP metadata.",
+        "production_market_writes": 0,
+        "financial_requests": 0
+      },
+      "remaining": "Resolve the failed quote route, missing multiples, NAV timing, financial qualifications, currency and amendment evidence. Require complete production coverage and independently verified reads. Isolated pass required before the five real sessions.",
+      "evidence": {
+        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory536.dpapi",
+        "size_bytes": 53382,
+        "ciphertext_sha256": "e712c2d67e1916e57056c0eb887afd7d863921dbf1ec5da8a9525d617fe96eb5"
+      },
+      "days_credited": 0,
+      "consecutive_valid_sessions": 0,
       "market_current_changed": false,
       "data02_exit_met": false,
       "data03_started": false
