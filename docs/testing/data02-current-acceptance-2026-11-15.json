@@ -18835,6 +18835,11 @@
           "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit613.dpapi",
           "size_bytes": 9510,
           "ciphertext_sha256": "e969c5d775fb2a88774a7d1781f02308a39f6813c9d462e047be68b20c519446"
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit626.dpapi",
+          "size_bytes": 7942,
+          "ciphertext_sha256": "9b81bf427ac2714fd79081be780b70003ee90a50bf85a91dd1e6459d4f505585"
         }
       ],
       "schema_generation_logs": [
@@ -21019,6 +21024,82 @@
         "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit613.dpapi",
         "size_bytes": 9510,
         "ciphertext_sha256": "e969c5d775fb2a88774a7d1781f02308a39f6813c9d462e047be68b20c519446"
+      },
+      "production_deployed": false,
+      "production_writes": 0,
+      "new_supplier_requests": 0,
+      "market_current_changed": false,
+      "days_credited": 0,
+      "data02_exit_met": false,
+      "data03_started": false
+    },
+    "retained_quote_and_audit_readback": {
+      "checked_at_utc": "2026-12-18T18:15:11.135975+00:00",
+      "development_candidate": "6411dd24a22cf7bd0f6561c263b8898ee5982a95",
+      "production_candidate": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+      "prior_documentation_commit": "7801970371919aabbc60754d46040f5e988cba2e",
+      "push_runs": {
+        "Architecture Layer Guard": 50349714455,
+        "Engineering progress dashboard": 50349714385,
+        "Security Scan": 50349714261,
+        "Consistency Check": 50349714485,
+        "CI Fast Feedback": 50349714253,
+        "Publication PostgreSQL contracts": 50349714433
+      },
+      "status": "isolated_checks_only",
+      "archive_sha256": "e91fa9e488fcf76dec4a47eb38dd475da9854687ca00727c7ee5a4224663c5f3",
+      "archive_not_live": true,
+      "archived_rows": 9,
+      "archived_checks": {
+        "canonical_sync_hash": 9,
+        "capability_matches": 9,
+        "covers_pool_member": 9,
+        "explicit_supplied_asset_list": 9,
+        "linked": 9,
+        "multiple_rows_written": 9,
+        "one_member_scope": 0,
+        "one_row_written": 0,
+        "response_payload_hash": 0,
+        "session_in_params": 0,
+        "source_consistent": 9,
+        "success": 9
+      },
+      "audit_content_recheck": {
+        "canonical_content": 9,
+        "exact_reference": 9,
+        "valid_multi_member": 9,
+        "with_error": 0
+      },
+      "archived_eligible": 0,
+      "finding": "All nine successful sync audits rehashed correctly. Every request covered multiple assets, wrote multiple rows, lacked an explicit target session and had no retained payload hash. None can establish a single-member response.",
+      "correction": "Read the stored RawPayload by its exact reference and the original RawAudit by its frozen id. Reconstruct the response from retained UTF-8 bytes. Verify the canonical audit digest, provider, success, matching run pair, single-member session scope, request hash, payload hash and audit time even when a separate transport capture exists.",
+      "regression": {
+        "postgres_passed": 686,
+        "postgres_files": 17,
+        "sqlite_focused_passed": 113,
+        "static_checks": [
+          "active_plan_registry",
+          "current_data_contracts",
+          "data_center_governance_projections",
+          "data_center_legacy_entrypoints",
+          "debt",
+          "format",
+          "governance_consistency",
+          "mypy",
+          "ruff",
+          "sort"
+        ],
+        "simulated_quote_receipts": 24,
+        "route_holds_per_boundary": 8,
+        "rehashed_audit_rejections": 17,
+        "prior_postgres_cases_included": 668,
+        "failures_retained": "The initial test failed to import the new reopen function before implementation."
+      },
+      "limit": "Isolated synthetic originals and ingestion records only. The regular production path has no established matching single-response evidence. The fixture pointer and egress receipts confer no production or daily eligibility.",
+      "evidence": {
+        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit626.dpapi",
+        "size_bytes": 7942,
+        "ciphertext_sha256": "9b81bf427ac2714fd79081be780b70003ee90a50bf85a91dd1e6459d4f505585"
       },
       "production_deployed": false,
       "production_writes": 0,
