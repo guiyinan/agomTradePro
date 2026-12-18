@@ -18850,6 +18850,11 @@
           "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit650.dpapi",
           "size_bytes": 14582,
           "ciphertext_sha256": "46ad3cf2f0a1212824644649b0562fd7ba3183a9dd5fd2707e0264a22b755375"
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit664.dpapi",
+          "size_bytes": 10902,
+          "ciphertext_sha256": "e7201fd70d8ad9a5e8544b9d163939edc9968e249a76de6a20a1b77467ad595e"
         }
       ],
       "schema_generation_logs": [
@@ -21231,6 +21236,80 @@
         "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit650.dpapi",
         "size_bytes": 14582,
         "ciphertext_sha256": "46ad3cf2f0a1212824644649b0562fd7ba3183a9dd5fd2707e0264a22b755375"
+      },
+      "production_deployed": false,
+      "production_writes": 0,
+      "new_supplier_requests": 0,
+      "market_current_changed": false,
+      "days_credited": 0,
+      "data02_exit_met": false,
+      "data03_started": false
+    },
+    "filing_identity_recheck": {
+      "checked_at_utc": "2026-12-18T22:20:13.803482+00:00",
+      "development_candidate": "5b16b198f03e0959322ed8261213be9964163b61",
+      "production_candidate": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+      "prior_documentation_commit": "9b6faad84724ba1fe64412c230adc8ce147c0741",
+      "push_runs": {
+        "Engineering progress dashboard": 50393070857,
+        "Quote Metric PostgreSQL contracts": 50393070781,
+        "Consistency Check": 50393070733,
+        "Security Scan": 50393070965,
+        "Architecture Layer Guard": 50393070790,
+        "CI Fast Feedback": 50393070955,
+        "Publication PostgreSQL contracts": 50393071070
+      },
+      "status": "isolated_checks_only",
+      "prior_identity_sha256": "c47538996102e09ed0de6a1b553aaab198f4d69bc53c490129c7dc5750edec82",
+      "corrected_identity_sha256": "f6c0d6452c7b1285109e95b069426e59c43c4ca56f627e9f04d3fb06c07b8377",
+      "finding": "All six SZSE records in the protected L1 diagnostic index used the attachment UUID in the announcement field. The date and PDF digest were correct. The original diagnostics are retained unchanged.",
+      "correction": "Use correct661.dpapi for the 14 reviewed filing identities. Both listing passes agree on the six native SZSE annId values. Keep listing and attachment UUIDs distinct. Eight SSE identifiers are unchanged. Market date rehearsal and personal readback reject an unbound or different SZSE announcement. The isolated digest also binds the selected row.",
+      "original_recheck": {
+        "issuers": 14,
+        "exchange_listings": 28,
+        "szse_corrected": 6,
+        "sse_unchanged": 8,
+        "amendment_holds": 1,
+        "negative_controls": 30,
+        "qualified": 0,
+        "clock_observations": {
+          "cn_announcementTime_same": 8,
+          "cn_storageTime_absent": 8,
+          "creation_date_before": 14,
+          "modification_date_before": 14,
+          "sh_exact_pair": 8,
+          "sz_ann_id_differs_between_passes": 0,
+          "sz_announcement_matched": 0,
+          "sz_attachment_as_announcement": 6,
+          "sz_exact_pair": 6,
+          "sz_nonmidnight": 0
+        }
+      },
+      "regression": {
+        "postgres_passed": 308,
+        "postgres_files": 12,
+        "sqlite_focused_passed": 184,
+        "static_checks": [
+          "active_plan_registry",
+          "current_data_contracts",
+          "data_center_governance_projections",
+          "data_center_legacy_entrypoints",
+          "debt",
+          "format",
+          "governance_consistency",
+          "market_types",
+          "module_map",
+          "ruff",
+          "sort",
+          "supplement_types"
+        ],
+        "failures_retained": "Nine new cases failed before the fix. A combined mypy invocation found duplicate module names. Separate checks covered the same three files without a configuration or baseline change."
+      },
+      "limit": "The PDF metadata predates the notice dates and is diagnostic only. The six SZSE date labels are midnight. No source release time inferred. The correction does not clear the accounting amendment, currency, numeric semantics, calendar or qualification holds.",
+      "evidence": {
+        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit664.dpapi",
+        "size_bytes": 10902,
+        "ciphertext_sha256": "e7201fd70d8ad9a5e8544b9d163939edc9968e249a76de6a20a1b77467ad595e"
       },
       "production_deployed": false,
       "production_writes": 0,
