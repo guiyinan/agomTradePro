@@ -18805,6 +18805,11 @@
           "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory448.dpapi",
           "size_bytes": 6182,
           "ciphertext_sha256": "ade630e2576d1648ce079cc0ad35980a6879094dcec2b9f0fa2e8dba37a110bf"
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory458.dpapi",
+          "size_bytes": 2454,
+          "ciphertext_sha256": "6de491d62dbe89e6448c63f86a36f0e30b5f4a2f1d21fcbc994a12374d95c69a"
         }
       ],
       "schema_generation_logs": [
@@ -20495,6 +20500,44 @@
         "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory448.dpapi",
         "size_bytes": 6182,
         "ciphertext_sha256": "ade630e2576d1648ce079cc0ad35980a6879094dcec2b9f0fa2e8dba37a110bf"
+      },
+      "production_writes": 0,
+      "new_supplier_requests": 0,
+      "days_credited": 0,
+      "market_current_changed": false,
+      "data02_exit_met": false,
+      "data03_started": false
+    },
+    "research_read_dependency": {
+      "checked_at_utc": "2026-12-18T02:53:50.162862+00:00",
+      "development_candidate": "17a3ec0ad1f3de0c99076565e7e83a858edb33cb",
+      "prior_push_runs": [
+        50210498839,
+        50210499031,
+        50210498865,
+        50210498863,
+        50210498916
+      ],
+      "historical_preflight": {
+        "observed_at": "2026-12-17 10:31:53.919720+00:00",
+        "candidate": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+        "held_security_dataset_pairs": 86,
+        "required_cells": 442,
+        "metadata_holds": 24
+      },
+      "historical_restore": "The archived runtime was blocked. Of the 24 frozen members, 16 hit decision readiness and eight stopped at identity before the master repair. These are historical results only.",
+      "isolated_control": {
+        "etf_runtime_blocked": 10,
+        "etf_stock_sections_blocked": 10,
+        "stock_control": 14,
+        "stock_runtime_blocked": 14
+      },
+      "method": "Called the Equity research composition and strict readiness aggregator with synthetic ports. When runtime was blocked all 24 snapshots were blocked. In the ready control the 14 stock fixtures passed. All ten ETF fixtures remained blocked by stock valuation and financial requirements. The snapshot never read NAV.",
+      "limit": "The strict root check prevents this path from proving L1 before DATA-03 activation. Preserve the root and all publication restrictions. No separate data-only acceptance inferred. Synthetic inputs and metadata do not grant coverage or days.",
+      "evidence": {
+        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory458.dpapi",
+        "size_bytes": 2454,
+        "ciphertext_sha256": "6de491d62dbe89e6448c63f86a36f0e30b5f4a2f1d21fcbc994a12374d95c69a"
       },
       "production_writes": 0,
       "new_supplier_requests": 0,
