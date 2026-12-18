@@ -18795,6 +18795,11 @@
           "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory413.dpapi",
           "size_bytes": 6774,
           "ciphertext_sha256": "102d148463a74fbacf6ffd6b37f2e903faaa2c9b01a918e715dfcfff0bef85f0"
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory430.dpapi",
+          "size_bytes": 11750,
+          "ciphertext_sha256": "ee5901fc5a85c97c99bdb366cf360417f66d60d57cde14122f82c248ba73dfc2"
         }
       ],
       "schema_generation_logs": [
@@ -20386,6 +20391,69 @@
         "valid": false,
         "reason": "The writer included its own open stdout log before the final status line. The other 34 hashes matched. The new inventory verifies all 35 closed files and retains the original manifest and failed check."
       }
+    },
+    "financial_notice_readback": {
+      "checked_at_utc": "2026-12-18T00:06:46.132080+00:00",
+      "development_candidate": "3f39245b47d499ae38ad3275e0b8d1ee3e3245fd",
+      "production_candidate": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+      "previous_push": {
+        "candidate": "4458ddcd45b333025b7164a902ef309f5678ac7b",
+        "passed": 5
+      },
+      "status": "isolated_verified_not_deployed",
+      "defect": "The V3 verifier checked the raw notice and next-session witness but did not bind the fact report date. The write guard also accepted missing dates or the period end. The original synthetic fixtures used the period end.",
+      "correction": "Both endpoints must bind each fact to its own notice before write, publication, current or historical qualification. An incorrect row stops the entire write. Precise announcement time remains absent.",
+      "readback": "scripts.review_personal_financial.verify_financial_readback compares a frozen report group with the actual Equity result. Require independently authenticated publisher, member hashes, issuer review, absence of amendment holds, qualified originals, numeric matrix, exact values, renewed calendars, and clocks at a daily cutoff.",
+      "retained_replay": {
+        "amendment_pending": 2,
+        "current_period_compared": 140,
+        "historical_conflict": 1,
+        "issuer_documents": 14,
+        "notice_dates_checked": 28,
+        "prior_period_unqualified": 140
+      },
+      "tests": {
+        "command": "pgqa424.py ninth",
+        "suites": [
+          "tests/component/data_center/test_financial_v3_e1_repository_postgres.py",
+          "tests/unit/data_center/test_financial_v3_e1_verifier.py",
+          "tests/unit/test_review_personal_financial.py",
+          "tests/unit/data_center/test_financial_market_dates.py",
+          "tests/unit/data_center/test_financial_source_provenance.py",
+          "tests/unit/data_center/test_financial_decision_evidence_v3_codec.py",
+          "tests/unit/data_center/test_financial_next_session_witness.py",
+          "tests/unit/data_center/test_financial_next_session_availability.py",
+          "tests/unit/data_center/test_published_query_ports.py",
+          "tests/component/data_center/test_financial_partial_publication_reads.py",
+          "tests/component/data_center/test_financial_fact_repository_provenance.py",
+          "tests/unit/equity/test_research_snapshot_use_case.py",
+          "tests/unit/test_review_personal_valuation.py",
+          "tests/unit/test_review_personal_daily_coverage.py",
+          "tests/unit/test_review_personal_quote.py",
+          "tests/unit/test_review_personal_etf_close.py",
+          "tests/unit/test_data_center_entrypoint_inventory.py"
+        ],
+        "postgres_migrated_passed": 702,
+        "skipped": 0,
+        "personal_financial": 65,
+        "v3_verifier": 50,
+        "pre_fix_failures": 35,
+        "mixed_batch_rejections": 2,
+        "checks": "Black, isort, Ruff, incremental mypy, debt, size, registry, 124 current contracts, Celery, legacy entrypoints, generated projections and governance consistency"
+      },
+      "failures": "Preserved the failing date cases, collection before the new module existed and the local replay with an incorrect input field name. Synchronized the candidate inventory test with both financial and quote entries.",
+      "limits": "Readback positives use synthetic filings, policy, authority and research inputs. No existing production policy or default reader was enabled. Independent comparison does not authorize publication. Missing qualifications and units, amendment reviews, market data gaps and the five real sessions remain outstanding.",
+      "evidence": {
+        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/inventory430.dpapi",
+        "size_bytes": 11750,
+        "ciphertext_sha256": "ee5901fc5a85c97c99bdb366cf360417f66d60d57cde14122f82c248ba73dfc2"
+      },
+      "production_writes": 0,
+      "new_supplier_requests": 0,
+      "days_credited": 0,
+      "market_current_changed": false,
+      "data02_exit_met": false,
+      "data03_started": false
     }
   }
 }
