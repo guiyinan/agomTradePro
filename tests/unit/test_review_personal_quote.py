@@ -69,6 +69,8 @@ _AUDIT = QuoteAudit(
     dataset_key="equity.quote.snapshot",
     target_host="push2.eastmoney.com",
     deployment_region="demo-vps",
+    rule_id=None,
+    egress_id=None,
     attempt=1,
     outcome="success",
     error_code="",
@@ -264,6 +266,14 @@ def test_quote_review_refuses_unbound_or_synthetic_clocks(change):
     cap = _capture({**_ROW, **change})
     with pytest.raises(ValueError):
         review_close_quote(cap, _receipt(cap), cutoff=_CUTOFF)
+
+
+@pytest.mark.parametrize("rule,exit_id", [(1, None), (None, 1), (1, 2), (False, None), (None, 0)])
+def test_quote_review_checks_executed_route_even_for_success(rule, exit_id):
+    cap = _capture(_ROW)
+    audit = replace(_AUDIT, rule_id=rule, egress_id=exit_id)
+    with pytest.raises(ValueError, match="quote_audit_route"):
+        review_close_quote(cap, replace(_receipt(cap), audits=(audit,)), cutoff=_CUTOFF)
 
 
 def test_quote_review_refuses_missing_duplicate_extra_or_mutated_rows():

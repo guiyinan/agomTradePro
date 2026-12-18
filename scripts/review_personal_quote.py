@@ -49,6 +49,8 @@ class QuoteAudit:
     dataset_key: str
     target_host: str
     deployment_region: str
+    rule_id: int | None
+    egress_id: int | None
     attempt: int
     outcome: str
     error_code: str
@@ -152,6 +154,9 @@ def _verify_request(cap: ProviderResponseCapture, r: CloseQuoteReceipt, cutoff: 
         and audit.error_code == "",
         "quote_audit_mismatch",
     )
+    # The transport evaluates routing again after preview. Only the audited
+    # attempt can confirm the approved direct path without a routing rule.
+    _check(audit.rule_id is None and audit.egress_id is None, "quote_audit_route")
     _check(
         type(r.session) is date
         and all(
