@@ -18845,6 +18845,11 @@
           "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit638.dpapi",
           "size_bytes": 9270,
           "ciphertext_sha256": "0f739d23bda37a4794328514af13c353c1dac9d864efb63a151be8e7d0e54a9b"
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit650.dpapi",
+          "size_bytes": 14582,
+          "ciphertext_sha256": "46ad3cf2f0a1212824644649b0562fd7ba3183a9dd5fd2707e0264a22b755375"
         }
       ],
       "schema_generation_logs": [
@@ -21163,6 +21168,69 @@
         "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit638.dpapi",
         "size_bytes": 9270,
         "ciphertext_sha256": "0f739d23bda37a4794328514af13c353c1dac9d864efb63a151be8e7d0e54a9b"
+      },
+      "production_deployed": false,
+      "production_writes": 0,
+      "new_supplier_requests": 0,
+      "market_current_changed": false,
+      "days_credited": 0,
+      "data02_exit_met": false,
+      "data03_started": false
+    },
+    "nav_clock_evidence_recheck": {
+      "checked_at_utc": "2026-12-18T20:51:35.239273+00:00",
+      "development_candidate": "463e31f56c9fee91fce636e8161c1d06184829b4",
+      "production_candidate": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+      "prior_documentation_commit": "c25ba63c478b393765a63ee75104c3860ea959a4",
+      "push_runs": {
+        "Engineering progress dashboard": 50376966460,
+        "Architecture Layer Guard": 50376966449,
+        "Consistency Check": 50376966410,
+        "Quote Metric PostgreSQL contracts": 50376966389,
+        "Security Scan": 50376966335,
+        "CI Fast Feedback": 50376966351,
+        "Publication PostgreSQL contracts": 50376966313
+      },
+      "status": "isolated_checks_only",
+      "ci_recovery": "GitHub connection failures interrupted checkout or installation on five workflows. Original logs and retry intents retained. Same run IDs and commit rechecked.",
+      "push_attempts": {
+        "Engineering progress dashboard": 1,
+        "Architecture Layer Guard": 3,
+        "Consistency Check": 1,
+        "Quote Metric PostgreSQL contracts": 2,
+        "Security Scan": 3,
+        "CI Fast Feedback": 2,
+        "Publication PostgreSQL contracts": 2
+      },
+      "retained_originals": 20,
+      "eligible_originals": 0,
+      "finding": "A truthy non-boolean verification result could admit a time. A stored time could survive missing original identifiers or digests through fallback publication evidence. A versioned read could inherit a time absent from the underlying fact.",
+      "verified": "The writer requires explicit verification. Publication rejects invalid stored clocks before a pointer change. Versioned reads compare availability, retrieval time, source record and raw digest to the fact before applying the row limit. Invalid legacy clocks remain unavailable for decisions.",
+      "regression": {
+        "postgres_passed": 790,
+        "postgres_files": 23,
+        "sqlite_focused_passed": 218,
+        "static_checks": [
+          "active_plan_registry",
+          "current_data_contracts",
+          "data_center_governance_projections",
+          "data_center_legacy_entrypoints",
+          "debt",
+          "format",
+          "governance_consistency",
+          "module_map",
+          "mypy",
+          "ruff",
+          "sort"
+        ],
+        "prior_postgres_cases_included": 686,
+        "failures_retained": "Four of five probes and 18 of 130 focused cases failed before the fix. All are included in the passing focused run."
+      },
+      "limit": "The 20 retained responses end one session early and carry no per-row release clock. Shanghai midnight marks the NAV date only. No release time inferred, new source enabled or session credited.",
+      "evidence": {
+        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit650.dpapi",
+        "size_bytes": 14582,
+        "ciphertext_sha256": "46ad3cf2f0a1212824644649b0562fd7ba3183a9dd5fd2707e0264a22b755375"
       },
       "production_deployed": false,
       "production_writes": 0,
