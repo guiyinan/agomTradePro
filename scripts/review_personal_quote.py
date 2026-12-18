@@ -7,6 +7,8 @@ These checks issue no requests and grant neither publication nor daily credit.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -23,6 +25,7 @@ from apps.data_center.application.provider_response_payload import (
     RetainProviderResponsePayloadUseCase,
 )
 from apps.data_center.application.sync_identity import SyncExecutionIdentity
+from apps.data_center.domain.entities import RawAudit, RawAuditReference, raw_audit_content_hash
 from apps.data_center.domain.enums import AssetType, MarketExchange
 from apps.data_center.domain.market_time import (
     cn_market_date_from_observation,
@@ -31,6 +34,7 @@ from apps.data_center.domain.market_time import (
 from apps.data_center.domain.provider_response import (
     ProviderResponseCapture,
     ProviderResponseTransport,
+    parse_provider_response_json,
 )
 from apps.data_center.domain.raw_landing import RawPayload
 from apps.equity.application.research_snapshot import EquityResearchSnapshotResult
@@ -89,6 +93,9 @@ class QuoteBinding:
     identity_hash: str
     source_record_id: str = field(repr=False)
     payload_reference: ProviderResponsePayloadReference
+    retained_payload: RawPayload = field(repr=False)
+    raw_audit: RawAudit = field(repr=False)
+    audit_reference: RawAuditReference
     publication_id: str
     oldest_observed_at: datetime
     max_age_seconds: int
@@ -224,8 +231,88 @@ class _InMemoryReplay:
         return payload
 
 
+def _retained_body(binding: QuoteBinding) -> bytes:
+    row = binding.retained_payload
+    ref = binding.payload_reference
+    _check(
+        type(row) is RawPayload
+        and type(ref) is ProviderResponsePayloadReference
+        and ref.original_body_retained is True
+        and ref.verifies(row),
+        "quote_persisted_payload_mismatch",
+    )
+    text = row.payload.get("retained_response_json")
+    if not isinstance(text, str):
+        raise ValueError("quote_original_missing")
+    return text.encode("utf-8")
+
+
+def _verify_ingestion_audit(
+    receipt: CloseQuoteReceipt, binding: QuoteBinding, cutoff: datetime
+) -> None:
+    # Sync parameters describe the selected member and session. The raw
+    # envelope separately binds the exact wire parameters of ulist.
+    audit = binding.raw_audit
+    params = {"asset_codes": [receipt.asset_code], "target_trade_date": receipt.session.isoformat()}
+    params_digest = hashlib.sha256(
+        json.dumps(params, ensure_ascii=False, sort_keys=True).encode("utf-8")
+    ).hexdigest()
+    _check(
+        type(audit) is RawAudit
+        and type(binding.audit_reference) is RawAuditReference
+        and re.fullmatch(r"[1-9][0-9]*", audit.raw_audit_id) is not None
+        and audit.exact_reference() == binding.audit_reference
+        and raw_audit_content_hash(audit) == audit.content_hash
+        and (audit.run_id, audit.ingested_run_id) == binding.execution.raw_audit_correlation
+        and audit.provider_name == binding.provider_name
+        and audit.capability == "realtime_quote"
+        and audit.extra.get("source_type") == receipt.provider
+        and audit.request_params == params
+        and audit.request_params_hash == params_digest
+        and audit.response_payload_hash == binding.payload_reference.payload_hash
+        and audit.status == "ok"
+        and audit.error_message == ""
+        and audit.redacted is True
+        and type(audit.row_count) is int
+        and audit.row_count == 1
+        and type(audit.fetched_at) is datetime
+        and audit.fetched_at.utcoffset() is not None
+        and receipt.audits[0].created_at <= audit.fetched_at <= cutoff,
+        "quote_ingestion_audit_mismatch",
+    )
+
+
+def reopen_close_quote_capture(
+    receipt: CloseQuoteReceipt, binding: QuoteBinding, *, cutoff: datetime
+) -> ProviderResponseCapture:
+    """Reopen an exact stored response without a network request or a caller-supplied body."""
+    body = _retained_body(binding)
+    row = binding.retained_payload
+    envelope = row.payload
+    status = envelope.get("status_code")
+    content_type = envelope.get("content_type")
+    if type(status) is not int or (content_type is not None and not isinstance(content_type, str)):
+        raise ValueError("quote_stored_transport_invalid")
+    capture = ProviderResponseCapture(
+        body=body,
+        payload=parse_provider_response_json(body),
+        body_sha256=binding.payload_reference.body_sha256,
+        body_size_bytes=row.payload_size_bytes,
+        response_completed_at=row.fetched_at,
+        status_code=status,
+        content_type=content_type,
+        transport=binding.payload_reference.transport,
+    )
+    review_close_quote(capture, receipt, cutoff=cutoff)
+    _verify_retention(capture, receipt, binding, cutoff)
+    return capture
+
+
 def _verify_retention(
-    capture: ProviderResponseCapture, receipt: CloseQuoteReceipt, binding: QuoteBinding
+    capture: ProviderResponseCapture,
+    receipt: CloseQuoteReceipt,
+    binding: QuoteBinding,
+    cutoff: datetime,
 ) -> None:
     _check(
         type(binding.ingested_run_id) is UUID
@@ -267,9 +354,11 @@ def _verify_retention(
     _check(
         type(binding.payload_reference) is ProviderResponsePayloadReference
         and expected.original_body_retained
-        and expected == binding.payload_reference,
+        and expected == binding.payload_reference
+        and _retained_body(binding) == capture.body,
         "quote_retention_mismatch",
     )
+    _verify_ingestion_audit(receipt, binding, cutoff)
 
 
 def _verify_gate(
@@ -351,7 +440,7 @@ def _compare_close_quote_readback(
 ) -> None:
     """Compare only the applicable published data. The caller enforces the read scope."""
     obs = review_close_quote(capture, receipt, cutoff=cutoff)
-    _verify_retention(capture, receipt, binding)
+    _verify_retention(capture, receipt, binding, cutoff)
     code = receipt.asset_code
     _verify_session(calendar, code, receipt.session, cutoff)
     _check(calendar.record.seal.dataset.value == CALENDAR_DATASET_KEY, "quote_calendar_dataset")

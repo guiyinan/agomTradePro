@@ -12,7 +12,7 @@ from apps.data_center.application.provider_response_payload import (
 )
 from apps.data_center.application.public_published_queries import get_published_latest_quote_payload
 from apps.data_center.application.publication_sync_market import PublishQuoteSnapshotBatchUseCase
-from apps.data_center.application.sync_use_cases import _BaseSyncUseCase
+from apps.data_center.application.sync_use_cases import _BaseSyncUseCase, _build_sync_audit
 from apps.data_center.domain.contracts import DatasetKey, PublicationPolicy
 from apps.data_center.domain.entities import QuoteSnapshot
 from apps.data_center.domain.enums import AssetType
@@ -23,6 +23,7 @@ from apps.data_center.infrastructure.control_plane_repositories import (
     CanonicalPublicationRepository,
     SyncExecutionIdentityRepository,
 )
+from apps.data_center.infrastructure.provider_state_repositories import RawAuditRepository
 from apps.data_center.infrastructure.publication_models import CanonicalPublicationPointerModel
 from apps.data_center.infrastructure.publication_policy_repository import (
     PublicationPolicyRepository,
@@ -36,6 +37,7 @@ from apps.equity.application.research_snapshot import (
 )
 from scripts.review_personal_quote import (
     QuoteBinding,
+    reopen_close_quote_capture,
     review_close_quote,
     verify_close_quote_readback,
 )
@@ -103,6 +105,7 @@ def test_isolated_personal_quote_snapshot_checks_all_24_and_refuses_tamper(monke
         active=True,
     )
     originals = RawLandingRepository()
+    audits = RawAuditRepository()
     retain = RetainProviderResponsePayloadUseCase(originals)
     identities = SyncExecutionIdentityRepository()
     issued = DjangoSyncExecutionIdentityIssuer(identities).issue(
@@ -139,7 +142,30 @@ def test_isolated_personal_quote_snapshot_checks_all_24_and_refuses_tamper(monke
             request_params=receipt.params,
             run_id=execution.run_id,
         )
-        evidence[code] = (capture, receipt, ref, kind)
+        audit = audits.log(
+            replace(
+                _build_sync_audit(
+                    provider_name=_PROVIDER,
+                    capability="realtime_quote",
+                    request_params={
+                        "asset_codes": [code],
+                        "target_trade_date": receipt.session.isoformat(),
+                    },
+                    status="ok",
+                    row_count=1,
+                    latency_ms=3.0,
+                    fetched_at=_END + timedelta(seconds=3),
+                    run_id=execution.run_id,
+                    ingested_run_id=execution.ingested_run_id,
+                    extra={"source_type": "akshare"},
+                ),
+                response_payload_hash=ref.payload_hash,
+            )
+        )
+        frozen_audit_reference = audit.exact_reference()
+        reloaded_audit = audits.get_by_id(frozen_audit_reference.raw_audit_id)
+        assert reloaded_audit is not None
+        evidence[code] = (receipt, ref, kind, reloaded_audit, frozen_audit_reference)
         quotes.append(
             QuoteSnapshot(
                 asset_code=code,
@@ -187,7 +213,7 @@ def test_isolated_personal_quote_snapshot_checks_all_24_and_refuses_tamper(monke
     members = publications.list_members(publication.publication_id)
     assert len(members) == len({m.source_record_id for m in members}) == 24
     calendars = {venue: _calendar(venue) for venue in ("SSE", "SZSE")}
-    for code, (cap, receipt, ref, kind) in evidence.items():
+    for code, (receipt, ref, kind, raw_audit, audit_reference) in evidence.items():
         (member,) = (m for m in members if m.natural_key.partition(":")[0] == code)
         assert member.source_record_id == str(receipt.request_id)
         actual = originals.get_by_id(ref.payload_id)
@@ -217,13 +243,32 @@ def test_isolated_personal_quote_snapshot_checks_all_24_and_refuses_tamper(monke
             identity_hash=frozen_identity_hash,
             source_record_id=member.source_record_id,
             payload_reference=ref,
+            retained_payload=actual,
+            raw_audit=raw_audit,
+            audit_reference=audit_reference,
             publication_id=publication.publication_id,
             oldest_observed_at=_CLOSE,
             max_age_seconds=14400,
         )
+        reopened = reopen_close_quote_capture(receipt, binding, cutoff=_CUTOFF)
+        assert reopened.body_sha256 == receipt.body_sha256
+        assert reopened.response_completed_at == receipt.completed_at
         verify_close_quote_readback(
-            result, cap, receipt, binding, cutoff=_CUTOFF, calendar=calendars[venue]
+            result, reopened, receipt, binding, cutoff=_CUTOFF, calendar=calendars[venue]
         )
+        other = next(value for other_code, value in evidence.items() if other_code != code)
+        other_payload = originals.get_by_id(other[1].payload_id)
+        assert other_payload is not None
+        with pytest.raises(ValueError):
+            reopen_close_quote_capture(
+                receipt, replace(binding, retained_payload=other_payload), cutoff=_CUTOFF
+            )
+        with pytest.raises(ValueError):
+            reopen_close_quote_capture(
+                receipt,
+                replace(binding, raw_audit=other[3], audit_reference=other[4]),
+                cutoff=_CUTOFF,
+            )
     assert (
         QuoteSnapshotModel.objects.filter(asset_code=quotes[-1].asset_code).update(
             current_price=1.24

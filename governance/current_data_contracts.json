@@ -5862,6 +5862,16 @@
           "test_function": "test_quote_readback_rejects_individual_origin_drift"
         },
         {
+          "case": "personal_quote_reopens_original_and_audit",
+          "test_file": "tests/unit/test_review_personal_quote.py",
+          "test_function": "test_reopen_quote_requires_the_persisted_original_and_matching_audit"
+        },
+        {
+          "case": "personal_quote_rejects_rehashed_audit",
+          "test_file": "tests/unit/test_review_personal_quote.py",
+          "test_function": "test_retained_quote_refuses_rehashed_audit_outside_scope"
+        },
+        {
           "case": "personal_quote_requires_session",
           "test_file": "tests/unit/test_review_personal_quote.py",
           "test_function": "test_quote_readback_rechecks_calendar_identity_and_master"

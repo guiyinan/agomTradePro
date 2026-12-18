@@ -22,9 +22,9 @@ from apps.data_center.application.sync_identity import (
     SyncExecutionIdentity,
     build_sync_execution_identity,
 )
-from apps.data_center.application.sync_use_cases import _BaseSyncUseCase
+from apps.data_center.application.sync_use_cases import _BaseSyncUseCase, _build_sync_audit
 from apps.data_center.domain.contracts import DatasetKey
-from apps.data_center.domain.entities import QuoteSnapshot
+from apps.data_center.domain.entities import QuoteSnapshot, raw_audit_content_hash
 from apps.data_center.domain.enums import AssetType
 from apps.data_center.domain.exchange_calendar import (
     ExchangeCalendarDay,
@@ -49,6 +49,7 @@ from scripts.review_personal_quote import (
     QuoteAudit,
     QuoteBinding,
     close_quote_params,
+    reopen_close_quote_capture,
     review_close_quote,
     verify_close_quote_readback,
 )
@@ -163,7 +164,10 @@ def _execution(**changes: str) -> SyncExecutionIdentity:
 
 
 def _binding(cap: ProviderResponseCapture | None = None, code: str = _CODE) -> QuoteBinding:
-    ref = RetainProviderResponsePayloadUseCase(SimpleNamespace(save=lambda row: row)).execute(
+    rows = []
+    ref = RetainProviderResponsePayloadUseCase(
+        SimpleNamespace(save=lambda row: rows.append(row) or row)
+    ).execute(
         cap or _capture(_ROW),
         provider_name=_PROVIDER,
         dataset_key="equity.quote.snapshot",
@@ -171,7 +175,24 @@ def _binding(cap: ProviderResponseCapture | None = None, code: str = _CODE) -> Q
         request_params=close_quote_params(code),
         run_id=str(_RUN),
     )
+    audit = _build_sync_audit(
+        _PROVIDER,
+        "realtime_quote",
+        {"asset_codes": [code], "target_trade_date": _DAY.isoformat()},
+        "ok",
+        1,
+        1.5,
+        fetched_at=_END + timedelta(seconds=3),
+        run_id=str(_RUN),
+        ingested_run_id=str(_INGESTED),
+        extra={"source_type": "akshare"},
+    )
+    audit = replace(audit, raw_audit_id="51", response_payload_hash=ref.payload_hash)
+    audit = replace(audit, content_hash=raw_audit_content_hash(audit))
     return QuoteBinding(
+        retained_payload=rows[0],
+        raw_audit=audit,
+        audit_reference=audit.exact_reference(),
         payload_reference=ref,
         asset_type=AssetType.ETF,
         ingested_run_id=_INGESTED,
@@ -548,3 +569,89 @@ def test_quote_readback_rejects_expired_fresh_label_and_requires_verified_sessio
         cutoff=_CUTOFF,
         calendar=_calendar(),
     )
+
+
+def test_reopen_quote_requires_the_persisted_original_and_matching_audit(monkeypatch):
+    cap = _capture(_ROW)
+    receipt = _receipt(cap)
+    binding = _binding(cap)
+    opened = reopen_close_quote_capture(receipt, binding, cutoff=_CUTOFF)
+    assert opened == cap and opened is not cap
+    assert review_close_quote(opened, receipt, cutoff=_CUTOFF).observed_at == _OBS
+    snapshot = _published(monkeypatch, cap)
+    row = binding.retained_payload
+    for unbound in (
+        replace(binding, retained_payload=None),
+        replace(binding, retained_payload=replace(row, run_id=str(_INGESTED))),
+        replace(binding, retained_payload=replace(row, request_params={})),
+        replace(
+            binding,
+            retained_payload=replace(
+                row, payload={**row.payload, "retained_response_json": cap.body.decode() + " "}
+            ),
+        ),
+        replace(
+            binding,
+            retained_payload=replace(row, payload={**row.payload, "original_body_retained": False}),
+        ),
+        replace(binding, raw_audit=None),
+        replace(binding, audit_reference=None),
+        replace(binding, audit_reference=replace(binding.audit_reference, raw_audit_id="52")),
+        replace(binding, raw_audit=replace(binding.raw_audit, latency_ms=199.0)),
+    ):
+        with pytest.raises(ValueError):
+            reopen_close_quote_capture(receipt, unbound, cutoff=_CUTOFF)
+        with pytest.raises(ValueError):
+            verify_close_quote_readback(
+                snapshot, cap, receipt, unbound, cutoff=_CUTOFF, calendar=_calendar()
+            )
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"provider_name": "akshare"},
+        {"capability": "financial"},
+        {"extra": {"source_type": "other"}},
+        {"status": "noop"},
+        {"error_message": "transport_failed"},
+        {"redacted": False},
+        {"row_count": True},
+        {"row_count": 2},
+        {"raw_audit_id": "0"},
+        {"response_payload_hash": _capture(_ROW).body_sha256},
+        {"request_params_hash": "9" * 64},
+        {
+            "request_params": {
+                "asset_codes": [_CODE, "000000.SZ"],
+                "target_trade_date": _DAY.isoformat(),
+            }
+        },
+        {
+            "request_params": {
+                "asset_codes": [_CODE],
+                "target_trade_date": (_DAY - timedelta(days=1)).isoformat(),
+            }
+        },
+        {"fetched_at": _END},
+        {"fetched_at": _CUTOFF + timedelta(seconds=1)},
+        {"run_id": str(_INGESTED)},
+        {"ingested_run_id": str(_RUN)},
+    ],
+)
+def test_retained_quote_refuses_rehashed_audit_outside_scope(changes):
+    cap = _capture(_ROW)
+    binding = _binding(cap)
+    audit = replace(binding.raw_audit, **changes)
+    if "request_params" in changes:
+        digest = hashlib.sha256(
+            json.dumps(audit.request_params, ensure_ascii=False, sort_keys=True).encode()
+        ).hexdigest()
+        audit = replace(audit, request_params_hash=digest)
+    audit = replace(audit, content_hash=raw_audit_content_hash(audit))
+    with pytest.raises(ValueError, match="quote_ingestion_audit"):
+        reopen_close_quote_capture(
+            _receipt(cap),
+            replace(binding, raw_audit=audit, audit_reference=audit.exact_reference()),
+            cutoff=_CUTOFF,
+        )
