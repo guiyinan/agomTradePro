@@ -2,7 +2,6 @@
 
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-from decimal import Decimal
 from uuid import uuid4
 
 import pytest
@@ -29,8 +28,6 @@ from apps.data_center.domain.research_data_foundation import (
     AssetGroupRevision,
     InvestorFlowDefinition,
     InvestorFlowMeasureKind,
-    InvestorFlowObservation,
-    PITAssetGroupMembership,
 )
 from apps.data_center.infrastructure.control_plane_repositories import (
     CanonicalPublicationRepository,
@@ -61,8 +58,9 @@ pytestmark = pytest.mark.django_db(
 )
 
 
-def test_market_structure_publication_roundtrip_and_forgery() -> None:
+def test_market_structure_publication_roundtrip_and_forgery(tmp_path, monkeypatch) -> None:
     from apps.data_center.infrastructure.market_structure_snapshot import (
+        history_publication_references,
         market_structure_references,
     )
 
@@ -108,43 +106,173 @@ def test_market_structure_publication_roundtrip_and_forgery() -> None:
     gov.save_period_calendar(
         MarketStructurePeriodCalendar("calendar", 1, "monthly", "exchange", "rev", origin, (month,))
     )
-    proof = "sha256:" + "a" * 64 + "@2022-01-28T00:00:00+00:00"
-    membership = data.append_asset_group_membership(
-        PITAssetGroupMembership("group", 1, "688999.SH", month, None, month, 1, "exchange", proof)
+    import hashlib
+    import json
+
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from django.core.management import call_command
+    from django.core.management.base import CommandError
+
+    from apps.data_center.infrastructure import market_structure_archive as archive
+    from apps.data_center.infrastructure.market_structure_snapshot import _definition
+
+    monkeypatch.setattr(archive, "_ROOT", tmp_path)
+    issuer, witness = Ed25519PrivateKey.generate(), Ed25519PrivateKey.generate()
+    for key, name in [(issuer, "import"), (witness, "capture")]:
+        (tmp_path / f"{name}.pub").write_bytes(key.public_key().public_bytes_raw())
+
+    def encode(obj):
+        return json.dumps(obj, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
+
+    raw = b"historical exchange report"
+    digest = hashlib.sha256(raw).hexdigest()
+    body = tmp_path / (digest + ".raw")
+    body.write_bytes(raw)
+    stamp = month.isoformat()
+    event = {
+        "source": "exchange",
+        "locator": "exchange/20220128",
+        "sha256": digest,
+        "published_at": stamp,
+        "fetched_at": (month + timedelta(hours=2)).isoformat(),
+    }
+
+    def capture():
+        return {
+            "event": event,
+            "signature": witness.sign(b"agomtradepro:r2:capture:v1\x00" + encode(event)).hex(),
+        }
+
+    models = (
+        InvestorActorDefinitionModel,
+        MarketStructureSeriesDefinitionModel,
+        MarketStructurePeriodCalendarModel,
+        AssetGroupRevisionModel,
+        InvestorFlowDefinitionModel,
     )
-    obs = data.append_investor_flow_observation(
-        InvestorFlowObservation(
-            "balance",
-            1,
-            "asset",
-            "688999.SH",
-            month,
-            None,
-            month,
-            1,
-            Decimal("12"),
-            kind,
-            "CNY",
-            "monthly",
-            "exchange",
-            proof,
-            False,
-        )
+    defs = [_definition(m.objects.get()) for m in models]
+    common = {
+        "effective_at": stamp,
+        "effective_to": None,
+        "available_at": stamp,
+        "revision_number": 1,
+        "source": "exchange",
+    }
+    member = dict(**common, group_code="group", group_revision=1, asset_code="688999.SH")
+    flow = dict(
+        **common,
+        flow_code="balance",
+        definition_version=1,
+        actor_code="margin",
+        actor_name="Margin",
+        scope_type="asset",
+        scope_code="688999.SH",
+        value="12",
+        measure_kind=kind.value,
+        unit="CNY",
+        frequency="monthly",
+        is_proxy=False,
+        proxy_target_actor_code="",
+        proxy_methodology_ref="",
     )
-    ids = [
-        (m._meta.db_table, m.objects.get().pk)
-        for m in (
-            InvestorActorDefinitionModel,
-            MarketStructureSeriesDefinitionModel,
-            MarketStructurePeriodCalendarModel,
-            AssetGroupRevisionModel,
-            InvestorFlowDefinitionModel,
+    batch = {
+        "approved_at": (timezone.now() - timedelta(minutes=1)).isoformat(),
+        "expires_at": (timezone.now() + timedelta(minutes=10)).isoformat(),
+        "definitions": [[r.fact_table, int(r.fact_pk), r.fact_content_hash] for r in defs],
+        "captures": [capture()],
+        "facts": [
+            {"capture": 0, "cutoff": "2022-02-08T10:00:00+00:00", "payload": p}
+            for p in (member, flow)
+        ],
+    }
+
+    def seal():
+        signed = encode(batch)
+        sha = hashlib.sha256(signed).hexdigest()
+        (tmp_path / (sha + ".json")).write_bytes(signed)
+        (tmp_path / (sha + ".sig")).write_bytes(
+            issuer.sign(b"agomtradepro:r2:import:v1\x00" + signed)
         )
-    ]
+        return sha
+
+    def run(*args):
+        return json.loads(call_command("import_r2_history", seal(), *args))
+
+    assert run()["outcome"] == "preview"
+    assert not PITFactVersionModel.objects.exists()
+    with pytest.raises(CommandError):
+        run("--apply", "--confirm", "0" * 64)
+
+    def denied():
+        with pytest.raises(CommandError):
+            run("--apply", "--confirm", seal())
+        assert not PITFactVersionModel.objects.exists()
+
+    original_pub = (tmp_path / "capture.pub").read_bytes()
+    (tmp_path / "capture.pub").write_bytes((tmp_path / "import.pub").read_bytes())
+    denied()
+    (tmp_path / "capture.pub").write_bytes(original_pub)
+    body.write_bytes(b"other")
+    denied()
+    body.write_bytes(raw)
+    original = event["fetched_at"]
+    event["fetched_at"] = "2022-01-29T00:00:00+00:00"
+    denied()  # The import key cannot rewrite a capture.
+    for invalid in (
+        "2022-02-09T00:00:00+00:00",
+        "2022-01-27T00:00:00+00:00",
+        "2022-01-28T00:00:00",
+    ):
+        event["fetched_at"] = invalid
+        batch["captures"] = [capture()]
+        denied()
+    event["fetched_at"] = original
+    batch["captures"] = [capture()]
+    flow["value"] = "NaN"
+    denied()
+    flow["value"] = "12"
+    flow["actor_name"] = "Another"
+    denied()
+    flow["actor_name"] = "Margin"
+    batch["definitions"][0][2] = "0" * 64
+    denied()
+    batch["definitions"][0][2] = defs[0].fact_content_hash
+    receipt = run("--apply", "--confirm", seal())
+    assert receipt["outcome"] == "stored"
+    assert run("--apply", "--confirm", seal())["outcome"] == "noop"
+    assert PITFactVersionModel.objects.count() == 2
+    ids = [(m._meta.db_table, m.objects.get().pk) for m in models]
     pit = PITFactVersionModel._meta.db_table
-    ids.extend([(pit, membership.version_id), (pit, obs.version_id)])
+    ids.extend((pit, r.pk) for r in PITFactVersionModel.objects.all())
+    obs = PITFactVersionModel.objects.get(payload__flow_code="balance")
     refs = market_structure_references(ids)
+    assert obs.ingested_at > datetime.fromisoformat(original)
+    assert all(
+        r.fetched_at == datetime.fromisoformat(original) and r.raw_payload_hash == digest
+        for r in refs
+        if r.fact_table == pit
+    )
+    body.write_bytes(b"changed")
+    with pytest.raises(ValueError):
+        market_structure_references(ids)
+    body.write_bytes(raw)
     assert len(refs) == 7
+    assert history_publication_references(seal()) == refs
+    with pytest.raises(ValueError):
+        history_publication_references("f" * 64)
+    fingerprint = seal()
+    sig_path = tmp_path / (fingerprint + ".sig")
+    sig = sig_path.read_bytes()
+    sig_path.write_bytes(bytes(64))
+    with pytest.raises(ValueError):
+        history_publication_references(fingerprint)
+    sig_path.write_bytes(sig)
+    flow["value"] = "15"
+    with pytest.raises(CommandError):
+        run("--apply", "--confirm", seal())
+    assert PITFactVersionModel.objects.count() == 2
+    flow["value"] = "12"
+    assert history_publication_references(seal()) == refs
     dataset = "research.market_structure.v1"
     policy = PublicationPolicy(
         DatasetKey(dataset, "1", "1"),
@@ -274,9 +402,7 @@ def test_market_structure_publication_roundtrip_and_forgery() -> None:
     _activate(req, audit)
     assert repo.get_current(dataset, "group").publication_id == identity
     with pytest.raises(ValidationError, match="Append-only"):
-        PITFactVersionModel.objects.filter(pk=obs.version_id).update(
-            payload={**obs.payload, "value": "99"}
-        )
+        PITFactVersionModel.objects.filter(pk=obs.pk).update(payload={**obs.payload, "value": "99"})
     changed = replace(members[0], source_record_id="wrong")
     with pytest.raises(ValueError, match="provenance"):
         repo.get_fact_content_hashes((changed, *members[1:]))

@@ -12,7 +12,8 @@ from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from zoneinfo import ZoneInfo
 
-from django.db import models
+from django.db import models, transaction
+from django.utils import timezone
 
 from apps.data_center.application.publication_utils import member_reference
 from apps.data_center.domain.control_plane import (
@@ -30,14 +31,20 @@ from apps.data_center.domain.research_data_foundation import (
     validate_investor_flow_observation,
 )
 
+from .market_structure_archive import HistoryArchive, read_history_archive
 from .market_structure_models import (
     InvestorActorDefinitionModel,
     MarketStructurePeriodCalendarModel,
     MarketStructureSeriesDefinitionModel,
 )
 from .pit_models import PITFactVersionModel
+from .publication_fact_write_lock import publication_fact_write_lock
 from .research_data_foundation_models import AssetGroupRevisionModel, InvestorFlowDefinitionModel
-from .research_data_foundation_repository import _content_hash, _utc_iso
+from .research_data_foundation_repository import (
+    ResearchDataFoundationRepository,
+    _content_hash,
+    _utc_iso,
+)
 
 MARKET_STRUCTURE_DATASET = "research.market_structure.v1"
 MARKET_STRUCTURE_TABLES: tuple[type[models.Model], ...] = (
@@ -113,14 +120,16 @@ def _definition(row: models.Model) -> PublicationFactReference:
 
 def _pit(
     row: PITFactVersionModel,
+    archive: HistoryArchive,
     group: AssetGroupRevisionModel,
     flows: dict[str, InvestorFlowDefinitionModel],
 ) -> PublicationFactReference:
     p = row.payload
-    proof = re.fullmatch(r"sha256:([0-9a-f]{64})@(.+)", row.source_record_id)
+    signed = archive.facts[row.source_record_id]
     if (
         not isinstance(p, dict)
-        or proof is None
+        or row.content_hash != _content_hash(signed.payload)
+        or not archive.approved_at <= row.ingested_at < archive.expires_at
         or row.pit_quality != "verified"
         or row.available_at is None
         or row.superseded_at is not None
@@ -134,7 +143,7 @@ def _pit(
         or p["revision_number"] != row.revision_number
     ):
         raise ValueError("R2 PIT row or source binding differs")
-    published = datetime.fromisoformat(proof[2])
+    published = signed.capture.published
     if published.tzinfo is None or not published <= row.available_at <= row.ingested_at:
         raise ValueError("R2 PIT source clocks differ")
     month = row.effective_at.astimezone(_CN).strftime("%Y%m")
@@ -200,12 +209,12 @@ def _pit(
         row._meta.db_table,
         str(row.pk),
         row.effective_at,
-        raw_payload_hash=proof[1],
+        raw_payload_hash=signed.capture.digest,
         revision_number=row.revision_number,
         available_at=row.available_at,
-        fetched_at=row.ingested_at,
+        fetched_at=signed.capture.fetched,
         source_published_at=published,
-        raw_payload_scope="record_response_body",
+        raw_payload_scope="batch_response_body",
         fact_content_hash=row.content_hash,
     )
 
@@ -261,12 +270,18 @@ def market_structure_references(
         ):
             raise ValueError("R2 actor, calendar or series binding differs")
         validate_series_against_flow_definition(s, flows[s.flow_code].to_domain())
+    pit_ids = [r.source_record_id for r in rows if isinstance(r, PITFactVersionModel)]
+    if not pit_ids or not re.fullmatch(r"r2:[0-9a-f]{64}:[0-9]+", pit_ids[0]):
+        raise ValueError("R2 publication requires authenticated acquisition evidence")
+    archive = read_history_archive(pit_ids[0].split(":")[1])
+    if set(pit_ids) != archive.facts.keys() or len(pit_ids) != len(archive.facts):
+        raise ValueError("R2 archive differs from the selected facts")
     try:
         refs = tuple(
             sorted(
                 (
                     (
-                        _pit(r, groups[0], flows)
+                        _pit(r, archive, groups[0], flows)
                         if isinstance(r, PITFactVersionModel)
                         else _definition(r)
                     )
@@ -277,6 +292,12 @@ def market_structure_references(
         )
     except (KeyError, InvalidOperation, TypeError, AttributeError) as exc:
         raise ValueError("Malformed R2 evidence") from exc
+    if {
+        (ref.fact_table, int(ref.fact_pk)): ref.fact_content_hash
+        for ref in refs
+        if ref.fact_table != PITFactVersionModel._meta.db_table
+    } != archive.definitions:
+        raise ValueError("R2 archive definition scope differs")
     calendar_months = [d.astimezone(_CN).strftime("%Y%m") for d in calendars[0].to_domain().periods]
     membership_months = {
         ref.natural_key[7:13] for ref in refs if ref.natural_key.startswith("member:")
@@ -336,3 +357,53 @@ def validate_market_structure_scope(
         )
     ):
         raise ValueError("R2 release scope or coverage differs")
+
+
+def _archive_pks(fingerprint: str) -> list[int]:
+    return list(
+        PITFactVersionModel.objects.filter(
+            dataset__in=(ASSET_GROUP_MEMBERSHIP_DATASET, INVESTOR_FLOW_OBSERVATION_DATASET),
+            source_record_id__startswith=f"r2:{fingerprint}:",
+        ).values_list("pk", flat=True)
+    )
+
+
+def history_publication_references(fingerprint: str) -> tuple[PublicationFactReference, ...]:
+    """Supply a verified stored archive to the P2 writer without caller-selected row IDs."""
+    archive = read_history_archive(fingerprint)
+    identities = list(archive.definitions)
+    identities.extend((PITFactVersionModel._meta.db_table, pk) for pk in _archive_pks(fingerprint))
+    return market_structure_references(identities)
+
+
+def import_market_structure_history(
+    fingerprint: str, *, apply: bool = False
+) -> dict[str, str | int]:
+    """Append only the signed facts and verify their complete P2 graph before commit."""
+    archive = read_history_archive(fingerprint)
+    if not archive.approved_at <= timezone.now() < archive.expires_at:
+        raise ValueError("R2 historical import authorization is not current")
+    with (
+        transaction.atomic(durable=True),
+        publication_fact_write_lock(
+            PITFactVersionModel, natural_key_tokens=(MARKET_STRUCTURE_DATASET,)
+        ),
+    ):
+        repo = ResearchDataFoundationRepository()
+        pit = PITFactVersionModel._meta.db_table
+        previous = len(_archive_pks(fingerprint))
+        identities = list(archive.definitions)
+        identities.extend((pit, item.append(repo)) for item in archive.facts.values())
+        refs = market_structure_references(identities, lock_rows=True)
+        if not archive.approved_at <= timezone.now() < archive.expires_at:
+            raise ValueError("R2 historical import expired during verification")
+        if not apply:
+            transaction.set_rollback(True)
+        return {
+            "fingerprint": fingerprint,
+            "members": len(refs),
+            "facts": len(archive.facts),
+            "outcome": (
+                "preview" if not apply else ("noop" if previous == len(archive.facts) else "stored")
+            ),
+        }
