@@ -11301,6 +11301,7 @@
           "must_not_use_for_decision"
         ],
         "apps/data_center/infrastructure/market_rehearsal_runner.py": [
+          "REHEARSAL_SUSPENSION_UNVERIFIED",
           "REPEATABLE READ, READ ONLY",
           "REHEARSAL_REAL_RESPONSE_MISSING",
           "valuation_source_data_unavailable",
@@ -11312,6 +11313,7 @@
           "tencent_quote_batch"
         ],
         "apps/data_center/infrastructure/rehearsal_response_store.py": [
+          "tushare_suspend_d.v1",
           "tencent_quote_batch.v1",
           "parse_validate_provider_response",
           "artifact_sample_codes"
@@ -11322,6 +11324,7 @@
           "sample_codes: tuple[str, ...] | None"
         ],
         "apps/data_center/infrastructure/rehearsal_replay_collector.py": [
+          "REHEARSAL_REPLAY_SUSPENSION_MISMATCH",
           "valuation_missing_target_session_reasons",
           "response_asset_codes",
           "parse_validate_provider_response"
@@ -11333,12 +11336,38 @@
           "cn_market_session_close_utc(target_trade_date)"
         ],
         "scripts/validate_release_rehearsal.py": [
+          "_validate_quote_adjustment",
           "TENCENT_REPLAY_UNIT_CONTRACTS",
           "valuation_missing_asset_codes",
           "accepted_outcomes=(\"success\", \"partial\")"
         ]
       },
       "required_tests": [
+        {
+          "case": "preflight_replenishes_proven_halts_only",
+          "test_file": "tests/unit/test_s6_prepare_preflight.py",
+          "test_function": "test_verified_halt_replenishes_only_when_in_the_fixed_provider_sample"
+        },
+        {
+          "case": "quote_probe_retained_halt_required",
+          "test_file": "tests/unit/data_center/test_market_rehearsal_runner.py",
+          "test_function": "test_quote_sample_requires_real_halt_dispatch_and_complete_proof"
+        },
+        {
+          "case": "quote_replay_binds_suspension_bytes_and_capacity",
+          "test_file": "tests/unit/data_center/test_rehearsal_replay_collector.py",
+          "test_function": "test_halt_replacement_requires_matching_capacity_and_original_bytes"
+        },
+        {
+          "case": "quote_replay_rejects_substituted_draw",
+          "test_file": "tests/unit/data_center/test_rehearsal_replay_collector.py",
+          "test_function": "test_halt_replay_rejects_changed_selection"
+        },
+        {
+          "case": "quote_replay_rejects_non_full_day",
+          "test_file": "tests/unit/data_center/test_rehearsal_replay_collector.py",
+          "test_function": "test_halt_response_requires_exact_full_day"
+        },
         {
           "case": "prepare_diagnostic_read_only_before_provider",
           "test_file": "tests/unit/test_s6_prepare_preflight.py",

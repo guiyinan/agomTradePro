@@ -10,6 +10,7 @@ import subprocess
 import time
 from collections.abc import Callable
 from contextlib import nullcontext
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Literal, Protocol, runtime_checkable
@@ -20,12 +21,14 @@ from apps.data_center.application.market_calendar import latest_completed_cn_mar
 from apps.data_center.application.market_provider_rehearsal import (
     assess_market_probe,
     rehearsal_digest,
+    replenish_quote_sample,
     select_rehearsal_sample,
 )
 from apps.data_center.application.query_services import list_active_stock_codes_for_backfill
 from apps.data_center.composition import get_provider_registry
 from apps.data_center.domain.contracts import PublicationPolicy
 from apps.data_center.domain.entities import QuoteSnapshot, ValuationFact
+from apps.data_center.domain.model_market_data import TargetSessionSuspensionPort
 from apps.data_center.domain.protocols import (
     CurrentValuationBatchProviderProtocol,
     SessionQuoteBatchProviderProtocol,
@@ -49,6 +52,7 @@ from .rehearsal_identity import (
     verify_configured_rehearsal_identities,
 )
 from .rehearsal_response_store import (
+    SUSPENSION_FORMAT,
     TENCENT_PROVIDER_FORMAT,
     TUSHARE_PROVIDER_FORMAT,
     RehearsalResponseContext,
@@ -269,6 +273,59 @@ def _probe(
     return result
 
 
+def _quote_session_probe(
+    provider: SessionQuoteBatchProviderProtocol,
+    universe: tuple[str, ...],
+    original: tuple[str, ...],
+    target: date,
+    capture: RehearsalHttpCapture,
+    context: RehearsalResponseContext | None,
+) -> tuple[dict[str, object], tuple[str, ...], dict[str, object] | None]:
+    """Use one daily batch and require separate retained evidence for every halt."""
+    started = datetime.now(UTC)
+    first = len(capture.receipts)
+    with capture.provider_probe(context) if context is not None else nullcontext():
+        rows = provider.fetch_quote_snapshots_for_session(list(universe), target)
+    returned = {row.asset_code for row in rows}
+    if len(returned) != len(rows) or not returned.issubset(universe):
+        raise DataFetchError("Quote scope mismatch", code="REHEARSAL_QUOTE_SCOPE_INVALID")
+    sample = original
+    adjustment: dict[str, object] | None = None
+    if context is not None and not returned.issuperset(original):
+        gaps = tuple(sorted(set(universe) - returned))
+        factory = getattr(provider, "model_market_source", None)
+        source = factory(tolerance=0.01) if callable(factory) else None
+        if not isinstance(source, TargetSessionSuspensionPort):
+            raise DataFetchError("Missing halt source", code="REHEARSAL_SUSPENSION_UNAVAILABLE")
+        index = len(capture.receipts)
+        halt_context = replace(context, provider_format=SUSPENSION_FORMAT, sample_codes=gaps)
+        with capture.provider_probe(halt_context):
+            proven = source.target_session_suspensions(gaps, target)
+        if proven != gaps or index == first or len(capture.receipts) != index + 1:
+            raise DataFetchError("Unverified halt", code="REHEARSAL_SUSPENSION_UNVERIFIED")
+        sample = replenish_quote_sample(universe, proven, len(original))
+        adjustment = {
+            "original_sample": list(original),
+            "suspended_codes": list(proven),
+            "replacements": sorted(set(sample) - set(original)),
+            "receipt_index": index,
+        }
+    selected = set(sample)
+    facts = [row for row in rows if row.asset_code in selected]
+    result = _probe(
+        dataset="equity.quote.snapshot",
+        fetch=lambda: facts,
+        sample=sample,
+        target_date=target,
+        capture=capture,
+        response_context=context,
+        receipt_start=first,
+        captured_started_at=started,
+        captured_finished_at=datetime.now(UTC),
+    )
+    return result, sample, adjustment
+
+
 def run_market_provider_rehearsal(
     *,
     quote_provider_id: int,
@@ -360,6 +417,7 @@ def run_market_provider_rehearsal(
             "unknown_listing_date_codes_sample": [],
         }
         sample: tuple[str, ...] = ()
+        adjustment: dict[str, object] | None = None
         eligible_universe: tuple[str, ...] = ()
         excluded_universe: tuple[str, ...] = ()
         valuation_missing_target_session_codes: tuple[str, ...] = ()
@@ -655,20 +713,24 @@ def run_market_provider_rehearsal(
                                     ],
                                 }
                             )
-                        quote_probe = _probe(
-                            dataset="equity.quote.snapshot",
-                            fetch=lambda: quotes.fetch_quote_snapshots_for_session(
-                                list(sample), target_date
-                            ),
-                            sample=sample,
-                            target_date=target_date,
-                            capture=capture,
-                            response_context=response_context("quote", "equity.quote.snapshot"),
-                        )
-                        probes = [
-                            valuation_probe,
-                            quote_probe,
-                        ]
+                        try:
+                            quote_probe, sample, adjustment = _quote_session_probe(
+                                quotes,
+                                registered_universe,
+                                sample,
+                                target_date,
+                                capture,
+                                response_context("quote", "equity.quote.snapshot"),
+                            )
+                            probes = [valuation_probe, quote_probe]
+                        except (
+                            AgomTradeProException,
+                            OSError,
+                            RuntimeError,
+                            TypeError,
+                            ValueError,
+                        ) as exc:
+                            stage_error_code = _eligible_scope_error_code(exc)
         transport = capture.to_dict()
         within_budget = time.monotonic() - capture.started <= max_seconds
     if provider_identities is not None:
@@ -735,6 +797,7 @@ def run_market_provider_rehearsal(
         "valuation_policy_sha256": valuation_policy_sha256,
         "valuation_policy_snapshot": valuation_policy_snapshot,
         "valuation_minimum_coverage_ratio": valuation_minimum_coverage_ratio,
+        **({"quote_sample_adjustment": adjustment} if adjustment is not None else {}),
         "sample": list(sample),
         "sample_sha256": rehearsal_digest(sample),
         "sample_size": len(sample),

@@ -22,7 +22,8 @@ RESPONSE_REF_SCHEMA: Literal["release.provider-response-artifact-ref.v1"] = (
 TUSHARE_PROVIDER_FORMAT: Literal["tushare_pro_table.v1"] = "tushare_pro_table.v1"
 TENCENT_PROVIDER_FORMAT: Literal["tencent_quote_batch.v1"] = "tencent_quote_batch.v1"
 PROVIDER_FORMAT = TUSHARE_PROVIDER_FORMAT
-ProviderFormat = Literal["tushare_pro_table.v1", "tencent_quote_batch.v1"]
+SUSPENSION_FORMAT: Literal["tushare_suspend_d.v1"] = "tushare_suspend_d.v1"
+ProviderFormat = Literal["tushare_pro_table.v1", "tencent_quote_batch.v1", "tushare_suspend_d.v1"]
 
 _SAFE_RESPONSE_FAILURE_CODES = frozenset(
     {
@@ -143,6 +144,9 @@ class RehearsalResponseContext:
         if self.provider_format == TUSHARE_PROVIDER_FORMAT:
             if self.provider_source != "tushare":
                 raise ValueError("REHEARSAL_RESPONSE_CONTEXT_INVALID")
+        elif self.provider_format == SUSPENSION_FORMAT:
+            if self.dataset != "equity.quote.snapshot" or self.provider_source != "tushare":
+                raise ValueError("REHEARSAL_RESPONSE_CONTEXT_INVALID")
         elif self.provider_format == TENCENT_PROVIDER_FORMAT:
             if self.dataset != "equity.valuation.fact" or self.provider_source not in (
                 "akshare",
@@ -201,6 +205,9 @@ def parse_validate_tushare_response(
     allowed_fields = (
         _QUOTE_FIELDS if context.dataset == "equity.quote.snapshot" else _VALUATION_FIELDS
     )
+    suspension = context.provider_format == SUSPENSION_FORMAT
+    if suspension:
+        allowed_fields = frozenset({"ts_code", "trade_date", "suspend_type", "suspend_timing"})
     try:
         decoded = response_body.decode("utf-8", errors="strict")
         root: object = json.loads(decoded, object_pairs_hook=_reject_duplicate_keys)
@@ -253,6 +260,8 @@ def parse_validate_tushare_response(
         raise ValueError("REHEARSAL_RESPONSE_SCHEMA_INVALID")
     if not raw_items:
         raise ValueError("TUSHARE_DATA_NOT_YET_AVAILABLE")
+    if suspension and set(fields) != allowed_fields:
+        raise ValueError("REHEARSAL_RESPONSE_SCHEMA_INVALID")
     target_date = date.fromisoformat(context.target_trade_date)
     rows: list[TushareResponseRow] = []
     for raw_row in raw_items:
@@ -274,6 +283,15 @@ def parse_validate_tushare_response(
                 if row_date > target_date:
                     raise ValueError("REHEARSAL_RESPONSE_FUTURE_DATE")
                 row[field] = value
+            elif suspension:
+                if field == "suspend_type" and value == "S":
+                    row[field] = "S"
+                elif field == "suspend_timing" and (
+                    value is None or (isinstance(value, str) and not value.strip())
+                ):
+                    row[field] = None
+                else:
+                    raise ValueError("REHEARSAL_RESPONSE_VALUE_UNSUPPORTED")
             elif value is None:
                 row[field] = None
             elif type(value) is int or type(value) is float:
@@ -286,6 +304,11 @@ def parse_validate_tushare_response(
             else:
                 raise ValueError("REHEARSAL_RESPONSE_VALUE_UNSUPPORTED")
         rows.append(row)
+    if suspension and (
+        tuple(sorted(str(row["ts_code"]) for row in rows)) != context.sample_codes
+        or any(row["trade_date"] != target_date.strftime("%Y%m%d") for row in rows)
+    ):
+        raise ValueError("REHEARSAL_RESPONSE_INCOMPLETE")
     return tuple(rows)
 
 
@@ -363,7 +386,7 @@ def parse_validate_provider_response(
     response_body: bytes, context: RehearsalResponseContext
 ) -> tuple[ProviderResponseRow, ...]:
     """Dispatch a retained body through the parser selected by its frozen format."""
-    if context.provider_format == TUSHARE_PROVIDER_FORMAT:
+    if context.provider_format in (TUSHARE_PROVIDER_FORMAT, SUSPENSION_FORMAT):
         return parse_validate_tushare_response(response_body, context)
     if context.provider_format == TENCENT_PROVIDER_FORMAT:
         return parse_validate_tencent_quote_batch(response_body, context)

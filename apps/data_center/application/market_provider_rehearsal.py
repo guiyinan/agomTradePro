@@ -34,6 +34,29 @@ def select_rehearsal_sample(codes: Sequence[str], size: int = 50) -> tuple[str, 
     return tuple(sorted(selected))
 
 
+def replenish_quote_sample(
+    universe: tuple[str, ...], suspended: tuple[str, ...], size: int = 50
+) -> tuple[str, ...]:
+    """Keep every available original pick and preserve size and exchange coverage."""
+    original = select_rehearsal_sample(universe, size)
+    blocked = set(suspended)
+    if (
+        not blocked.intersection(original)
+        or suspended != tuple(sorted(blocked))
+        or not blocked.issubset(universe)
+    ):
+        raise ValueError("REHEARSAL_SUSPENSION_SCOPE_INVALID")
+    available = tuple(code for code in universe if code not in blocked)
+    if len(available) < len(original):
+        raise ValueError("REHEARSAL_QUOTE_SAMPLE_INCOMPLETE")
+    final = select_rehearsal_sample(available, size)
+    if not set(original).difference(blocked).issubset(final) or {
+        code.rsplit(".", 1)[-1] for code in original
+    } != {code.rsplit(".", 1)[-1] for code in final}:
+        raise ValueError("REHEARSAL_QUOTE_SAMPLE_INCOMPLETE")
+    return final
+
+
 def rehearsal_digest(value: object) -> str:
     """Hash a normalized JSON observation without depending on dictionary order."""
     payload = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)

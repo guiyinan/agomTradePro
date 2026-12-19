@@ -19,7 +19,10 @@ from pathlib import Path
 from typing import Protocol
 from uuid import uuid4
 
-from apps.data_center.application.market_provider_rehearsal import select_rehearsal_sample
+from apps.data_center.application.market_provider_rehearsal import (
+    replenish_quote_sample,
+    select_rehearsal_sample,
+)
 from apps.data_center.domain.entities import QuoteSnapshot, ValuationFact
 from apps.data_center.domain.market_time import cn_market_session_close_utc
 from apps.data_center.domain.model_market_data import TargetSessionSuspensionPort
@@ -214,8 +217,14 @@ def probe_quote_gaps(
             return _report(
                 "blocked", error_code="CURRENT_QUOTE_SESSION_SUSPENSION_UNVERIFIED", **fields
             )
-        if sample_gaps:
-            return _report("blocked", error_code="S6_PREFLIGHT_QUOTE_SAMPLE_INCOMPLETE", **fields)
+    try:
+        final = replenish_quote_sample(codes, gaps) if sample_gaps else sample
+    except ValueError:
+        return _report("blocked", error_code="S6_PREFLIGHT_QUOTE_SAMPLE_INCOMPLETE", **fields)
+    fields.update(
+        provider_probe_sample=list(final),
+        provider_probe_replacements=sorted(set(final) - set(sample)),
+    )
     return _report("success", **fields)
 
 

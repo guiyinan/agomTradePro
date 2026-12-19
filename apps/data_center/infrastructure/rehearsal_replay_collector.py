@@ -13,6 +13,7 @@ from typing import Literal, cast
 
 from apps.data_center.application.market_provider_rehearsal import (
     rehearsal_digest,
+    replenish_quote_sample,
     select_rehearsal_sample,
 )
 
@@ -32,8 +33,10 @@ from .rehearsal_response_replay import (
     verify_response_digest,
 )
 from .rehearsal_response_store import (
+    SUSPENSION_FORMAT,
     TENCENT_PROVIDER_FORMAT,
     TUSHARE_PROVIDER_FORMAT,
+    ProviderFormat,
     RehearsalResponseContext,
     parse_validate_provider_response,
 )
@@ -425,6 +428,24 @@ def collect_response_replay(
     if isinstance(sample_size, bool) or not isinstance(sample_size, int):
         raise ValueError("REHEARSAL_REPLAY_SCOPE_INVALID")
     sample = select_rehearsal_sample(eligible, sample_size)
+    suspension_index: int | None = None
+    suspended: tuple[str, ...] = ()
+    if "quote_sample_adjustment" in probe:
+        change = _object(probe["quote_sample_adjustment"])
+        index_value = change.get("receipt_index")
+        if type(index_value) is not int or index_value < 0:
+            raise ValueError("REHEARSAL_REPLAY_PROBE_INVALID")
+        suspension_index = index_value
+        suspended = _strings(change.get("suspended_codes"))
+        final = replenish_quote_sample(eligible, suspended, sample_size)
+        if change != {
+            "original_sample": list(sample),
+            "suspended_codes": list(suspended),
+            "replacements": sorted(set(final) - set(sample)),
+            "receipt_index": suspension_index,
+        }:
+            raise ValueError("REHEARSAL_REPLAY_PROBE_INVALID")
+        sample = final
     valuation_available = tuple(sorted(set(universe) - set(missing_valuation_codes)))
     valuation_sample = select_rehearsal_sample(valuation_available, sample_size)
     if (
@@ -528,6 +549,8 @@ def collect_response_replay(
     }
     seen_paths: set[str] = set()
     valuation_response_codes: set[str] = set()
+    quote_response_codes: set[str] = set()
+    suspension_body: tuple[str, bytes] | None = None
     total_bytes = 0
     for index, value in enumerate(cast(list[object], receipts)):
         receipt = _object(value)
@@ -544,12 +567,16 @@ def collect_response_replay(
         if expected_indexes.get(index) != dataset:
             raise ValueError("REHEARSAL_REPLAY_RECEIPT_MISMATCH")
         identity = identities_by_role["quote" if dataset == DATASETS[0] else "valuation"]
-        expected_format = (
+        expected_format: ProviderFormat = (
             TENCENT_PROVIDER_FORMAT
             if dataset == "equity.valuation.fact" and identity.source == "tencent"
             else TUSHARE_PROVIDER_FORMAT
         )
         response_codes = _strings(ref.get("sample_codes"))
+        if index == suspension_index:
+            if dataset != DATASETS[0] or response_codes != suspended:
+                raise ValueError("REHEARSAL_REPLAY_CONTEXT_MISMATCH")
+            expected_format = SUSPENSION_FORMAT
         if (
             response_codes != tuple(sorted(set(response_codes)))
             or ref.get("provider_format") != expected_format
@@ -608,6 +635,11 @@ def collect_response_replay(
         verify_response_digest(body, body_hash)
         target_compact = target_trade_date.replace("-", "")
         parsed_rows = parse_validate_provider_response(body, artifact_context)
+        if index == suspension_index:
+            suspension_body = relative, body
+            continue
+        if dataset == DATASETS[0]:
+            quote_response_codes.update(str(row["ts_code"]) for row in parsed_rows)
         if dataset == "equity.valuation.fact":
             valuation_response_codes.update(
                 str(row["ts_code"])
@@ -641,6 +673,10 @@ def collect_response_replay(
             )
         )
         retained[dataset].append((relative, body, body_hash, expected_format, response_codes))
+    if suspended and (
+        suspension_body is None or set(universe) - quote_response_codes != set(suspended)
+    ):
+        raise ValueError("REHEARSAL_REPLAY_SUSPENSION_MISMATCH")
     results: dict[Dataset, dict[str, object]] = {
         dataset: replay_retained_dataset(
             grouped[dataset],
@@ -696,6 +732,11 @@ def collect_response_replay(
         "valuation_sample_sha256": rehearsal_digest(valuation_sample),
         "outcome": "success",
     }
+    if suspension_body is not None:
+        halt_path = output_dir / suspension_body[0]
+        halt_path.parent.mkdir(parents=True, exist_ok=True)
+        with halt_path.open("xb") as stream:
+            stream.write(suspension_body[1])
     receipt_refs: list[dict[str, str]] = []
     for dataset in DATASETS:
         role = "quote" if dataset == "equity.quote.snapshot" else "valuation"

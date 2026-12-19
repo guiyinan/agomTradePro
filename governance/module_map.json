@@ -5166,6 +5166,7 @@
         "application/market_provider_rehearsal.py": [
           "assess_market_probe",
           "rehearsal_digest",
+          "replenish_quote_sample",
           "select_rehearsal_sample"
         ],
         "application/market_publication_refresh.py": [

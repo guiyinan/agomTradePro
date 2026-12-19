@@ -1561,6 +1561,120 @@ def _validate_policy_parity(
             _fail("REHEARSAL_PROVIDER_MISMATCH")
 
 
+def _validate_quote_adjustment(
+    probe: dict[str, Any],
+    original: list[str],
+    ranked: list[str],
+    capacity: _ValidatedCapacityEvidence,
+) -> tuple[list[str], int | None]:
+    """Recompute the exact quote draw independently from capacity-confirmed halts."""
+    if "quote_sample_adjustment" not in probe:
+        return original, None
+    change = probe["quote_sample_adjustment"]
+    invalid = "REHEARSAL_REPLAY_SUSPENSION_MISMATCH"
+    if not isinstance(change, dict):
+        _fail(invalid)
+    index = change.get("receipt_index")
+    halted = set(capacity.excluded_asset_codes)
+    if (
+        type(index) is not int
+        or index < 0
+        or not halted.intersection(original)
+        or capacity.excluded_asset_reasons
+        != tuple((code, QUOTE_FULL_DAY_SUSPENSION_REASON) for code in sorted(halted))
+    ):
+        _fail(invalid)
+    groups: dict[str, str] = {}
+    for code in ranked:
+        if code not in halted:
+            groups.setdefault(code.rsplit(".", 1)[-1], code)
+    picks = set(groups.values())
+    for code in ranked:
+        if len(picks) == len(original):
+            break
+        if code not in halted:
+            picks.add(code)
+    final = sorted(picks)
+    if (
+        len(final) != len(original)
+        or set(groups) != {code.rsplit(".", 1)[-1] for code in original}
+        or not set(original).difference(halted).issubset(picks)
+        or change
+        != {
+            "original_sample": original,
+            "suspended_codes": sorted(halted),
+            "replacements": sorted(picks.difference(original)),
+            "receipt_index": index,
+        }
+        or probe.get("sample_size") != len(final)
+        or probe.get("sample_sha256")
+        != hashlib.sha256(json.dumps(final, separators=(",", ":")).encode()).hexdigest()
+    ):
+        _fail(invalid)
+    return final, index
+
+
+def _validate_halt_response(
+    base: Path,
+    artifact: dict[str, object],
+    receipt: dict[str, object],
+    index: int,
+    expected_date: str,
+    suspended: tuple[str, ...],
+) -> None:
+    """Bind a separate suspend_d response to the target day and every missing quote."""
+    invalid = "REHEARSAL_REPLAY_SUSPENSION_MISMATCH"
+    if (
+        artifact.get("sample_codes") != list(suspended)
+        or type(artifact.get("receipt_index")) is not int
+        or artifact.get("receipt_index") != index
+        or receipt.get("error_code") != ""
+        or receipt.get("status_code") != 200
+        or any(
+            artifact.get(k) != receipt.get(k)
+            for k in (
+                "host",
+                "path_sha256",
+                "method",
+                "started_at",
+                "finished_at",
+                "status_code",
+                "body_bytes",
+            )
+        )
+    ):
+        _fail(invalid)
+    path = _resolve_artifact(base, artifact.get("path"), artifact.get("body_sha256"))
+    envelope = _read_json(path, invalid, maximum=8_000_000)
+    data = envelope.get("data")
+    if (
+        type(envelope.get("code")) is not int
+        or envelope.get("code") != 0
+        or envelope.get("msg") not in (None, "")
+        or not isinstance(data, dict)
+        or data.get("has_more", False) is not False
+        or path.stat().st_size != receipt.get("body_bytes")
+    ):
+        _fail(invalid)
+    rows = _read_tushare_response_rows(path)
+    seen: set[str] = set()
+    for row in rows:
+        code = row.get("ts_code")
+        timing = row.get("suspend_timing")
+        if (
+            set(row) != {"ts_code", "trade_date", "suspend_type", "suspend_timing"}
+            or not isinstance(code, str)
+            or code in seen
+            or row.get("trade_date") != expected_date.replace("-", "")
+            or row.get("suspend_type") != "S"
+            or not (timing is None or isinstance(timing, str) and not timing.strip())
+        ):
+            _fail(invalid)
+        seen.add(code)
+    if sorted(seen) != list(suspended):
+        _fail(invalid)
+
+
 def _validate_real_replay(
     report: dict[str, Any],
     base: Path,
@@ -1679,6 +1793,9 @@ def _validate_real_replay(
     if report.get("probe_sha256") != probe_reference_payload.get("sha256"):
         _fail("REHEARSAL_REPLAY_PROBE_INVALID")
     probe = _read_json(probe_path, "REHEARSAL_REPLAY_PROBE_INVALID")
+    expected_sample, halt_index = _validate_quote_adjustment(
+        probe, expected_sample, ranked, capacity
+    )
     registered_assets = probe.get("asset_codes")
     if (
         probe.get("schema") != "market.provider-rehearsal.v1"
@@ -1795,6 +1912,10 @@ def _validate_real_replay(
                 if role == "valuation" and provider_identity.get("source") == "tencent"
                 else TUSHARE_PROVIDER_FORMAT
             )
+            if index == halt_index:
+                if role != "quote" or provider_identity.get("source") != "tushare":
+                    _fail("REHEARSAL_REPLAY_SUSPENSION_MISMATCH")
+                expected_format = "tushare_suspend_d.v1"
             artifact_codes = artifact_payload.get("sample_codes")
             if (
                 SHA256_PATTERN.fullmatch(str(body_sha or "")) is None
@@ -1812,7 +1933,19 @@ def _validate_real_replay(
                 or body_sha in captured_response_datasets
             ):
                 _fail("REHEARSAL_REPLAY_PROBE_INVALID")
+            if index == halt_index:
+                _validate_halt_response(
+                    base,
+                    artifact_payload,
+                    receipt_payload,
+                    index,
+                    expected_date,
+                    capacity.excluded_asset_codes,
+                )
+                continue
             captured_response_datasets[cast(str, body_sha)] = cast(str, dataset_value)
+    if halt_index is not None and halt_index not in claimed_indexes:
+        _fail("REHEARSAL_REPLAY_SUSPENSION_MISMATCH")
     for artifact in cast(list[object], artifacts):
         if not isinstance(artifact, dict):
             _fail("REHEARSAL_REAL_RESPONSE_MISSING")
@@ -2030,6 +2163,12 @@ def _validate_real_replay(
             role == "quote" and not expected_bound_assets.issubset(bound_target_response_assets)
         ) or (role == "valuation" and bound_target_response_assets != expected_bound_assets):
             _fail("REHEARSAL_REPLAY_RESPONSE_SET_INVALID")
+        if role == "quote" and halt_index is not None:
+            quoted = {
+                str(row.get("ts_code")) for rows in response_rows_by_hash.values() for row in rows
+            }
+            if expected_asset_set - quoted != set(capacity.excluded_asset_codes):
+                _fail("REHEARSAL_REPLAY_SUSPENSION_MISMATCH")
         contract_reference = receipt.get("unit_contract")
         if not isinstance(contract_reference, dict):
             _fail("REHEARSAL_REPLAY_UNIT_CONTRACT_INVALID")

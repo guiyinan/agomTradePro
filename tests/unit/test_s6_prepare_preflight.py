@@ -140,7 +140,7 @@ def test_gap_preflight_calls_the_prepare_source_once_for_the_actual_missing_set(
 
 
 @pytest.mark.parametrize("sample_hit", [True, False])
-def test_verified_halt_blocks_only_when_in_the_fixed_provider_sample(sample_hit: bool) -> None:
+def test_verified_halt_replenishes_only_when_in_the_fixed_provider_sample(sample_hit: bool) -> None:
     universe = tuple(f"{i:06}.SZ" for i in range(100)) + ("600000.SH",)
     sample = select_rehearsal_sample(universe)
     evenly_spaced = preflight.select_sample(universe, 50)
@@ -155,7 +155,10 @@ def test_verified_halt_blocks_only_when_in_the_fixed_provider_sample(sample_hit:
     assert result["provider_probe_sample_size"] == 50
     assert result["provider_probe_missing_codes"] == ([gap] if sample_hit else [])
     assert result["verified_codes"] == [gap]
-    assert result["outcome"] == ("blocked" if sample_hit else "success")
+    assert result["outcome"] == "success"
+    expected = select_rehearsal_sample(tuple(c for c in universe if c != gap))
+    assert result["provider_probe_sample"] == list(expected)
+    assert result["provider_probe_replacements"] == sorted(set(expected) - set(sample))
     assert result["release_approval"] is False and result["stored"] == 0
     provider.fetch_quote_snapshots_for_session.assert_called_once_with(list(universe), TARGET)
     source.target_session_suspensions.assert_called_once_with((gap,), TARGET)

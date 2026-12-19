@@ -363,7 +363,7 @@ def test_probe_handles_policy_qualified_partial_valuation_scope(
 
         def fetch_quote_snapshots_for_session(self, asset_codes, target_trade_date):
             provider_calls.append("quote")
-            assert tuple(asset_codes) == runner.select_rehearsal_sample(registered, 2)
+            assert tuple(asset_codes) == registered
             assert target_trade_date == target
             Capture.active.add_receipt("b" * 64)
             now = datetime.now(UTC)
@@ -594,3 +594,85 @@ def test_command_preserves_allowlisted_identity_failure_code(
         call_command("rehearse_market_providers", *_command_args(destination), stdout=StringIO())
 
     assert json.loads(destination.read_text())["error_code"] == code
+
+
+@pytest.mark.parametrize("proof", ["valid", "partial", "no_dispatch", "no_body"])
+def test_quote_sample_requires_real_halt_dispatch_and_complete_proof(proof):
+    universe = tuple(f"{i:06}.SZ" for i in range(60))
+    original = runner.select_rehearsal_sample(universe)
+    gaps = (original[0], original[-1])
+    target = date(2026, 9, 24)
+    capture = RehearsalHttpCapture(max_dispatches=3, max_seconds=20)
+    contexts = []
+
+    @contextmanager
+    def scope(context):
+        contexts.append(context)
+        yield
+
+    capture.provider_probe = scope
+
+    def receipt(retained=True):
+        capture.receipts.append(
+            SimpleNamespace(
+                status_code=200,
+                body_bytes=40,
+                error_code="",
+                body_sha256="c" * 64,
+                response_artifact=object() if retained else None,
+            )
+        )
+
+    class Provider:
+        def fetch_quote_snapshots_for_session(self, asset_codes, target_trade_date):
+            assert asset_codes == list(universe) and target_trade_date == target
+            receipt()
+            fetched = datetime.now(UTC)
+            return [
+                QuoteSnapshot(
+                    code,
+                    datetime(2026, 9, 24, 7, tzinfo=UTC),
+                    10.0,
+                    "tushare",
+                    fetched_at=fetched,
+                    volume=10.0,
+                    amount=100.0,
+                )
+                for code in universe
+                if code not in gaps
+            ]
+
+        def model_market_source(self, *, tolerance):
+            return self
+
+        def target_session_suspensions(self, codes, day):
+            assert codes == gaps and day == target
+            if proof != "no_dispatch":
+                receipt(proof != "no_body")
+            return codes[:1] if proof == "partial" else codes
+
+    context = runner.RehearsalResponseContext(
+        candidate_sha="a" * 40,
+        target_trade_date=target.isoformat(),
+        universe_sha256=runner.rehearsal_digest(universe),
+        provider_identities_sha256="b" * 64,
+        provider_id=1,
+        provider_source="tushare",
+        endpoint_id="primary",
+        dataset="equity.quote.snapshot",
+        sample_codes=original,
+    )
+    args = Provider(), universe, original, target, capture, context
+    if proof in ("partial", "no_dispatch"):
+        with pytest.raises(DataFetchError):
+            runner._quote_session_probe(*args)
+        return
+    result, final, change = runner._quote_session_probe(*args)
+    assert result["outcome"] == ("success" if proof == "valid" else "blocked")
+    assert (
+        contexts[1].sample_codes == gaps and contexts[1].provider_format == "tushare_suspend_d.v1"
+    )
+    assert result["receipt_indexes"] == [0, 1]
+    assert result["succeeded"] == len(final) == 50
+    assert set(original) - set(final) == set(gaps)
+    assert change["replacements"] == sorted(set(final) - set(original))

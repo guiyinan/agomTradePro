@@ -295,6 +295,7 @@ def _fixture(
     policy_version: str = "fixture",
     include_missing_old_tencent_row: bool = False,
     include_out_of_target_asset: bool = False,
+    with_halts: bool = False,
 ):
     collector = modules["rehearsal_replay_collector"]
     source = tmp_path / "source"
@@ -315,12 +316,18 @@ def _fixture(
     capture = tmp_path / "capture"
     capture.mkdir()
     store = modules["rehearsal_response_store"].RehearsalResponseStore(
-        capture, max_responses=2, max_response_bytes=10000, max_total_bytes=20000
+        capture, max_responses=3, max_response_bytes=10000, max_total_bytes=20000
     )
     universe = tuple(sorted((*SAMPLE, missing_asset))) if missing_asset else SAMPLE
     quote_sample = universe
     valuation_available = tuple(code for code in universe if code != missing_asset)
     valuation_sample = valuation_available
+    if with_halts:
+        universe = tuple(f"{i:06}.SZ" for i in range(60)) + ("600000.SH",)
+        valuation_sample = collector.select_rehearsal_sample(universe)
+        halted = (valuation_sample[0], valuation_sample[2])
+        available = tuple(code for code in universe if code not in halted)
+        quote_sample = collector.select_rehearsal_sample(available)
     receipts = []
     probes = []
     for index, dataset in enumerate(collector.DATASETS):
@@ -355,7 +362,11 @@ def _fixture(
                 else _body(
                     dataset,
                     extra_asset=include_out_of_target_asset,
-                    asset_codes=dataset_sample if not is_quote or missing_asset else None,
+                    asset_codes=(
+                        (available if is_quote else universe)
+                        if with_halts
+                        else dataset_sample if not is_quote or missing_asset else None
+                    ),
                 )
             ),
         )
@@ -542,6 +553,38 @@ def _fixture(
             for dataset in collector.DATASETS
         },
     }
+    if with_halts:
+        context = replace(
+            _context(modules, collector.DATASETS[0], universe=universe, sample_codes=halted),
+            provider_format="tushare_suspend_d.v1",
+        )
+        body = _suspensions([[code, "20260924", "S", None] for code in halted])
+        ref = store.persist_response(
+            context,
+            receipt_index=2,
+            host="fixture.invalid",
+            path_sha256="b" * 64,
+            method="POST",
+            started_at=FINISHED.isoformat(),
+            finished_at=FINISHED.isoformat(),
+            status_code=200,
+            response_body=body,
+        )
+        record = asdict(ref)
+        receipts.append(
+            {
+                **{k: record[k] for k in receipts[0] if k in record},
+                "error_code": "",
+                "response_artifact": record,
+            }
+        )
+        probes[0]["receipt_indexes"].append(2)
+        probe["quote_sample_adjustment"] = {
+            "original_sample": list(valuation_sample),
+            "suspended_codes": list(halted),
+            "replacements": sorted(set(quote_sample) - set(valuation_sample)),
+            "receipt_index": 2,
+        }
     probe_path, unit_path = capture / "probe.json", tmp_path / "unit-contract.json"
     probe_path.write_text(json.dumps(probe), encoding="utf-8")
     unit_path.write_text(json.dumps(units), encoding="utf-8")
@@ -850,3 +893,91 @@ def test_public_identity_input_rejects_secret_extras_and_bool_ids(modules):
     values[0]["provider_id"] = True
     with pytest.raises(ValueError):
         identity.parse_rehearsal_identities(values)
+
+
+def _suspensions(rows):
+    fields = ["ts_code", "trade_date", "suspend_type", "suspend_timing"]
+    return json.dumps({"code": 0, "data": {"fields": fields, "items": rows}}).encode()
+
+
+@pytest.mark.parametrize("bad", ["resume", "intraday", "duplicate", "date", "other", "empty"])
+def test_halt_response_requires_exact_full_day(modules, bad):
+    store = modules["rehearsal_response_store"]
+    ctx = replace(
+        _context(modules, "equity.quote.snapshot", sample_codes=SAMPLE[:1]),
+        provider_format="tushare_suspend_d.v1",
+    )
+    row = [SAMPLE[0], "20260924", "S", None]
+    rows = [row]
+    if bad == "resume":
+        row[2] = "R"
+    elif bad == "intraday":
+        row[3] = "10:00-11:00"
+    elif bad == "date":
+        row[1] = "20260923"
+    elif bad == "other":
+        row[0] = SAMPLE[1]
+    elif bad == "empty":
+        rows.clear()
+    else:
+        rows.append(row)
+    with pytest.raises(ValueError):
+        store.parse_validate_provider_response(_suspensions(rows), ctx)
+
+
+def test_halt_replacement_requires_matching_capacity_and_original_bytes(
+    modules, tmp_path, monkeypatch
+):
+    from scripts import validate_release_rehearsal as validator
+
+    collector = modules["rehearsal_replay_collector"]
+    kwargs, probe = _fixture(modules, tmp_path, monkeypatch, with_halts=True)
+    result = collector.collect_response_replay(**kwargs)
+    adjustment = probe["quote_sample_adjustment"]
+    assert len(probe["sample"]) == 50 and len(adjustment["replacements"]) == 2
+    universe = tuple(probe["asset_codes"])
+    halted = tuple(adjustment["suspended_codes"])
+
+    def check(exclusions):
+        validator._validate_real_replay(
+            result,
+            kwargs["output_dir"],
+            expected_candidate=CANDIDATE,
+            expected_image_id=IMAGE_ID,
+            expected_date=DATE,
+            expected_universe=probe["universe_sha256"],
+            expected_provider_digest=probe["provider_identities_sha256"],
+            capacity=_validated_capacity(
+                validator,
+                probe["valuation_policy_snapshot"],
+                registered_asset_codes=universe,
+                eligible_asset_codes=tuple(x for x in universe if x not in exclusions),
+                excluded_asset_codes=exclusions,
+                excluded_asset_reasons=tuple(
+                    (x, validator.QUOTE_FULL_DAY_SUSPENSION_REASON) for x in exclusions
+                ),
+            ),
+        )
+
+    check(halted)
+    with pytest.raises(validator.RehearsalValidationError):
+        check(())
+    ref = probe["transport"]["receipts"][2]["response_artifact"]
+    body = kwargs["output_dir"] / ref["path"]
+    assert body.read_bytes() == (kwargs["probe_path"].parent / ref["path"]).read_bytes()
+    body.write_bytes(b"{}")
+    with pytest.raises(validator.RehearsalValidationError):
+        check(halted)
+
+
+@pytest.mark.parametrize(
+    "tamper", ["original_sample", "suspended_codes", "replacements", "receipt_index"]
+)
+def test_halt_replay_rejects_changed_selection(modules, tmp_path, monkeypatch, tamper):
+    kwargs, probe = _fixture(modules, tmp_path, monkeypatch, with_halts=True)
+    probe["quote_sample_adjustment"][tamper] = 0 if tamper == "receipt_index" else []
+    data = json.dumps(probe).encode()
+    kwargs["probe_path"].write_bytes(data)
+    kwargs["expected_probe_sha256"] = hashlib.sha256(data).hexdigest()
+    with pytest.raises(ValueError):
+        modules["rehearsal_replay_collector"].collect_response_replay(**kwargs)
