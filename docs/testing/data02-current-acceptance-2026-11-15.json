@@ -18895,6 +18895,11 @@
           "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit844.dpapi",
           "size_bytes": 11766,
           "ciphertext_sha256": "f703ce4b7df0d7f2cfa468a4dcb0b2add447e559bac0ac72697083a4f6a63e5c"
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit862.dpapi",
+          "size_bytes": 6166,
+          "ciphertext_sha256": "a40b99b0be97676d940b9893e277524c20a58a0487c3b268d3fd4745237338ad"
         }
       ],
       "schema_generation_logs": [
@@ -21824,6 +21829,34 @@
         "ciphertext_sha256": "f703ce4b7df0d7f2cfa468a4dcb0b2add447e559bac0ac72697083a4f6a63e5c"
       },
       "files": 78
+    },
+    "diagnostic_archive_readback": {
+      "checked_at_utc": "2026-12-19T16:38:10.815775+00:00",
+      "production_candidate": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+      "development_candidate": "6cc367d1bf7e0757011d8ae437334bcc8b92cd11",
+      "authorization_limit_bytes": 13958643712,
+      "remote_diagnostic_dumps_removed": 5,
+      "bytes_reclaimed": 1472319300,
+      "free_bytes": 25912242176,
+      "remaining_dumps_verified": 58,
+      "remote_manifests_retained": 5,
+      "scope": "Retired terminal trials only. Each archive had two distinct restricted local files on the same disk, matching SHA-256 and pg_restore listings, a full decode receipt, and no active references. Each removal rechecked minimum free space, identity, exclusive lock and archive digest. Independent metadata readback confirmed retained files and four production services.",
+      "isolation": "Keep the physical cluster. The first 432 MiB of the cold backup decoded offline. Full digest and restore still pending. Two offline container identity substitutions and 14 rejection cases passed. No live rebind.",
+      "next": "Recheck disk after checkout and other S6 activity. Keep the one authorized rehearsal separate. Review V5 successor, authentication and transactional activation before the authority expires.",
+      "evidence": {
+        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit862.dpapi",
+        "size_bytes": 6166,
+        "ciphertext_sha256": "a40b99b0be97676d940b9893e277524c20a58a0487c3b268d3fd4745237338ad"
+      },
+      "files": 40,
+      "production_data_writes": 0,
+      "production_deployed": false,
+      "lease_renewed": false,
+      "new_supplier_requests": 0,
+      "days_credited": 0,
+      "market_current_changed": false,
+      "data02_exit_met": false,
+      "data03_started": false
     }
   }
 }
