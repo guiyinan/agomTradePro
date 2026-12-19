@@ -18880,6 +18880,11 @@
           "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit744.dpapi",
           "size_bytes": 9398,
           "ciphertext_sha256": "f29b8554888aef279150ce6de1bf4bac0f1e7fe3d6a02fe5982cd9d76cd56c97"
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit757.dpapi",
+          "size_bytes": 7062,
+          "ciphertext_sha256": "a4458eee9dc584233923ff616252a3b77e2bea4eda575d5f702cd511ecc96a5f"
         }
       ],
       "schema_generation_logs": [
@@ -21606,6 +21611,65 @@
         "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit744.dpapi",
         "size_bytes": 9398,
         "ciphertext_sha256": "f29b8554888aef279150ce6de1bf4bac0f1e7fe3d6a02fe5982cd9d76cd56c97"
+      },
+      "production_deployed": false,
+      "production_writes": 0,
+      "new_supplier_requests": 0,
+      "market_current_changed": false,
+      "days_credited": 0,
+      "data02_exit_met": false,
+      "data03_started": false
+    },
+    "historical_evidence_waiver": {
+      "checked_at_utc": "2026-12-19T10:00:27.641997+00:00",
+      "reviewed_commit": "c93fbb238a8ecf6ed997949b3c2f63e0108a7c2a",
+      "production_candidate": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+      "status": "historical_followup_waived_data_quarantined",
+      "basis": "Dec 19 Owner authorized an exception after searching available evidence. Limited to irrecoverable historical evidence. New authoritative records reopen the affected check.",
+      "scope": "Frozen pool, Dec 17-18 failed observations and the reviewed Q3 2026 originals only. Quarantined inputs and dependent uses remain blocked.",
+      "waived": [
+        "Attribution of the single HTTP 502 beyond the retained transport audit. No historical quote reconstruction.",
+        "Recovery of missing trailing multiples from the same immutable responses. No assumption of non-applicability.",
+        "Reconstruction of same-day NAV or release times from prior-day files.",
+        "Repeated acquisition of the same PDF versions or recovery of missing currency labels from the unchanged Balance responses."
+      ],
+      "observed_at": "2026-12-18 10:26:42.024390+00:00",
+      "evidence_review": {
+        "amounts_matched": 42,
+        "balance_currency_held": 42,
+        "daybars_verified": 24,
+        "days_credited": 0,
+        "issuer_marker_contexts": {
+          "amount": 7,
+          "fx_context": 5,
+          "share_type": 62
+        },
+        "member_count": 24,
+        "metadata_holds": {
+          "financial": 140,
+          "nav": 30,
+          "price": 168,
+          "quote": 48,
+          "valuation": 56
+        },
+        "missing_pe_ttm": 5,
+        "nav_prior_day": 20,
+        "pending_assurance": 1,
+        "qualified_archive_quotes": 0,
+        "quote_failed": 1,
+        "quote_unsent": 23,
+        "reported_currency_cells": 24,
+        "scale_only_cells": 18,
+        "source_qualification_granted": false
+      },
+      "local_quote_clock": "Unchanged local data for 24 members. No verified per-observation clock. The backup contains nine recent quotes, none eligible.",
+      "currency": "All 42 closing amounts agree. Eight issuer headers explicitly state CNY. Six state scale only. In those six, 74 currency mentions were classified by context. None establishes a blanket reporting currency. No issuer currency was copied to a supplier record.",
+      "retained": "No exemption for unsent quotes, pending accounting assurance, conflicts, source authority, publication, usable coverage, isolation, independent readback, five actual sessions or current audit authority. No historical day credit or change to the 442 required fields.",
+      "resume": "Proceed with the independently authorized Dec 21 pilot. Do not wait for old-day vendor explanations. Revalidate current inputs and quarantine missing or conflicted fields.",
+      "evidence": {
+        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit757.dpapi",
+        "size_bytes": 7062,
+        "ciphertext_sha256": "a4458eee9dc584233923ff616252a3b77e2bea4eda575d5f702cd511ecc96a5f"
       },
       "production_deployed": false,
       "production_writes": 0,
