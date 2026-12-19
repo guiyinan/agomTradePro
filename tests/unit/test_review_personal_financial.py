@@ -1,5 +1,6 @@
 """Offline L1 comparisons of published research output with independent native evidence."""
 
+import hashlib
 from dataclasses import replace
 from datetime import timedelta
 from decimal import Decimal
@@ -27,7 +28,15 @@ from apps.equity.application.research_snapshot import (
     EquityResearchSnapshotRequest,
     EquityResearchSnapshotUseCase,
 )
-from scripts.review_personal_financial import FinancialReadbackEvidence, verify_financial_readback
+from scripts.review_personal_financial import (
+    FinancialAmendmentReview,
+    FinancialReadbackEvidence,
+    IssuerListingPass,
+    IssuerNotice,
+    PersonnelDisposition,
+    verify_amendment_review,
+    verify_financial_readback,
+)
 from tests.unit.data_center.test_financial_market_dates import ACTIVE, _read, _renewed
 from tests.unit.equity.test_research_snapshot_use_case import FakeResearchSnapshotReader
 
@@ -90,7 +99,7 @@ def evidence():
         session=read.as_of.date(),
         cutoff=read.as_of,
         freshness_seconds=90 * 86400,
-        amendments_cleared=Mock(return_value=True),
+        reopen_amendments=_review,
         metrics=frozenset(k for k, _ in METRICS),
         matrix=read.matrix,
         filing=filing,
@@ -329,7 +338,7 @@ def test_pending_amendment_blocks_before_original_verification(evidence, status)
     verifier = Mock()
     with pytest.raises(ValueError, match="financial_amendment_hold"):
         verify_financial_readback(
-            _snapshot(evidence), replace(evidence, amendments_cleared=review), verifier=verifier
+            _snapshot(evidence), replace(evidence, reopen_amendments=review), verifier=verifier
         )
     review.assert_called_once_with(evidence.filing, evidence.cutoff)
     verifier.verify.assert_not_called()
@@ -350,3 +359,176 @@ def test_personal_read_rejects_attachment_instead_of_announcement(evidence):
             _snapshot(evidence), replace(evidence, filing=filing), verifier=verifier
         )
     verifier.verify.assert_not_called()
+
+
+def test_boolean_only_does_not_prove_review_coverage(evidence):
+    """An unbound yes cannot substitute for a reopened listing pair."""
+    with pytest.raises(ValueError, match="financial_amendment"):
+        _check(_snapshot(evidence), replace(evidence, reopen_amendments=lambda *_: True))
+
+
+def _review(filing, cutoff):
+    entry = filing.szse_listing
+    row = IssuerNotice(
+        filing.announcement_id,
+        entry.title if entry else "三季度报告",
+        filing.notice_date,
+        entry.source_url if entry else "https://example.org/filing.pdf",
+    )
+    first = IssuerListingPass(
+        filing.asset_code,
+        filing.period_end + timedelta(days=1),
+        cutoff.date(),
+        "1" * 64,
+        cutoff - timedelta(seconds=2),
+        (row,),
+    )
+    second = replace(first, request_sha256="2" * 64, completed_at=cutoff - timedelta(seconds=1))
+    return FinancialAmendmentReview(filing, row.source_url, first, second, (), True)
+
+
+def _personnel(e):
+    review = _review(e.filing, e.cutoff)
+    note = IssuerNotice(
+        "other",
+        "关于变更持续督导独立财务顾问主办人的公告",
+        e.session,
+        "https://example.org/adviser.pdf",
+    )
+    data = b"%PDF-test%%EOF"
+    proof = PersonnelDisposition(
+        e.asset_code, note, hashlib.sha256(data).hexdigest(), data, e.cutoff
+    )
+    return _append(review, note, proof)
+
+
+def _append(review, note, *proof):
+    rows = review.first.notices + (note,)
+    return replace(
+        review,
+        first=replace(review.first, notices=rows),
+        second=replace(review.second, notices=rows),
+        personnel=proof,
+    )
+
+
+def test_personnel_review_requires_the_bound_original(evidence):
+    review = _personnel(evidence)
+    _check(_snapshot(evidence), replace(evidence, reopen_amendments=Mock(return_value=review)))
+    (proof,) = review.personnel
+    for change in (
+        (),
+        (proof, proof),
+        (replace(proof, asset_code="other"),),
+        (replace(proof, notice=replace(proof.notice, title="other")),),
+        (replace(proof, document=b"%PDF-other%%EOF"),),
+        (replace(proof, known_at=evidence.cutoff + timedelta(seconds=1)),),
+    ):
+        with pytest.raises(ValueError, match="financial_amendment"):
+            _check(
+                _snapshot(evidence),
+                replace(
+                    evidence, reopen_amendments=Mock(return_value=replace(review, personnel=change))
+                ),
+            )
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "关于前期会计差错更正专项鉴证报告延期的公告",
+        "关于变更持续督导独立财务顾问主办人的公告及财务更正",
+        "三季度报告（更新）",
+        "第三季度报告",
+        "前期会计差错 更 正",
+    ],
+)
+def test_personnel_review_cannot_clear_another_notice(evidence, title):
+    review = _personnel(evidence)
+    (proof,) = review.personnel
+    other = IssuerNotice("extra", title, evidence.session, "https://example.org/extra.pdf")
+    mixed = _append(review, other, proof)
+    with pytest.raises(ValueError, match="financial_amendment"):
+        _check(_snapshot(evidence), replace(evidence, reopen_amendments=Mock(return_value=mixed)))
+
+
+def test_independent_review_requires_the_same_complete_listing_window(evidence):
+    review = _review(evidence.filing, evidence.cutoff)
+    a, b = review.first, review.second
+    (row,) = a.notices
+    for wrong in (
+        replace(review, cleared=1),
+        replace(review, cleared=False),
+        replace(review, filing=replace(review.filing, document_sha256="d" * 64)),
+        replace(review, second=a),
+        replace(review, second=replace(b, notices=())),
+        replace(review, first=replace(a, asset_code="other")),
+        replace(review, first=replace(a, start_on=a.start_on + timedelta(days=1))),
+        replace(review, second=replace(b, end_on=b.end_on - timedelta(days=1))),
+        replace(review, first=replace(a, completed_at=evidence.cutoff + timedelta(seconds=1))),
+        replace(review, second=replace(b, completed_at=b.completed_at - timedelta(days=1))),
+        _append(review, row),
+    ):
+        with pytest.raises(ValueError, match="financial_amendment"):
+            _check(
+                _snapshot(evidence), replace(evidence, reopen_amendments=Mock(return_value=wrong))
+            )
+    for rows in (
+        (),
+        (replace(row, published_on=evidence.session),),
+        (replace(row, announcement_id="different"),),
+        (replace(row, title="其他公告"),),
+    ):
+        wrong = replace(review, first=replace(a, notices=rows), second=replace(b, notices=rows))
+        with pytest.raises(ValueError, match="financial_amendment"):
+            _check(
+                _snapshot(evidence), replace(evidence, reopen_amendments=Mock(return_value=wrong))
+            )
+
+
+def test_sse_attachments_cannot_replace_the_original_or_hide_corrections(evidence):
+    filing = replace(evidence.filing, asset_code="600001.SH", exchange="SSE", szse_listing=None)
+    review = _review(filing, evidence.cutoff)
+    (row,) = review.first.notices
+    main = replace(row, sse_file_type=0)
+    extra = replace(main, title="附件", sse_file_type=1, source_url="https://example.org/a.pdf")
+    other = replace(extra, source_url="https://example.org/b.pdf")
+
+    def check(*rows):
+        verify_amendment_review(
+            filing,
+            evidence.cutoff,
+            replace(
+                review,
+                first=replace(review.first, notices=rows),
+                second=replace(review.second, notices=rows),
+            ),
+        )
+
+    check(main, extra, other)
+    with pytest.raises(ValueError, match="financial_amendment"):
+        check(replace(main, source_url="https://example.org/replaced.pdf"))
+    with pytest.raises(ValueError, match="financial_amendment"):
+        verify_amendment_review(
+            filing,
+            evidence.cutoff,
+            replace(
+                review,
+                first=replace(review.first, notices=(main,)),
+                second=replace(review.second, notices=(replace(main, sse_file_type=False),)),
+            ),
+        )
+    for rows in (
+        (row,),
+        (extra,),
+        (main, extra, extra),
+        (main, replace(extra, sse_file_type=0)),
+        (main, replace(extra, sse_file_type=True)),
+        (main, replace(extra, title="前期会计差错更正")),
+        (main, replace(extra, title="第三季度报告")),
+        (main, replace(extra, published_on=evidence.session)),
+        (main, replace(extra, announcement_id="other")),
+        (main, replace(extra, source_url=main.source_url)),
+    ):
+        with pytest.raises(ValueError, match="financial_amendment"):
+            check(*rows)
