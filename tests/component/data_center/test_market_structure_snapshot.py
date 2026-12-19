@@ -198,7 +198,25 @@ def test_market_structure_publication_roundtrip_and_forgery(tmp_path, monkeypatc
     def run(*args):
         return json.loads(call_command("import_r2_history", seal(), *args))
 
-    assert run()["outcome"] == "preview"
+    from contextlib import contextmanager
+
+    from django.db import transaction
+
+    from apps.data_center.infrastructure import market_structure_snapshot as snapshot
+
+    write_lock = snapshot.publication_fact_write_lock
+    clean_exits = []
+
+    @contextmanager
+    def observed_lock(*args, **kwargs):
+        with write_lock(*args, **kwargs):
+            yield
+            clean_exits.append(not transaction.get_rollback())
+
+    with monkeypatch.context() as patch:
+        patch.setattr(snapshot, "publication_fact_write_lock", observed_lock)
+        assert run()["outcome"] == "preview"
+    assert clean_exits == [True]
     assert not PITFactVersionModel.objects.exists()
     with pytest.raises(CommandError):
         run("--apply", "--confirm", "0" * 64)

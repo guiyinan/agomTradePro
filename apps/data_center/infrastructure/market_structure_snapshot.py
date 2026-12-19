@@ -383,20 +383,19 @@ def import_market_structure_history(
     archive = read_history_archive(fingerprint)
     if not archive.approved_at <= timezone.now() < archive.expires_at:
         raise ValueError("R2 historical import authorization is not current")
-    with (
-        transaction.atomic(durable=True),
-        publication_fact_write_lock(
+    with transaction.atomic(durable=True):
+        with publication_fact_write_lock(
             PITFactVersionModel, natural_key_tokens=(MARKET_STRUCTURE_DATASET,)
-        ),
-    ):
-        repo = ResearchDataFoundationRepository()
-        pit = PITFactVersionModel._meta.db_table
-        previous = len(_archive_pks(fingerprint))
-        identities = list(archive.definitions)
-        identities.extend((pit, item.append(repo)) for item in archive.facts.values())
-        refs = market_structure_references(identities, lock_rows=True)
-        if not archive.approved_at <= timezone.now() < archive.expires_at:
-            raise ValueError("R2 historical import expired during verification")
+        ):
+            repo = ResearchDataFoundationRepository()
+            pit = PITFactVersionModel._meta.db_table
+            previous = len(_archive_pks(fingerprint))
+            identities = list(archive.definitions)
+            identities.extend((pit, item.append(repo)) for item in archive.facts.values())
+            refs = market_structure_references(identities, lock_rows=True)
+            if not archive.approved_at <= timezone.now() < archive.expires_at:
+                raise ValueError("R2 historical import expired during verification")
+        # PostgreSQL must restore the transaction-local timeout before rollback is marked.
         if not apply:
             transaction.set_rollback(True)
         return {
