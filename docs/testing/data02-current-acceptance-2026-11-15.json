@@ -18890,6 +18890,11 @@
           "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit783.dpapi",
           "size_bytes": 8310,
           "ciphertext_sha256": "461a81e684e360ecf4e9f7662fcdc7f598249dab5fdee7f54a9fd27619e5a258"
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit844.dpapi",
+          "size_bytes": 11766,
+          "ciphertext_sha256": "f703ce4b7df0d7f2cfa468a4dcb0b2add447e559bac0ac72697083a4f6a63e5c"
         }
       ],
       "schema_generation_logs": [
@@ -21723,6 +21728,102 @@
       "days_credited": 0,
       "data02_exit_met": false,
       "data03_started": false
+    },
+    "calendar_release_and_lease_review": {
+      "checked_at_utc": "2026-12-19T16:16:11.837796+00:00",
+      "production_candidate": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+      "development_candidate": "6cc367d1bf7e0757011d8ae437334bcc8b92cd11",
+      "production_probe_utc": "2026-12-19T15:07:39.004790+00:00",
+      "status": "candidate_verified_pending_isolated_release_and_recovery",
+      "initial_rc": {
+        "candidate": "cb2e43b522ddc37fb48b91d16c8f6c883faa530f",
+        "run": 50492797826,
+        "headroom": "999 to 1002 against serving baseline. Extracted both restrictions without changing the limit."
+      },
+      "intermediate": {
+        "candidate": "f2147b73260883377552f807401c3913cd47279d",
+        "rc": 50494876997,
+        "postgresql": "87 passed, one failed. PostgreSQL preview marked rollback before lock timeout restoration. Repaired separately."
+      },
+      "checks": {
+        "rc": 50499496555,
+        "publication": 50499493752,
+        "runs": {
+          "RC Gate (Release Candidate)": {
+            "id": 50499496555,
+            "attempt": 1
+          },
+          "Quote Metric PostgreSQL contracts": {
+            "id": 50499493676,
+            "attempt": 1
+          },
+          "Engineering progress dashboard": {
+            "id": 50499493718,
+            "attempt": 1
+          },
+          "Architecture Layer Guard": {
+            "id": 50499493716,
+            "attempt": 1
+          },
+          "CI Fast Feedback": {
+            "id": 50499493684,
+            "attempt": 2
+          },
+          "Security Scan": {
+            "id": 50499493800,
+            "attempt": 2
+          },
+          "Consistency Check": {
+            "id": 50499493469,
+            "attempt": 2
+          },
+          "Publication PostgreSQL contracts": {
+            "id": 50499493752,
+            "attempt": 1
+          }
+        },
+        "publication_updated_at": "2026-12-19T15:15:40Z",
+        "junit": 7,
+        "mandatory": 71,
+        "passed": 119,
+        "local_postgresql_passed": 88,
+        "s6_prepare_offline": 135,
+        "offline_quote_checks": 10
+      },
+      "rollback": "Isolated PostgreSQL 16.15. The pre-0017 column list fails with 23502 after migration. Require an independently rehearsed writable fallback and cross-image verification. No live rollback exercised.",
+      "release": "One separate full S6 authorized under existing limits. No activation or handoff. Exact planner, 21600s outer wait, original dispatch and deadline limits. A new attempt must be rechecked for date, available space and candidate CI.",
+      "disk": {
+        "earlier_free_bytes": 21116567552,
+        "latest_probe_utc": "2026-12-19T16:13:09.732061+00:00",
+        "free_bytes": 28007174144,
+        "other_rehearsal_active": true,
+        "diagnostic_transfer": "Only completed, unreferenced diagnostics dumps with two verified restricted local copies and matching archive listings are authorized for on-demand recovery of up to 13 GiB of space. Exclude scheduled dependencies. Preserve active volume.",
+        "minimum_bytes": 25769803776,
+        "diagnostic_archives_checked": 63,
+        "local_dual_copies_verified": 16,
+        "remote_deletions": 0
+      },
+      "isolated_database": "The previous container is absent. The retained volume matches the original cluster, 4 database OIDs and image. Protect it. A separate server stream measured 89302 files and 4309705538 compressed bytes. Local cold backup in progress. Verify its digest and contents before reattaching or rebinding. No day credit.",
+      "audit": "Same V3 head and live profile bracketed the independent read. The installed request does not match the V3 predecessor or profile. V5 approval and lease expire together. Renewal alone cannot extend the sealed evidence. Recovery requires actual expiry and fresh approval. Saturday checks enabled.",
+      "lease_observed_until": "2026-12-26T10:16:36.904049+00:00",
+      "lease_renewed": false,
+      "held_securities": 24,
+      "required_fields": 442,
+      "market_requests_charged": 27,
+      "remaining": 405,
+      "days_credited": 0,
+      "production_writes": 0,
+      "production_deployed": false,
+      "new_supplier_requests": 0,
+      "market_current_changed": false,
+      "data02_exit_met": false,
+      "data03_started": false,
+      "evidence": {
+        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit844.dpapi",
+        "size_bytes": 11766,
+        "ciphertext_sha256": "f703ce4b7df0d7f2cfa468a4dcb0b2add447e559bac0ac72697083a4f6a63e5c"
+      },
+      "files": 78
     }
   }
 }
