@@ -18865,6 +18865,11 @@
           "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit688.dpapi",
           "size_bytes": 6822,
           "ciphertext_sha256": "c6bbb9bc68ab9d801867bd6ea0a74ca79c00c4d9f8d90eac5b60d7fd1328344a"
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit706.dpapi",
+          "size_bytes": 8022,
+          "ciphertext_sha256": "f1dfa8d1d5aed5d4195c27b752c19b2965b71a3b2a6f5725d121729a081c8c4f"
         }
       ],
       "schema_generation_logs": [
@@ -21459,6 +21464,59 @@
         "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit688.dpapi",
         "size_bytes": 6822,
         "ciphertext_sha256": "c6bbb9bc68ab9d801867bd6ea0a74ca79c00c4d9f8d90eac5b60d7fd1328344a"
+      },
+      "production_deployed": false,
+      "production_writes": 0,
+      "new_supplier_requests": 0,
+      "market_current_changed": false,
+      "days_credited": 0,
+      "data02_exit_met": false,
+      "data03_started": false
+    },
+    "issuer_amendment_replay": {
+      "checked_at_utc": "2026-12-19T00:12:30.806780+00:00",
+      "development_candidate": "40e845a6e6316505b7fb1cefe2654b8b5ca2497a",
+      "production_candidate": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+      "status": "isolated_only",
+      "defect": "An unbound affirmative callback could satisfy the amendment check without identifying the review window or any notice. The first stricter replay incorrectly rejected distinct SSE attachments sharing one bulletin ID.",
+      "correction": "Authenticate the issuer review independently. Bind its explicit result to the filing, original URL, two complete listings, identities, dates and cutoff. Check every main file and attachment and the independently verified PDF for the sole personnel disposition.",
+      "replay": {
+        "assurance_held": 1,
+        "old_windows_rejected": 14,
+        "other_negative_controls": 5,
+        "personnel_only": 1,
+        "renewed_rows": 24
+      },
+      "through": "2026-12-18",
+      "limits": "Only the two refreshed registers were compared through Dec 18. The personnel PDF clears its own title only. A separate accounting assurance extension remains unresolved. No issuer status carries forward and no new requests were made.",
+      "regression": {
+        "unit_passed": 486,
+        "financial_readback_passed": 75,
+        "local_checks": [
+          "active_plan_registry",
+          "current_data_contracts",
+          "data_center_governance_projections",
+          "data_center_legacy_entrypoints",
+          "debt",
+          "format",
+          "governance_consistency",
+          "module_map",
+          "mypy",
+          "ruff",
+          "sort"
+        ]
+      },
+      "push_runs": {
+        "Engineering progress dashboard": 50414724826,
+        "Security Scan": 50414724708,
+        "Architecture Layer Guard": 50414724692,
+        "Consistency Check": 50414724803,
+        "CI Fast Feedback": 50414724813
+      },
+      "evidence": {
+        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit706.dpapi",
+        "size_bytes": 8022,
+        "ciphertext_sha256": "f1dfa8d1d5aed5d4195c27b752c19b2965b71a3b2a6f5725d121729a081c8c4f"
       },
       "production_deployed": false,
       "production_writes": 0,
