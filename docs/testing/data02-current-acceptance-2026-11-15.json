@@ -18870,6 +18870,11 @@
           "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit706.dpapi",
           "size_bytes": 8022,
           "ciphertext_sha256": "f1dfa8d1d5aed5d4195c27b752c19b2965b71a3b2a6f5725d121729a081c8c4f"
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit730.dpapi",
+          "size_bytes": 9974,
+          "ciphertext_sha256": "3e89f5ce24182e6674932f1430377285c22d617be21c1026090aaca7061d23e3"
         }
       ],
       "schema_generation_logs": [
@@ -21517,6 +21522,59 @@
         "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit706.dpapi",
         "size_bytes": 8022,
         "ciphertext_sha256": "f1dfa8d1d5aed5d4195c27b752c19b2965b71a3b2a6f5725d121729a081c8c4f"
+      },
+      "production_deployed": false,
+      "production_writes": 0,
+      "new_supplier_requests": 0,
+      "market_current_changed": false,
+      "days_credited": 0,
+      "data02_exit_met": false,
+      "data03_started": false
+    },
+    "dec19_isolated_authorization": {
+      "checked_at_utc": "2026-12-19T01:48:09.605439+00:00",
+      "reviewed_commit": "cefe4724113fe2f89501277a85b78fcad15ece19",
+      "production_candidate": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+      "status": "planned_not_executed",
+      "authorization": "Dec 19 Owner authorized refreshing both calendars and continuing isolated collection within the original budget. No retries, trading, market publication or financial request expansion.",
+      "planned_session": "2026-12-21",
+      "requires_open_session": true,
+      "scope_count": 24,
+      "required_cells": 442,
+      "calendar_requests_max": 2,
+      "calendar_per_exchange": 1,
+      "market": {
+        "total": 432,
+        "daily_max": 72,
+        "charged": 27,
+        "remaining": 405,
+        "isolated_max": 37,
+        "quote": 24,
+        "stock_daily": 1,
+        "fund_daily": 1,
+        "valuation": 1,
+        "nav": 10,
+        "reserved_after_isolated_success": 360,
+        "unallocated": 8
+      },
+      "runbook_sha256": "707809c9f8ee7b2c043aa6212da1f2afb0ba5e3cfb259903210fab67127e0234",
+      "dependencies_sha256": "14985c5631d1c59c3904806cfca1a180cc1817db33c601993ca0995d84c2fff7",
+      "offline_checks": {
+        "historical_calendar_originals": 4,
+        "calendar_tests": 4,
+        "virtual_quotes": 24,
+        "quote_route_negatives_per_layer": 8,
+        "table_cases": 18,
+        "clock_and_budget_negatives": 12,
+        "phase_and_evidence_negatives": 30,
+        "old_nav_replays_rejected": 20
+      },
+      "nav_review": "All 20 files had a same-day post-close header but both NAV series ended one session earlier. The ten Dec 18 header clocks, interpreted locally, exactly matched HTTP Last-Modified. No row-level disclosure time follows.",
+      "limits": "One-use local operations only. Recheck deployed services, actual session, lease, isolated route, backup, authenticated controlled calendar publication and independent readback. Reconcile actual outbound audits. Vendor gaps and financial holds remain. No fresh capture or day credit.",
+      "evidence": {
+        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit730.dpapi",
+        "size_bytes": 9974,
+        "ciphertext_sha256": "3e89f5ce24182e6674932f1430377285c22d617be21c1026090aaca7061d23e3"
       },
       "production_deployed": false,
       "production_writes": 0,
