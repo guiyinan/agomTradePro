@@ -18905,6 +18905,11 @@
           "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit870.dpapi",
           "size_bytes": 5302,
           "ciphertext_sha256": "a4a50dfb8c4bc1646e262eb0a8681af11ad7c7f7b9bd31b9e094110948dbfbf6"
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit881.dpapi",
+          "size_bytes": 22422,
+          "ciphertext_sha256": "5fd609b2557db75ffdf8ce276b0fc8cd6f7e1694abce619b322fa958af9e22f4"
         }
       ],
       "schema_generation_logs": [
@@ -21900,6 +21905,32 @@
         "ciphertext_sha256": "a4a50dfb8c4bc1646e262eb0a8681af11ad7c7f7b9bd31b9e094110948dbfbf6"
       },
       "files": 34,
+      "production_data_writes": 0,
+      "production_deployed": false,
+      "lease_renewed": false,
+      "new_supplier_requests": 0,
+      "days_credited": 0,
+      "market_current_changed": false,
+      "data02_exit_met": false,
+      "data03_started": false
+    },
+    "suspension_replay_and_rebind": {
+      "checked_at_utc": "2026-12-19T22:32:40.730125+00:00",
+      "production_candidate": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+      "superseded_candidate": "6cc367d1bf7e0757011d8ae437334bcc8b92cd11",
+      "packaging_fix": "d59e4093a58daada100bc3d37c30fe90f85907b0",
+      "packaging": "Offline halt replacement fixture against both exact builders. The previous builder retained 7 files and omitted the typed suspension body. Bundled replay raised REHEARSAL_ARTIFACT_UNREADABLE. The fixed builder retained 8 files, passed replay, and rejected tampering. Do not launch the previous candidate.",
+      "isolated": "Distinct backend IDs confirmed unchanged cluster boot and production services. Rebound the isolated market and quote hosts only. Reverified original inputs and unchanged scope, calendar and request limits. Eleven mutations rejected. No execution authorization. Rebind to the deployed release before use.",
+      "release": "Another rehearsal is running for the packaging fix. No DATA-02 rehearsal started. Freeze a separate descendant with the fixed packager, verify its own CI and only then prepare its single isolated rehearsal after resource checks. Require separate validated images and cross-image read/write evidence.",
+      "free_bytes": 27724574720,
+      "other_rehearsal_active": true,
+      "market_requests_remaining": 405,
+      "evidence": {
+        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit881.dpapi",
+        "size_bytes": 22422,
+        "ciphertext_sha256": "5fd609b2557db75ffdf8ce276b0fc8cd6f7e1694abce619b322fa958af9e22f4"
+      },
+      "files": 114,
       "production_data_writes": 0,
       "production_deployed": false,
       "lease_renewed": false,
