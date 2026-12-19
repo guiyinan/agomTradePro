@@ -18875,6 +18875,11 @@
           "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit730.dpapi",
           "size_bytes": 9974,
           "ciphertext_sha256": "3e89f5ce24182e6674932f1430377285c22d617be21c1026090aaca7061d23e3"
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit744.dpapi",
+          "size_bytes": 9398,
+          "ciphertext_sha256": "f29b8554888aef279150ce6de1bf4bac0f1e7fe3d6a02fe5982cd9d76cd56c97"
         }
       ],
       "schema_generation_logs": [
@@ -21575,6 +21580,32 @@
         "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit730.dpapi",
         "size_bytes": 9974,
         "ciphertext_sha256": "3e89f5ce24182e6674932f1430377285c22d617be21c1026090aaca7061d23e3"
+      },
+      "production_deployed": false,
+      "production_writes": 0,
+      "new_supplier_requests": 0,
+      "market_current_changed": false,
+      "days_credited": 0,
+      "data02_exit_met": false,
+      "data03_started": false
+    },
+    "calendar_to_market_recheck": {
+      "checked_at_utc": "2026-12-19T02:07:41.691096+00:00",
+      "reviewed_commit": "365c85acb122b0a63dc12398cc04327da1e79fd3",
+      "production_candidate": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+      "status": "planned_not_executed",
+      "supersedes_runbook": "RUN-20261221-729.md",
+      "runbook": "RUN-20261221-743.md",
+      "entrypoint": "launch739.py",
+      "runbook_sha256": "64f465e1ae0085cb8473a18396fb1a29eb74d73678fc7fbc41d8b900a0d64b37",
+      "dependencies_sha256": "4a37b83f97918e806461b37b79003607b8cff31fd1c42cfcf44a62b55cb27520",
+      "reason": "The original reservation expected only the plan and route pair. Four verified calendar phases would have added eight records and blocked a valid isolated continuation.",
+      "offline_checks": "Reproduced the false hold in memory. Require exactly 11 records before reservation, bound to the same scope and backup in strict sequence. All 80 negative cases blocked. No live reservation or qualification.",
+      "authority": "Unchanged Dec 19 authorization, two calendar calls, up to 37 isolated calls. No automatic retries. Original 432 cap, 27 charged. Prior launch728 and collect725 are evidence only.",
+      "evidence": {
+        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit744.dpapi",
+        "size_bytes": 9398,
+        "ciphertext_sha256": "f29b8554888aef279150ce6de1bf4bac0f1e7fe3d6a02fe5982cd9d76cd56c97"
       },
       "production_deployed": false,
       "production_writes": 0,
