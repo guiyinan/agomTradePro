@@ -18900,6 +18900,11 @@
           "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit862.dpapi",
           "size_bytes": 6166,
           "ciphertext_sha256": "a40b99b0be97676d940b9893e277524c20a58a0487c3b268d3fd4745237338ad"
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit870.dpapi",
+          "size_bytes": 5302,
+          "ciphertext_sha256": "a4a50dfb8c4bc1646e262eb0a8681af11ad7c7f7b9bd31b9e094110948dbfbf6"
         }
       ],
       "schema_generation_logs": [
@@ -21849,6 +21854,52 @@
         "ciphertext_sha256": "a40b99b0be97676d940b9893e277524c20a58a0487c3b268d3fd4745237338ad"
       },
       "files": 40,
+      "production_data_writes": 0,
+      "production_deployed": false,
+      "lease_renewed": false,
+      "new_supplier_requests": 0,
+      "days_credited": 0,
+      "market_current_changed": false,
+      "data02_exit_met": false,
+      "data03_started": false
+    },
+    "isolated_recovery_readback": {
+      "checked_at_utc": "2026-12-19 19:48:14.780403+00:00",
+      "production_candidate": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+      "development_candidate": "6cc367d1bf7e0757011d8ae437334bcc8b92cd11",
+      "cold_archive": {
+        "encrypted_chunks": 1028,
+        "compressed_bytes": 4309705538,
+        "files": 89302,
+        "decoded_bytes": 18509705209,
+        "independent_digest_verified": true
+      },
+      "restored": "Reattached the original isolated PostgreSQL volume to the same image and network without published ports. Cluster and four database identities verified. The first JSON comparison rejected a string OID. Independent diagnosis established an exact decimal match. Explicit SQL bigint conversion passed both checks.",
+      "readback": {
+        "distinct_backends": 2,
+        "read_only": true,
+        "isolation": "repeatable read",
+        "original_trial_rows": [
+          39,
+          40
+        ],
+        "services_unchanged": 4
+      },
+      "binding": "identity868 records the isolated successor and both derived source digests only. Preserve the old immutable bundle. Rebuild and verify the operational binding against the actual serving and isolated candidates before use.",
+      "lease": "Independent production read confirmed the selected V3 head. The V5 evidence and approval expire together on 2026-12-26T10:16:36.904049Z. The existing request still mismatches both predecessor and profile. Require fresh authentication, approval and atomic activation. No renewal or early recovery.",
+      "release": {
+        "other_rehearsal_active": true,
+        "observed_at": "2026-12-19T19:46:00.477944+00:00",
+        "free_bytes": 16260366336,
+        "minimum_bytes": 25769803776,
+        "candidate_attempt_started": false
+      },
+      "evidence": {
+        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit870.dpapi",
+        "size_bytes": 5302,
+        "ciphertext_sha256": "a4a50dfb8c4bc1646e262eb0a8681af11ad7c7f7b9bd31b9e094110948dbfbf6"
+      },
+      "files": 34,
       "production_data_writes": 0,
       "production_deployed": false,
       "lease_renewed": false,
