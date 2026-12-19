@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
+from unittest.mock import Mock
 
 import pytest
 from django.db import transaction
@@ -182,6 +183,8 @@ def test_factory_captures_retains_parses_and_saves_under_exact_config(
     """The real composition uses selected catalog identity and RawPayload retention."""
 
     provider_ids = _write_runtime_configuration()
+    factory = Mock(wraps=composition.create_tushare_pro_client)
+    monkeypatch.setattr(composition, "create_tushare_pro_client", factory)
     monkeypatch.setattr(composition, "get_secrets", lambda: _central_secrets())
     response = _Response(_calendar_body())
     session = _Session(response)
@@ -197,6 +200,7 @@ def test_factory_captures_retains_parses_and_saves_under_exact_config(
         with transaction.atomic(using="default"):
             configured = compose_calendar_snapshot_capture(known_at=known_at)
         assert configured.dataset_key == DATASET_KEY
+        assert factory.call_args.kwargs["provider_capture_max_attempts"] == 1
         assert session.calls == []
         captured = configured.execute(intent)
 

@@ -484,6 +484,7 @@ class _UnifiedRelayClient:
         financial_response_handler: TushareFinancialResponseHandler | None = None,
         provider_response_handler: TushareProviderResponseHandler | None = None,
         capture_provider_responses: bool = False,
+        provider_capture_max_attempts: int = 2,
     ) -> None:
         self._token = token
         self._http_url = http_url
@@ -493,7 +494,14 @@ class _UnifiedRelayClient:
         self._dataset_key = dataset_key.strip()
         self._financial_response_handler = financial_response_handler
         self._provider_response_handler = provider_response_handler
+        if (
+            isinstance(provider_capture_max_attempts, bool)
+            or not isinstance(provider_capture_max_attempts, int)
+            or provider_capture_max_attempts not in (1, 2)
+        ):
+            raise ValueError("provider_capture_max_attempts must be one or two")
         self._capture_provider_responses = capture_provider_responses
+        self._provider_capture_max_attempts = provider_capture_max_attempts
         self._session = _create_requests_session()
         self._session.headers.update({"X-API-Key": token})
         self._session.trust_env = False
@@ -699,7 +707,7 @@ class _UnifiedRelayClient:
                     "X-API-Key": self._token,
                     "Accept-Encoding": "identity",
                 },
-                max_attempts=2,
+                max_attempts=self._provider_capture_max_attempts,
             )
         payload = execute_provider_request(
             context,
@@ -880,6 +888,7 @@ class _RoutedSdkClient(_UnifiedRelayClient):
         financial_response_handler: TushareFinancialResponseHandler | None = None,
         provider_response_handler: TushareProviderResponseHandler | None = None,
         capture_provider_responses: bool = False,
+        provider_capture_max_attempts: int = 2,
     ) -> None:
         super().__init__(
             token=token,
@@ -890,6 +899,7 @@ class _RoutedSdkClient(_UnifiedRelayClient):
             financial_response_handler=financial_response_handler,
             provider_response_handler=provider_response_handler,
             capture_provider_responses=capture_provider_responses,
+            provider_capture_max_attempts=provider_capture_max_attempts,
         )
         self._sdk_client = sdk_client
         self._legacy_bypass_url = legacy_bypass_url
@@ -1008,6 +1018,7 @@ def create_tushare_pro_client(
     financial_response_handler: TushareFinancialResponseHandler | None = None,
     provider_response_handler: TushareProviderResponseHandler | None = None,
     capture_provider_responses: bool = False,
+    provider_capture_max_attempts: int = 2,
 ) -> object:
     """Create a configured Tushare Pro client inside the Data Center boundary."""
 
@@ -1047,6 +1058,7 @@ def create_tushare_pro_client(
             financial_response_handler=financial_response_handler,
             provider_response_handler=provider_response_handler,
             capture_provider_responses=capture_provider_responses,
+            provider_capture_max_attempts=provider_capture_max_attempts,
         )
         return _operation_cached_client(client, settings)
 
@@ -1074,6 +1086,7 @@ def create_tushare_pro_client(
         financial_response_handler=financial_response_handler,
         provider_response_handler=provider_response_handler,
         capture_provider_responses=capture_provider_responses,
+        provider_capture_max_attempts=provider_capture_max_attempts,
     )
     return _operation_cached_client(client, settings)
 

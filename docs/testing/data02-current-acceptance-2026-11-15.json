@@ -18885,6 +18885,11 @@
           "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit757.dpapi",
           "size_bytes": 7062,
           "ciphertext_sha256": "a4458eee9dc584233923ff616252a3b77e2bea4eda575d5f702cd511ecc96a5f"
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit783.dpapi",
+          "size_bytes": 8310,
+          "ciphertext_sha256": "461a81e684e360ecf4e9f7662fcdc7f598249dab5fdee7f54a9fd27619e5a258"
         }
       ],
       "schema_generation_logs": [
@@ -21670,6 +21675,46 @@
         "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit757.dpapi",
         "size_bytes": 7062,
         "ciphertext_sha256": "a4458eee9dc584233923ff616252a3b77e2bea4eda575d5f702cd511ecc96a5f"
+      },
+      "production_deployed": false,
+      "production_writes": 0,
+      "new_supplier_requests": 0,
+      "market_current_changed": false,
+      "days_credited": 0,
+      "data02_exit_met": false,
+      "data03_started": false
+    },
+    "weekend_production_readback": {
+      "checked_at_utc": "2026-12-19T12:36:24.251351+00:00",
+      "production_candidate": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+      "development_parent": "923e102fd6794cbfbbb60669123b0439ac03ec58",
+      "development_files_sha256": "8dfbd68550a2d3299a453c3a29cc4f08956cf99d5d589145afd30a4f24db3113",
+      "status": "production_metadata_blocked",
+      "reference_session": "2026-12-18",
+      "server_observed_at": "2026-12-19 12:17:16.018195+00:00",
+      "scope_count": 24,
+      "required_fields": 442,
+      "held_securities": 24,
+      "inventory": "Independent read-only production snapshots agreed. Since Dec 18 two valuations and one quote inventory changed, with no change to published membership. Metadata holds remain unchanged. No weekend trading session.",
+      "presence": "Two Dec 18 valuations had trailing PE, including one prior gap. Five Dec 18 quotes covered one member. None had a raw payload digest, source record ID or current membership. Neither valuation had a verifiable clock chain or ingestion run. No use or publication inferred.",
+      "audit": "First diagnostic failed local clock bound and nested transaction authority read. DB and app agreed within 2 ms. Local clock led NTP-synchronized host by about 84 s in the separate diagnostic. Standalone V3 snapshot succeeded. Nested read returned authority_unavailable. New probe brackets read-only market snapshot with independent lease reads under the same configuration, backend and server clock.",
+      "lease_observed_until": "2026-12-26T10:16:36.904049+00:00",
+      "lease_renewed": false,
+      "preflight": "luna511/run768.py",
+      "runbook": "RUN-20261221-782.md",
+      "runbook_sha256": "2f72bc0f84ac3279fc9445407e230cbc90d33cafa5acf9fee3438bc86e60b620",
+      "development": "Ordered five-session replay verifies source comparisons, Shanghai session clocks, both venue predecessors, fixed membership, candidate and quote receipt uniqueness. Calendar capture explicitly limits routed response attempts to one. Other clients retain the default two. Not deployed. Verify a hard single-attempt bound for both exchanges before capture.",
+      "regression": {
+        "targeted_passed": 629,
+        "window_tests": 18,
+        "probe_negative_controls": 9,
+        "mypy_regressions": 0,
+        "prior_inventory_failure_retained": true
+      },
+      "evidence": {
+        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit783.dpapi",
+        "size_bytes": 8310,
+        "ciphertext_sha256": "461a81e684e360ecf4e9f7662fcdc7f598249dab5fdee7f54a9fd27619e5a258"
       },
       "production_deployed": false,
       "production_writes": 0,

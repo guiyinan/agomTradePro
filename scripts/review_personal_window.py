@@ -1,0 +1,124 @@
+"""Compare five independently retained L1 reads without issuing acceptance credit.
+
+The caller authenticates the frozen scope and deployment, each capture's
+recording time and the retained originals. No historical current pointer is
+reconstructed here. Each day is replayed using its own authenticated cutoff.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from typing import Literal
+from uuid import UUID
+
+from apps.data_center.domain.market_time import (
+    cn_market_date_from_observation,
+    cn_market_session_close_utc,
+)
+from scripts.review_personal_etf_close import _verify_session
+from scripts.review_personal_l1 import (
+    DailyMarketEvidence,
+    FrozenResearchScope,
+    FundEvidence,
+    StockEvidence,
+    compare_research_pool,
+)
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class SessionReadback:
+    """One sealed production capture with all independent member reads."""
+
+    candidate: str
+    scope_sha256: str
+    session: date
+    cutoff: datetime
+    recorded_at: datetime
+    reads: tuple[tuple[DailyMarketEvidence, FundEvidence | StockEvidence], ...]
+
+
+@dataclass(frozen=True, slots=True)
+class WindowComparison:
+    """Non-identifying comparison only. Operational and isolation gates remain separate."""
+
+    sessions: tuple[date, ...]
+    fields_per_session: int
+    must_not_use_for_decision: Literal[True] = field(default=True, init=False)
+    days_credited: Literal[0] = field(default=0, init=False)
+
+
+def _check_capture(row: SessionReadback, reviewed_at: datetime) -> None:
+    if (
+        type(row.session) is not date
+        or type(row.cutoff) is not datetime
+        or type(row.recorded_at) is not datetime
+        or cn_market_date_from_observation(row.cutoff) != row.session
+        or cn_market_date_from_observation(row.recorded_at) != row.session
+        or not cn_market_session_close_utc(row.session)
+        <= row.cutoff
+        <= row.recorded_at
+        <= reviewed_at
+    ):
+        raise ValueError("l1_window_clock")
+
+
+def _check_continuity(row: SessionReadback, previous: date | None, seen: set[UUID]) -> None:
+    predecessors: set[date] = set()
+    venues: set[str] = set()
+    for market, _ in row.reads:
+        receipt = market.receipt
+        if receipt.session != row.session or receipt.request_id in seen:
+            raise ValueError("l1_window_receipt")
+        seen.add(receipt.request_id)
+        venue = receipt.asset_code[-2:]
+        if venue in venues:
+            continue  # compare_research_pool has already required identical venue snapshots.
+        venues.add(venue)
+        _verify_session(market.calendar, receipt.asset_code, row.session, row.cutoff)
+        snapshot = market.calendar.record.seal.snapshot
+        (day,) = (d for d in snapshot.days if d.calendar_date == row.session)
+        predecessors.add(day.previous_open_date)
+    if len(predecessors) != 1 or (previous is not None and predecessors != {previous}):
+        raise ValueError("l1_window_gap")
+
+
+def compare_five_sessions(
+    scope: FrozenResearchScope,
+    observations: Sequence[SessionReadback],
+    *,
+    candidate: str,
+    scope_sha256: str,
+    reviewed_at: datetime,
+) -> WindowComparison:
+    """Replay the exact ordered window, rejecting gaps, rebinding and delayed capture."""
+    rows = tuple(observations)
+    if (
+        len(rows) != 5
+        or type(reviewed_at) is not datetime
+        or reviewed_at.utcoffset() is None
+        or not re.fullmatch("[a-f0-9]{40}", candidate)
+        or not re.fullmatch("[a-f0-9]{64}", scope_sha256)
+    ):
+        raise ValueError("l1_window_binding")
+    members = len(scope.stocks) + len(scope.funds)
+    fields = (13 + len(scope.metrics)) * len(scope.stocks) + 12 * len(scope.funds)
+    seen: set[UUID] = set()
+    previous: date | None = None
+    for row in rows:
+        if (
+            type(row) is not SessionReadback
+            or row.candidate != candidate
+            or row.scope_sha256 != scope_sha256
+            or type(row.reads) is not tuple
+        ):
+            raise ValueError("l1_window_binding")
+        _check_capture(row, reviewed_at)
+        result = compare_research_pool(scope, row.reads, session=row.session, cutoff=row.cutoff)
+        if result.members != members or result.compared_fields != fields:
+            raise ValueError("l1_window_coverage")
+        _check_continuity(row, previous, seen)
+        previous = row.session
+    return WindowComparison(tuple(row.session for row in rows), fields)

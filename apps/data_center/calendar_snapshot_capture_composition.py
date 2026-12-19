@@ -131,6 +131,7 @@ def compose_calendar_snapshot_capture(
             provider_id=configuration.provider_id,
             dataset_key=configuration.dataset.value,
             provider_response_handler=retainer.execute,
+            provider_capture_max_attempts=1,
         )
     except (ImportError, OSError, RuntimeError, TypeError, ValueError) as error:
         raise _blocked("CALENDAR_CAPTURE_TUSHARE_TRANSPORT_UNAVAILABLE") from error

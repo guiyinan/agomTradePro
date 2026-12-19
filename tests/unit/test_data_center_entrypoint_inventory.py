@@ -203,6 +203,7 @@ def test_data_center_script_imports_remain_candidate_review_after_registration(
         "scripts/review_personal_l1.py",
         "scripts/review_personal_quote.py",
         "scripts/review_personal_valuation.py",
+        "scripts/review_personal_window.py",
         "scripts/run_cal03_snapshot_walk_forward.py",
         "scripts/run_cal03_synthetic_walk_forward.py",
         "scripts/s6_isolated_market_graph_receipt.py",
