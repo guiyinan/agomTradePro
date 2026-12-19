@@ -92,6 +92,12 @@ JSON 保留实际来源时间与抽样覆盖率，始终标明 `release_approval
 目标日、证券代码和全天停牌状态逐只核对。重复记录、复牌、盘中停牌或缺行均保留在
 `unverified_codes`；超过缺口上限即停止。上游拒绝时保留可用的整数业务码。
 
+预约完整 S6 前，用 `--max-quote-gaps` 同时核对正式行情样本。该模式在完整目标日范围上按正式
+`provider_probe` 的交易所分组和哈希排序抽取最多 50 只，不受普通诊断的 `--sample-size` 影响。
+`provider_probe_sample_size` 和 `provider_probe_missing_codes` 分别给出样本数和样本内缺口。
+即使所有缺口都已证实全天停牌，命中正式样本仍返回 `S6_PREFLIGHT_QUOTE_SAMPLE_INCOMPLETE`。
+此时保留停牌证明，待新的目标交易日或原始响应发生变化后复核，不替换样本或重复预约同一输入。
+
 诊断不 reserve attempt、不创建隔离库、不生成 receipt，也不重跑已封存的历史全量回填验收。
 Publication CI 与 S6 共用必需用例的核对函数。预约窗口前，按候选 `REQUIRED_JUNIT_FILES` 读取官方归档，
 其中 `account-authority-shadow-postgres.xml` 提供账户读写与撤销用例。额外上传的 XML 仍逐份检查执行结果。

@@ -6286,3 +6286,11 @@ Evidence 三类 detail GET 不再使用无 selector 的默认 facade。Core 复�
 mypy 增量与债务门、Ruff、Black、isort、完整及增量架构、module map、路由、文档/SDK 一致性均通过。治理复核曾拒绝 Core 新增 3 个 Infrastructure import；构造与 provisional read 已收回 Account/Research/Risk 各自 composition root，最终 governance violations=0，最终 HTTP 组合与 PostgreSQL V3 场景再次通过。引用方复核另将三个 detail view 的旧 facade mock 改为对应 owner-scoped reader 并校验登录用户传递，composition guard 同步要求逐视图专用 reader；相关 22 项单测及生产 guard 通过。Data Center architecture inventory 已按新增 current 文本引用重新生成，统一投影门通过。同 SHA CI 仍须独立取得。
 
 本候选尚未部署，未改变生产候选或 DATA-02 窗口。即使接线部署完成，仍须以真实批准的 Operator Spec/Evidence 定义做正向生产验收；当前生产定义、真实审批和激活为 0，不能沿用测试 `sector-score` 或合成 reviewer 关闭 EVID-01/02。开发与验证原件位于 `.tmp/evid-wiring-20261217/`。
+
+## 2026-12-19 EVID-01 生产核对与 S6 行情阻断
+
+北京时间 17:57 的 PostgreSQL 只读可重复读快照前后均为 `20261214162136 / 7c8f46bae`。15 项迁移和 25 张表齐全，有效 actor 与 Owner 授权关联 1 条。17:59 同部署复查，Operator Spec、Track Record、Envelope 均为 0。V3 清点重放结果为 `blocked_unverified_authority`。新接线未部署，仍缺经批准的真实读取对象、请求级正读和越权及撤销拒绝、独立复核和签收。
+
+另一个候选 `b0ae57c5a` 的 S6 尝试 `e87fc2dfc6c9487c8670c00e598c8430` 于 02:40 在 `provider_probe` 阻断。12 月 18 日估值 5,583/5,583，行情 5,578/5,583。隔离库同次图谱与探测的行情原文摘要一致，5 个缺口均有 `tushare.suspend_d` 全天停牌记录。固定样本命中 `688311.SH`，实得 49/50。完整范围预检现可提前识别该缺口，未更改正式抽样、验收阈值或旧尝试。目标日或原始输入变化后先按[发布预检](../development/quick-reference.md#发布预检与-s6-策略快照)复核，再按同一候选的发布要求重新预约。
+
+本轮原件和命令摘要见 `.tmp/evid01-1219/index.json`。未重新派发供应商请求，未部署或写入生产业务数据。

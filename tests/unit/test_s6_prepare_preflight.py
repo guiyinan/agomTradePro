@@ -13,6 +13,7 @@ from unittest.mock import MagicMock, Mock
 
 import pytest
 
+from apps.data_center.application.market_provider_rehearsal import select_rehearsal_sample
 from apps.data_center.domain.entities import QuoteSnapshot, ValuationFact
 from scripts import run_s6_prepare_preflight as preflight
 
@@ -123,7 +124,11 @@ def test_gap_preflight_calls_the_prepare_source_once_for_the_actual_missing_set(
         fields="ts_code,trade_date,suspend_type,suspend_timing",
     )
     frame.loc[1, "suspend_type"] = "S"
-    assert preflight.probe_quote_gaps(provider, universe, TARGET, 2)["outcome"] == "success"
+    result = preflight.probe_quote_gaps(provider, universe, TARGET, 2)
+    assert result["verified_codes"] == list(extra)
+    assert result["unverified_codes"] == []
+    assert result["outcome"] == "blocked"
+    assert result["error_code"] == "S6_PREFLIGHT_QUOTE_SAMPLE_INCOMPLETE"
     client.suspend_d.side_effect = TushareError(
         "private text", code="TUSHARE_PROVIDER_REJECTED", details={"provider_code": 40203}
     )
@@ -132,6 +137,28 @@ def test_gap_preflight_calls_the_prepare_source_once_for_the_actual_missing_set(
     assert result["unverified_codes"] == list(extra)
     assert "private text" not in str(result)
     assert client.suspend_d.call_count == 3
+
+
+@pytest.mark.parametrize("sample_hit", [True, False])
+def test_verified_halt_blocks_only_when_in_the_fixed_provider_sample(sample_hit: bool) -> None:
+    universe = tuple(f"{i:06}.SZ" for i in range(100)) + ("600000.SH",)
+    sample = select_rehearsal_sample(universe)
+    evenly_spaced = preflight.select_sample(universe, 50)
+    gap = next(c for c in universe if (c in sample) == sample_hit and c not in evenly_spaced)
+    provider = _provider()
+    provider.fetch_quote_snapshots_for_session.return_value = [
+        QuoteSnapshot(c, CLOSE, 10.0, "tushare") for c in universe if c != gap
+    ]
+    source = SimpleNamespace(target_session_suspensions=Mock(return_value=(gap,)))
+    provider.model_market_source.return_value = source
+    result = preflight.probe_quote_gaps(provider, universe, TARGET, max_gaps=1)
+    assert result["provider_probe_sample_size"] == 50
+    assert result["provider_probe_missing_codes"] == ([gap] if sample_hit else [])
+    assert result["verified_codes"] == [gap]
+    assert result["outcome"] == ("blocked" if sample_hit else "success")
+    assert result["release_approval"] is False and result["stored"] == 0
+    provider.fetch_quote_snapshots_for_session.assert_called_once_with(list(universe), TARGET)
+    source.target_session_suspensions.assert_called_once_with((gap,), TARGET)
 
 
 def test_live_probe_uses_explicit_session_batches_without_writers() -> None:
@@ -284,6 +311,18 @@ def test_live_sets_postgres_read_only_before_calendar_and_provider(live_runtime)
     assert result["universe_count"] == 2
     selection.assert_called_once_with("tushare")
     scope.assert_called_once_with(TARGET)
+
+
+@pytest.mark.parametrize("source", [200, " "])
+def test_invalid_route_source_stops_before_provider_selection(live_runtime, monkeypatch, source):
+    from scripts import refresh_s6_isolated_market_graph as graph
+
+    _, _, selection, _, scope = live_runtime
+    monkeypatch.setattr(graph, "_isolated_task_kwargs", lambda: {"source": source})
+    result = preflight._live_probe(TARGET, 10)
+    assert result["error_code"] == "S6_PREFLIGHT_PROVIDER_UNAVAILABLE"
+    selection.assert_not_called()
+    scope.assert_not_called()
 
 
 @pytest.mark.parametrize("vendor,in_atomic", [("sqlite", False), ("postgresql", True)])

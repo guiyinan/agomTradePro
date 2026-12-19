@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Protocol
 from uuid import uuid4
 
+from apps.data_center.application.market_provider_rehearsal import select_rehearsal_sample
 from apps.data_center.domain.entities import QuoteSnapshot, ValuationFact
 from apps.data_center.domain.market_time import cn_market_session_close_utc
 from apps.data_center.domain.model_market_data import TargetSessionSuspensionPort
@@ -157,7 +158,7 @@ def _provider_failure(
 def probe_quote_gaps(
     provider: SessionQuoteBatchProviderProtocol, codes: tuple[str, ...], target: date, max_gaps: int
 ) -> dict[str, object]:
-    """Check the full dated quote scope and use prepare's batch verifier for actual absences."""
+    """Check both prepare's suspension evidence and the fixed S6 quote sample."""
     from core.exceptions import DataFetchError
 
     if not codes or codes != tuple(sorted(set(codes))) or type(max_gaps) is not int or max_gaps < 0:
@@ -174,9 +175,14 @@ def probe_quote_gaps(
         return _provider_failure(exc.code, exc.details.get("provider_code"), fields)
     returned = [row.asset_code for row in quotes]
     gaps = tuple(sorted(set(codes).difference(returned)))
+    # The formal probe samples the registered universe before capacity exclusions.
+    sample = select_rehearsal_sample(codes)
+    sample_gaps = sorted(set(sample).intersection(gaps))
     fields.update(
         returned_count=len(returned),
         missing_asset_codes=list(gaps),
+        provider_probe_sample_size=len(sample),
+        provider_probe_missing_codes=sample_gaps,
         verified_codes=[],
         unverified_codes=list(gaps),
     )
@@ -208,6 +214,8 @@ def probe_quote_gaps(
             return _report(
                 "blocked", error_code="CURRENT_QUOTE_SESSION_SUSPENSION_UNVERIFIED", **fields
             )
+        if sample_gaps:
+            return _report("blocked", error_code="S6_PREFLIGHT_QUOTE_SAMPLE_INCOMPLETE", **fields)
     return _report("success", **fields)
 
 
@@ -249,7 +257,10 @@ def _live_probe(
             cursor.execute("SET TRANSACTION READ ONLY")
         if max_quote_gaps is None and not target_matches_calendar():
             return _report("blocked", error_code="S6_PREFLIGHT_TARGET_SESSION_MISMATCH")
-        provider_id = get_active_provider_id_by_source(_isolated_task_kwargs()["source"])
+        source = _isolated_task_kwargs()["source"]
+        if not isinstance(source, str) or not source.strip():
+            return _report("blocked", error_code="S6_PREFLIGHT_PROVIDER_UNAVAILABLE")
+        provider_id = get_active_provider_id_by_source(source)
         if provider_id is None:
             return _report("blocked", error_code="S6_PREFLIGHT_PROVIDER_UNAVAILABLE")
         provider = get_provider_registry().get_by_id(provider_id)
@@ -263,7 +274,7 @@ def _live_probe(
             result = probe_sample(provider, sample, target)
             result.update(
                 provider_id=provider_id,
-                source=_isolated_task_kwargs()["source"],
+                source=source,
                 universe_count=len(scope.requested_codes),
                 coverage_scope="sample_only",
             )
