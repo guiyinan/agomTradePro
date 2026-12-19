@@ -150,6 +150,7 @@ unset AGOM_SCOPE_PASSWORD
   --isolated-migrator-env-file isolated-migrator.env \
   --financial-scope-owner <现有active-superuser> \
   --financial-scope-owner-password-fd 3 \
+  --stage-timeout-seconds 21600 \
   --transport-input isolated-migrator.env \
   --transport-input prepare-wrapper.sh --transport-input provider.env \
   3<&3
@@ -160,6 +161,11 @@ exec 3<&-
 密码不得进入 argv、环境变量、普通文件、日志、checkpoint 或 release evidence，也不要粘贴到聊天中。
 该 fd 只在 `isolated_database_migrations` 成功后消费一次，并且必须是已关闭写端的匿名 pipe；runner 对读取设置 30 秒硬截止。
 认证失败、输入格式错误或 pipe 未结束时，在任何 provider stage 之前失败关闭，旧 attempt 不得恢复或重跑。
+
+在首次启动前按冻结全集核对外层等待时间。财务范围发现每只证券独立读取两次，两线程共用一秒一次的准入间隔。
+5,583 只即使不重试也需要 11,166 次请求，第一次到最后一次准入至少间隔 11,165 秒，超过默认的 3,600 秒。
+上例为网络耗时、重试和证据校验预留 6 小时的阶段等待时间，不增加派发额度，也不改变探测、业务任务或锁等待期限。
+该参数绑定检查点，变更时须按[恢复规范](s6-rehearsal-recovery.md#复用条件)重新准备独立尝试。
 
 - 快照必须在每次 S6 启动前从目标环境重新导出。S6 会冻结并校验该导出文件的原始文件摘要与
   canonical payload 摘要，但 parity 段不会再次读取实时 Config Center；导出后若策略发生修改，
