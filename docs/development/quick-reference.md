@@ -145,7 +145,8 @@ python3 -m venv <attempt-root>/runner-venv
 read -rsp 'S6 financial scope owner password: ' AGOM_SCOPE_PASSWORD; echo
 exec 3< <(printf '%s\n' "$AGOM_SCOPE_PASSWORD")
 unset AGOM_SCOPE_PASSWORD
-<attempt-root>/runner-venv/bin/python scripts/run_release_rehearsal.py ... \
+PYTHONPATH="$(git rev-parse --show-toplevel)" \
+  <attempt-root>/runner-venv/bin/python scripts/run_release_rehearsal.py ... \
   --provider-settings-json provider-settings.json \
   --isolated-migrator-env-file isolated-migrator.env \
   --financial-scope-owner <现有active-superuser> \
@@ -162,6 +163,7 @@ exec 3<&-
 该 fd 只在 `isolated_database_migrations` 成功后消费一次，并且必须是已关闭写端的匿名 pipe；runner 对读取设置 30 秒硬截止。
 认证失败、输入格式错误或 pipe 未结束时，在任何 provider stage 之前失败关闭，旧 attempt 不得恢复或重跑。
 
+从候选 checkout 启动，按上例仅为本次进程指定候选仓库根目录，确保打包和独立校验子进程可导入同一份 `apps` 和 `shared`。
 在首次启动前按冻结全集核对外层等待时间。财务范围发现每只证券独立读取两次，两线程共用一秒一次的准入间隔。
 5,583 只即使不重试也需要 11,166 次请求，第一次到最后一次准入至少间隔 11,165 秒，超过默认的 3,600 秒。
 上例为网络耗时、重试和证据校验预留 6 小时的阶段等待时间，不增加派发额度，也不改变探测、业务任务或锁等待期限。

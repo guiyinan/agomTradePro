@@ -33,6 +33,26 @@ def test_bundle_graph_total_limit_is_separate_from_individual_artifact_limit(
         _copy_graph(report, rejected, maximum_total_bytes=exact_size - 1)
 
 
+def test_probe_body_digest_requires_a_typed_unambiguous_reference(tmp_path: Path) -> None:
+    """An unrelated body hash must not opt arbitrary paths into the bundle."""
+    from scripts.build_release_rehearsal_manifest import _copy_graph
+
+    report = tmp_path / "probe.json"
+    ref = {"path": "halt.body", "body_sha256": "0" * 64}
+    report.write_text(json.dumps(ref), encoding="utf-8")
+    _, size = _copy_graph(report, tmp_path / "untyped")
+    assert size == report.stat().st_size
+    ref["schema"] = "release.provider-response-artifact-ref.v1"
+    ref["sha256"] = "1" * 64
+    report.write_text(json.dumps(ref), encoding="utf-8")
+    with pytest.raises(ValueError, match="REHEARSAL_BUNDLE_DIGEST_MISMATCH"):
+        _copy_graph(report, tmp_path / "conflict")
+    del ref["body_sha256"]
+    report.write_text(json.dumps(ref), encoding="utf-8")
+    with pytest.raises(ValueError, match="REHEARSAL_BUNDLE_DIGEST_INVALID"):
+        _copy_graph(report, tmp_path / "missing")
+
+
 CANDIDATE = "c" * 40
 DATE = "2026-09-24"
 UNIVERSE_CODES = ["000001.SZ"]

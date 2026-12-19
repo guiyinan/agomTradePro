@@ -23,6 +23,8 @@
 在可用范围内重用交易所分组与哈希排序，保留所有未停牌原样本和每个交易所，补足 50 只真实行情。
 登记范围不足 50 只时要求原数量，不允许减小样本。样本外停牌不单独触发补样。
 `quote_sample_adjustment` 保留原名单、全量停牌名单、补入证券和停牌回执序号。
+打包器从 `probe-capture.json` 的 `release.provider-response-artifact-ref.v1` 引用读取 `path` 和 `body_sha256`。
+停牌原件随行情回放进入正式包，保持独立，不计入 50 只行情。验收时须在打包后的目录重放并核对原始字节。
 原始停牌响应以 `tushare_suspend_d.v1` 独立存放，重放时核对完整日线与停牌原文；
 最终校验还须与容量回执的逐只全天停牌原因完全一致。缺少原文、状态不明、来源冲突或样本不足均阻断。
 该流程不缩减注册范围、估值分母或行情覆盖率要求，不影响既有无补样报告。
@@ -130,7 +132,7 @@ Task Monitor attempt、run、activation、三个 current pointers/publications�
 checkpoint binding，同一 attempt 内缺项或字节漂移会失败关闭。
 
 ```text
-python scripts/run_release_rehearsal.py <原有完整参数> --resume
+PYTHONPATH="$(git rev-parse --show-toplevel)" python scripts/run_release_rehearsal.py <原有完整参数> --resume
 ```
 
 无需人工选择起始阶段。执行器自动验证检查点，复用已完成的前缀，从第一个未完成阶段继续。最终 validator 始终运行；成功后由 launcher 生成原有非授权 handoff receipt，部署入口继续进行原有独立校验。

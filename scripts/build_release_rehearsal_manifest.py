@@ -169,6 +169,15 @@ def _artifact_refs(value: object) -> list[tuple[str, str]]:
     if isinstance(value, dict):
         path = value.get("path")
         digest = value.get("sha256", value.get("ciphertext_sha256"))
+        # A suspension is retained by the probe, outside the quote replay rows.
+        # Only typed response references bind their bytes through body_sha256.
+        if value.get("schema") == "release.provider-response-artifact-ref.v1":
+            body_digest = value.get("body_sha256")
+            if not isinstance(path, str) or not isinstance(body_digest, str):
+                raise ValueError("REHEARSAL_BUNDLE_DIGEST_INVALID")
+            if digest is not None and digest != body_digest:
+                raise ValueError("REHEARSAL_BUNDLE_DIGEST_MISMATCH")
+            digest = body_digest
         if isinstance(path, str) and isinstance(digest, str):
             refs.append((path, digest))
         for child in value.values():

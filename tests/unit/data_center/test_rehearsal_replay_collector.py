@@ -928,11 +928,16 @@ def test_halt_response_requires_exact_full_day(modules, bad):
 def test_halt_replacement_requires_matching_capacity_and_original_bytes(
     modules, tmp_path, monkeypatch
 ):
+    from scripts import build_release_rehearsal_manifest as builder
     from scripts import validate_release_rehearsal as validator
 
     collector = modules["rehearsal_replay_collector"]
     kwargs, probe = _fixture(modules, tmp_path, monkeypatch, with_halts=True)
     result = collector.collect_response_replay(**kwargs)
+    report = kwargs["output_dir"] / "real-response-unit-replay.json"
+    bundled = tmp_path / "bundle" / "real_response_unit_replay"
+    builder._copy_graph(report, bundled)
+    assert json.loads((bundled / report.name).read_bytes()) == result
     adjustment = probe["quote_sample_adjustment"]
     assert len(probe["sample"]) == 50 and len(adjustment["replacements"]) == 2
     universe = tuple(probe["asset_codes"])
@@ -941,7 +946,7 @@ def test_halt_replacement_requires_matching_capacity_and_original_bytes(
     def check(exclusions):
         validator._validate_real_replay(
             result,
-            kwargs["output_dir"],
+            bundled,
             expected_candidate=CANDIDATE,
             expected_image_id=IMAGE_ID,
             expected_date=DATE,
@@ -963,11 +968,14 @@ def test_halt_replacement_requires_matching_capacity_and_original_bytes(
     with pytest.raises(validator.RehearsalValidationError):
         check(())
     ref = probe["transport"]["receipts"][2]["response_artifact"]
-    body = kwargs["output_dir"] / ref["path"]
+    body = bundled / ref["path"]
     assert body.read_bytes() == (kwargs["probe_path"].parent / ref["path"]).read_bytes()
     body.write_bytes(b"{}")
     with pytest.raises(validator.RehearsalValidationError):
         check(halted)
+    (kwargs["output_dir"] / ref["path"]).write_bytes(b"{}")
+    with pytest.raises(ValueError, match="REHEARSAL_BUNDLE_DIGEST_MISMATCH"):
+        builder._copy_graph(report, tmp_path / "tampered")
 
 
 @pytest.mark.parametrize(
