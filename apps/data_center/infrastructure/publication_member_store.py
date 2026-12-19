@@ -27,6 +27,14 @@ from .publication_models import CanonicalPublicationModel, PublicationMemberMode
 _MAX_BIG_AUTO_FIELD_PK: int = (1 << 63) - 1
 
 
+def require_generic_publication_writer(dataset_key: str) -> None:
+    """Reject datasets that require a dedicated writer before generic persistence."""
+    if dataset_key == "equity.price.limit":
+        raise ValueError("Price-limit publications require their dedicated reference writer")
+    if dataset_key == MARKET_STRUCTURE_DATASET:
+        raise ValueError("R2 publication requires audited candidate activation")
+
+
 @transaction.atomic
 def add_immutable_publication_member(member: PublicationMember) -> PublicationMember:
     """Append or replay exact frozen content, never overwriting an existing member."""

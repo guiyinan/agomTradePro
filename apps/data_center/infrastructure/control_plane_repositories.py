@@ -38,7 +38,6 @@ from .instrument_reference_capture_write_guard import (
     guarded_generic_checkpoint_write,
     lock_run_rows,
 )
-from .market_structure_snapshot import MARKET_STRUCTURE_DATASET
 from .models import (
     QuarantineRecordModel,
     SyncBatchModel,
@@ -49,6 +48,7 @@ from .models import (
 from .publication_member_store import (
     add_immutable_publication_member,
     publication_fact_content_hashes,
+    require_generic_publication_writer,
 )
 from .publication_models import (
     CanonicalPublicationModel,
@@ -473,10 +473,7 @@ class CanonicalPublicationRepository:
     def _save_unchecked(self, publication: CanonicalPublication) -> CanonicalPublication:
         """Persist a candidate or a publication after caller-side checks."""
 
-        if publication.dataset_key == "equity.price.limit":
-            raise ValueError("Price-limit publications require their dedicated reference writer")
-        if publication.dataset_key == MARKET_STRUCTURE_DATASET:
-            raise ValueError("R2 publication requires audited candidate activation")
+        require_generic_publication_writer(publication.dataset_key)
         model, _ = CanonicalPublicationModel._default_manager.update_or_create(
             publication_id=_uuid(publication.publication_id),
             defaults={

@@ -307,6 +307,8 @@ def test_market_structure_publication_roundtrip_and_forgery(tmp_path, monkeypatc
     )
     repo = CanonicalPublicationRepository()
     writer = PublishCanonicalDatasetUseCase(repo)
+    with pytest.raises(ValueError, match="R2 publication requires audited candidate activation"):
+        repo._save_unchecked(root)
     with pytest.raises(ValueError):
         market_structure_references(ids[:-1])
     with pytest.raises(ValueError):
