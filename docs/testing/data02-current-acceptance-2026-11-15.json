@@ -18935,6 +18935,11 @@
           "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit972.dpapi",
           "size_bytes": 6486,
           "ciphertext_sha256": "cca9e5c67e510143aaee11b602c51071e524c679699a2003ae53b1f8124a6dd2"
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit977.dpapi",
+          "size_bytes": 1366,
+          "ciphertext_sha256": "7996c290c4b6d6e91c716245e26aa4398baa33b143e06d50e7741175726c5a36"
         }
       ],
       "schema_generation_logs": [
@@ -22191,6 +22196,52 @@
         "ciphertext_sha256": "cca9e5c67e510143aaee11b602c51071e524c679699a2003ae53b1f8124a6dd2"
       },
       "files": 43,
+      "production_data_writes": 0,
+      "production_deployed": false,
+      "lease_renewed": false,
+      "personal_pool_requests": 0,
+      "days_credited": 0,
+      "market_current_changed": false,
+      "data02_exit_met": false,
+      "data03_started": false
+    },
+    "calendar_release_successor_review": {
+      "checked_at_utc": "2026-12-20T19:43:43.592862+00:00",
+      "reference_commit": "72d66b5171d8b85ebb533b3504d0588311b812d2",
+      "source_unit": "EVID-01",
+      "original_candidate": "823d0fa83b9f971b7af0c616d7c55ca0d766240f",
+      "original_outcome": "blocked",
+      "successor": {
+        "candidate": "1989146cb66491e62695b59a48a83e7f6f94c2f0",
+        "release": "20261220155925",
+        "ci_run": 50592596080,
+        "reports": 10,
+        "stages": 14,
+        "receipt_sha256": "5febee0b20409a4d80124d589f96d859387a96bb97965c2ce5348ad668fe7d9a"
+      },
+      "fallback": {
+        "candidate": "d59e4093a58daada100bc3d37c30fe90f85907b0",
+        "release": "20261220003745",
+        "ci_run": 50542382524,
+        "reports": 10,
+        "stages": 14,
+        "receipt_sha256": "3a0be6905db3896032442e4af5debb68d0f4fcfc079f013ddefd2c929dbd788f"
+      },
+      "target_trade_date": "2026-12-18",
+      "evidence_scope": "Each image, receipt, manifest and ten report digests matched an independent S6. The successor includes the calendar code and adds the migration rollback guard. No stage or status transferred to the blocked attempt.",
+      "observation": "Isolated PostgreSQL cross-reads and writes only. Both images share business logic. Recheck authorization, current production state, backup and both complete releases before any change.",
+      "shared_junit_cutoff": "2026-12-21T05:59:49.578298+08:00",
+      "successor_junit_cutoff": "2026-12-21T15:00:45.644005+08:00",
+      "migration": "decision_rhythm.0017_decisionexecutionlinkmodel_candidate_recommendation_ids_and_more",
+      "source_hashes_verified": 471,
+      "owner_switch_approved": false,
+      "candidate_rebound": false,
+      "evidence": {
+        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit977.dpapi",
+        "size_bytes": 1366,
+        "ciphertext_sha256": "7996c290c4b6d6e91c716245e26aa4398baa33b143e06d50e7741175726c5a36"
+      },
+      "files": 9,
       "production_data_writes": 0,
       "production_deployed": false,
       "lease_renewed": false,
