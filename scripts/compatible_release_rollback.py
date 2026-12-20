@@ -454,6 +454,9 @@ def _guard_original(root: Path, primary: Path) -> None:
     changes = {
         "ai_provider.0005_drop_plaintext_api_key": "drops_key",
         "broker_execution.0014_live_order_authority_pin": "adds_pin",
+        "decision_rhythm.0017_decisionexecutionlinkmodel_candidate_recommendation_ids_and_more": (
+            "execution_link"
+        ),
     }
     pending = {
         name
@@ -469,16 +472,37 @@ def _guard_original(root: Path, primary: Path) -> None:
     }
     if not pending:
         return
+    models = {
+        "drops_key": ("ai_provider", "AIProviderConfig"),
+        "adds_pin": ("broker_execution", "LiveOrderModel"),
+        "execution_link": ("decision_rhythm", "DecisionExecutionLinkModel"),
+    }
+    targets = {name: models[name] for name in sorted(pending)}
     query = (
         "import django,json;django.setup();from django.apps import apps;"
-        "fields=lambda app,model:{f.column for f in apps.get_model(app,model)._meta.concrete_fields};"
-        "print(json.dumps({'drops_key':'api_key' in fields('ai_provider','AIProviderConfig'),"
-        "'adds_pin':'authority_pin' not in fields('broker_execution','LiveOrderModel')}))"
+        f"targets={targets!r};"
+        "print(json.dumps({name:[f.column for f in apps.get_model(*target)._meta.concrete_fields]"
+        " for name,target in targets.items()}))"
     )
     actual = json.loads(
         _run(_compose(previous, "exec", "-T", "web", "python", "-c", query)).splitlines()[-1]
     )
-    if any(actual[name] for name in pending):
+    for name in pending:
+        columns = actual.get(name)
+        if (
+            not isinstance(columns, list)
+            or not columns
+            or not all(isinstance(column, str) for column in columns)
+        ):
+            raise ValueError("Invalid original model column inventory")
+    if (
+        ("drops_key" in pending and "api_key" in actual["drops_key"])
+        or ("adds_pin" in pending and "authority_pin" not in actual["adds_pin"])
+        or (
+            "execution_link" in pending
+            and "candidate_recommendation_ids" not in actual["execution_link"]
+        )
+    ):
         raise ValueError(
             "Current image cannot read or write the upgraded schema; a compatible rollback release is required"
         )

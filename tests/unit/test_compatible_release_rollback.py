@@ -62,6 +62,91 @@ def test_recovery_rejects_different_database_with_matching_migrations(
         recovery.select_release(record, {**record["before"], "oid": 777})
 
 
+@pytest.mark.parametrize(
+    ("applied", "columns", "blocked"),
+    [
+        (False, ["transaction_id"], True),
+        (False, ["transaction_id", "candidate_recommendation_ids"], False),
+        (True, ["transaction_id"], False),
+    ],
+)
+def test_guard_execution_link_upgrade(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    record: recovery.Recovery,
+    applied: bool,
+    columns: list[str],
+    blocked: bool,
+) -> None:
+    migration = "0017_decisionexecutionlinkmodel_candidate_recommendation_ids_and_more"
+    previous = tmp_path / "current"
+    previous.mkdir()
+    primary = tmp_path / "candidate"
+    folder = primary / "apps" / "decision_rhythm" / "migrations"
+    folder.mkdir(parents=True)
+    (folder / f"{migration}.py").touch()
+    if applied:
+        record["before"]["migrations"].append(f"decision_rhythm.{migration}")
+    monkeypatch.setattr(recovery, "_ledger", lambda path: record["before"])
+    calls = []
+
+    def inspect_original(argv: list[str]) -> str:
+        calls.append(argv)
+        assert str(previous.resolve() / "docker/docker-compose.vps.yml") in argv
+        assert argv[-5:-1] == ["-T", "web", "python", "-c"]
+        assert "DecisionExecutionLinkModel" in argv[-1]
+        return json.dumps({"execution_link": columns})
+
+    monkeypatch.setattr(recovery, "_run", inspect_original)
+    if blocked:
+        with pytest.raises(ValueError, match="compatible rollback release is required"):
+            recovery._guard_original(tmp_path, primary)
+    else:
+        recovery._guard_original(tmp_path, primary)
+    assert len(calls) == (0 if applied else 1)
+
+
+@pytest.mark.parametrize(
+    ("provider", "order", "error"),
+    [
+        (["api_key_encrypted"], ["authority_pin"], None),
+        (["api_key"], ["authority_pin"], "compatible rollback"),
+        (["api_key_encrypted"], ["id"], "compatible rollback"),
+        ([], ["authority_pin"], "column inventory"),
+        (["api_key_encrypted"], "authority_pin", "column inventory"),
+    ],
+)
+def test_guard_checks_all_pending_model_columns(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    record: recovery.Recovery,
+    provider: list[str],
+    order: list[str] | str,
+    error: str | None,
+) -> None:
+    (tmp_path / "current").mkdir()
+    for migration in (
+        "ai_provider/migrations/0005_drop_plaintext_api_key.py",
+        "broker_execution/migrations/0014_live_order_authority_pin.py",
+    ):
+        file = tmp_path / "apps" / migration
+        file.parent.mkdir(parents=True)
+        file.touch()
+    monkeypatch.setattr(recovery, "_ledger", lambda path: record["before"])
+
+    def inspect_original(argv: list[str]) -> str:
+        assert "AIProviderConfig" in argv[-1] and "LiveOrderModel" in argv[-1]
+        assert "DecisionExecutionLinkModel" not in argv[-1]
+        return json.dumps({"drops_key": provider, "adds_pin": order})
+
+    monkeypatch.setattr(recovery, "_run", inspect_original)
+    if error:
+        with pytest.raises(ValueError, match=error):
+            recovery._guard_original(tmp_path, tmp_path)
+    else:
+        recovery._guard_original(tmp_path, tmp_path)
+
+
 def test_staging_uses_same_routes_queues_and_database_but_the_other_image(tmp_path: Path) -> None:
     primary, fallback = tmp_path / "primary", tmp_path / "standby"
     for path in (primary, fallback):
