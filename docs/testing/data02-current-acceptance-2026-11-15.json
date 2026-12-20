@@ -18920,6 +18920,11 @@
           "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit922.dpapi",
           "size_bytes": 26438,
           "ciphertext_sha256": "e960c4097e50e8ec00f65420dd93004fdd10159e137284397fed0f2c309cb114"
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit942.dpapi",
+          "size_bytes": 18998,
+          "ciphertext_sha256": "c21af7d824883853f650ebc98df254800044a21c8c3e451aff4efdb6e33d9d06"
         }
       ],
       "schema_generation_logs": [
@@ -22053,6 +22058,39 @@
         "ciphertext_sha256": "e960c4097e50e8ec00f65420dd93004fdd10159e137284397fed0f2c309cb114"
       },
       "files": 176,
+      "production_data_writes": 0,
+      "production_deployed": false,
+      "lease_renewed": false,
+      "personal_pool_requests": 0,
+      "days_credited": 0,
+      "market_current_changed": false,
+      "data02_exit_met": false,
+      "data03_started": false
+    },
+    "calendar_release_checkpoint": {
+      "checked_at_utc": "2026-12-20T06:13:14.876868+00:00",
+      "development_candidate": "823d0fa83b9f971b7af0c616d7c55ca0d766240f",
+      "production_candidate": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+      "attempt_id": "7539780a14ea412588f97481ef6dc5fd",
+      "prepare_outcome": "success",
+      "graph_dispatches": 14,
+      "graph_limit": 50,
+      "target_trade_date": "2026-12-18",
+      "universe_count": 5583,
+      "launch_outcome": "blocked",
+      "stage": "stage_environment_preflight",
+      "error_code": "REHEARSAL_STAGE_ENVIRONMENT_PREFLIGHT_FAILED",
+      "cause": "REHEARSAL_STAGE_DISK_HEADROOM_INSUFFICIENT",
+      "available_bytes": 22319153152,
+      "minimum_free_bytes": 25769803776,
+      "completed_stages": 0,
+      "recovery": "Seven original files including the empty-stage checkpoint and prebuild report preserved before recovery. Recheck available disk and eligibility. Only resume this attempt with the original bound inputs. Do not repeat preparation or market refresh.",
+      "evidence": {
+        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit942.dpapi",
+        "size_bytes": 18998,
+        "ciphertext_sha256": "c21af7d824883853f650ebc98df254800044a21c8c3e451aff4efdb6e33d9d06"
+      },
+      "files": 121,
       "production_data_writes": 0,
       "production_deployed": false,
       "lease_renewed": false,
