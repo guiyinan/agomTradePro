@@ -18925,6 +18925,16 @@
           "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit942.dpapi",
           "size_bytes": 18998,
           "ciphertext_sha256": "c21af7d824883853f650ebc98df254800044a21c8c3e451aff4efdb6e33d9d06"
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit957.dpapi",
+          "size_bytes": 16406,
+          "ciphertext_sha256": "6f5ce0a4ea852cab06c7c69c476df994aa6f1a863c29b978c63fbde4ead762cb"
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit972.dpapi",
+          "size_bytes": 6486,
+          "ciphertext_sha256": "cca9e5c67e510143aaee11b602c51071e524c679699a2003ae53b1f8124a6dd2"
         }
       ],
       "schema_generation_logs": [
@@ -22091,6 +22101,96 @@
         "ciphertext_sha256": "c21af7d824883853f650ebc98df254800044a21c8c3e451aff4efdb6e33d9d06"
       },
       "files": 121,
+      "production_data_writes": 0,
+      "production_deployed": false,
+      "lease_renewed": false,
+      "personal_pool_requests": 0,
+      "days_credited": 0,
+      "market_current_changed": false,
+      "data02_exit_met": false,
+      "data03_started": false
+    },
+    "calendar_release_capacity_failure": {
+      "checked_at_utc": "2026-12-20T10:34:50.700645+00:00",
+      "development_candidate": "823d0fa83b9f971b7af0c616d7c55ca0d766240f",
+      "production_candidate": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+      "attempt_id": "7539780a14ea412588f97481ef6dc5fd",
+      "target_trade_date": "2026-12-18",
+      "resume": {
+        "original_checkpoint": true,
+        "inputs_verified": 9,
+        "free_bytes": 27212730368,
+        "further_diagnostics_removed": 0,
+        "temporary_credentials_closed": true,
+        "evidence": {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit957.dpapi",
+          "size_bytes": 16406,
+          "ciphertext_sha256": "6f5ce0a4ea852cab06c7c69c476df994aa6f1a863c29b978c63fbde4ead762cb"
+        },
+        "files": 110
+      },
+      "completed_stages": [
+        "build_only",
+        "docker_identity",
+        "isolated_database_migrations",
+        "financial_scope_authorization",
+        "provider_probe",
+        "response_replay"
+      ],
+      "failed_stage": "full_universe_capacity",
+      "outcome": "blocked",
+      "error_code": "REHEARSAL_CAPACITY_QUOTE_SCOPE_INCOMPLETE",
+      "failed_at_utc": "2026-12-20T07:54:30.184185+00:00",
+      "handoff_receipt": false,
+      "diagnostics": {
+        "categories": [
+          "timeout"
+        ],
+        "elapsed_seconds": 123.209,
+        "stderr_bytes": 742392,
+        "capacity_output_files": 0,
+        "actual_dispatch_count": null,
+        "dispatch_ceiling_reserved": 100,
+        "assessment": "The launcher retained a timeout category and no raw failure payload. The missing set and actual send count cannot be established. The offline simulation is consistent with a transport failure but cannot identify the failed request."
+      },
+      "earlier_probe": {
+        "dispatches": 14,
+        "valuation_rows": 5583,
+        "sample_quotes": 50,
+        "artifacts_verified": 14,
+        "offline_quote_rows": 5578,
+        "explicit_full_day_suspensions": 5,
+        "unexplained_gaps": 0,
+        "scope": "Earlier retained responses only. No capacity credit. An injected read timeout returned no quotes. With the same five suspension proofs 5578 names remained unverified."
+      },
+      "image_interoperability": {
+        "reference_commit": "a35aae1eb85176ba65b0acc83ad9c056d3848367",
+        "images": [
+          {
+            "image_id": "sha256:e880961447d2d899385d1a0b85bcaf32d06f5a4c99af283e6fa1eef3c6a513da",
+            "sha": "d59e4093a58daada100bc3d37c30fe90f85907b0"
+          },
+          {
+            "image_id": "sha256:a576a79abc9120b9bdd8e3cae09a573ef0e939ae24bc2e3fa2626a91ee645d12",
+            "sha": "823d0fa83b9f971b7af0c616d7c55ca0d766240f"
+          }
+        ],
+        "retained_files_verified": 342,
+        "cross_read_write": "passed",
+        "scope": "Isolated PostgreSQL after decision_rhythm.0017 only. Identical application logic and no deployment authorization. The old production image cannot write the upgraded schema."
+      },
+      "tests": {
+        "capacity_resume_and_redaction": 47,
+        "offline_audit_contracts": 159,
+        "initial_failures_retained": true
+      },
+      "next_step": "Keep the same checkpoint and failed artifacts. Require verified resolution of the quote failure and explicit remaining dispatch authority before repeating a failed provider stage. Do not repeat the completed probe or use the sibling handoff. Revalidate CI, authorization and checkpoint freshness before resuming.",
+      "evidence": {
+        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit972.dpapi",
+        "size_bytes": 6486,
+        "ciphertext_sha256": "cca9e5c67e510143aaee11b602c51071e524c679699a2003ae53b1f8124a6dd2"
+      },
+      "files": 43,
       "production_data_writes": 0,
       "production_deployed": false,
       "lease_renewed": false,
