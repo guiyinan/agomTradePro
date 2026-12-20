@@ -6304,3 +6304,15 @@ mypy 增量与债务门、Ruff、Black、isort、完整及增量架构、module 
 S6 已完成前 11 个阶段，包括回放、全市场容量、生产策略一致性、隔离写入和单只财务切片。北京时间 22:32，`financial_scope_capacity` 在 3,600 秒触发 `S6_STAGE_TIMEOUT`，未打包或签发交接回执。两次独立读取共需 11,166 次请求，现有节流下至少间隔 11,165 秒。按[发布预检](../development/quick-reference.md#发布预检与-s6-策略快照)调整外层等待须另建尝试，保留本次原件与派发记录。结束后磁盘可用 19.7 GiB，低于准备及构建前门槛 24 GiB。
 
 21:29 生产只读核对仍为 `20261214162136 / 7c8f46bae`，有效授权关联 1 条，三类 Evidence 对象、审批、激活均为 0。清点两次均为 `blocked_unverified_authority`。另核对隔离库的 `decision_rhythm.0017`，新增的 `candidate_recommendation_ids` 必填且无数据库默认值，在服旧模型未提供该列。上线前须验证兼容回退镜像及迁移后交叉读写。未切换生产，未写入生产业务数据。EVID-01 保持 `awaiting_production`，仍需真实授权对象的生产正读、主体替换与撤销拒绝、独立复核和 Owner 签收。原件索引见 `.tmp/evid01-s6-halts/index.json`。
+
+## 2026-12-20 EVID-01 候选 S6 完成与生产复核
+
+候选 `923e102fd` 的新尝试 `4aca2800a0fc48f780d85a1e54c3240b` 将单阶段外层等待调至 21,600 秒。财务采集完成，打包只带入 13/14 份原文，因缺少停牌响应触发 `REHEARSAL_ARTIFACT_UNREADABLE`。已回收这轮及前一轮超时尝试的临时隔离资源，保留失败记录、审计导出、原件和镜像归档，已核对归档摘要。
+
+修复打包对带类型的响应引用及正文摘要的识别后，候选 `d59e4093a58daada100bc3d37c30fe90f85907b0` 从头执行 `f197c806043c4f8aa30f9757b5f0c92a`。本地回归 529 通过、11 项平台相关跳过。同提交 6 组 CI 通过，其中 [RC Gate](https://github.com/guiyinan/agomTradePro/actions/runs/50542338041) 超时任务重跑通过，[PostgreSQL 契约](https://github.com/guiyinan/agomTradePro/actions/runs/50542382524) 的 7 份官方原件覆盖 71 项必测，授权读取与替换、撤销拒绝在隔离环境通过。
+
+本轮外层等待 21,600 秒，探测预算仍为 1,800 秒。12 月 18 日估值覆盖 5,583 只，日行情 5,578 只，另 5 只逐只核实全天停牌。沿用 49 只并以 `688011.SH` 补替 `688311.SH`，沪深北真实行情 50/50。探测、回放和发布包的 14 份响应逐份一致，含停牌原文。全市场财务采集 5,583/5,583，11,166 次调用与审计、加密原件一一对应，无缺失、冲突或重复，未写入事实或发布表。
+
+首次终验缺少 GitHub 认证。恢复验证器认证后按[恢复规程](../development/s6-rehearsal-recovery.md)从同一检查点续跑，探测和财务采集各执行一次。北京时间 11:38:16 完成 14/14 阶段及 10 份必需报告，独立验证与回执复读通过。版本 `20261220003745` 的交接回执 SHA-256 为 `3a0be6905db3896032442e4af5debb68d0f4fcfc079f013ddefd2c929dbd788f`，`deployable=false`。保留通过的隔离环境和镜像供复核，原件索引见 `.tmp/evid01-s6-halts/final/index.json`。使用前须按各报告时间复查 24 小时时效。
+
+11:39 生产只读复核仍为 `20261214162136 / 7c8f46bae`。有效授权关联 1 条，Operator Spec、Track Record、Envelope、审批及激活均为 0，两次清点摘要一致，结果为 `blocked_unverified_authority`。未部署或改写生产业务数据。EVID-01 维持 `awaiting_production`。上线前仍需同迁移兼容回退镜像的独立 S6 回执及交叉读写验证。关闭前需用真实获批对象在生产验证授权读取、主体替换及撤销拒绝，并完成独立复核与 Owner 签收。

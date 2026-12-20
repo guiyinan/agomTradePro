@@ -143,6 +143,8 @@ PYTHONPATH="$(git rev-parse --show-toplevel)" python scripts/run_release_rehears
 
 若仅 validator 失败，续跑不重复 producer 阶段。缺失的本机镜像从已经校验的归档重新加载，不重新构建。
 
+若终验报 `REHEARSAL_GITHUB_TOKEN_UNAVAILABLE`，须检查验证器子进程能否独立取得 GitHub 凭据。launcher 默认移除继承的 `GH_TOKEN` 和 `GITHUB_TOKEN`，前序 CI 取证通过也可能在终验时缺少认证。首次启动前可在同一执行用户及配置目录下运行 `env -u GH_TOKEN -u GITHUB_TOKEN gh auth token >/dev/null`，只检查退出码。临时认证配置应放在工作树和证据目录之外，限制访问权限并在复核后清理。恢复认证后按原参数追加 `--resume`，保留检查点及原始报告。
+
 ## 复用条件
 
 - 检查点只适用于本工具生成的**同一候选 SHA、同一工作树位置、同一输出目录**。输出目录的绝对路径进入检查点绑定，复制或移动目录后拒绝续跑。工作树必须保持干净。
