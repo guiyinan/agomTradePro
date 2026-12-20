@@ -18910,6 +18910,11 @@
           "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit881.dpapi",
           "size_bytes": 22422,
           "ciphertext_sha256": "5fd609b2557db75ffdf8ce276b0fc8cd6f7e1694abce619b322fa958af9e22f4"
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit896.dpapi",
+          "size_bytes": 6406,
+          "ciphertext_sha256": "df7ab450d8edb9a4debd3fc088bed6e74a170a67e15ce6216f4159a98089d445"
         }
       ],
       "schema_generation_logs": [
@@ -21931,6 +21936,70 @@
         "ciphertext_sha256": "5fd609b2557db75ffdf8ce276b0fc8cd6f7e1694abce619b322fa958af9e22f4"
       },
       "files": 114,
+      "production_data_writes": 0,
+      "production_deployed": false,
+      "lease_renewed": false,
+      "new_supplier_requests": 0,
+      "days_credited": 0,
+      "market_current_changed": false,
+      "data02_exit_met": false,
+      "data03_started": false
+    },
+    "calendar_release_ci_retry": {
+      "checked_at_utc": "2026-12-20T02:22:31Z",
+      "production_candidate": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+      "development_candidate": "823d0fa83b9f971b7af0c616d7c55ca0d766240f",
+      "initial_rc": "Four jobs cancelled by higher-priority requests in the branch concurrency groups. Only unsuccessful jobs rerun on the same RC ID. Original annotations and results retained.",
+      "checks": {
+        "runs": {
+          "RC Gate (Release Candidate)": {
+            "id": 50548938746,
+            "attempt": 2
+          },
+          "Publication PostgreSQL contracts": {
+            "id": 50548931570,
+            "attempt": 1
+          },
+          "Engineering progress dashboard": {
+            "id": 50548840789,
+            "attempt": 1
+          },
+          "Security Scan": {
+            "id": 50548840951,
+            "attempt": 1
+          },
+          "Architecture Layer Guard": {
+            "id": 50548840790,
+            "attempt": 1
+          },
+          "Consistency Check": {
+            "id": 50548840848,
+            "attempt": 1
+          },
+          "CI Fast Feedback": {
+            "id": 50548840890,
+            "attempt": 1
+          }
+        },
+        "rc": 50548938746,
+        "publication": 50548931570,
+        "publication_updated_at": "2026-12-19T23:27:15Z",
+        "junit": 7,
+        "mandatory": 71,
+        "passed": 119,
+        "offline_s6_preflight": 135
+      },
+      "isolation": "Verified the restored database with two distinct read-only sessions and unchanged production services. No candidate attempt or reservation. The parent rehearsal was still running at the VPS probe. Recheck its outcome, disk, CI freshness and dates before starting one independent rehearsal.",
+      "vps_probe_utc": "2026-12-20T02:23:40.996995+00:00",
+      "free_bytes": 15608381440,
+      "sibling_stage": "financial_scope_capacity",
+      "minimum_prepare_bytes": 25769803776,
+      "evidence": {
+        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit896.dpapi",
+        "size_bytes": 6406,
+        "ciphertext_sha256": "df7ab450d8edb9a4debd3fc088bed6e74a170a67e15ce6216f4159a98089d445"
+      },
+      "files": 42,
       "production_data_writes": 0,
       "production_deployed": false,
       "lease_renewed": false,
