@@ -124,10 +124,10 @@ class DecisionQuotaPageContext:
     recent_requests: list[PageDecisionRequestItem]
     accounts: list[PageAccountOption]
     current_account_id: str
-    quota_used: int
-    quota_remaining: int
-    quota_total: int
-    quota_usage_percent: float
+    quota_used: int | None
+    quota_remaining: int | None
+    quota_total: int | None
+    quota_usage_percent: float | None
     page_title: str = "决策配额管理"
     page_description: str = "决策频率约束与配额监控"
 
@@ -243,10 +243,6 @@ class GetDecisionQuotaPageUseCase:
             ]
         )
 
-        quota_total = current_quota.max_decisions if current_quota else 10
-        quota_used = current_quota.used_decisions if current_quota else 0
-        quota_remaining = max(0, quota_total - quota_used)
-
         return DecisionQuotaPageContext(
             current_quota=(
                 PageCurrentQuota(
@@ -288,11 +284,11 @@ class GetDecisionQuotaPageUseCase:
             ],
             accounts=accounts,
             current_account_id=current_account_id,
-            quota_used=quota_used,
-            quota_remaining=quota_remaining,
-            quota_total=quota_total,
+            quota_used=current_quota.used_decisions if current_quota else None,
+            quota_remaining=current_quota.remaining_decisions if current_quota else None,
+            quota_total=current_quota.max_decisions if current_quota else None,
             quota_usage_percent=(
-                round(quota_used / quota_total * 100, 1) if quota_total > 0 else 0.0
+                round(current_quota.utilization_rate * 100, 1) if current_quota else None
             ),
         )
 

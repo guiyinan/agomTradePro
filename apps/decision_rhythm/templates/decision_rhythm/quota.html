@@ -469,12 +469,15 @@
             <h1>决策配额管理</h1>
             <p>决策频率约束与配额监控 - 防止过度交易，确保决策质量</p>
         </div>
+        {% if user.is_staff %}
         <a href="{% url 'decision_rhythm:config' %}" class="btn-config">
             <i class="bi bi-gear"></i> 配额配置
         </a>
+        {% endif %}
     </div>
 
     <!-- 账户选择器 -->
+    {% if accounts %}
     <div class="account-selector-bar">
         <div class="account-selector-label">
             <i class="bi bi-wallet2"></i> 选择账户
@@ -484,19 +487,25 @@
             <option value="{{ acc.id }}" {% if current_account_id == acc.id|stringformat:"s" %}selected{% endif %}>
                 {{ acc.account_name }}（{% if acc.account_type == "real" %}实仓{% else %}模拟仓{% endif %}）
             </option>
-            {% empty %}
-            <option value="default">默认账户</option>
             {% endfor %}
         </select>
         <span class="account-selector-hint">不同账户配额独立计算</span>
     </div>
+    {% endif %}
 
     {% if error %}
     <div class="alert alert-danger">
         <i class="bi bi-exclamation-triangle"></i> {{ error }}
     </div>
-    {% endif %}
-
+    {% elif not current_quota %}
+    <div class="quota-progress-card" role="status">
+        {% if current_account_id %}
+        该账户尚未配置决策配额。请联系管理员确认。
+        {% else %}
+        暂无可用账户，无法显示决策配额。
+        {% endif %}
+    </div>
+    {% else %}
     <!-- 配额概览 -->
     <div class="quota-overview">
         <div class="quota-card primary">
@@ -522,7 +531,7 @@
         <div class="quota-progress-card">
             <div class="quota-progress-header">
                 <div class="quota-progress-title">当前周期配额使用情况</div>
-                {% if current_quota %}
+                {% if current_quota.period_start and current_quota.period_end %}
                 <div style="font-size: 14px; color: #64748b;">
                     周期: {{ current_quota.period_start|date:"m/d" }} - {{ current_quota.period_end|date:"m/d" }}
                 </div>
@@ -533,6 +542,8 @@
             </div>
         </div>
     </div>
+
+    {% endif %}
 
     <!-- 双面板区域 -->
     <div class="panels-container">

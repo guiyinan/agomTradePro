@@ -169,6 +169,43 @@ def test_quota_reads_with_no_owned_accounts_do_not_fall_back_to_global(client, q
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize("state", ["no_accounts", "missing_quota", "exhausted"])
+def test_quota_page_distinguishes_unavailable_from_exhausted(client, quota_accounts, state):
+    first, _, foreign = quota_accounts
+    query = {"account_id": first.pk}
+    if state == "no_accounts":
+        SimulatedAccountModel.objects.filter(user=first.user).update(user=foreign.user)
+        query = {}
+    elif state == "missing_quota":
+        DecisionQuotaModel.objects.filter(account_id=str(first.pk)).delete()
+    else:
+        DecisionQuotaModel.objects.filter(account_id=str(first.pk)).update(used_decisions=12)
+    with CaptureQueriesContext(connection) as queries:
+        response = client.get("/decision-rhythm/quota/", query)
+    assert response.status_code == 200
+    assert response["Content-Type"].startswith("text/html")
+    assert all(
+        q["sql"].lstrip().upper().startswith(("SELECT ", "SAVEPOINT ", "RELEASE ")) for q in queries
+    )
+    html = response.content.decode()
+    if state == "exhausted":
+        assert response.context["quota_remaining"] == 0
+        assert response.context["quota_usage_percent"] == 100.0
+        assert 'class="quota-overview"' in html
+    else:
+        for key in ("quota_total", "quota_used", "quota_remaining", "quota_usage_percent"):
+            assert response.context[key] is None
+        assert 'class="quota-overview"' not in html
+        assert 'class="quota-progress-bar"' not in html
+        if state == "no_accounts":
+            assert "暂无可用账户" in html and "默认账户" not in html
+        else:
+            assert "该账户尚未配置决策配额" in html
+            assert 'id="accountSelector"' in html
+    assert 'class="btn-config"' not in html
+
+
+@pytest.mark.django_db
 def test_quota_single_account_defaults_require_unambiguous_ownership(client, quota_accounts):
     first, _, foreign = quota_accounts
     _read_quota(client, "quotas/by-period", {"period": "daily"}, 404)
@@ -695,6 +732,7 @@ def test_decision_rhythm_classic_pages_publish_role_appropriate_tui_links(
     assert config_response.status_code == 302
 
     client.force_login(admin_user)
+    assert b'class="btn-config"' in client.get("/decision-rhythm/quota/").content
     admin_response = client.get("/decision-rhythm/config/?account_id=acct-1")
     assert admin_response.status_code == 200
     assert (
