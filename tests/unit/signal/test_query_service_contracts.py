@@ -13,7 +13,10 @@ class _SignalRepo:
     def list_signal_payloads(self, **kwargs: object) -> list[dict[str, object]]:
         return [{"id": "1", "asset_code": "000001.SZ"}]
 
-    def get_signal_payload(self, signal_id: str) -> dict[str, object] | None:
+    def get_signal_payload(
+        self, signal_id: str, *, reader_id: int | None
+    ) -> dict[str, object] | None:
+        assert reader_id == 7
         return {"id": signal_id, "asset_code": "000001.SZ"}
 
     def create_signal_record(self, **kwargs: object) -> dict[str, object]:
@@ -26,7 +29,8 @@ class _SignalRepo:
     ) -> dict[str, object]:
         return {"id": signal_id, **kwargs}
 
-    def get_signal_management_metadata(self) -> dict[str, object]:
+    def get_signal_management_metadata(self, *, reader_id: int | None) -> dict[str, object]:
+        assert reader_id == 7
         return {"stats": {"total": 2}}
 
     def count_signal_records(self) -> int:
@@ -80,7 +84,7 @@ def test_signal_query_services_delegate_filters_status_and_diagnostics(monkeypat
     assert query_services._infer_asset_class("159985.SZ") == "commodity"
     assert query_services._infer_asset_class("000001.SZ") == "a_share_growth"
     assert query_services.list_investment_signal_payloads(limit=1)[0]["id"] == "1"
-    assert query_services.get_investment_signal_payload("1")["id"] == "1"
+    assert query_services.get_investment_signal_payload("1", reader_id=7)["id"] == "1"
     updated = query_services.update_investment_signal_payload(
         "1",
         asset_code="000002.SZ",
@@ -89,7 +93,7 @@ def test_signal_query_services_delegate_filters_status_and_diagnostics(monkeypat
         target_regime="Deflation",
     )
     assert updated["asset_code"] == "000002.SZ"
-    assert query_services.get_signal_stats_payload() == {"total": 2}
+    assert query_services.get_signal_stats_payload(reader_id=7) == {"total": 2}
     assert query_services.get_signal_health_payload()["records_count"] == 2
     assert query_services.get_signal_diagnostic_count() == 3
     assert query_services.get_signal_diagnostic_summary() == {"approved": 2}

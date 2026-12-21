@@ -20,6 +20,7 @@ from .models import InvestmentSignalModel, UnifiedSignalModel
 
 class SignalRepositoryError(Exception):
     """信号仓储异常"""
+
     pass
 
 
@@ -49,11 +50,20 @@ class DjangoSignalRepository:
         query = self._model.objects.all().order_by("-created_at")
         return [self._orm_to_entity(obj) for obj in query]
 
-    def _get_signal_record_by_id(self, signal_id: str) -> InvestmentSignalModel | None:
+    def _visible_records(self, reader_id: int | None) -> QuerySet[InvestmentSignalModel]:
+        """Include system templates and the reader's own rows for scoped reads."""
+        records = self._model._default_manager.all()
+        if reader_id is None:
+            return records
+        return records.filter(Q(user_id=reader_id) | Q(user_id__isnull=True))
+
+    def _get_signal_record_by_id(
+        self, signal_id: str, *, reader_id: int | None = None
+    ) -> InvestmentSignalModel | None:
         """Return one ORM signal record or None for invalid/nonexistent ids."""
 
         try:
-            return self._model._default_manager.filter(id=signal_id).first()
+            return self._visible_records(reader_id).filter(id=signal_id).first()
         except (TypeError, ValueError, ValidationError):
             return None
 
@@ -70,10 +80,7 @@ class DjangoSignalRepository:
     def count(self, **criteria: Any) -> int:
         return int(self._model.objects.filter(**criteria).count())
 
-    def save_signal(
-        self,
-        signal: InvestmentSignal
-    ) -> InvestmentSignal:
+    def save_signal(self, signal: InvestmentSignal) -> InvestmentSignal:
         """
         保存投资信号
 
@@ -85,8 +92,7 @@ class DjangoSignalRepository:
         """
         # 转换 status 枚举
         status_value = (
-            signal.status.value if isinstance(signal.status, SignalStatus)
-            else signal.status
+            signal.status.value if isinstance(signal.status, SignalStatus) else signal.status
         )
 
         # 检查是否已存在（有 ID）
@@ -150,9 +156,7 @@ class DjangoSignalRepository:
         return self._orm_to_entity(orm_obj)
 
     def get_signals_by_asset(
-        self,
-        asset_code: str,
-        status: SignalStatus | None = None
+        self, asset_code: str, status: SignalStatus | None = None
     ) -> list[InvestmentSignal]:
         """
         按资产代码获取信号列表
@@ -170,14 +174,11 @@ class DjangoSignalRepository:
             status_value = status.value if isinstance(status, SignalStatus) else status
             query = query.filter(status=status_value)
 
-        query = query.order_by('-created_at')
+        query = query.order_by("-created_at")
 
         return [self._orm_to_entity(obj) for obj in query]
 
-    def get_signals_by_status(
-        self,
-        status: SignalStatus
-    ) -> list[InvestmentSignal]:
+    def get_signals_by_status(self, status: SignalStatus) -> list[InvestmentSignal]:
         """
         按状态获取信号列表
 
@@ -188,7 +189,7 @@ class DjangoSignalRepository:
             List[InvestmentSignal]: 信号列表
         """
         status_value = status.value if isinstance(status, SignalStatus) else status
-        query = self._model.objects.filter(status=status_value).order_by('-created_at')
+        query = self._model.objects.filter(status=status_value).order_by("-created_at")
 
         return [self._orm_to_entity(obj) for obj in query]
 
@@ -208,12 +209,13 @@ class DjangoSignalRepository:
         Returns:
             List[InvestmentSignal]: 活跃信号列表
         """
-        query = self._model.objects.filter(status='approved').order_by('-created_at')
+        query = self._model.objects.filter(status="approved").order_by("-created_at")
         return [self._orm_to_entity(obj) for obj in query]
 
     def list_signal_records(
         self,
         *,
+        reader_id: int | None = None,
         status_filter: str = "",
         asset_class: str = "",
         asset_code: str = "",
@@ -225,7 +227,7 @@ class DjangoSignalRepository:
     ) -> list[InvestmentSignalModel]:
         """Return signal ORM records for the management page."""
 
-        queryset = self._model._default_manager.all()
+        queryset = self._visible_records(reader_id)
         if status_filter:
             queryset = queryset.filter(status=status_filter)
         if asset_class:
@@ -240,12 +242,12 @@ class DjangoSignalRepository:
             )
         if not include_test:
             queryset = self._exclude_non_production_records(queryset)
-        return list(queryset.order_by("-created_at")[offset : offset + limit])
+        return list(queryset.order_by("-created_at", "-pk")[offset : offset + limit])
 
-    def get_signal_management_metadata(self) -> dict[str, Any]:
+    def get_signal_management_metadata(self, *, reader_id: int | None = None) -> dict[str, Any]:
         """Return status counts and filter options for the management page."""
 
-        manager = self._model._default_manager
+        manager = self._visible_records(reader_id)
         return {
             "stats": {
                 "total": manager.count(),
@@ -269,6 +271,7 @@ class DjangoSignalRepository:
     def list_signal_payloads(
         self,
         *,
+        reader_id: int | None = None,
         status_filter: str = "",
         asset_class: str = "",
         asset_code: str = "",
@@ -283,6 +286,7 @@ class DjangoSignalRepository:
         return [
             self._serialize_signal_record(signal)
             for signal in self.list_signal_records(
+                reader_id=reader_id,
                 status_filter=status_filter,
                 asset_class=asset_class,
                 asset_code=asset_code,
@@ -306,10 +310,12 @@ class DjangoSignalRepository:
             return queryset
         return queryset.exclude(filter_q)
 
-    def get_signal_payload(self, signal_id: str) -> dict[str, Any] | None:
+    def get_signal_payload(
+        self, signal_id: str, *, reader_id: int | None = None
+    ) -> dict[str, Any] | None:
         """Return one serialized signal payload by id."""
 
-        signal = self._get_signal_record_by_id(signal_id)
+        signal = self._get_signal_record_by_id(signal_id, reader_id=reader_id)
         if signal is None:
             return None
         return self._serialize_signal_record(signal)
@@ -406,10 +412,7 @@ class DjangoSignalRepository:
 
         return int(self._model._default_manager.count())
 
-    def find_signals_with_invalidation_rules(
-        self,
-        status: SignalStatus
-    ) -> list[InvestmentSignal]:
+    def find_signals_with_invalidation_rules(self, status: SignalStatus) -> list[InvestmentSignal]:
         """
         查找具有证伪规则的信号
 
@@ -420,10 +423,11 @@ class DjangoSignalRepository:
             List[InvestmentSignal]: 具有证伪规则的信号列表
         """
         status_value = status.value if isinstance(status, SignalStatus) else status
-        query = self._model.objects.filter(
-            status=status_value,
-            invalidation_rule_json__isnull=False
-        ).exclude(invalidation_rule_json={}).order_by('-created_at')
+        query = (
+            self._model.objects.filter(status=status_value, invalidation_rule_json__isnull=False)
+            .exclude(invalidation_rule_json={})
+            .order_by("-created_at")
+        )
 
         return [self._orm_to_entity(obj) for obj in query]
 
@@ -438,19 +442,17 @@ class DjangoSignalRepository:
             List[InvestmentSignal]: 需要检查的信号列表
         """
         # 获取所有有证伪规则的已批准和待处理信号
-        query = self._model.objects.filter(
-            status__in=['approved', 'pending'],
-            invalidation_rule_json__isnull=False
-        ).exclude(invalidation_rule_json={}).order_by('-created_at')
+        query = (
+            self._model.objects.filter(
+                status__in=["approved", "pending"], invalidation_rule_json__isnull=False
+            )
+            .exclude(invalidation_rule_json={})
+            .order_by("-created_at")
+        )
 
         return [self._orm_to_entity(obj) for obj in query]
 
-    def mark_invalidated(
-        self,
-        signal_id: str,
-        reason: str,
-        details: dict[str, Any]
-    ) -> bool:
+    def mark_invalidated(self, signal_id: str, reason: str, details: dict[str, Any]) -> bool:
         """
         标记信号为已证伪
 
@@ -464,7 +466,7 @@ class DjangoSignalRepository:
         """
         try:
             orm_obj = self._model.objects.get(id=signal_id)
-            orm_obj.status = 'invalidated'
+            orm_obj.status = "invalidated"
             orm_obj.invalidated_at = timezone.now()
             orm_obj.invalidation_details = details
             orm_obj.rejection_reason = reason
@@ -473,11 +475,7 @@ class DjangoSignalRepository:
         except self._model.DoesNotExist:
             return False
 
-    def mark_rejected(
-        self,
-        signal_id: str,
-        reason: str
-    ) -> bool:
+    def mark_rejected(self, signal_id: str, reason: str) -> bool:
         """
         标记信号为已拒绝
 
@@ -490,7 +488,7 @@ class DjangoSignalRepository:
         """
         try:
             orm_obj = self._model.objects.get(id=signal_id)
-            orm_obj.status = 'rejected'
+            orm_obj.status = "rejected"
             orm_obj.rejection_reason = reason
             orm_obj.save()
             return True
@@ -567,9 +565,9 @@ class DjangoSignalRepository:
         Returns:
             List[dict]: 信号字典列表
         """
-        rows = self._model.objects.filter(
-            created_at__range=[start_datetime, end_datetime]
-        ).values("asset_code", "logic_desc", "user_id")[:10]
+        rows = self._model.objects.filter(created_at__range=[start_datetime, end_datetime]).values(
+            "asset_code", "logic_desc", "user_id"
+        )[:10]
         return [dict(row) for row in rows]
 
     def get_signals_invalidated_between(
@@ -603,19 +601,17 @@ class DjangoSignalRepository:
             List[dict]: 信号字典列表
         """
         from datetime import timedelta
+
         cutoff_date = timezone.now() - timedelta(days=days)
 
         return list(
             self._model.objects.filter(
-                status='invalidated',
-                invalidated_at__lt=cutoff_date
-            ).values_list('id', flat=True)
+                status="invalidated", invalidated_at__lt=cutoff_date
+            ).values_list("id", flat=True)
         )
 
     def get_signals_by_regime(
-        self,
-        target_regime: str,
-        status: SignalStatus | None = None
+        self, target_regime: str, status: SignalStatus | None = None
     ) -> list[InvestmentSignal]:
         """
         按目标 Regime 获取信号
@@ -633,15 +629,12 @@ class DjangoSignalRepository:
             status_value = status.value if isinstance(status, SignalStatus) else status
             query = query.filter(status=status_value)
 
-        query = query.order_by('-created_at')
+        query = query.order_by("-created_at")
 
         return [self._orm_to_entity(obj) for obj in query]
 
     def update_signal_status(
-        self,
-        signal_id: str,
-        new_status: SignalStatus,
-        rejection_reason: str | None = None
+        self, signal_id: str, new_status: SignalStatus, rejection_reason: str | None = None
     ) -> bool:
         """
         更新信号状态
@@ -656,7 +649,9 @@ class DjangoSignalRepository:
         """
         try:
             orm_obj = self._model.objects.get(id=signal_id)
-            orm_obj.status = new_status.value if isinstance(new_status, SignalStatus) else new_status
+            orm_obj.status = (
+                new_status.value if isinstance(new_status, SignalStatus) else new_status
+            )
 
             if new_status == SignalStatus.REJECTED and rejection_reason:
                 orm_obj.rejection_reason = rejection_reason
@@ -679,10 +674,7 @@ class DjangoSignalRepository:
         count, _ = self._model.objects.filter(id=signal_id).delete()
         return bool(count)
 
-    def get_signal_count(
-        self,
-        status: SignalStatus | None = None
-    ) -> int:
+    def get_signal_count(self, status: SignalStatus | None = None) -> int:
         """
         获取信号数量
 
@@ -717,7 +709,7 @@ class DjangoSignalRepository:
         Returns:
             List[InvestmentSignal]: 信号列表
         """
-        query = self._model.objects.filter(user_id=user_id).order_by('-created_at')
+        query = self._model.objects.filter(user_id=user_id).order_by("-created_at")
 
         if status:
             query = query.filter(status=status)
@@ -744,39 +736,34 @@ class DjangoSignalRepository:
             status_value = status_choice[0]
             count = self._model.objects.filter(status=status_value).count()
             status_stats[status_value] = {
-                'count': count,
-                'percentage': count / total if total > 0 else 0
+                "count": count,
+                "percentage": count / total if total > 0 else 0,
             }
 
         # 按资产类别统计
         asset_stats = []
-        for item in self._model.objects.values('asset_class').annotate(
-            count=Count('id')
-        ).order_by('-count'):
-            asset_stats.append({
-                'asset_class': item['asset_class'],
-                'count': item['count']
-            })
+        for item in (
+            self._model.objects.values("asset_class").annotate(count=Count("id")).order_by("-count")
+        ):
+            asset_stats.append({"asset_class": item["asset_class"], "count": item["count"]})
 
-        return {
-            'total': total,
-            'by_status': status_stats,
-            'by_asset_class': asset_stats
-        }
+        return {"total": total, "by_status": status_stats, "by_asset_class": asset_stats}
 
     def get_valid_signal_summaries(
         self, asset_codes: list[str] | None = None
     ) -> list[dict[str, Any]]:
-        query = self._model.objects.filter(status='approved')
+        query = self._model.objects.filter(status="approved")
         if asset_codes:
             query = query.filter(asset_code__in=asset_codes)
-        query = query.order_by('-created_at')
+        query = query.order_by("-created_at")
         return [dict(row) for row in query.values("id", "asset_code", "logic_desc")]
 
     def get_signal_snapshot(self, signal_id: int) -> dict[str, Any] | None:
-        signal = self._model.objects.filter(id=signal_id).values(
-            'id', 'asset_code', 'status', 'logic_desc', 'user_id'
-        ).first()
+        signal = (
+            self._model.objects.filter(id=signal_id)
+            .values("id", "asset_code", "status", "logic_desc", "user_id")
+            .first()
+        )
         if signal is None:
             return None
         payload: dict[str, Any] = dict(signal)
@@ -785,15 +772,19 @@ class DjangoSignalRepository:
         return payload
 
     def get_signal_invalidation_payload(self, signal_id: int) -> tuple[str | None, str]:
-        signal = self._model.objects.filter(id=signal_id).values(
-            'invalidation_rule_json', 'invalidation_description'
-        ).first()
+        signal = (
+            self._model.objects.filter(id=signal_id)
+            .values("invalidation_rule_json", "invalidation_description")
+            .first()
+        )
         if signal is None:
             return None, ""
         invalidation_rule_json = None
-        if signal.get('invalidation_rule_json'):
-            invalidation_rule_json = json.dumps(signal['invalidation_rule_json'], ensure_ascii=False)
-        return invalidation_rule_json, (signal.get('invalidation_description') or "")
+        if signal.get("invalidation_rule_json"):
+            invalidation_rule_json = json.dumps(
+                signal["invalidation_rule_json"], ensure_ascii=False
+            )
+        return invalidation_rule_json, (signal.get("invalidation_description") or "")
 
     def get_invalidation_payloads(self, signal_ids: list[int]) -> dict[str, dict[str, Any]]:
         """批量获取信号证伪载荷。"""
@@ -827,7 +818,8 @@ class DjangoSignalRepository:
             "direction": signal.direction,
             "status": signal.status,
             "logic_desc": signal.logic_desc,
-            "invalidation_description": signal.invalidation_description or signal.invalidation_logic,
+            "invalidation_description": signal.invalidation_description
+            or signal.invalidation_logic,
             "invalidation_rule": signal.invalidation_rule_json or signal.invalidation_rules,
             "human_readable_invalidation": signal.get_human_readable_rules(),
             "target_regime": signal.target_regime,
@@ -895,7 +887,7 @@ class UnifiedSignalRepository:
         priority: int = 5,
         action_required: str = "",
         extra_data: dict[str, Any] | None = None,
-        related_signal_id: str = ""
+        related_signal_id: str = "",
     ) -> dict[str, Any]:
         """
         创建新的统一信号
@@ -962,7 +954,7 @@ class UnifiedSignalRepository:
         if is_executed is not None:
             query = query.filter(is_executed=is_executed)
 
-        return [self._orm_to_dict(s) for s in query.order_by('-priority')]
+        return [self._orm_to_dict(s) for s in query.order_by("-priority")]
 
     def get_signals_by_asset(
         self,
@@ -982,17 +974,15 @@ class UnifiedSignalRepository:
             信号列表
         """
         from datetime import timedelta
+
         cutoff_date = date.today() - timedelta(days=days)
 
-        query = self._model.objects.filter(
-            asset_code=asset_code,
-            signal_date__gte=cutoff_date
-        )
+        query = self._model.objects.filter(asset_code=asset_code, signal_date__gte=cutoff_date)
 
         if signal_source:
             query = query.filter(signal_source=signal_source)
 
-        return [self._orm_to_dict(s) for s in query.order_by('-signal_date', '-priority')]
+        return [self._orm_to_dict(s) for s in query.order_by("-signal_date", "-priority")]
 
     def get_pending_signals(
         self,
@@ -1009,15 +999,12 @@ class UnifiedSignalRepository:
         Returns:
             待处理信号列表
         """
-        query = self._model.objects.filter(
-            is_executed=False,
-            priority__gte=min_priority
-        )
+        query = self._model.objects.filter(is_executed=False, priority__gte=min_priority)
 
         if signal_type:
             query = query.filter(signal_type=signal_type)
 
-        return [self._orm_to_dict(s) for s in query.order_by('-signal_date', '-priority')]
+        return [self._orm_to_dict(s) for s in query.order_by("-signal_date", "-priority")]
 
     def mark_executed(self, signal_id: int) -> bool:
         """
@@ -1054,10 +1041,7 @@ class UnifiedSignalRepository:
         if end_date is None:
             end_date = date.today()
 
-        query = self._model.objects.filter(
-            signal_date__gte=start_date,
-            signal_date__lte=end_date
-        )
+        query = self._model.objects.filter(signal_date__gte=start_date, signal_date__lte=end_date)
 
         total = query.count()
         executed = query.filter(is_executed=True).count()
@@ -1079,12 +1063,12 @@ class UnifiedSignalRepository:
         high_priority = query.filter(priority__gte=7, is_executed=False).count()
 
         return {
-            'total': total,
-            'executed': executed,
-            'pending': pending,
-            'by_source': by_source,
-            'by_type': by_type,
-            'high_priority_count': high_priority,
+            "total": total,
+            "executed": executed,
+            "pending": pending,
+            "by_source": by_source,
+            "by_type": by_type,
+            "high_priority_count": high_priority,
         }
 
     def delete_old_signals(self, days_to_keep: int = 90) -> int:
@@ -1098,11 +1082,11 @@ class UnifiedSignalRepository:
             删除的信号数量
         """
         from datetime import timedelta
+
         cutoff_date = date.today() - timedelta(days=days_to_keep)
 
         count, _ = self._model.objects.filter(
-            signal_date__lt=cutoff_date,
-            is_executed=True
+            signal_date__lt=cutoff_date, is_executed=True
         ).delete()
 
         return int(count)
@@ -1111,22 +1095,22 @@ class UnifiedSignalRepository:
     def _orm_to_dict(orm_obj: UnifiedSignalModel) -> dict[str, Any]:
         """将 ORM 对象转换为字典"""
         return {
-            'id': orm_obj.id,
-            'signal_date': orm_obj.signal_date.isoformat(),
-            'signal_source': orm_obj.signal_source,
-            'signal_type': orm_obj.signal_type,
-            'asset_code': orm_obj.asset_code,
-            'asset_name': orm_obj.asset_name,
-            'target_weight': float(orm_obj.target_weight) if orm_obj.target_weight else None,
-            'current_weight': float(orm_obj.current_weight) if orm_obj.current_weight else None,
-            'priority': orm_obj.priority,
-            'is_executed': orm_obj.is_executed,
-            'executed_at': orm_obj.executed_at.isoformat() if orm_obj.executed_at else None,
-            'reason': orm_obj.reason,
-            'action_required': orm_obj.action_required,
-            'extra_data': orm_obj.extra_data,
-            'related_signal_id': orm_obj.related_signal_id,
-            'created_at': orm_obj.created_at.isoformat(),
+            "id": orm_obj.id,
+            "signal_date": orm_obj.signal_date.isoformat(),
+            "signal_source": orm_obj.signal_source,
+            "signal_type": orm_obj.signal_type,
+            "asset_code": orm_obj.asset_code,
+            "asset_name": orm_obj.asset_name,
+            "target_weight": float(orm_obj.target_weight) if orm_obj.target_weight else None,
+            "current_weight": float(orm_obj.current_weight) if orm_obj.current_weight else None,
+            "priority": orm_obj.priority,
+            "is_executed": orm_obj.is_executed,
+            "executed_at": orm_obj.executed_at.isoformat() if orm_obj.executed_at else None,
+            "reason": orm_obj.reason,
+            "action_required": orm_obj.action_required,
+            "extra_data": orm_obj.extra_data,
+            "related_signal_id": orm_obj.related_signal_id,
+            "created_at": orm_obj.created_at.isoformat(),
         }
 
 
@@ -1139,6 +1123,7 @@ class DjangoUserRepository:
 
     def __init__(self) -> None:
         from django.contrib.auth import get_user_model
+
         self._model = get_user_model()
 
     def get_staff_emails(self) -> list[str]:
@@ -1149,12 +1134,9 @@ class DjangoUserRepository:
             List[str]: 邮箱列表
         """
         return list(
-            self._model.objects.filter(
-                is_staff=True,
-                is_active=True
-            ).exclude(
-                email=''
-            ).values_list('email', flat=True)
+            self._model.objects.filter(is_staff=True, is_active=True)
+            .exclude(email="")
+            .values_list("email", flat=True)
         )
 
     def get_user_by_id(self, user_id: int) -> Any | None:

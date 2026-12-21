@@ -35,7 +35,8 @@ def test_build_signal_management_context_uses_asset_analysis_name_service(monkey
         def list_signal_records(self, **kwargs):
             return [signal]
 
-        def get_signal_management_metadata(self):
+        def get_signal_management_metadata(self, *, reader_id):
+            assert reader_id == 7
             return {
                 "stats": {},
                 "asset_classes": [],
@@ -67,6 +68,6 @@ def test_build_signal_management_context_uses_asset_analysis_name_service(monkey
         lambda: {},
     )
 
-    context = build_signal_management_context()
+    context = build_signal_management_context(reader_id=7)
 
     assert context["signals"][0].asset_name == "name:000001.SZ"

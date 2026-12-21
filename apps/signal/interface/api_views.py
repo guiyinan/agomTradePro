@@ -26,6 +26,7 @@ from apps.signal.application.query_services import (
 )
 from shared.request_payload import request_data_mapping
 
+from . import signal_reader_id
 from .serializers import (
     InvestmentSignalCreateSerializer,
     InvestmentSignalSerializer,
@@ -92,6 +93,7 @@ class SignalViewSet(viewsets.GenericViewSet[Any]):
         query_serializer.is_valid(raise_exception=True)
         data = query_serializer.validated_data
         signals = list_investment_signal_payloads(
+            reader_id=signal_reader_id(request),
             status_filter=(
                 status_override if status_override is not None else data.get("status") or ""
             ),
@@ -118,7 +120,7 @@ class SignalViewSet(viewsets.GenericViewSet[Any]):
     def retrieve(self, request: Request, pk: str | None = None) -> Response:
         """Retrieve one signal payload."""
 
-        signal = get_investment_signal_payload(str(pk))
+        signal = get_investment_signal_payload(str(pk), reader_id=signal_reader_id(request))
         if signal is None:
             return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
         return Response(InvestmentSignalSerializer(signal).data)
@@ -171,8 +173,9 @@ class SignalViewSet(viewsets.GenericViewSet[Any]):
 
         POST /api/signal/{id}/validate/
         """
+        reader_id = signal_reader_id(request)
         try:
-            result = validate_existing_signal_payload(str(pk))
+            result = validate_existing_signal_payload(str(pk), reader_id=reader_id)
             if result is None:
                 return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
             response_serializer = InvestmentSignalValidateResponseSerializer(result)
@@ -282,8 +285,10 @@ class SignalViewSet(viewsets.GenericViewSet[Any]):
 
         GET /api/signal/stats/
         """
+        reader_id = signal_reader_id(request)
         try:
-            return Response({"success": True, "stats": get_signal_stats_payload()})
+            stats = get_signal_stats_payload(reader_id=reader_id)
+            return Response({"success": True, "stats": stats})
 
         except Exception:
             logger.exception("Signal statistics query failed")

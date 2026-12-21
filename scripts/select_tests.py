@@ -104,6 +104,7 @@ MODULE_TEST_MAP: dict[str, list[str]] = {
     # Policy 模块
     "policy": [
         "tests/api/test_policy_api_edges.py",
+        "tests/api/test_signal_policy_read_contract.py",
         "tests/api/test_policy_workbench_api_edges.py",
         "tests/unit/policy/",
         "tests/integration/policy/",
@@ -371,6 +372,7 @@ MODULE_TEST_MAP: dict[str, list[str]] = {
     # Signal
     "signal": [
         "tests/api/test_signal_api_edges.py",
+        "tests/api/test_signal_policy_read_contract.py",
         "tests/integration/signal/",
         "tests/unit/domain/test_signal*.py",
         "tests/unit/test_signal_query_repository.py",

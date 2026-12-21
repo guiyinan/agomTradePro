@@ -31,6 +31,15 @@ select_tests_func = select_tests.select_tests
 class TestSelectTests(unittest.TestCase):
     """测试智能测试选择逻辑"""
 
+    def test_signal_or_policy_change_selects_read_contract(self) -> None:
+        for module in ("signal", "policy"):
+            with self.subTest(module=module):
+                changed = [f"apps/{module}/infrastructure/repositories.py"]
+                targets = select_tests_func(
+                    get_changed_modules(changed), changed, "logic_guardrails"
+                )
+                self.assertIn("tests/api/test_signal_policy_read_contract.py", targets)
+
     def test_gov05_script_only_changes_select_their_direct_contracts(self) -> None:
         contracts = {
             "scripts/vps-restore.sh": "tests/unit/test_vps_restore_script.py",

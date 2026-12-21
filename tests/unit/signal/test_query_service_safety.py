@@ -53,7 +53,7 @@ def test_invalid_persisted_signal_id_never_reaches_repository(
         _fail_repository,
     )
 
-    assert query_services.get_investment_signal_payload(signal_id) is None
+    assert query_services.get_investment_signal_payload(signal_id, reader_id=7) is None
     assert query_services.delete_investment_signal_record(signal_id) is None
     assert (
         query_services.update_investment_signal_status(
@@ -192,7 +192,9 @@ def test_create_record_rejects_non_finite_threshold_before_repository(
 def test_stats_reject_malformed_repository_payload(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    repository = SimpleNamespace(get_signal_management_metadata=lambda: {"stats": {"total": True}})
+    repository = SimpleNamespace(
+        get_signal_management_metadata=lambda *, reader_id: {"stats": {"total": True}}
+    )
     monkeypatch.setattr(
         query_services,
         "DjangoSignalRepository",
@@ -200,7 +202,7 @@ def test_stats_reject_malformed_repository_payload(
     )
 
     with pytest.raises(ValueError, match="statistics"):
-        query_services.get_signal_stats_payload()
+        query_services.get_signal_stats_payload(reader_id=7)
 
 
 def test_existing_signal_validation_rejects_malformed_persisted_payload(
@@ -209,8 +211,8 @@ def test_existing_signal_validation_rejects_malformed_persisted_payload(
     monkeypatch.setattr(
         query_services,
         "get_investment_signal_payload",
-        lambda _signal_id: {"asset_code": {"invalid": True}},
+        lambda _signal_id, *, reader_id: {"asset_code": {"invalid": True}},
     )
 
     with pytest.raises(ValueError, match="Persisted signal"):
-        query_services.validate_existing_signal_payload("1")
+        query_services.validate_existing_signal_payload("1", reader_id=7)

@@ -209,6 +209,7 @@ def _infer_asset_class(asset_code: str) -> str:
 
 def build_signal_management_context(
     *,
+    reader_id: int | None,
     status_filter: str = "",
     asset_class: str = "",
     direction: str = "",
@@ -237,6 +238,7 @@ def build_signal_management_context(
     )
     repository = DjangoSignalRepository()
     signals = repository.list_signal_records(
+        reader_id=reader_id,
         status_filter=status_filter,
         asset_class=asset_class,
         direction=direction,
@@ -251,7 +253,7 @@ def build_signal_management_context(
             signal.asset_code,
         )
 
-    metadata = repository.get_signal_management_metadata()
+    metadata = repository.get_signal_management_metadata(reader_id=reader_id)
     current_regime = get_current_regime_payload()
     recommended_assets = get_recommended_assets_payload(
         current_regime["dominant_regime"] if current_regime else "Deflation"
@@ -344,6 +346,7 @@ def create_investment_signal_record(
 
 def list_investment_signal_payloads(
     *,
+    reader_id: int | None = None,
     status_filter: str = "",
     asset_class: str = "",
     asset_code: str = "",
@@ -366,6 +369,7 @@ def list_investment_signal_payloads(
         offset=offset,
     )
     return DjangoSignalRepository().list_signal_payloads(
+        reader_id=reader_id,
         status_filter=normalized[0],
         asset_class=normalized[1],
         asset_code=normalized[2],
@@ -377,13 +381,15 @@ def list_investment_signal_payloads(
     )
 
 
-def get_investment_signal_payload(signal_id: str) -> dict[str, Any] | None:
+def get_investment_signal_payload(
+    signal_id: str, *, reader_id: int | None
+) -> dict[str, Any] | None:
     """Return one investment signal payload by id."""
 
     normalized_id = _signal_id_or_none(signal_id)
     if normalized_id is None:
         return None
-    return DjangoSignalRepository().get_signal_payload(normalized_id)
+    return DjangoSignalRepository().get_signal_payload(normalized_id, reader_id=reader_id)
 
 
 def create_investment_signal_payload(
@@ -509,10 +515,10 @@ def update_investment_signal_payload(
     )
 
 
-def get_signal_stats_payload() -> dict[str, int]:
+def get_signal_stats_payload(*, reader_id: int | None) -> dict[str, int]:
     """Return aggregate signal stats for the API."""
 
-    metadata = DjangoSignalRepository().get_signal_management_metadata()
+    metadata = DjangoSignalRepository().get_signal_management_metadata(reader_id=reader_id)
     stats = metadata.get("stats")
     if not isinstance(stats, Mapping):
         raise ValueError("Signal statistics are invalid")
@@ -589,10 +595,12 @@ def validate_signal_eligibility_payload(data: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def validate_existing_signal_payload(signal_id: str) -> dict[str, Any] | None:
+def validate_existing_signal_payload(
+    signal_id: str, *, reader_id: int | None
+) -> dict[str, Any] | None:
     """Validate one existing signal against current regime context."""
 
-    signal = get_investment_signal_payload(signal_id)
+    signal = get_investment_signal_payload(signal_id, reader_id=reader_id)
     if signal is None:
         return None
 

@@ -40,6 +40,8 @@ from apps.signal.application.use_cases import (
 )
 from shared.request_payload import request_data_mapping
 
+from . import signal_reader_id
+
 
 @login_required
 def signal_manage_view(request: HttpRequest) -> HttpResponse:
@@ -50,6 +52,7 @@ def signal_manage_view(request: HttpRequest) -> HttpResponse:
     search = request.GET.get("search", "")
 
     context = build_signal_management_context(
+        reader_id=signal_reader_id(request),
         status_filter=status_filter,
         asset_class=asset_class,
         direction=direction,

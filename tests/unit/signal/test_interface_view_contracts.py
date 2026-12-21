@@ -18,6 +18,7 @@ class _StaffRequestFactory(RequestFactory):
     def request(self, **request):
         result = super().request(**request)
         result.user = SimpleNamespace(
+            pk=1,
             is_authenticated=True,
             is_active=True,
             is_staff=True,
