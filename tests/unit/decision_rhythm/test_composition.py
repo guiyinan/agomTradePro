@@ -6,9 +6,13 @@ from apps.decision_rhythm.interface import dependencies
 
 
 def test_interface_dependencies_reexport_app_composition_builders() -> None:
-    """Interface compatibility imports must resolve to the app composition root."""
+    """Re-export every builder while keeping request validation in the interface."""
 
-    for name in dependencies.__all__:
+    builders = {name for name in composition.__all__ if name.startswith("build_")}
+    reexports = builders | {"ExecuteDecisionDependencies"}
+    assert set(dependencies.__all__) == reexports | {"decision_read_scope"}
+    assert dependencies.decision_read_scope.__module__ == dependencies.__name__
+    for name in reexports:
         assert getattr(dependencies, name) is getattr(composition, name)
 
 
