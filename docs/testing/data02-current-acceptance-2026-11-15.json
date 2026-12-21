@@ -18940,6 +18940,11 @@
           "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit977.dpapi",
           "size_bytes": 1366,
           "ciphertext_sha256": "7996c290c4b6d6e91c716245e26aa4398baa33b143e06d50e7741175726c5a36"
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit988.dpapi",
+          "size_bytes": 5302,
+          "ciphertext_sha256": "838df3cd3eb92691de23f2603cd7f0ba9a2c229b7e0b1674d30a4210dd97a603"
         }
       ],
       "schema_generation_logs": [
@@ -22242,6 +22247,58 @@
         "ciphertext_sha256": "7996c290c4b6d6e91c716245e26aa4398baa33b143e06d50e7741175726c5a36"
       },
       "files": 9,
+      "production_data_writes": 0,
+      "production_deployed": false,
+      "lease_renewed": false,
+      "personal_pool_requests": 0,
+      "days_credited": 0,
+      "market_current_changed": false,
+      "data02_exit_met": false,
+      "data03_started": false
+    },
+    "calendar_release_evidence_expiry": {
+      "checked_at_utc": "2026-12-21T00:11:58.017654+00:00",
+      "reference_commit": "b8ec7484b77cec33ad9a5a033cc14aa5e0b2e22c",
+      "development_candidate": "823d0fa83b9f971b7af0c616d7c55ca0d766240f",
+      "publication_run": 50548931570,
+      "previous_junit_cutoff": "2026-12-21T07:09:08.119137+08:00",
+      "previous_ci_cutoff": "2026-12-21T07:27:15+08:00",
+      "previous_archive_verified": true,
+      "rerun_requested_utc": "2026-12-20T23:27:42.697427+00:00",
+      "publication_attempt": 2,
+      "ci_successes": 7,
+      "ci_cutoff": "2026-12-22T08:09:31+08:00",
+      "artifact_review": {
+        "artifact_id": 17395606281,
+        "artifact_sha256": "d611d107dcb757735c82f7b1d9890a1372b0b953f395eba23895b0ffd1913ce0",
+        "junit_cutoff": "2026-12-22T07:52:19.542495+08:00",
+        "files": 7,
+        "passed": 119,
+        "mandatory": 71
+      },
+      "checkpoint_read_utc": "2026-12-20T22:39:14.813252+00:00",
+      "attempt_id": "7539780a14ea412588f97481ef6dc5fd",
+      "running_at_read": 0,
+      "inputs_matched": 9,
+      "completed_stages": 6,
+      "regression_collected": false,
+      "first_stage_cutoff": "2026-12-21T15:46:46.896266+08:00",
+      "outcome": "blocked",
+      "error_code": "REHEARSAL_CAPACITY_QUOTE_SCOPE_INCOMPLETE",
+      "fallback_junit_expired": "2026-12-21T05:59:49.578298+08:00",
+      "fallback_ci_expired": "2026-12-21T06:16:40+08:00",
+      "successor_junit_cutoff": "2026-12-21T15:00:45.644005+08:00",
+      "successor_ci_cutoff": "2026-12-21T15:13:16+08:00",
+      "pair_eligible": false,
+      "candidate_rebound": false,
+      "audit_review": "Rechecked the retained readback. V5 evidence and approval expire together before V3. The installed renewal does not match the predecessor or profile. Offline actor, evidence, renewal, guard and recovery contracts passed 203 tests with two disabled-plugin configuration warnings. No live authorization, PostgreSQL locking or activation tested.",
+      "recovery": "CI cannot renew completed stages, frozen handoffs or source qualifications. The capacity stage has no confirmed remaining budget. No new supplier attempt or transfer of evidence across candidates.",
+      "evidence": {
+        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit988.dpapi",
+        "size_bytes": 5302,
+        "ciphertext_sha256": "838df3cd3eb92691de23f2603cd7f0ba9a2c229b7e0b1674d30a4210dd97a603"
+      },
+      "files": 35,
       "production_data_writes": 0,
       "production_deployed": false,
       "lease_renewed": false,
