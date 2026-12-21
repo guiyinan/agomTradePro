@@ -33,13 +33,13 @@ from prometheus_client import (
     CollectorRegistry,
     Counter,
     Gauge,
-    Histogram,
     generate_latest,
 )
 
 from apps.audit.application.system_audit_outbox_observability import (
     SystemAuditOutboxBacklogSnapshot,
 )
+from core.metrics import audit_write_latency_seconds, record_audit_write
 
 logger = logging.getLogger(__name__)
 
@@ -66,26 +66,6 @@ def _safe_counter(
         # Already registered - retrieve existing collector from registry
         for collector in REGISTRY._names_to_collectors.values():
             if isinstance(collector, Counter) and collector._name == name:
-                return collector
-        # Fallback: re-raise if we can't find it
-        raise
-
-
-def _safe_histogram(
-    name: str,
-    description: str,
-    labelnames: Sequence[str],
-    buckets: Sequence[float] | None = None,
-) -> Histogram:
-    """Safely create a Histogram, returning existing one if already registered."""
-    try:
-        if buckets is None:
-            return Histogram(name, description, labelnames)
-        return Histogram(name, description, labelnames, buckets=buckets)
-    except ValueError:
-        # Already registered - retrieve existing collector from registry
-        for collector in REGISTRY._names_to_collectors.values():
-            if isinstance(collector, Histogram) and collector._name == name:
                 return collector
         # Fallback: re-raise if we can't find it
         raise
@@ -139,15 +119,6 @@ audit_write_failure_total = _safe_counter(
 )
 
 
-# 审计写入延迟（秒）
-audit_write_latency_seconds = _safe_histogram(
-    "audit_write_latency_seconds",
-    "Audit write operation latency in seconds",
-    ["module", "source"],
-    buckets=(0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0),
-)
-
-
 # 审计写入操作总数（按状态标签分组）
 audit_write_operations_total = _safe_counter(
     "audit_write_operations_total",
@@ -196,20 +167,37 @@ system_audit_outbox_delivered = _safe_gauge(
 )
 
 
+system_audit_outbox_projection_success = _safe_gauge(
+    "system_audit_outbox_projection_success",
+    "Whether the current audit outbox snapshot was fully projected",
+    ["owner"],
+)
+
+
+def invalidate_outbox_projection() -> None:
+    """Withdraw all prior samples when this scrape has no complete snapshot."""
+    # All seven gauges are dedicated to the single fixed owner. Clearing
+    # also works on a cold scrape where no child has been created yet.
+    for gauge in (
+        system_audit_outbox_pending,
+        system_audit_outbox_due_pending,
+        system_audit_outbox_claimed,
+        system_audit_outbox_expired_claimed,
+        system_audit_outbox_failed,
+        system_audit_outbox_delivered,
+        system_audit_outbox_oldest_age_seconds,
+    ):
+        gauge.clear()
+    system_audit_outbox_projection_success.labels(owner="audit").set(0)
+
+
 def record_system_audit_outbox_backlog(
     snapshot: SystemAuditOutboxBacklogSnapshot,
-) -> None:
-    """Project one validated backlog snapshot into bounded Prometheus gauges.
-
-    This is deliberately a projection sink, not a database reader or a
-    scheduler.  A future health/metrics composition may call it after reading
-    the application backlog use case; until then it remains dormant and does
-    not claim that runtime backlog observation is wired.
-    """
-
+) -> bool:
+    """Publish the seven bounded samples only for a complete projection."""
     if not isinstance(snapshot, SystemAuditOutboxBacklogSnapshot):
-        logger.warning("Skipped invalid system audit outbox backlog metric snapshot")
-        return
+        invalidate_outbox_projection()
+        return False
     try:
         labels = {"owner": "audit"}
         system_audit_outbox_pending.labels(**labels).set(snapshot.pending_count)
@@ -221,6 +209,8 @@ def record_system_audit_outbox_backlog(
         system_audit_outbox_expired_claimed.labels(**labels).set(snapshot.expired_claimed_count)
         system_audit_outbox_failed.labels(**labels).set(snapshot.failed_count)
         system_audit_outbox_delivered.labels(**labels).set(snapshot.delivered_count)
+        system_audit_outbox_projection_success.labels(**labels).set(1)
+        return True
     except Exception as exc:
         # Metrics are best-effort and must never turn a health projection into
         # a business failure.  Do not publish exception text or credentials.
@@ -228,6 +218,13 @@ def record_system_audit_outbox_backlog(
             "Failed to record system audit outbox backlog metric (error_type=%s)",
             type(exc).__name__,
         )
+        invalidate_outbox_projection()
+        return False
+
+
+def _write_source(source: str) -> str:
+    """Keep user-controlled strings out of the shared write counter."""
+    return source if source in ("MCP", "SDK", "API") else "unknown"
 
 
 def record_audit_write_success(
@@ -245,6 +242,8 @@ def record_audit_write_success(
         source: 数据来源（MCP/SDK/API）
         latency_seconds: 写入延迟（秒），可选
     """
+    # The shared histogram is updated below, exactly once.
+    record_audit_write(module="audit", status="success", source=_write_source(source))
     try:
         audit_write_success_total.labels(
             module=module or "unknown", action=action or "unknown", source=source or "unknown"
@@ -284,6 +283,7 @@ def record_audit_write_failure(
         source: 数据来源（MCP/SDK/API）
         latency_seconds: 写入延迟（秒），可选
     """
+    record_audit_write(module="audit", status="failure", source=_write_source(source))
     try:
         audit_write_failure_total.labels(
             module=module or "unknown",
@@ -407,6 +407,7 @@ def export_metrics() -> str:
             audit_write_failure_total,
             audit_write_operations_total,
             audit_write_latency_seconds,
+            system_audit_outbox_projection_success,
             system_audit_outbox_pending,
             system_audit_outbox_oldest_age_seconds,
             system_audit_outbox_due_pending,

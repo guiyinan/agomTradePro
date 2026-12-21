@@ -1,0 +1,81 @@
+# Run with promtool test rules monitoring/audit.rules.test.yml.
+rule_files:
+  - alerts.yml
+evaluation_interval: 30s
+tests:
+  - name: First failed write before the first counter sample and recovery
+    interval: 30s
+    input_series:
+      - series: 'audit_write_last_failure_timestamp_seconds'
+        values: '0 0 0 90+0x12'
+      - series: 'audit_write_total{module="audit",source="MCP",status="failure"}'
+        values: '_ _ _ 1+0x12'
+      - series: 'audit_write_total{module="audit",source="MCP",status="success"}'
+        values: '0+1x15'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: AuditWriteFailure
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: AuditWriteFailure
+        exp_alerts: []
+      - eval_time: 2m30s
+        alertname: AuditWriteFailure
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: Audit write failures detected
+              description: Audit log write is failing
+      - eval_time: 6m30s
+        alertname: AuditWriteFailure
+        exp_alerts: []
+  - name: Counter and timestamp overlap still produces one alert
+    interval: 30s
+    input_series:
+      - series: 'audit_write_total{module="audit",source="MCP",status="failure"}'
+        values: '0 1 2 2+0x12'
+      - series: 'audit_write_last_failure_timestamp_seconds'
+        values: '0 30 60+0x13'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: AuditWriteFailure
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: Audit write failures detected
+              description: Audit log write is failing
+      - eval_time: 7m
+        alertname: AuditWriteFailure
+        exp_alerts: []
+  - name: A successful HTTP scrape can still lack a usable projection
+    interval: 30s
+    input_series:
+      - series: 'system_audit_outbox_projection_success{owner="audit",job="agomtradepro",instance="web:8000"}'
+        values: '1 0 0 0 1 1 stale _ _'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: AuditOutboxProjectionFailure
+        exp_alerts: []
+      - eval_time: 1m30s
+        alertname: AuditOutboxProjectionFailure
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: audit
+            exp_annotations:
+              summary: Audit outbox snapshot unavailable
+              description: Check the audit projection and scrape target before interpreting backlog.
+      - eval_time: 2m
+        alertname: AuditOutboxProjectionFailure
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: AuditOutboxProjectionFailure
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: audit
+            exp_annotations:
+              summary: Audit outbox snapshot unavailable
+              description: Check the audit projection and scrape target before interpreting backlog.

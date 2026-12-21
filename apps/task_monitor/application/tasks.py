@@ -40,6 +40,7 @@ from apps.task_monitor.application.repository_provider import (
 )
 from apps.task_monitor.application.use_cases import RecordTaskExecutionUseCase
 from apps.task_monitor.domain.entities import (
+    AUDIT_DISPATCH_TASK,
     TaskExecutionRecord,
     TaskPriority,
     TaskStatus,
@@ -578,6 +579,22 @@ def task_postrun_handler(
         if status is TaskStatus.RETRY:
             return
         business_failure = task_business_failure_message(retval)
+        if AUDIT_DISPATCH_TASK in (existing.task_name, task.name):
+            if (
+                task.name != existing.task_name
+                or not attempt_id
+                or existing.attempt_id != attempt_id
+            ):
+                return
+            partial = (
+                state == "SUCCESS"
+                and resolve_task_business_outcome(retval) is TaskBusinessOutcome.PARTIAL
+            )
+            if partial:
+                status = TaskStatus.FAILURE
+            if status is TaskStatus.FAILURE:
+                # Never expose error text from the task payload to alert channels.
+                business_failure = "audit_dispatch_partial" if partial else "audit_dispatch_failed"
 
         # 计算运行时长
         runtime_seconds = None
@@ -643,6 +660,12 @@ def task_failure_handler(
 
         signal_task = sender if sender is not None else None
         attempt_id = _task_attempt_id(signal_task)
+        if existing.task_name == AUDIT_DISPATCH_TASK and (
+            not attempt_id
+            or attempt_id != existing.attempt_id
+            or getattr(sender, "name", None) != existing.task_name
+        ):
+            return
         if sender is None and existing.attempt_id is not None:
             attempt_id = existing.attempt_id
         if existing.attempt_id is not None and attempt_id != existing.attempt_id:

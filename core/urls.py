@@ -3,6 +3,7 @@ URL configuration for AgomTradePro project.
 """
 
 import logging
+from threading import Lock
 
 from django.contrib import admin
 from django.http import HttpRequest, HttpResponse, HttpResponseRedirect, JsonResponse
@@ -595,6 +596,34 @@ urlpatterns = [
 
 
 # ========== Prometheus 指标端点 ==========
+_audit_scrape_lock = Lock()
+
+
+def _render_metrics() -> bytes:
+    """Keep each process-local outbox projection paired with its own scrape."""
+    with _audit_scrape_lock:
+        try:
+            from apps.audit.application.repository_provider import (
+                invalidate_audit_outbox_metrics,
+                project_audit_outbox_backlog_metrics,
+            )
+
+            try:
+                project_audit_outbox_backlog_metrics()
+            except Exception:
+                invalidate_audit_outbox_metrics()
+                raise
+        except Exception as exc:
+            logger.warning(
+                "Failed to project audit outbox metrics before scrape (error_type=%s)",
+                type(exc).__name__,
+            )
+        payload: object = generate_latest()
+        if not isinstance(payload, bytes):
+            raise TypeError("Prometheus metrics payload must be bytes")
+        return payload
+
+
 def metrics_view(request: HttpRequest) -> HttpResponse:
     """
     Prometheus 指标导出端点
@@ -621,21 +650,7 @@ def metrics_view(request: HttpRequest) -> HttpResponse:
             type(exc).__name__,
         )
 
-    # Keep the audit dependency lazy: the generic metrics endpoint must remain
-    # usable during migrations, partial deployments, and audit-table outages.
-    try:
-        from apps.audit.application.repository_provider import (
-            project_audit_outbox_backlog_metrics,
-        )
-
-        project_audit_outbox_backlog_metrics()
-    except Exception as exc:
-        logger.warning(
-            "Failed to project audit outbox metrics before scrape (error_type=%s)",
-            type(exc).__name__,
-        )
-
-    response = HttpResponse(generate_latest(), content_type=CONTENT_TYPE_LATEST)
+    response = HttpResponse(_render_metrics(), content_type=CONTENT_TYPE_LATEST)
 
     # 添加 CORS 头（如果需要跨域访问）
     response["Access-Control-Allow-Origin"] = "*"

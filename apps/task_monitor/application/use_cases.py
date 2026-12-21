@@ -23,6 +23,7 @@ from apps.task_monitor.application.dtos import (
     task_status_response,
 )
 from apps.task_monitor.domain.entities import (
+    AUDIT_DISPATCH_TASK,
     ScheduledCrontabRecord,
     ScheduledTaskRecord,
     SchedulerCatalogSummary,
@@ -85,6 +86,13 @@ class RecordTaskExecutionUseCase:
         Returns:
             str: 记录 ID
         """
+        if (
+            record.task_name == AUDIT_DISPATCH_TASK
+            and record.status in (TaskStatus.FAILURE, TaskStatus.TIMEOUT)
+            and not expected_attempt_id
+        ):
+            # Only the attempt-checked transition may notify for dispatch.
+            return ""
         if expected_attempt_id is None:
             record_id = self.repository.save(record)
         else:
@@ -104,8 +112,8 @@ class RecordTaskExecutionUseCase:
 
     def _handle_failure(self, record: TaskExecutionRecord) -> None:
         """处理任务失败"""
-        # 假设最大重试次数为 3
-        max_retries = 3
+        # Audit dispatch has no Celery retries. Its outbox owns redelivery.
+        max_retries = 0 if record.task_name == AUDIT_DISPATCH_TASK else 3
         is_final = record.retries >= max_retries
 
         alert = TaskFailureAlert(
@@ -125,6 +133,7 @@ class RecordTaskExecutionUseCase:
     def _send_alert(self, alert: TaskFailureAlert) -> None:
         """发送告警"""
         severity = alert.get_severity()
+        partial = alert.task_name == AUDIT_DISPATCH_TASK and severity == "warning"
 
         for channel in self.alert_channels:
             if not channel.is_available():
@@ -133,8 +142,16 @@ class RecordTaskExecutionUseCase:
             try:
                 channel.send_alert(
                     level=severity,
-                    title=f"Task Failed: {alert.task_name}",
-                    message=f"Task {alert.task_name} failed after {alert.retries} retries.",
+                    title=(
+                        f"Partial delivery: {alert.task_name}"
+                        if partial
+                        else f"Task Failed: {alert.task_name}"
+                    ),
+                    message=(
+                        "Some audit outbox deliveries failed."
+                        if partial
+                        else f"Task {alert.task_name} failed after {alert.retries} retries."
+                    ),
                     metadata={
                         "task_id": alert.task_id,
                         "exception": alert.exception,

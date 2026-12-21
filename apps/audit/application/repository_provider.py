@@ -327,6 +327,13 @@ def preflight_data_reliability_audit_runtime(
     )
 
 
+def invalidate_audit_outbox_metrics() -> None:
+    """Withdraw audit-only samples after a failed scrape."""
+    from apps.audit.infrastructure.metrics import invalidate_outbox_projection
+
+    invalidate_outbox_projection()
+
+
 def project_audit_outbox_backlog_metrics() -> bool:
     """Project the default-alias outbox snapshot for the shared metrics scrape.
 
@@ -350,13 +357,13 @@ def project_audit_outbox_backlog_metrics() -> bool:
         snapshot = GetSystemAuditOutboxBacklogUseCase(reader).execute(
             GetSystemAuditOutboxBacklogCommand(as_of=observed_at)
         )
-        record_system_audit_outbox_backlog(snapshot)
-        return True
+        return record_system_audit_outbox_backlog(snapshot)
     except Exception as exc:
         logger.warning(
             "Failed to project audit outbox metrics (error_type=%s)",
             type(exc).__name__,
         )
+        invalidate_audit_outbox_metrics()
         return False
 
 

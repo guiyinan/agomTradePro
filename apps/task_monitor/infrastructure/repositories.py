@@ -27,6 +27,7 @@ from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from apps.task_monitor.domain.entities import (
+    AUDIT_DISPATCH_TASK,
     CeleryHealthStatus,
     ScheduledCrontabRecord,
     ScheduledTaskRecord,
@@ -337,6 +338,14 @@ class DjangoTaskRecordRepository(TaskRecordRepositoryProtocol):
                 .first()
             )
             if model is None:
+                return None
+            # A failed task may signal both failure and postrun. Only the
+            # winning transition can reach the notification side effect.
+            if AUDIT_DISPATCH_TASK in (model.task_name, record.task_name) and (
+                model.task_name != record.task_name
+                or record.attempt_id != expected_attempt_id
+                or model.status != TaskStatus.STARTED.value
+            ):
                 return None
             model.status = record.status.value
             model.args = normalized_args

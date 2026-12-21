@@ -2693,6 +2693,7 @@
           "get_system_audit_authority_renewal_guard_dependencies",
           "get_system_audit_event_repository",
           "get_system_audit_outbox_dispatcher",
+          "invalidate_audit_outbox_metrics",
           "preflight_data_reliability_audit_runtime",
           "project_audit_outbox_backlog_metrics",
           "record_audit_failure",

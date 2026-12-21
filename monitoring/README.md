@@ -29,6 +29,24 @@ AgomTradePro Prometheus monitoring and alerting configuration.
 | `QlibInferenceFailure` | Failure rate > 5% | Qlib inference problems |
 | `DiskSpaceLow` | < 10% free disk | Running out of disk space |
 
+## Audit checks
+
+The VPS job scrapes Daphne at `web:8000/metrics/` every 30 seconds.
+A rejected operation log increments the shared `audit_write_total` failure counter once.
+The timestamp covers a first failure with no earlier counter sample. Both paths
+produce one critical alert after one minute, with a five-minute observation window.
+Successful writes do not reset the failure history. Worker-local counters are outside this job.
+
+Read the seven `system_audit_outbox_*` backlog gauges only with
+`system_audit_outbox_projection_success{owner="audit"} == 1` at the same scrape.
+Failure removes the seven samples and sets the flag to zero. A zero or absent
+flag for one minute raises `AuditOutboxProjectionFailure`. Verify that the new
+exporter is serving the flag before switching rules. A failed scrape also needs
+target health checks. Projection status alone says nothing about backlog size.
+
+Run `promtool check rules monitoring/alerts.yml` and
+`promtool test rules monitoring/audit.rules.test.yml` from the repository root.
+
 ## Quick Start
 
 ### 1. Install Prometheus

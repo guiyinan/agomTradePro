@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from unittest.mock import Mock
 
+import pytest
 from django.http import HttpRequest
+from prometheus_client.parser import text_string_to_metric_families
 
 from apps.audit.application import repository_provider
 from apps.audit.application.system_audit_outbox_observability import (
@@ -54,8 +58,9 @@ def test_provider_projects_default_alias_snapshot_at_aware_clock(
     monkeypatch.setattr(repository_provider.timezone, "now", lambda: NOW)
     monkeypatch.setattr(repository_provider, "get_audit_outbox_repository", get_reader)
 
-    def record(snapshot_value: SystemAuditOutboxBacklogSnapshot) -> None:
+    def record(snapshot_value: SystemAuditOutboxBacklogSnapshot) -> bool:
         projected.append(snapshot_value)
+        return True
 
     monkeypatch.setattr(
         "apps.audit.infrastructure.metrics.record_system_audit_outbox_backlog",
@@ -138,3 +143,100 @@ def test_metrics_view_projection_exception_does_not_break_scrape(
     assert "RuntimeError" in caplog.text
     assert "secret" not in caplog.text
     assert "db.internal" not in caplog.text
+
+
+def _scrape_audit():
+    from core.urls import metrics_view
+
+    response = metrics_view(HttpRequest())
+    assert response.status_code == 200
+    assert response["Content-Type"].startswith("text/plain")
+    return [
+        sample
+        for family in text_string_to_metric_families(response.content.decode())
+        for sample in family.samples
+        if sample.name.startswith(("system_audit_outbox_", "audit_write_"))
+    ]
+
+
+def test_writer_failure_reaches_rule_and_success_does_not_count_as_failure(monkeypatch):
+    from django.core.cache.backends.locmem import LocMemCache
+
+    from apps.audit.application.operation_log_use_cases import (
+        LogOperationRequest,
+        LogOperationUseCase,
+    )
+    from apps.audit.infrastructure.failure_counter import get_audit_failure_counter
+
+    counter = get_audit_failure_counter()
+    monkeypatch.setattr(counter, "_cache", LocMemCache("audit-test", {}))
+    monkeypatch.setattr(
+        repository_provider, "get_audit_outbox_repository", Mock(side_effect=RuntimeError)
+    )
+    repo = Mock()
+    repo.save_operation_log.side_effect = [ConnectionError("private"), "saved"]
+    use_case = LogOperationUseCase(repo)
+
+    def sample():
+        rows = _scrape_audit()
+
+        def count(name, status):
+            return sum(
+                row.value
+                for row in rows
+                if row.name == name
+                and row.labels == {"module": "audit", "source": "MCP", "status": status}
+            )
+
+        return (
+            count("audit_write_total", "failure"),
+            count("audit_write_total", "success"),
+            count("audit_write_operations_total", "failure"),
+            sum(
+                row.value
+                for row in rows
+                if row.name == "audit_write_last_failure_timestamp_seconds"
+            ),
+        )
+
+    before = sample()
+    assert not use_case.execute(LogOperationRequest(request_id="fail", module="audit")).success
+    failed = sample()
+    assert failed[:3] == (before[0] + 1, before[1], before[2] + 1)
+    assert failed[3] > 0
+    assert use_case.execute(LogOperationRequest(request_id="recover", module="audit")).success
+    assert sample() == (failed[0], before[1] + 1, failed[2], failed[3])
+    assert repo.save_operation_log.call_count == 2
+
+
+@pytest.mark.parametrize("source", ["reader", "gauge", "facade"])
+def test_projection_failure_hides_stale_samples_until_recovery(monkeypatch, source):
+    from apps.audit.infrastructure import metrics
+
+    def scrape():
+        return {s.name: s.value for s in _scrape_audit() if s.labels == {"owner": "audit"}}
+
+    monkeypatch.setattr(repository_provider.timezone, "now", lambda: NOW)
+    reader = Mock()
+    reader.get_backlog_snapshot.side_effect = lambda *, as_of: replace(_snapshot(), as_of=as_of)
+    monkeypatch.setattr(repository_provider, "get_audit_outbox_repository", lambda **kwargs: reader)
+    good = scrape()
+    assert good["system_audit_outbox_pending"] == 2
+    with monkeypatch.context() as patch:
+        if source == "reader":
+            patch.setattr(reader, "get_backlog_snapshot", Mock(side_effect=RuntimeError))
+        elif source == "gauge":
+            patch.setattr(
+                metrics.system_audit_outbox_failed, "labels", Mock(side_effect=RuntimeError)
+            )
+        else:
+            patch.setattr(
+                repository_provider,
+                "project_audit_outbox_backlog_metrics",
+                Mock(side_effect=RuntimeError),
+            )
+        for _ in range(2):
+            assert scrape() == {"system_audit_outbox_projection_success": 0}
+    current = scrape()
+    assert current["system_audit_outbox_projection_success"] == 1
+    assert current["system_audit_outbox_delivered"] == 4

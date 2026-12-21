@@ -143,3 +143,22 @@ def test_caddy_reads_query_credentials_from_an_optional_host_only_file() -> None
 
     assert caddy["env_file"] == [{"path": "../deploy/prometheus-query.env", "required": False}]
     assert caddy["depends_on"]["prometheus"] == {"condition": "service_healthy"}
+
+
+def test_audit_alerts_cover_cold_start_and_failed_projection() -> None:
+    """Bind the deployed rules to the shared endpoint and its failure signals."""
+    rules = {
+        rule["alert"]: rule
+        for group in _yaml(ALERTS_PATH)["groups"]
+        for rule in group["rules"]
+        if "alert" in rule
+    }
+    write = rules["AuditWriteFailure"]
+    assert 'rate(audit_write_total{status="failure"}[5m])' in write["expr"]
+    assert "audit_write_last_failure_timestamp_seconds > 0" in write["expr"]
+    projection = rules["AuditOutboxProjectionFailure"]
+    assert 'system_audit_outbox_projection_success{owner="audit"}' in projection["expr"]
+    assert "absent(" in projection["expr"]
+    assert write["for"] == projection["for"] == "1m"
+    assert write["labels"]["severity"] == "critical"
+    assert projection["labels"]["severity"] == "warning"

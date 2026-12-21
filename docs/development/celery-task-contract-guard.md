@@ -128,6 +128,7 @@ ASH-05 的 `update_position_prices_task` 从 Data Center 收到未知或复权�
 `shared.domain.task_outcomes` 是任务业务结果的统一解释器：
 
 - Task Monitor 在 Celery `task_postrun` 时检查返回载荷；业务 `failed` 会记录为任务失败；
+- 审计投递 `dispatch_system_audit_outbox_task` 的 `max_retries=0`。Task Monitor 只允许当前 attempt 从 STARTED 首次进入终态。技术失败或 `failed` 触发一次 critical，`partial` 以失败状态提示处理并保留原始部分投递结果，触发一次 warning。`success/noop/blocked` 不触发投递失败告警。缺少 attempt、过期信号、重复 postrun 或迟到 failure 不能再次发送或覆盖终态。告警只携带任务标识与有限错误类型，记录完成不等于外部送达。
 - Prometheus 指标使用 `success / partial / noop / blocked / failed` 标签；
 - 老任务没有结构化返回载荷时暂按历史成功口径处理，迁移后应显式发布 `outcome`。
 

@@ -9,6 +9,8 @@ from datetime import datetime
 from enum import Enum
 from typing import Any
 
+AUDIT_DISPATCH_TASK = "apps.audit.application.tasks.dispatch_system_audit_outbox_task"
+
 
 class TaskStatus(Enum):
     """任务状态枚举"""
@@ -168,6 +170,8 @@ class TaskFailureAlert:
 
     def get_severity(self) -> str:
         """获取告警严重程度"""
+        if self.task_name == AUDIT_DISPATCH_TASK and self.exception == "audit_dispatch_partial":
+            return "warning"
         if self.is_final_failure:
             return "critical"
         return "warning"

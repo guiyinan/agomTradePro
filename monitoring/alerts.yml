@@ -148,12 +148,24 @@ groups:
       - alert: AuditWriteFailure
         expr: |
           sum(rate(audit_write_total{status="failure"}[5m])) > 0
+          or max(audit_write_last_failure_timestamp_seconds > 0) > time() - 300
         for: 1m
         labels:
           severity: critical
         annotations:
           summary: "Audit write failures detected"
           description: "Audit log write is failing"
+
+      - alert: AuditOutboxProjectionFailure
+        expr: |
+          min by (owner) (system_audit_outbox_projection_success{owner="audit"}) == 0
+          or absent(system_audit_outbox_projection_success{owner="audit"})
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Audit outbox snapshot unavailable"
+          description: "Check the audit projection and scrape target before interpreting backlog."
 
       # API 响应时间告警
       - alert: HighAPILatency

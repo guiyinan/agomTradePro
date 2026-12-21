@@ -190,6 +190,10 @@ db_query_latency_seconds = Histogram(
 # ==================== 审计日志指标 ====================
 
 # 审计日志写入总数
+audit_write_last_failure_timestamp_seconds = Gauge(
+    "audit_write_last_failure_timestamp_seconds",
+    "Unix timestamp of the last audit write failure in this process",
+)
 audit_write_total = Counter(
     "audit_write_total",
     "Total audit log write operations",
@@ -405,6 +409,9 @@ def record_audit_write(
             source=normalized_source,
             status=normalized_status,
         ).inc()
+
+        if normalized_status == "failure":
+            audit_write_last_failure_timestamp_seconds.set_to_current_time()
 
         # 记录延迟
         if normalized_latency is not None:
