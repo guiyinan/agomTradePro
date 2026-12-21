@@ -21,6 +21,7 @@ from django.utils import timezone
 from apps.audit.infrastructure.system_audit_models import SystemAuditEventModel
 from apps.audit.infrastructure.system_audit_outbox_models import SystemAuditOutboxModel
 from apps.data_center.application.public_published_queries import (
+    get_published_closed_session_price_source,
     get_published_price_bar_source,
     get_retained_historical_price_source,
 )
@@ -236,13 +237,22 @@ def test_retained_m1_price_is_exactly_historical_after_newer_pointer_activation(
 
         before_reads = _read_only_effects(world)
         cutoff = timezone.now().astimezone(UTC)
-        current_source = get_published_price_bar_source(
+        current_source = get_published_closed_session_price_source(
             world.asset_code,
             trade_date=current_date,
             knowledge_cutoff=cutoff,
             publication_key=M1_REBALANCE_REFERENCE_PUBLICATION_KEY,
         )
         assert current_source.evidence is not None, current_source.blocked_reason
+        assert current_source.must_not_use_for_decision is True
+        old_valuation = get_published_closed_session_price_source(
+            world.asset_code,
+            trade_date=older_date,
+            knowledge_cutoff=cutoff,
+            publication_key=M1_REBALANCE_REFERENCE_PUBLICATION_KEY,
+        )
+        assert old_valuation.evidence is None
+        assert old_valuation.blocked_reason == "price_source_closed_session_mismatch"
         assert current_source.evidence.publication_id == current.publication_id
         assert current_source.evidence.values.close == Decimal("12.83")
         assert current_source.evidence.source_observed_at is None

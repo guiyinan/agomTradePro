@@ -124,6 +124,39 @@ class PublishedPriceSourceResult:
         return self.evidence is None
 
 
+@dataclass(frozen=True, slots=True)
+class ClosedSessionPriceSourceResult:
+    """Current-pointer evidence solely for a closed-session valuation, never a quote."""
+
+    evidence: PublishedPriceSourceEvidence | None
+    blocked_reason: str
+
+    def __post_init__(self) -> None:
+        """Keep unavailable evidence distinguishable from a verified valuation input."""
+        if (self.evidence is None) != bool(self.blocked_reason):
+            raise ValueError("closed session requires evidence or a blocking reason")
+
+    @property
+    def must_not_use_for_decision(self) -> Literal[True]:
+        """Never promote a historical close to a decision price."""
+        return True
+
+    @property
+    def freshness_status(self) -> str:
+        """Limit qualification to the latest closed trading session."""
+        return "closed_session_valuation_only" if self.evidence is not None else "unverified"
+
+    @property
+    def reliability_status(self) -> str:
+        """Report whether the original publication and response were verified."""
+        return "verified_original_close" if self.evidence is not None else "unverified"
+
+    @property
+    def decision_use_reason(self) -> str:
+        """Expose a stable reason even when valuation evidence is available."""
+        return self.blocked_reason or "closed_session_valuation_only"
+
+
 class PublishedPriceSourceRepository(Protocol):
     """Read original rows only; implementations must never capture or repair data."""
 

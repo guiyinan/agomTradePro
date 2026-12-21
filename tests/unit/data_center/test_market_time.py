@@ -10,6 +10,7 @@ from apps.data_center.domain.market_time import (
     cn_market_date_start_utc,
     cn_market_session_close_utc,
     latest_closed_cn_market_session,
+    latest_completed_cn_market_session,
 )
 
 
@@ -60,3 +61,27 @@ def test_latest_closed_session_skips_source_observed_holiday() -> None:
         holiday_time,
         open_sessions=(date(2026, 9, 23), date(2026, 9, 24), date(2026, 9, 28)),
     ) == date(2026, 9, 24)
+
+
+@pytest.mark.parametrize(
+    ("clock", "decision_day", "valuation_day"),
+    [
+        ("09:29:59", 18, 18),
+        ("09:30:00", None, 18),
+        ("09:30:04", None, 18),
+        ("09:30:17", None, 18),
+        ("12:00:00", None, 18),
+        ("14:59:59", None, 18),
+        ("15:00:00", 21, 21),
+    ],
+)
+def test_closed_valuation_and_decision_calendar_boundaries(
+    clock: str, decision_day: int | None, valuation_day: int
+) -> None:
+    now = datetime.fromisoformat(f"2026-12-21T{clock}+08:00").astimezone(UTC)
+    sessions = (date(2026, 12, 18), date(2026, 12, 21))
+    assert latest_closed_cn_market_session(now, open_sessions=sessions) == date(
+        2026, 12, valuation_day
+    )
+    expected = date(2026, 12, decision_day) if decision_day else None
+    assert latest_completed_cn_market_session(now, open_sessions=sessions) == expected

@@ -9,8 +9,8 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from apps.data_center.application.published_price_source import (
+    ClosedSessionPriceSourceResult,
     PublishedPriceSourceEvidence,
-    PublishedPriceSourceResult,
 )
 from apps.simulated_trading.application.corporate_action_nav_mark import (
     SimulatedCorporateActionNavRawMarkPolicyBinding,
@@ -183,11 +183,11 @@ class _PriceReader:
         trade_date: object,
         knowledge_cutoff: datetime,
         publication_key: str,
-    ) -> PublishedPriceSourceResult:
+    ) -> ClosedSessionPriceSourceResult:
         """Record each request and return exactly the configured retained row."""
 
         self.calls.append((asset_code, knowledge_cutoff, publication_key))
-        return PublishedPriceSourceResult(self.transform(knowledge_cutoff), "", "fresh")
+        return ClosedSessionPriceSourceResult(self.transform(knowledge_cutoff), "")
 
 
 def _reader(
@@ -422,6 +422,23 @@ def test_retained_proof_rejects_old_session_when_later_session_has_closed() -> N
             policy_binding=replace(proof.policy_binding, policy=extended_policy),
             valid_until=proof.interval_end_at + timedelta(seconds=172800),
         )
+
+
+def test_existing_nav_proof_expires_at_next_close_even_with_long_policy() -> None:
+    """A caller may finish after 15:00 without mutating the original proof clocks."""
+    reader, _ = _reader()
+    proof = reader.read_current_mark(_query())
+    assert proof is not None
+    extended = replace(proof.policy_binding.policy, freshness_window_seconds=172800)
+    proof = replace(
+        proof,
+        policy_binding=replace(proof.policy_binding, policy=extended),
+        valid_until=proof.interval_end_at + timedelta(seconds=172800),
+    )
+    close = datetime(2026, 10, 28, 7, tzinfo=UTC)
+    proof.verify_for(_query(), as_of=close - timedelta(microseconds=1))
+    with pytest.raises(ValueError, match="trade date"):
+        proof.verify_for(_query(), as_of=close)
 
 
 def test_reader_accepts_original_policy_completion_after_entry_cutoff():

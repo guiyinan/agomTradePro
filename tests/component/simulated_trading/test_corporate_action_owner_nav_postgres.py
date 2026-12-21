@@ -35,12 +35,16 @@ from apps.data_center.application.price_response_capture import (
     ExactPriceBarRequestScope,
 )
 from apps.data_center.application.public_published_queries import (
+    get_published_closed_session_price_source,
     get_published_price_bar_source,
     get_retained_historical_price_source,
 )
 from apps.data_center.domain.entities import PriceBar
 from apps.data_center.domain.enums import DataCapability, PriceAdjustment
-from apps.data_center.domain.market_time import latest_closed_cn_market_session
+from apps.data_center.domain.market_time import (
+    latest_closed_cn_market_session,
+    latest_completed_cn_market_session,
+)
 from apps.data_center.domain.provider_response import (
     ProviderResponseCapture,
     ProviderResponseTransport,
@@ -425,13 +429,29 @@ def _publish_synthetic_raw_close_capture(
     assert publication.publication.selected_source == "tushare"
     knowledge_cutoff = timezone.now().astimezone(UTC)
     if trade_date == latest_closed:
-        result = get_published_price_bar_source(
+        decision = get_published_price_bar_source(
+            world.asset_code,
+            trade_date=trade_date,
+            knowledge_cutoff=knowledge_cutoff,
+            publication_key=publication.publication.publication_key,
+        )
+        result = get_published_closed_session_price_source(
             world.asset_code,
             trade_date=trade_date,
             knowledge_cutoff=knowledge_cutoff,
             publication_key=publication.publication.publication_key,
         )
         assert result.evidence is not None, result.blocked_reason
+        assert result.must_not_use_for_decision is True
+        if decision.evidence is None:
+            assert decision.must_not_use_for_decision is True
+            assert decision.blocked_reason == "canonical_publication_stale"
+            assert (
+                latest_completed_cn_market_session(knowledge_cutoff, open_sessions=open_sessions)
+                is None
+            )
+        else:
+            assert decision.evidence == result.evidence
         assert result.evidence.publication_id == publication.publication.publication_id
         assert result.evidence.trade_date == trade_date
         assert result.evidence.source == "tushare"

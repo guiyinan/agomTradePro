@@ -317,6 +317,8 @@ class SimulatedCorporateActionNavRawMarkProof:
                 "raw mark published source evidence is invalid"
             )
         self.calendar.validate_for(self.checked_at)
+        if as_of != self.checked_at:
+            self.calendar.validate_for(as_of)
         publication = self.calendar.publication
         identity = self.classification.identity_evidence.source_evidence
         policy = self.policy_binding.policy
@@ -398,15 +400,18 @@ class SimulatedCorporateActionNavRawMarkProof:
                 "raw mark source publication clock is inconsistent"
             )
         day_rows = {row.calendar_date: row for row in self.calendar.snapshot.days}
-        local_checked_date = self.checked_at.astimezone(ZoneInfo(publication.timezone_name)).date()
+        zone = ZoneInfo(publication.timezone_name)
+        # A long price TTL cannot carry yesterday's proof past the next close.
+        # The verified interval already precedes the start of this read.
         if (
             self.trade_date not in day_rows
             or not day_rows[self.trade_date].is_open
-            or local_checked_date not in day_rows
+            or self.checked_at.astimezone(zone).date() not in day_rows
+            or as_of.astimezone(zone).date() not in day_rows
             or self.interval_end_at > self.reading_started_at
             or self.interval_end_at != cn_market_session_close_utc(self.trade_date)
             or latest_closed_cn_market_session(
-                self.checked_at,
+                as_of,
                 open_sessions=frozenset(day for day, row in day_rows.items() if row.is_open),
             )
             != self.trade_date

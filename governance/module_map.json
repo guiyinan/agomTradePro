@@ -5447,6 +5447,7 @@
           "get_provider_settings_payload",
           "get_publication_as_of",
           "get_published_capital_flow_series",
+          "get_published_closed_session_price_source",
           "get_published_financial_facts",
           "get_published_financial_facts_for_decision",
           "get_published_financial_facts_for_decision_at",
@@ -5571,6 +5572,7 @@
           "ReadPublishedPriceLimitReferenceUseCase"
         ],
         "application/published_price_source.py": [
+          "ClosedSessionPriceSourceResult",
           "PublishedPriceSourceEvidence",
           "PublishedPriceSourceFact",
           "PublishedPriceSourceRepository",

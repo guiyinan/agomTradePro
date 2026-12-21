@@ -9,8 +9,8 @@ from zoneinfo import ZoneInfo
 
 from apps.data_center.application.price_response_capture import ExactPriceBarValues
 from apps.data_center.application.published_price_source import (
+    ClosedSessionPriceSourceResult,
     PublishedPriceSourceEvidence,
-    PublishedPriceSourceResult,
 )
 from apps.data_center.domain.enums import PriceAdjustment
 from apps.data_center.domain.market_time import (
@@ -57,7 +57,7 @@ class PublishedDailyPriceReader(Protocol):
         trade_date: date,
         knowledge_cutoff: datetime,
         publication_key: str,
-    ) -> PublishedPriceSourceResult:
+    ) -> ClosedSessionPriceSourceResult:
         """Return verified source evidence for the exact asset, date, and cutoff."""
 
 
@@ -77,7 +77,7 @@ class _ReadState:
     calendar: ExecutionCalendarEvidence
     trade_date: date
     interval_end_at: datetime
-    source_result: PublishedPriceSourceResult
+    source_result: ClosedSessionPriceSourceResult
 
 
 class PublishedPriceCorporateActionNavRawMarkReader:
@@ -303,7 +303,7 @@ class PublishedPriceCorporateActionNavRawMarkReader:
     @classmethod
     def _validate_price_result(
         cls,
-        result: PublishedPriceSourceResult,
+        result: ClosedSessionPriceSourceResult,
         *,
         binding: SimulatedCorporateActionNavRawMarkPolicyBinding,
         query: SimulatedCorporateActionNavRawMarkQuery,
@@ -313,13 +313,9 @@ class PublishedPriceCorporateActionNavRawMarkReader:
     ) -> None:
         """Require verified exact daily source evidence, CNY units, and known clocks."""
 
-        if type(result) is not PublishedPriceSourceResult or result.evidence is None:
+        if type(result) is not ClosedSessionPriceSourceResult or result.evidence is None:
             raise SimulatedCorporateActionNavRawMarkContractError(
                 "raw mark daily price source evidence is unavailable"
-            )
-        if result.freshness_status not in {"fresh", "latest_completed_session"}:
-            raise SimulatedCorporateActionNavRawMarkContractError(
-                "raw mark daily price source is not current"
             )
         evidence = result.evidence
         policy = binding.policy

@@ -5659,7 +5659,10 @@
         "apps/data_center/published_price_source_composition.py": [
           "@publication_snapshot(\"equity.price.bar\")",
           "get_current_publication_gate",
-          "price_source_publication_identity_mismatch"
+          "price_source_publication_identity_mismatch",
+          "def read_closed_session_price_source(",
+          "all_members_match_completed_session(",
+          "latest_closed_cn_market_session"
         ],
         "apps/data_center/application/public_published_queries.py": [
           "def get_published_price_bar_source("
@@ -5995,6 +5998,16 @@
           "case": "retained_source_reaches_explicit_daily_mark",
           "test_file": "tests/unit/data_center/test_published_price_source.py",
           "test_function": "test_retained_price_source_drives_explicit_daily_mark_reader"
+        },
+        {
+          "case": "closed_session_valuation_is_never_a_decision_price",
+          "test_file": "tests/unit/data_center/test_published_price_source.py",
+          "test_function": "test_closed_session_valuation_never_unblocks_decision_price"
+        },
+        {
+          "case": "intraday_closed_and_completed_session_boundaries",
+          "test_file": "tests/unit/data_center/test_market_time.py",
+          "test_function": "test_closed_valuation_and_decision_calendar_boundaries"
         }
       ]
     },
@@ -16692,6 +16705,11 @@
           "case": "shanghai_midnight_not_utc_day",
           "test_file": "tests/unit/simulated_trading/test_corporate_action_cash_revision_composition.py",
           "test_function": "test_official_share_clock_uses_shanghai_day_not_utc_day"
+        },
+        {
+          "case": "investor_record_exact_form_and_identity",
+          "test_file": "tests/unit/data_center/test_official_szse_pdf_capture.py",
+          "test_function": "test_investor_record_requires_exact_title_and_form_evidence"
         }
       ],
       "notes": "The logical source_event_id remains the lineage root, while source_record_id identifies the actual retained current disclosure. Unique complete known parents, no forks/cycles and no currently known successor are required. Keep native first_seen_at and persistence clocks; verification time never refreshes source clocks. Missing body, lineage or economics returns false. Current event selection does not prove listing-window completeness, market freshness, legal eligibility, real custody or owner write permission; those remain independent fail-closed contracts. The source-observed literal cash wording variants 派现金/派发现金 use one exact amount pattern for both classification and terms; simultaneous cash/share distributions remain UNKNOWN. This parser fix does not qualify other unknown listing documents or change any source clocks/coverage. Prefix and postfix cash terms across proposal/implementation paragraphs must agree numerically without rounding; equivalent decimal spellings do not conflict, different known amounts block terms. Net amounts without an explicit cash marker do not overwrite gross terms. Share delivery and sellable dates are separate explicit retained source facts, hashed into qualification when present; old cash/absent-date material bytes stay unchanged. Exact whole-share entitlement uses rational arithmetic. No inferred delivery/unlock date, registry rounding, or taxable-bonus delivery without qualified tax evidence. Shanghai current day bounds new share stage dates. Unknown notifications remain UNKNOWN; title mismatches are not normalized away."
@@ -17299,6 +17317,7 @@
         "apps/simulated_trading/infrastructure/corporate_action_nav_mark_reader.py": [
           "if not self._same_selected_evidence(first, final):",
           "if checked_at >= deadline:",
+          "type(result) is not ClosedSessionPriceSourceResult",
           "final.classification.validate_at(as_of=checked_at)"
         ]
       },
@@ -17327,6 +17346,11 @@
           "case": "named_instance_and_canonical_source_are_separate_exact_bindings",
           "test_file": "tests/unit/simulated_trading/test_corporate_action_nav_mark_reader.py",
           "test_function": "test_reader_distinguishes_provider_instance_from_canonical_source_type"
+        },
+        {
+          "case": "raw_mark_reuse_rechecks_next_close",
+          "test_file": "tests/unit/simulated_trading/test_corporate_action_nav_mark_reader.py",
+          "test_function": "test_existing_nav_proof_expires_at_next_close_even_with_long_policy"
         }
       ],
       "notes": "Raw daily close is restricted to explicit price basis, currency, exact security classification, configured policy, current calendar and original published evidence. Double reads and final completion clock bind one finite original session deadline. Unknown vendor observation stays null. This mark alone does not prove account NAV, complete rights/tax exposure, spendability or trading permission; no legacy position price fallback. The canonical source type is independently policy-bound; retained response and RawAudit names bind the original configured provider instance exactly and may differ from that source type."

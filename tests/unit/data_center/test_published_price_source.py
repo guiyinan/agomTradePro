@@ -728,3 +728,106 @@ def test_publication_identity_drift_at_gate_blocks_before_price_source_repositor
 
     assert result.evidence is None
     assert result.blocked_reason == "price_source_publication_identity_mismatch"
+
+
+@pytest.mark.parametrize(
+    "defect",
+    [
+        None,
+        "execution",
+        "policy",
+        "no_calendar",
+        "next_close",
+        "mixed_days",
+        "body",
+        "clock",
+        "wrong_asset",
+        "scope",
+        "wrong_key",
+        "drift",
+        "stale_label",
+        "missing_status",
+    ],
+)
+def test_closed_session_valuation_never_unblocks_decision_price(
+    monkeypatch: pytest.MonkeyPatch, defect: str | None
+) -> None:
+    """Only current, exact, sealed prior-close evidence can support intraday valuation."""
+    from apps.data_center import publication_read_composition
+    from apps.data_center import published_price_source_composition as composition
+    from apps.data_center.application import market_calendar, public_published_queries
+
+    fixture = _make_fixture()
+    repository = _MemoryRepository(fixture)
+    next_day = TRADE_DATE + timedelta(days=1)
+    cutoff = datetime(2026, 10, 27, 1, 30, tzinfo=UTC)
+    if defect == "next_close":
+        cutoff = cn_market_session_close_utc(next_day)
+    if defect == "clock":
+        cutoff = fixture.observed_at
+    if defect == "body":
+        repository.payloads.clear()
+    key = "execution" if defect == "execution" else PUBLICATION_KEY
+    reason = "policy_blocked" if defect == "policy" else "canonical_publication_stale"
+    gate = {
+        "must_not_use_for_decision": True,
+        "blocked_reason": reason,
+        "freshness_status": "stale",
+        "publication_id": PUBLICATION_ID,
+        "publication_hash": fixture.publication.publication_hash,
+        "freshness_scope": "dataset" if defect == "scope" else "asset",
+        "asset_code": "000001.SZ" if defect == "wrong_asset" else ASSET_CODE,
+        "dataset_key": "equity.price.bar",
+        "publication_key": "wrong" if defect == "wrong_key" else key,
+    }
+    if defect == "drift":
+        gate["publication_hash"] = "c" * 64
+    if defect == "stale_label":
+        gate["freshness_status"] = "unverified"
+    if defect == "missing_status":
+        gate.pop("freshness_status")
+
+    class Repository:
+        def get_current(self, dataset_key, publication_key):
+            return replace(fixture.publication, publication_key=key)
+
+        def list_members(self, publication_id):
+            if defect == "mixed_days":
+                return [replace(fixture.member, observed_at=cn_market_session_close_utc(next_day))]
+            return [fixture.member]
+
+    monkeypatch.setattr(
+        publication_read_composition,
+        "consistent_publication_read",
+        _database_free_publication_snapshot,
+    )
+    monkeypatch.setattr(composition, "get_current_publication_gate", lambda *a, **kw: gate.copy())
+    monkeypatch.setattr(composition, "get_canonical_publication_repository", Repository)
+    monkeypatch.setattr(composition, "DjangoPublishedPriceSourceRepository", lambda: repository)
+    monkeypatch.setattr(
+        market_calendar,
+        "load_open_cn_market_sessions",
+        lambda *a: () if defect == "no_calendar" else (TRADE_DATE, next_day),
+    )
+    request = {
+        "asset_code": ASSET_CODE,
+        "trade_date": TRADE_DATE,
+        "knowledge_cutoff": cutoff,
+        "publication_key": key,
+    }
+    decision = public_published_queries.get_published_price_bar_source(**request)
+    assert decision.evidence is None and decision.blocked_reason == reason
+    assert not repository.calls
+    valuation = public_published_queries.get_published_closed_session_price_source(**request)
+    assert valuation.must_not_use_for_decision is True
+    assert valuation.decision_use_reason
+    if defect is not None:
+        assert valuation.evidence is None and valuation.blocked_reason
+        return
+    assert valuation.freshness_status == "closed_session_valuation_only"
+    assert valuation.reliability_status == "verified_original_close"
+    assert valuation.evidence is not None
+    assert valuation.evidence.publication_id == PUBLICATION_ID
+    assert valuation.evidence.interval_end_at == fixture.observed_at
+    assert valuation.evidence.knowledge_cutoff == cutoff
+    assert valuation.evidence.source_observed_at is None

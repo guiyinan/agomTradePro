@@ -29,7 +29,7 @@ from apps.config_center.application.runtime_value_evidence import (
     read_active_runtime_value_evidence,
 )
 from apps.data_center.application.public_published_queries import (
-    get_published_price_bar_source,
+    get_published_closed_session_price_source,
     get_retained_historical_price_source,
 )
 from apps.data_center.domain.market_time import latest_closed_cn_market_session
@@ -256,7 +256,7 @@ def _assert_raw_source_selections(
     """Verify old prices via exact retained IDs and keep current NAV on latest close."""
     cutoff = timezone.now().astimezone(UTC)
     latest = next(item for item in selections if item.trade_date == latest_closed)
-    current = get_published_price_bar_source(
+    current = get_published_closed_session_price_source(
         world.asset_code,
         trade_date=latest_closed,
         knowledge_cutoff=cutoff,
@@ -264,6 +264,7 @@ def _assert_raw_source_selections(
     )
     if current.evidence is None:
         raise AssertionError("latest closed raw price is unavailable")
+    assert current.must_not_use_for_decision is True
     assert current.evidence.publication_id == latest.publication_id
     assert current.evidence.values.close == latest.close
     assert current.evidence.adjustment.value == "none"

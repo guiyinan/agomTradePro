@@ -325,6 +325,60 @@ def test_verified_legal_opinion_title_is_other(
     assert event_type is SecurityDisclosureEventType.OTHER
 
 
+@pytest.mark.parametrize(
+    ("listed", "heading", "body", "expected"),
+    [
+        ("投资者活动关系记录表", "投资者关系活动记录表", "活动类别\n活动参与人员", "other"),
+        ("投资者关系活动记录表", "投资者关系活动记录表", "活动类别\n活动参与人员", "other"),
+        ("投资者活动关系记录表", "投资者关系活动记录表", "活动类别", "unknown"),
+        (
+            "投资者活动关系记录表",
+            "投资者关系活动记录表",
+            "活动类别 活动参与人员 权益分派实施公告",
+            "unknown",
+        ),
+        ("投资者活动关系记录表", "投资者关系活动记录表（更正后）", "活动类别 活动参与人员", None),
+        ("投资者关系活动记录表更正公告", "投资者关系活动记录表", "活动类别 活动参与人员", None),
+        ("投资者关系活动记录表", "2025年投资者关系活动记录表", "活动类别 活动参与人员", None),
+        ("关于为子公司提供担保的进展公告", "投资者关系活动记录表", "活动类别 活动参与人员", None),
+    ],
+)
+def test_investor_record_requires_exact_title_and_form_evidence(
+    monkeypatch: pytest.MonkeyPatch, listed: str, heading: str, body: str, expected: str | None
+) -> None:
+    """The two SZSE word orders never authorize a partial title or a different action."""
+    monkeypatch.setattr(requests, "get", lambda *args, **kwargs: _response(_BODY))
+    capture = capture_official_szse_pdf(_URL)
+    page_text = f"证券代码：001211 证券简称：双枪科技\n双枪科技股份有限公司\n{heading}\n编号：2026-009\n投资者关系\n{body}"
+    monkeypatch.setattr(
+        pypdf,
+        "PdfReader",
+        lambda *args, **kwargs: SimpleNamespace(
+            pages=(SimpleNamespace(extract_text=lambda: page_text),)
+        ),
+    )
+
+    def classify(code: str, issuer: str = "双枪科技") -> tuple[str, SecurityDisclosureEventType]:
+        return classify_szse_pdf_disclosure(
+            capture,
+            code,
+            expected_issuer_name=issuer,
+            expected_listing_title=f"{issuer}：{listed}",
+        )
+
+    with pytest.raises(OfficialDisclosureCaptureError, match="security code"):
+        classify("001212")
+    if expected is None:
+        with pytest.raises(OfficialDisclosureCaptureError, match="title does not match"):
+            classify("001211")
+    else:
+        title, kind = classify("001211")
+        assert title == heading
+        assert kind.value == expected
+        with pytest.raises(OfficialDisclosureCaptureError, match="identity"):
+            classify("001211", "双枪")
+
+
 def test_same_security_pdf_with_unmatched_listing_title_is_blocked(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

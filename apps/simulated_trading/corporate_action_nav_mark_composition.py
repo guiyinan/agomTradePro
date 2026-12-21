@@ -9,7 +9,9 @@ from typing import cast
 from django.db import DEFAULT_DB_ALIAS
 from django.utils import timezone
 
-from apps.data_center.application.public_published_queries import get_published_price_bar_source
+from apps.data_center.application.public_published_queries import (
+    get_published_closed_session_price_source,
+)
 from apps.data_center.calendar_publication_operations_composition import (
     read_current_exchange_calendar_reference,
 )
@@ -134,6 +136,6 @@ def build_corporate_action_nav_raw_mark_reader(
             runtime_environment=runtime_environment,
             read_publication=read_current_exchange_calendar_reference,
         ),
-        get_price_source=get_published_price_bar_source,
+        get_price_source=get_published_closed_session_price_source,
         clock=_ServerClock(),
     )

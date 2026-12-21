@@ -15,7 +15,10 @@ from typing import Any
 
 from django.utils import timezone
 
-from apps.data_center.application.published_price_source import PublishedPriceSourceResult
+from apps.data_center.application.published_price_source import (
+    ClosedSessionPriceSourceResult,
+    PublishedPriceSourceResult,
+)
 from apps.data_center.application.query_services import (
     fetch_price_bar_payloads,
     get_current_publication_gate,
@@ -248,6 +251,24 @@ def get_published_price_bar_source(
     from apps.data_center.published_price_source_composition import read_published_price_source
 
     return read_published_price_source(
+        asset_code,
+        trade_date=trade_date,
+        knowledge_cutoff=knowledge_cutoff,
+        publication_key=publication_key,
+    )
+
+
+def get_published_closed_session_price_source(
+    asset_code: str,
+    *,
+    trade_date: date,
+    knowledge_cutoff: datetime,
+    publication_key: str,
+) -> ClosedSessionPriceSourceResult:
+    """Verify the latest closed session on the current pointer solely for valuation."""
+    from apps.data_center.published_price_source_composition import read_closed_session_price_source
+
+    return read_closed_session_price_source(
         asset_code,
         trade_date=trade_date,
         knowledge_cutoff=knowledge_cutoff,

@@ -66,6 +66,8 @@ _SHARE_SELLABLE_DATE = re.compile(
     r"(?:新增(?:可流通)?股份|转增股份|红股)(?:上市流通|上市交易|可售|上市)日(?:为)?\s*[:：]\s*"
     + _CHINESE_DATE
 )
+# The exchange lists both word orders for the same investor-relations form.
+_INVESTOR_RECORD_TITLES = frozenset({"投资者关系活动记录表", "投资者活动关系记录表"})
 _DISCLOSURE_TITLE_SUFFIXES = (
     "公告（更正后）",
     "更正公告",
@@ -347,6 +349,36 @@ def _known_non_distribution_title(
     return None
 
 
+def _classify_investor_record(
+    first_page: str,
+    text: str,
+    *,
+    issuer: str,
+    security_code: str,
+    document_id: str,
+) -> tuple[str, SecurityDisclosureEventType]:
+    """Bind an exact form heading and security header without general title matching."""
+    lines = tuple(line.strip() for line in first_page.splitlines() if line.strip())
+    headings = [line for line in lines[:40] if re.sub(r"\s+", "", line) in _INVESTOR_RECORD_TITLES]
+    if len(headings) != 1:
+        raise OfficialDisclosureCaptureError("SZSE PDF title does not match its listing row")
+    names = re.findall(r"(?:证券|股票)简称\s*[:：]\s*(\S+)", first_page)
+    if set(names) != {issuer} or set(_HEADER_SECURITY_CODE.findall(first_page)) != {security_code}:
+        raise OfficialDisclosureCaptureError("SZSE investor record identity does not match")
+    header = re.sub(r"\s+", "", first_page)
+    body = re.sub(r"\s+", "", text)
+    if (
+        "投资者关系活动类别" in header
+        and "活动参与人员" in header
+        and "权益分派实施" not in body
+        and "配股发行" not in body
+        and not _pdf_title_candidates(first_page)
+    ):
+        return headings[0], SecurityDisclosureEventType.OTHER
+    _LOGGER.warning("SZSE investor record is ambiguous; source_document_id=%s", document_id)
+    return headings[0], SecurityDisclosureEventType.UNKNOWN
+
+
 def classify_szse_pdf_disclosure(
     capture: CapturedOfficialSzsePdf,
     expected_security_code: str,
@@ -380,6 +412,17 @@ def classify_szse_pdf_disclosure(
     if expected_listing_title is not None:
         if type(expected_listing_title) is not str or not expected_listing_title.strip():
             raise OfficialDisclosureCaptureError("SZSE listing title is invalid")
+        issuer, _, listed = expected_listing_title.partition("：")
+        if re.sub(r"\s+", "", listed) in _INVESTOR_RECORD_TITLES:
+            if not issuer or issuer != expected_issuer_name:
+                raise OfficialDisclosureCaptureError("SZSE investor record identity does not match")
+            return _classify_investor_record(
+                pages[0],
+                text,
+                issuer=issuer,
+                security_code=expected_security_code,
+                document_id=capture.source_document_id,
+            )
         matching_title = _title_matching_listing(candidates, expected_listing_title)
         if matching_title is None:
             raise OfficialDisclosureCaptureError("SZSE PDF title does not match its listing row")

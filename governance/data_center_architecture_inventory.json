@@ -39,7 +39,7 @@
   "counts": {
     "approved_non_data_http_imports": 5,
     "cross_app_orm_imports": 47,
-    "current_surface_references": 7932,
+    "current_surface_references": 7934,
     "data_write_task_decorators": 66,
     "direct_data_center_imports_outside_data_center": 0,
     "external_http_imports_for_review": 0,
@@ -10860,6 +10860,10 @@
     },
     {
       "path": "apps/data_center/application/public_published_queries.py",
+      "text": "\"\"\"Verify the latest closed session on the current pointer solely for valuation.\"\"\""
+    },
+    {
+      "path": "apps/data_center/application/public_published_queries.py",
       "text": "api_secret=current.api_secret if current is not None else \"\","
     },
     {
@@ -11345,6 +11349,14 @@
     {
       "path": "apps/data_center/application/published_equity_context.py",
       "text": "publication_key: str = \"current\","
+    },
+    {
+      "path": "apps/data_center/application/published_price_source.py",
+      "text": "\"\"\"Current-pointer evidence solely for a closed-session valuation, never a quote.\"\"\""
+    },
+    {
+      "path": "apps/data_center/application/published_price_source.py",
+      "text": "\"\"\"Limit qualification to the latest closed trading session.\"\"\""
     },
     {
       "path": "apps/data_center/application/published_price_source.py",
@@ -27697,10 +27709,6 @@
     {
       "path": "apps/simulated_trading/infrastructure/corporate_action_nav_mark_reader.py",
       "text": "\"raw mark current policy is unavailable\""
-    },
-    {
-      "path": "apps/simulated_trading/infrastructure/corporate_action_nav_mark_reader.py",
-      "text": "\"raw mark daily price source is not current\""
     },
     {
       "path": "apps/simulated_trading/infrastructure/corporate_action_owner_intent_codec.py",

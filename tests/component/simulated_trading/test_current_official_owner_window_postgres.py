@@ -65,6 +65,7 @@ from tests.support.account_authority_generation_flush import (
     preserve_account_authority_generation as preserve_account_authority_generation,
 )
 from tests.support.ash05_owner_workflow_native_world import (
+    OwnerWorkflowNativeWorld,
     build_owner_workflow_native_world,
 )
 from tests.support.ash07_owner_account_authority import ASH07_OWNER_ACCEPTANCE_AVAILABLE_APPS
@@ -75,7 +76,9 @@ pytestmark = pytest.mark.django_db(
     available_apps=ASH07_OWNER_ACCEPTANCE_AVAILABLE_APPS,
 )
 
-_OFFICIAL_ASSET_CODE = "001211.SZ"
+# Validate the original security even after its rolling window stops being empty.
+# Only a separate, fully verified empty window can satisfy the golden.
+_OFFICIAL_ASSET_CODES = ("001211.SZ", "001213.SZ", "001215.SZ", "001216.SZ")
 _EXPECTED_CAPTURE_PAGE_SHA256 = "623a2b4aa0de75d0685242ca41fe14e9eadb493315e17194845035fa58c6ef83"
 
 
@@ -189,10 +192,36 @@ def test_current_owner_window_reads_live_complete_empty_official_coverage(
     assert configured_policy.end_on == expected_window_end
     assert configured_policy.body_store_root == world.action_body_store_root
 
+    for asset_code in _OFFICIAL_ASSET_CODES:
+        if _verify_live_window(
+            asset_code=asset_code,
+            world=world,
+            calendar=calendar,
+            configured_policy=configured_policy,
+            monkeypatch=monkeypatch,
+            output=output,
+        ):
+            return
+    pytest.fail("No verified empty SZSE window among the bounded live samples")
+
+
+def _verify_live_window(
+    *,
+    asset_code: str,
+    world: OwnerWorkflowNativeWorld,
+    calendar: VerifiedSimulatedAccountOriginCalendar,
+    configured_policy: ConfiguredTransitionPlanDisclosureRuntimePolicy,
+    monkeypatch: pytest.MonkeyPatch,
+    output: Path,
+) -> bool:
+    """Require the entire readback for each security. Never retry a failed verification."""
+    environment = world.owner.environment
+    expected_window_start = calendar.origin_on
+    expected_window_end = calendar.decision_on
     # This is the existing Data Center plus Audit/Outbox capture path. Its
     # request runs after the synthetic requests/DNS patches have been removed.
     captured = capture_and_append_szse_distribution_window(
-        asset_code=_OFFICIAL_ASSET_CODE,
+        asset_code=asset_code,
         start_on=configured_policy.start_on,
         end_on=configured_policy.end_on,
         body_store_root=configured_policy.body_store_root,
@@ -203,18 +232,22 @@ def test_current_owner_window_reads_live_complete_empty_official_coverage(
     persisted = captured.coverage.record
     proof = persisted.proof
     assert type(listing) is CapturedOfficialSzseListingWindow
-    assert listing.asset_code == _OFFICIAL_ASSET_CODE
+    assert listing.asset_code == asset_code
     assert listing.start_on == expected_window_start
     assert listing.end_on == expected_window_end
-    assert listing.announcement_count == 0
-    assert listing.entries == ()
+    assert listing.announcement_count == len(listing.entries) == len(captured.events)
     assert listing.first_pass_page_body_sha256 == listing.page_body_sha256
-    assert listing.first_pass_page_body_sha256 == (_EXPECTED_CAPTURE_PAGE_SHA256,)
+    empty = listing.announcement_count == 0
+    if empty:
+        assert listing.entries == ()
+        assert listing.first_pass_page_body_sha256 == (_EXPECTED_CAPTURE_PAGE_SHA256,)
+    else:
+        output = output / "nonempty" / asset_code
     proof.__post_init__()
     assert len(listing.coverage_manifest_sha256) == 64
     assert proof == captured.candidate.proof
-    assert proof.announcement_count == 0
-    assert proof.entries == ()
+    assert proof.announcement_count == listing.announcement_count
+    assert proof.entries == listing.entries
     assert proof.first_observed_at <= proof.verified_at
     assert proof.verified_at == listing.observed_at
     assert proof.source_manifest_sha256 == listing.manifest_sha256
@@ -297,8 +330,8 @@ def test_current_owner_window_reads_live_complete_empty_official_coverage(
     scope = CorporateActionOfficialWindowScope(
         account_id=world.account_id,
         owner_user_id=world.owner.owner.pk,
-        asset_code=_OFFICIAL_ASSET_CODE,
-        security_id=_OFFICIAL_ASSET_CODE,
+        asset_code=asset_code,
+        security_id=asset_code,
     )
     with monkeypatch.context() as counters:
         counters.setattr(
@@ -343,9 +376,21 @@ def test_current_owner_window_reads_live_complete_empty_official_coverage(
     policy = evidence.policy
     assert snapshot is not None and policy is not None
     assert snapshot.coverage_status is TransitionPlanEventCoverageStatus.COMPLETE
-    assert snapshot.events == ()
-    assert snapshot.asset_code == _OFFICIAL_ASSET_CODE
-    assert snapshot.security_id == _OFFICIAL_ASSET_CODE
+    assert len(snapshot.events) == listing.announcement_count
+    if empty:
+        assert snapshot.events == ()
+    else:
+        assert {item.source_event_id for item in snapshot.events} == {
+            entry.source_document_id for entry in listing.entries
+        }
+        assert {
+            (item.source_event_id, item.body_sha256, item.event_type) for item in snapshot.events
+        } == {
+            (event.source_event_id, hashlib.sha256(body).hexdigest(), event.event_type.value)
+            for event, body in captured.candidate.events
+        }
+    assert snapshot.asset_code == asset_code
+    assert snapshot.security_id == asset_code
     assert snapshot.start_on == expected_window_start
     assert snapshot.end_on == expected_window_end
     assert snapshot.as_of == snapshot.proof_recorded_at == persisted.recorded_at
@@ -389,8 +434,8 @@ def test_current_owner_window_reads_live_complete_empty_official_coverage(
     assert len(snapshot_results) == 3
     assert all(item is not None and item == snapshot for item in snapshot_results)
     assert all(
-        request.asset_code == _OFFICIAL_ASSET_CODE
-        and request.security_id == _OFFICIAL_ASSET_CODE
+        request.asset_code == asset_code
+        and request.security_id == asset_code
         and request.start_on == expected_window_start
         and request.end_on == expected_window_end
         for request in snapshot_requests
@@ -398,8 +443,18 @@ def test_current_owner_window_reads_live_complete_empty_official_coverage(
     assert len(trusted_clock.values) == 4
     assert tuple(sorted(trusted_clock.values)) == tuple(trusted_clock.values)
     assert trusted_clock.values[-1] == evidence.checked_at
-    output.mkdir(parents=True)
-    shutil.copytree(configured_policy.body_store_root / "listing", output / "listing")
+    (output / "listing").mkdir(parents=True)
+    for digest in set(proof.first_pass_page_body_sha256 + proof.second_pass_page_body_sha256):
+        shutil.copy2(
+            configured_policy.body_store_root / "listing" / f"{digest}.json", output / "listing"
+        )
+    if snapshot.events:
+        (output / "pdf").mkdir()
+        for item in snapshot.events:
+            shutil.copy2(
+                configured_policy.body_store_root / "pdf" / f"{item.body_sha256}.pdf",
+                output / "pdf",
+            )
     manifest = {
         "scope": asdict(scope),
         "actual_source_transport_mocked": False,
@@ -415,3 +470,4 @@ def test_current_owner_window_reads_live_complete_empty_official_coverage(
     (output / "result.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2, default=str) + "\n", encoding="utf-8"
     )
+    return empty

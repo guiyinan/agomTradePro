@@ -465,6 +465,19 @@ ASH-05 的 `simulated_trading.corporate_action_price_basis_and_nav` 要求公司
 
 调仓计划封存的公告窗口只证明其原始 `recorded_at` 截止点。普通精确读取在较晚时刻仍返回 `UNKNOWN`，不得因读到最新 proof 就宣称当前完整。显式复核先在动作时刻定位同证券、同来源、同窗口的最新持久 proof，再按其 `recorded_at` 精确二读 `COMPLETE`，并读取动作时刻已入库的窗口内事件修订。计划绑定 lease 和当前 proof 的内部 lease 均按版本化政策在动作时刻检查，60 秒为半开上限；到期、缺失、身份不一致、UNKNOWN 或无法核实的更正均阻断。能确认的新事件或修订要求后继计划复核；正常的 proof 记录时钟更新且内容不变不构成事件变化。此内部容忍时效不代表交易所保证公告不变，历史窗口也不证明当前日期覆盖。Config Center 的可选 `simulated_disclosure_coverage_policy` 明确启用时，生产计划生成才成对注入 SZSE 官方 Audit/Outbox 采集与最终 proof pin；未配置时维持 M1。`start_on` 不得晚于账户已核实零起点，实际窗口终点取交易所本地决策日（包括非交易日）。非 proof 刷新回执绑定账户、精确证券集、窗口以及 Config Center profile/snapshot、策略内容和时区政策指纹；最终计划时钟重新读取这些证据，再从 Data Center latest→exact 路径独立取得 proof。复核及锁内预留重新核对现行指纹、窗口、事件修订与 lease，事务写入前还需再验时钟；采集回执不代替数据库证明。策略缺失、证据矛盾或 lease 到期阻断选入公告门的计划；该链仍待真实 PostgreSQL、普通用户路径和 §9 公司行为金样本验收。合同沿用 `simulated_trading.trusted_rebalance_journey`。
 
+### ASH-05 模拟收盘估值与盘中决策
+
+模拟 NAV 和参考收益通过 `get_published_closed_session_price_source` 读取当前指针的未复权日线。
+若普通行情仅因资产观测超龄而被 `canonical_publication_stale` 阻断，估值仍须独立验证整个发布的成员均为同一最近收盘时点，
+并核对策略、发布身份、原始响应和实际知识截止点。禁止使用 execution、旧指针、其他交易日或缺失日历。
+结果只供估值，`must_not_use_for_decision=true`。正式交易日历与配置期限仍在 NAV 双读和使用时复验，
+下一个开市日 15:00 起前收盘证明立即失效。09:30 起盘中不再给予决策行情“最近已完成交易日”的超龄豁免，原有时效内的行情规则不变。
+
+深交所 2026-12-17 的 `001211.SZ` 列表标题为“投资者活动关系记录表”，原文为“投资者关系活动记录表”。
+只对这两种完整表名核对首页唯一标题、证券代码、证券简称和表内活动类别、参与人员，保留原文标题；
+冲突公告或缺字段不能认定为普通记录表。当前窗口验收先完整核验原证券，非空时逐项核对原文与入库事件，
+再在有界样本内寻找同一日期范围的真实零公告窗口。任一核验失败或找不到空窗口均失败，原空响应哈希、两遍列表、Audit/Outbox、租期和禁用决策标记不变。
+
 ### 评分消费者保留上下文阻断
 
 Decision Rhythm 的技术和基本面评分读取 Equity 已发布上下文时，必须保留上下文已经明确给出的 `must_not_use_for_decision=True`。发布 gate 为 fresh 不代表所选成员查询返回了可用数据；不能忽略 `canonical_publication_members_missing` 再把该证券标为可决策。已有 gate 阻断的原因、源观测时间和新鲜度保持优先；gate 尚未阻断时补入上下文的原阻断原因，缺原因使用稳定的 `canonical_stock_context_blocked`，不编造新时钟。
