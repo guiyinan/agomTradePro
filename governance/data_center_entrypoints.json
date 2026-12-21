@@ -11842,21 +11842,21 @@
     {
       "category": "rest_url",
       "evidence": "project URL mount for Data Center",
-      "id": "rest_url:core/urls.py:mount@564:data-center/",
+      "id": "rest_url:core/urls.py:mount@565:data-center/",
       "locator": "data-center/",
       "path": "core/urls.py",
       "status": "active_public",
-      "symbol": "mount@564",
+      "symbol": "mount@565",
       "target": "include(('apps.data_center.interface.urls', 'data_center'), namespace='data_center')"
     },
     {
       "category": "rest_url",
       "evidence": "project URL mount for Data Center",
-      "id": "rest_url:core/urls.py:mount@571:api/data-center/",
+      "id": "rest_url:core/urls.py:mount@572:api/data-center/",
       "locator": "api/data-center/",
       "path": "core/urls.py",
       "status": "active_public",
-      "symbol": "mount@571",
+      "symbol": "mount@572",
       "target": "include(('apps.data_center.interface.api_urls', 'api_data_center'), namespace='api_data_center')"
     },
     {

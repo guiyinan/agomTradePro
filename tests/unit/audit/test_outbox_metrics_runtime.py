@@ -217,8 +217,12 @@ def test_projection_failure_hides_stale_samples_until_recovery(monkeypatch, sour
         return {s.name: s.value for s in _scrape_audit() if s.labels == {"owner": "audit"}}
 
     monkeypatch.setattr(repository_provider.timezone, "now", lambda: NOW)
-    reader = Mock()
-    reader.get_backlog_snapshot.side_effect = lambda *, as_of: replace(_snapshot(), as_of=as_of)
+
+    class Reader:
+        def get_backlog_snapshot(self, *, as_of: datetime) -> SystemAuditOutboxBacklogSnapshot:
+            return replace(_snapshot(), as_of=as_of)
+
+    reader = Reader()
     monkeypatch.setattr(repository_provider, "get_audit_outbox_repository", lambda **kwargs: reader)
     good = scrape()
     assert good["system_audit_outbox_pending"] == 2

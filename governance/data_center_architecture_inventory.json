@@ -39,7 +39,7 @@
   "counts": {
     "approved_non_data_http_imports": 5,
     "cross_app_orm_imports": 47,
-    "current_surface_references": 7931,
+    "current_surface_references": 7932,
     "data_write_task_decorators": 66,
     "direct_data_center_imports_outside_data_center": 0,
     "external_http_imports_for_review": 0,
@@ -6929,6 +6929,10 @@
     {
       "path": "apps/audit/infrastructure/metrics.py",
       "text": "\"Failed to get audit metrics summary (error_type=%s)\","
+    },
+    {
+      "path": "apps/audit/infrastructure/metrics.py",
+      "text": "\"Whether the current audit outbox snapshot was fully projected\","
     },
     {
       "path": "apps/audit/infrastructure/metrics.py",
