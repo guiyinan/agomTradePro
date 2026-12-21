@@ -18945,6 +18945,11 @@
           "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit988.dpapi",
           "size_bytes": 5302,
           "ciphertext_sha256": "838df3cd3eb92691de23f2603cd7f0ba9a2c229b7e0b1674d30a4210dd97a603"
+        },
+        {
+          "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit997.dpapi",
+          "size_bytes": 2950,
+          "ciphertext_sha256": "09b5598f9a6441b5b6c8e42ea797cb762082499c43c6db35ea819d986ae51b3d"
         }
       ],
       "schema_generation_logs": [
@@ -22302,6 +22307,52 @@
       "production_data_writes": 0,
       "production_deployed": false,
       "lease_renewed": false,
+      "personal_pool_requests": 0,
+      "days_credited": 0,
+      "market_current_changed": false,
+      "data02_exit_met": false,
+      "data03_started": false
+    },
+    "calendar_release_checkpoint_expiry": {
+      "checked_at_utc": "2026-12-21T07:50:12.522586+00:00",
+      "reference_commit": "e885d0dd6aa4da70d5e2de23590ef11afa22d49e",
+      "development_candidate": "823d0fa83b9f971b7af0c616d7c55ca0d766240f",
+      "attempt_id": "7539780a14ea412588f97481ef6dc5fd",
+      "target_trade_date": "2026-12-18",
+      "outcome": "blocked",
+      "original_error_code": "REHEARSAL_CAPACITY_QUOTE_SCOPE_INCOMPLETE",
+      "resume_error_code": "S6_CHECKPOINT_EXPIRED",
+      "first_expired_stage": "build_artifacts",
+      "first_stage_cutoff": "2026-12-21T15:46:46.896266+08:00",
+      "resume_eligible": false,
+      "verification": "The unchanged checkpoint reader rejected the original checkpoint bytes offline using the actual clock. No live resume, provider call or timestamp adjustment.",
+      "isolated_read_utc": "2026-12-21T01:45:47.297147+00:00",
+      "inputs_matched": 9,
+      "non_image_directories_matched": 6,
+      "scope_count": 5583,
+      "scope_authorization_expired_at": "2026-12-21T15:49:53.611594+08:00",
+      "scope_review": "The first read failed before inspecting files because the helper imported JSON too late. The corrected read verified the sealed authorization report and inputs. No live database, calendar, image or provider validation.",
+      "successor_junit_expired_at": "2026-12-21T15:00:45.644005+08:00",
+      "successor_ci_expired_at": "2026-12-21T15:13:16+08:00",
+      "pair_eligible": false,
+      "candidate_rebound": false,
+      "next_step": "Retain the failed attempt. The separate EVID-01 primary and fallback have expired. A new rehearsal requires fresh authorization, a valid target and calendar, verified provider readiness and budget, and independent rollback evidence. No stage transfer or automatic retry.",
+      "audit_review": {
+        "synthetic_tests": 4,
+        "files_compared": 14,
+        "scope": "In-memory V5 application tests accepted an early successor with matching heads, capped validity at the source limit and rejected a wrong predecessor and split mappings.",
+        "pending": "Verify account migrations 0064 and 0065, current sources, PostgreSQL locks, atomic activation and rollback with valid authorization. Recovery is reserved for an expired V5 assignment."
+      },
+      "evidence": {
+        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit997.dpapi",
+        "size_bytes": 2950,
+        "ciphertext_sha256": "09b5598f9a6441b5b6c8e42ea797cb762082499c43c6db35ea819d986ae51b3d"
+      },
+      "files": 19,
+      "production_data_writes": 0,
+      "production_deployed": false,
+      "lease_renewed": false,
+      "new_supplier_requests": 0,
       "personal_pool_requests": 0,
       "days_credited": 0,
       "market_current_changed": false,
