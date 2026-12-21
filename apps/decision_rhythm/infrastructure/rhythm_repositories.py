@@ -13,6 +13,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from django.core.exceptions import ObjectDoesNotExist
+from django.db.models import QuerySet
 from django.utils import timezone
 
 from ..domain.entities import (
@@ -304,7 +305,17 @@ class DecisionRequestRepository:
         self.model = DecisionRequestModel
         self.response_model = DecisionResponseModel
 
-    def get_by_id(self, request_id: str) -> DecisionRequest | None:
+    def _readable_requests(
+        self, account_ids: tuple[str, ...] | None
+    ) -> QuerySet[DecisionRequestModel]:
+        queryset = self.model.objects.all()
+        if account_ids is None:
+            return queryset
+        return queryset.filter(unified_recommendation__account_id__in=account_ids)
+
+    def get_by_id(
+        self, request_id: str, *, account_ids: tuple[str, ...] | None = None
+    ) -> DecisionRequest | None:
         """
         按 ID 获取请求
 
@@ -315,7 +326,7 @@ class DecisionRequestRepository:
             DecisionRequest 实体或 None
         """
         try:
-            model = self.model.objects.get(request_id=request_id)
+            model = self._readable_requests(account_ids).get(request_id=request_id)
             return model.to_domain()
         except ObjectDoesNotExist:
             return None
@@ -324,6 +335,9 @@ class DecisionRequestRepository:
         self,
         days: int = 30,
         asset_code: str | None = None,
+        *,
+        account_ids: tuple[str, ...] | None = None,
+        limit: int | None = None,
     ) -> list[DecisionRequest]:
         """
         获取最近的请求
@@ -336,12 +350,14 @@ class DecisionRequestRepository:
             DecisionRequest 实体列表
         """
         since = timezone.now() - timedelta(days=days)
-        queryset = self.model.objects.filter(requested_at__gte=since)
+        queryset = self._readable_requests(account_ids).filter(requested_at__gte=since)
 
         if asset_code:
             queryset = queryset.filter(asset_code=asset_code)
 
-        models = queryset.order_by("-requested_at")
+        models = queryset.order_by("-requested_at", "-pk")
+        if limit is not None:
+            models = models[:limit]
 
         return [m.to_domain() for m in models]
 
@@ -497,6 +513,8 @@ class DecisionRequestRepository:
     def get_statistics(
         self,
         days: int = 30,
+        *,
+        account_ids: tuple[str, ...] | None = None,
     ) -> dict[str, Any]:
         """
         获取统计信息
@@ -508,7 +526,7 @@ class DecisionRequestRepository:
             统计信息字典
         """
         since = timezone.now() - timedelta(days=days)
-        queryset = self.model.objects.filter(requested_at__gte=since)
+        queryset = self._readable_requests(account_ids).filter(requested_at__gte=since)
 
         total = queryset.count()
 

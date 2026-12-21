@@ -7,6 +7,7 @@ Decision Rhythm DRF Serializers
 """
 
 from decimal import Decimal
+from math import ceil
 from typing import Any
 
 from drf_spectacular.types import OpenApiTypes
@@ -189,23 +190,34 @@ class CooldownPeriodSerializer(serializers.Serializer[Any]):
     )
 
     def to_representation(self, instance: CooldownPeriod) -> dict[str, Any]:
-        """转换为表示"""
+        """Show shared readiness without publishing individual activity timestamps."""
+        diagnostics = self.context.get("show_history") is True
+        decision_hours = instance.decision_ready_in_hours
+        execution_hours = instance.execution_ready_in_hours
         return {
-            "cooldown_id": instance.cooldown_id,
+            "cooldown_id": instance.cooldown_id if diagnostics else "",
             "asset_code": instance.asset_code,
             "last_decision_at": (
-                instance.last_decision_at.isoformat() if instance.last_decision_at else None
+                instance.last_decision_at.isoformat()
+                if diagnostics and instance.last_decision_at
+                else None
             ),
             "last_execution_at": (
-                instance.last_execution_at.isoformat() if instance.last_execution_at else None
+                instance.last_execution_at.isoformat()
+                if diagnostics and instance.last_execution_at
+                else None
             ),
             "min_decision_interval_hours": instance.min_decision_interval_hours,
             "min_execution_interval_hours": instance.min_execution_interval_hours,
             "same_asset_cooldown_hours": instance.same_asset_cooldown_hours,
             "is_decision_ready": instance.is_decision_ready,
             "is_execution_ready": instance.is_execution_ready,
-            "decision_ready_in_hours": instance.decision_ready_in_hours,
-            "execution_ready_in_hours": instance.execution_ready_in_hours,
+            "decision_ready_in_hours": (
+                decision_hours if diagnostics else float(ceil(decision_hours))
+            ),
+            "execution_ready_in_hours": (
+                execution_hours if diagnostics else float(ceil(execution_hours))
+            ),
         }
 
 
@@ -423,6 +435,12 @@ class CooldownRemainingHoursQuerySerializer(serializers.Serializer[dict[str, Any
 
     asset_code = serializers.CharField(max_length=32, help_text="资产代码")
     direction = serializers.CharField(required=False, allow_blank=True, help_text="方向")
+
+
+class DecisionHistoryAccountSerializer(serializers.Serializer[dict[str, Any]]):
+    """Validate optional account selection for decision history and statistics."""
+
+    account_id = serializers.CharField(required=False, max_length=64, allow_blank=False)
 
 
 class DecisionRequestListQuerySerializer(serializers.Serializer[dict[str, Any]]):

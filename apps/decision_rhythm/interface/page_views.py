@@ -59,7 +59,9 @@ def decision_rhythm_quota_view(request: HttpRequest) -> HttpResponse:
         return render(request, "decision_rhythm/quota.html", context)
 
     except (AuthorizationError, ResourceNotFoundError) as exc:
-        return HttpResponse(exc.message, status=exc.status_code, content_type="text/plain")
+        return HttpResponse(
+            exc.message, status=exc.status_code, content_type="text/plain; charset=utf-8"
+        )
     except PAGE_RECOVERABLE_EXCEPTIONS as exc:
         logger.error(
             "Failed to load decision rhythm quota page (error_type=%s)",

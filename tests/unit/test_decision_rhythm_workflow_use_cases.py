@@ -228,15 +228,15 @@ class FakeRequestRepo:
         self.recent_requests = recent_requests or []
         self.statistics = statistics or {}
         self.status_updates: list[tuple[str, ExecutionStatus]] = []
-        self.get_recent_calls: list[tuple[int, str | None]] = []
+        self.get_recent_calls: list[tuple[int, str | None, tuple[str, ...] | None, int | None]] = []
 
     def get_by_id(self, request_id: str):
         if self.decision_request and self.decision_request.request_id == request_id:
             return self.decision_request
         return None
 
-    def get_recent(self, days: int = 30, asset_code: str | None = None):
-        self.get_recent_calls.append((days, asset_code))
+    def get_recent(self, days: int = 30, asset_code: str | None = None, *, account_ids, limit=None):
+        self.get_recent_calls.append((days, asset_code, account_ids, limit))
         return self.recent_requests
 
     def get_statistics(self, days: int = 30):
@@ -638,10 +638,12 @@ def test_list_decision_requests_use_case_passes_query_filters():
     request_repo = FakeRequestRepo(recent_requests=[expected_request])
     use_case = ListDecisionRequestsUseCase(request_repo)
 
-    response = use_case.execute(ListDecisionRequestsRequest(days=14, asset_code="000001.SH"))
+    response = use_case.execute(
+        ListDecisionRequestsRequest(days=14, asset_code="000001.SH", account_ids=("101",))
+    )
 
     assert response == [expected_request]
-    assert request_repo.get_recent_calls == [(14, "000001.SH")]
+    assert request_repo.get_recent_calls == [(14, "000001.SH", ("101",), None)]
 
 
 def test_get_cooldown_remaining_hours_use_case_marks_active_state():
@@ -722,6 +724,7 @@ def test_get_decision_quota_page_use_case_builds_template_compatible_context():
     ).to_context()
 
     assert context["current_account_id"] == "101"
+    assert request_repo.get_recent_calls == [(3650, None, ("101",), 20)]
     assert context["quota_total"] == 8
     assert context["quota_used"] == 3
     assert context["quota_remaining"] == 5

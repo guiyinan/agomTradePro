@@ -20,7 +20,6 @@ from ..application.management_workflows import ResetQuotaByAccountRequest, Trend
 from ..application.query_workflows import (
     GetDecisionQuotaByPeriodRequest,
     ListDecisionQuotasRequest,
-    QuotaReadScope,
 )
 from ..domain.entities import QuotaPeriod
 from .api_response_utils import (
@@ -33,6 +32,7 @@ from .dependencies import (
     build_get_trend_data_use_case,
     build_list_decision_quotas_use_case,
     build_reset_quota_by_account_use_case,
+    decision_read_scope,
 )
 from .serializers import (
     DecisionQuotaByPeriodQuerySerializer,
@@ -41,13 +41,6 @@ from .serializers import (
     ResetQuotaRequestSerializer,
     TrendDataQuerySerializer,
 )
-
-
-def _read_scope(request: Request) -> QuotaReadScope:
-    """Bind quota reads to the current authenticated principal."""
-    if not request.user.is_authenticated or not request.user.is_active:
-        raise AuthorizationError()
-    return QuotaReadScope.for_reader(user_id=request.user.pk, is_staff=request.user.is_staff)
 
 
 class DecisionQuotaViewSet(viewsets.ViewSet):
@@ -70,7 +63,7 @@ class DecisionQuotaViewSet(viewsets.ViewSet):
             period = data.get("period")
             quotas = self.list_use_case.execute(
                 ListDecisionQuotasRequest(
-                    scope=_read_scope(request),
+                    scope=decision_read_scope(request),
                     period=QuotaPeriod(period) if period else None,
                     account_id=data.get("account_id"),
                 )
@@ -113,7 +106,7 @@ class DecisionQuotaViewSet(viewsets.ViewSet):
             quota = self.get_by_period_use_case.execute(
                 GetDecisionQuotaByPeriodRequest(
                     period=QuotaPeriod(data["period"]),
-                    account_id=_read_scope(request).resolve(data["account_id"]),
+                    account_id=decision_read_scope(request).resolve(data["account_id"]),
                 )
             )
             if quota is None:
@@ -201,7 +194,7 @@ class TrendDataView(APIView):
             response = use_case.execute(
                 TrendDataRequest(
                     days=int(data.get("days", 7)),
-                    account_id=_read_scope(request).resolve(data["account_id"]),
+                    account_id=decision_read_scope(request).resolve(data["account_id"]),
                 )
             )
             if response.success and response.data is not None:

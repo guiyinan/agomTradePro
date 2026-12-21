@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from math import ceil
 from typing import Any
 
 from rest_framework import viewsets
@@ -40,7 +41,9 @@ class CooldownPeriodViewSet(viewsets.ViewSet):
         """GET /api/decision-rhythm/cooldowns/"""
         try:
             cooldowns = self.list_use_case.execute()
-            serializer = CooldownPeriodSerializer(cooldowns, many=True)
+            serializer = CooldownPeriodSerializer(
+                cooldowns, many=True, context={"show_history": request.user.is_staff}
+            )
             return Response(
                 {
                     "success": True,
@@ -84,7 +87,9 @@ class CooldownPeriodViewSet(viewsets.ViewSet):
                     }
                 )
 
-            response_serializer = CooldownPeriodSerializer(cooldown)
+            response_serializer = CooldownPeriodSerializer(
+                cooldown, context={"show_history": request.user.is_staff}
+            )
             return Response({"success": True, "result": response_serializer.data})
         except DRFValidationError as exc:
             return bad_request_response(exc.detail)
@@ -110,7 +115,11 @@ class CooldownPeriodViewSet(viewsets.ViewSet):
                     "success": True,
                     "result": {
                         "asset_code": remaining.asset_code,
-                        "remaining_hours": remaining.remaining_hours,
+                        "remaining_hours": (
+                            remaining.remaining_hours
+                            if request.user.is_staff
+                            else float(ceil(remaining.remaining_hours))
+                        ),
                         "is_active": remaining.is_active,
                     },
                 }

@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -6,6 +6,7 @@ import pytest
 from django.contrib.auth import get_user_model
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
+from django.utils import timezone
 
 from apps.decision_rhythm.domain.entities import (
     DecisionPriority,
@@ -15,7 +16,12 @@ from apps.decision_rhythm.domain.entities import (
     ExecutionTarget,
     QuotaPeriod,
 )
-from apps.decision_rhythm.infrastructure.models import DecisionQuotaModel
+from apps.decision_rhythm.infrastructure.models import (
+    CooldownPeriodModel,
+    DecisionQuotaModel,
+    DecisionRequestModel,
+    UnifiedRecommendationModel,
+)
 from apps.simulated_trading.infrastructure.models import SimulatedAccountModel
 
 
@@ -108,6 +114,17 @@ def _read_quota(client, path, query, status=200):
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize(
+    "path",
+    ["quotas", "quotas/by-period", "trend-data", "requests", "requests/statistics"],
+)
+def test_account_filter_never_silently_widens(client, quota_accounts, path):
+    first, second, _ = quota_accounts
+    for value in ("", "  ", [first.pk, second.pk]):
+        _read_quota(client, path, {"account_id": value, "period": "daily"}, 400)
+
+
+@pytest.mark.django_db
 def test_quota_list_rechecks_ownership_on_every_read(client, quota_accounts):
     first, second, foreign = quota_accounts
     for _ in range(2):
@@ -183,11 +200,131 @@ def test_quota_page_rejects_foreign_account(client, quota_accounts):
             assert owned.context["quota_total"] == 12
             denied = client.get("/decision-rhythm/quota/", {"account_id": foreign.pk})
             assert denied.status_code == 403
+            assert "charset=utf-8" in denied["Content-Type"]
             assert client.get("/decision-rhythm/quota/?account_id=acct-1").status_code == 403
     assert all(
         query["sql"].lstrip().upper().startswith(("SELECT ", "SAVEPOINT ", "RELEASE "))
         for query in queries
     ), [query["sql"].split()[0] for query in queries]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("path", ["requests", "requests/statistics", "requests/foreign-history"])
+def test_history_rechecks_owner_before_filtering_or_counting(client, quota_accounts, path):
+    first, second, foreign = quota_accounts
+    for account, key in [(first, "first"), (second, "second"), (foreign, "foreign"), (None, "old")]:
+        recommendation = None
+        if account:
+            recommendation = UnifiedRecommendationModel.objects.create(
+                recommendation_id=f"rec-{key}",
+                account_id=str(account.pk),
+                security_code="600547.SH",
+                side="BUY",
+            )
+        DecisionRequestModel.objects.create(
+            request_id=f"{key}-history",
+            asset_class="equity",
+            asset_code="600547.SH",
+            direction="BUY",
+            reason=f"{key} private reason",
+            unified_recommendation=recommendation,
+        )
+    if path == "requests/foreign-history":
+        for key in ("foreign", "old", "missing"):
+            body = _read_quota(client, f"requests/{key}-history", {}, 404)
+            assert body == {"success": False, "error": "Request not found"}
+        assert _read_quota(client, "requests/first-history", {})["result"]["reason"] == (
+            "first private reason"
+        )
+        _read_quota(client, "requests/first-history", {"account_id": second.pk}, 404)
+    else:
+        for query, visible in [
+            ({}, {"first", "second"}),
+            ({"account_id": second.pk}, {"second"}),
+            ({"account_id": first.pk}, {"first"}),
+        ]:
+            payload = _read_quota(client, path, query)
+            if path == "requests":
+                assert payload["count"] == len(visible)
+                assert {row["request_id"] for row in payload["results"]} == {
+                    f"{key}-history" for key in visible
+                }
+            else:
+                stats = payload["result"]
+                assert stats["total"] == stats["by_direction"]["BUY"] == len(visible)
+                assert sum(stats["by_priority"].values()) == len(visible)
+    _read_quota(client, path, {"account_id": foreign.pk}, 403)
+    _read_quota(client, path, {"account_id": ""}, 400)
+    assert _read_quota(client, "requests", {"asset_code": "000001.SZ"})["count"] == 0
+    SimulatedAccountModel.objects.filter(user=first.user).update(user=foreign.user)
+    assert _read_quota(client, "requests", {})["count"] == 0
+    assert _read_quota(client, "requests/statistics", {})["result"]["total"] == 0
+    _read_quota(client, "requests/first-history", {}, 404)
+
+
+@pytest.mark.django_db
+def test_page_limits_history_before_slicing_and_keeps_staff_diagnostics(
+    client, quota_accounts, admin_user
+):
+    first, second, foreign = quota_accounts
+    for account, key in [(first, "first"), (second, "second"), (foreign, "foreign")]:
+        rec = UnifiedRecommendationModel.objects.create(
+            recommendation_id=f"rec-{key}",
+            account_id=str(account.pk),
+            security_code="600547.SH",
+            side="BUY",
+        )
+        for index in range(22 if key == "foreign" else 1):
+            DecisionRequestModel.objects.create(
+                request_id=f"{key}-{index}",
+                asset_class="equity",
+                asset_code="600547.SH",
+                direction="BUY",
+                unified_recommendation=rec,
+            )
+    with CaptureQueriesContext(connection) as queries:
+        for account, expected in [(first, "first-0"), (second, "second-0"), (first, "first-0")]:
+            response = client.get("/decision-rhythm/quota/", {"account_id": account.pk})
+            assert response.status_code == 200
+            assert [r.request_id for r in response.context["recent_requests"]] == [expected]
+            assert b"foreign-" not in response.content
+    assert all(
+        query["sql"].lstrip().upper().startswith(("SELECT ", "SAVEPOINT ", "RELEASE "))
+        for query in queries
+    )
+    client.force_login(admin_user)
+    assert _read_quota(client, "requests", {})["count"] == 24
+    assert _read_quota(client, "requests", {"account_id": first.pk})["count"] == 1
+
+
+@pytest.mark.django_db
+def test_asset_cooldown_readiness_does_not_publish_raw_history(client, quota_accounts, admin_user):
+    now = timezone.now() - timedelta(minutes=30)
+    CooldownPeriodModel.objects.create(
+        cooldown_id="unscoped-private-id",
+        asset_code="600547.SH",
+        last_decision_at=now,
+        last_execution_at=now,
+    )
+    for path in ("cooldowns", "cooldowns/by-asset/600547.SH"):
+        payload = _read_quota(client, path, {})
+        row = payload["results"][0] if path == "cooldowns" else payload["result"]
+        assert row["is_decision_ready"] is False
+        assert row["is_execution_ready"] is False
+        assert row["cooldown_id"] != "unscoped-private-id"
+        assert row["last_decision_at"] is row["last_execution_at"] is None
+        assert row["decision_ready_in_hours"] == 24
+    remaining = _read_quota(client, "cooldowns/remaining-hours", {"asset_code": "600547.SH"})
+    assert remaining["result"]["is_active"] is True
+    assert remaining["result"]["remaining_hours"] == 24
+    response = client.get("/decision-rhythm/quota/", {"account_id": quota_accounts[0].pk})
+    assert response.status_code == 200
+    assert response.context["active_cooldowns"][0].last_decision_at is None
+    assert "上次决策" not in response.content.decode()
+    client.force_login(admin_user)
+    raw = _read_quota(client, "cooldowns", {})["results"][0]
+    assert raw["cooldown_id"] == "unscoped-private-id"
+    assert raw["last_decision_at"] == now.isoformat()
 
 
 @pytest.mark.django_db

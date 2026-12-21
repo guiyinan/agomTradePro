@@ -25,6 +25,20 @@ X-CSRFToken: <csrf_token>
 
 ## API 端点总览
 
+### 配额、决策历史与冷却状态
+
+以下只读端点使用 `/api/decision-rhythm/` 前缀。普通用户每次读取均按当前账户归属校验。员工保留全局管理范围，显式指定账户后也按该账户过滤。
+
+| GET 路径 | 读取范围 |
+|------|------|
+| `quotas/` | 仅可见账户的配额，可选 `account_id` 与 `period` |
+| `quotas/by-period/`、`trend-data/` | 普通用户仅有一个账户时可省略 `account_id` 或传 `default`，其他情况须指定账户。趋势序列为估算展示 |
+| `requests/`、`requests/statistics/` | 可选 `account_id`。先按关联推荐所属账户限定范围，再查询和计数。普通用户不可见未关联记录 |
+| `requests/{request_id}/` | 可选 `account_id`。记录不存在或超出可见范围均返回 404 |
+| `cooldowns/`、`cooldowns/by-asset/{asset_code}/`、`cooldowns/remaining-hours/` | 冷却规则按资产共享。普通用户的记录标识为空字符串，历史时间为 null，等待小时数向上取整。是否可决策或执行以实时状态字段为准 |
+
+配额及历史查询中，传入空白或重复的 `account_id` 返回 400，普通用户明确指定他人账户返回 403。列表无匹配项时返回空数组与零计数。冷却状态不代表该账户发生过交易。
+
 ### 估值相关
 
 | 端点 | 方法 | 描述 |

@@ -6373,6 +6373,7 @@
         "application/query_workflows.py": [
           "CooldownRemainingHoursResult",
           "CooldownRepositoryProtocol",
+          "DecisionReadScope",
           "DecisionRequestRepositoryProtocol",
           "GetActiveCooldownByAssetRequest",
           "GetActiveCooldownByAssetUseCase",
@@ -6389,7 +6390,6 @@
           "ListDecisionQuotasUseCase",
           "ListDecisionRequestsRequest",
           "ListDecisionRequestsUseCase",
-          "QuotaReadScope",
           "QuotaRepositoryProtocol"
         ],
         "application/repository_provider.py": [

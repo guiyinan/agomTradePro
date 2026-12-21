@@ -10,6 +10,8 @@ from rest_framework.exceptions import ValidationError as DRFValidationError
 from rest_framework.request import Request
 from rest_framework.response import Response
 
+from core.exceptions import AuthorizationError, ResourceNotFoundError
+
 from ..application.query_workflows import (
     GetDecisionRequestRequest,
     GetDecisionRequestStatisticsRequest,
@@ -20,12 +22,22 @@ from .dependencies import (
     build_get_decision_request_statistics_use_case,
     build_get_decision_request_use_case,
     build_list_decision_requests_use_case,
+    decision_read_scope,
 )
 from .serializers import (
+    DecisionHistoryAccountSerializer,
     DecisionRequestListQuerySerializer,
     DecisionRequestSerializer,
     DecisionRequestStatisticsQuerySerializer,
 )
+
+
+def _history_accounts(request: Request) -> tuple[str, ...] | None:
+    serializer = DecisionHistoryAccountSerializer(data=request.query_params)
+    serializer.is_valid(raise_exception=True)
+    return decision_read_scope(request).history_accounts(
+        serializer.validated_data.get("account_id")
+    )
 
 
 class DecisionRequestViewSet(viewsets.ViewSet):
@@ -46,6 +58,7 @@ class DecisionRequestViewSet(viewsets.ViewSet):
 
             requests = self.list_use_case.execute(
                 ListDecisionRequestsRequest(
+                    account_ids=_history_accounts(request),
                     days=data.get("days", 30),
                     asset_code=data.get("asset_code") or None,
                 )
@@ -60,6 +73,8 @@ class DecisionRequestViewSet(viewsets.ViewSet):
             )
         except DRFValidationError as exc:
             return bad_request_response(exc.detail)
+        except (AuthorizationError, ResourceNotFoundError) as exc:
+            return Response({"success": False, "error": exc.message}, status=exc.status_code)
         except Exception as exc:
             return internal_error_response("Failed to list requests", exc)
 
@@ -73,7 +88,9 @@ class DecisionRequestViewSet(viewsets.ViewSet):
                 return bad_request_response("request_id must not exceed 64 characters")
 
             decision_request = self.get_request_use_case.execute(
-                GetDecisionRequestRequest(request_id=request_id)
+                GetDecisionRequestRequest(
+                    request_id=request_id, account_ids=_history_accounts(request)
+                )
             )
             if decision_request is None:
                 return Response(
@@ -83,6 +100,10 @@ class DecisionRequestViewSet(viewsets.ViewSet):
 
             serializer = DecisionRequestSerializer(decision_request)
             return Response({"success": True, "result": serializer.data})
+        except DRFValidationError as exc:
+            return bad_request_response(exc.detail)
+        except (AuthorizationError, ResourceNotFoundError) as exc:
+            return Response({"success": False, "error": exc.message}, status=exc.status_code)
         except Exception as exc:
             return internal_error_response("Failed to retrieve request", exc)
 
@@ -95,10 +116,14 @@ class DecisionRequestViewSet(viewsets.ViewSet):
             data = serializer.validated_data
 
             stats = self.statistics_use_case.execute(
-                GetDecisionRequestStatisticsRequest(days=data.get("days", 30))
+                GetDecisionRequestStatisticsRequest(
+                    days=data.get("days", 30), account_ids=_history_accounts(request)
+                )
             )
             return Response({"success": True, "result": stats})
         except DRFValidationError as exc:
             return bad_request_response(exc.detail)
+        except (AuthorizationError, ResourceNotFoundError) as exc:
+            return Response({"success": False, "error": exc.message}, status=exc.status_code)
         except Exception as exc:
             return internal_error_response("Failed to get statistics", exc)

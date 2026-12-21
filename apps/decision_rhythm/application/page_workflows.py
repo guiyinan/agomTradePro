@@ -13,8 +13,8 @@ from ..domain.entities import (
 )
 from .query_workflows import (
     CooldownRepositoryProtocol,
+    DecisionReadScope,
     DecisionRequestRepositoryProtocol,
-    QuotaReadScope,
     QuotaRepositoryProtocol,
 )
 
@@ -219,7 +219,7 @@ class GetDecisionQuotaPageUseCase:
             accounts,
         )
 
-        scope = QuotaReadScope(None if request.is_staff else tuple(item.id for item in accounts))
+        scope = DecisionReadScope(None if request.is_staff else tuple(item.id for item in accounts))
         if current_account_id:
             current_account_id = scope.resolve(current_account_id)
         quotas = (
@@ -230,7 +230,9 @@ class GetDecisionQuotaPageUseCase:
         current_quota = self._select_latest_quota(quotas)
 
         active_cooldowns = self.cooldown_repo.get_all_active()[:10]
-        recent_requests = self.request_repo.get_recent(days=3650)[:20]
+        recent_requests = self.request_repo.get_recent(
+            days=3650, account_ids=scope.history_accounts(current_account_id or None), limit=20
+        )
 
         asset_name_map = self.asset_name_resolver(
             [cooldown.asset_code for cooldown in active_cooldowns if cooldown.asset_code]
@@ -265,7 +267,7 @@ class GetDecisionQuotaPageUseCase:
                     ),
                     min_decision_interval_hours=cooldown.min_decision_interval_hours,
                     min_execution_interval_hours=cooldown.min_execution_interval_hours,
-                    last_decision_at=cooldown.last_decision_at,
+                    last_decision_at=cooldown.last_decision_at if request.is_staff else None,
                 )
                 for cooldown in active_cooldowns
             ],

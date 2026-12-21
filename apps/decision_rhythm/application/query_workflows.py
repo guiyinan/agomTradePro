@@ -59,24 +59,31 @@ class DecisionRequestRepositoryProtocol(Protocol):
         self,
         days: int = 30,
         asset_code: str | None = None,
+        *,
+        account_ids: tuple[str, ...] | None,
+        limit: int | None = None,
     ) -> list[DecisionRequest]:
         """Return recent requests filtered by time window and asset."""
 
-    def get_by_id(self, request_id: str) -> DecisionRequest | None:
-        """Return a request by its identifier."""
+    def get_by_id(
+        self, request_id: str, *, account_ids: tuple[str, ...] | None = None
+    ) -> DecisionRequest | None:
+        """Fetch by identifier. Read endpoints must supply their resolved account scope."""
 
-    def get_statistics(self, days: int = 30) -> dict[str, Any]:
+    def get_statistics(
+        self, days: int = 30, *, account_ids: tuple[str, ...] | None
+    ) -> dict[str, Any]:
         """Return request statistics for the selected window."""
 
 
 @dataclass(frozen=True)
-class QuotaReadScope:
-    """Account IDs visible to a reader. Only quota administrators have unrestricted access."""
+class DecisionReadScope:
+    """Visible decision accounts. An empty tuple denies all and None denotes staff access."""
 
     account_ids: tuple[str, ...] | None
 
     @classmethod
-    def for_reader(cls, *, user_id: int | None, is_staff: bool) -> QuotaReadScope:
+    def for_reader(cls, *, user_id: int | None, is_staff: bool) -> DecisionReadScope:
         """Load current ownership on every read, including reads without an account filter."""
         if type(user_id) is not int or user_id <= 0:
             raise AuthorizationError()
@@ -99,15 +106,19 @@ class QuotaReadScope:
                 raise ResourceNotFoundError("请指定本人名下的账户")
             return self.account_ids[0]
         if account_id not in self.account_ids:
-            raise AuthorizationError("无权查看该账户的配额")
+            raise AuthorizationError("无权查看该账户的数据")
         return account_id
+
+    def history_accounts(self, account_id: str | None) -> tuple[str, ...] | None:
+        """Narrow history to one authorized account when the reader selected it."""
+        return self.account_ids if account_id is None else (self.resolve(account_id),)
 
 
 @dataclass(frozen=True)
 class ListDecisionQuotasRequest:
     """Request for listing decision quotas."""
 
-    scope: QuotaReadScope
+    scope: DecisionReadScope
     period: QuotaPeriod | None = None
     account_id: str | None = None
 
@@ -153,6 +164,7 @@ class CooldownRemainingHoursResult:
 class ListDecisionRequestsRequest:
     """Request for listing recent decision requests."""
 
+    account_ids: tuple[str, ...] | None
     days: int = 30
     asset_code: str | None = None
 
@@ -162,12 +174,14 @@ class GetDecisionRequestRequest:
     """Request for fetching a single decision request."""
 
     request_id: str
+    account_ids: tuple[str, ...] | None
 
 
 @dataclass(frozen=True)
 class GetDecisionRequestStatisticsRequest:
     """Request for fetching decision request statistics."""
 
+    account_ids: tuple[str, ...] | None
     days: int = 30
 
 
@@ -265,6 +279,7 @@ class ListDecisionRequestsUseCase:
         return self.request_repo.get_recent(
             days=request.days,
             asset_code=request.asset_code,
+            account_ids=request.account_ids,
         )
 
 
@@ -279,7 +294,7 @@ class GetDecisionRequestUseCase:
         request: GetDecisionRequestRequest,
     ) -> DecisionRequest | None:
         """Return one decision request by identifier."""
-        return self.request_repo.get_by_id(request.request_id)
+        return self.request_repo.get_by_id(request.request_id, account_ids=request.account_ids)
 
 
 class GetDecisionRequestStatisticsUseCase:
@@ -293,4 +308,4 @@ class GetDecisionRequestStatisticsUseCase:
         request: GetDecisionRequestStatisticsRequest,
     ) -> dict[str, Any]:
         """Return request statistics for the requested window."""
-        return self.request_repo.get_statistics(request.days)
+        return self.request_repo.get_statistics(request.days, account_ids=request.account_ids)
