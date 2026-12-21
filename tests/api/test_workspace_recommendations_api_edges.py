@@ -2,6 +2,85 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
+from django.contrib.auth import get_user_model
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
+
+from apps.decision_rhythm.infrastructure.models import UnifiedRecommendationModel
+from apps.simulated_trading.infrastructure.models import SimulatedAccountModel
+
+
+@pytest.mark.django_db
+def test_workspace_repeated_reads_and_denied_actions_are_read_only(
+    authenticated_client, auth_user, owned_account, settings
+):
+    """Exercise one security across two owned accounts and one inaccessible account."""
+    settings.DECISION_WORKSPACE_V2_ENABLED = True
+    other = get_user_model().objects.create_user(username="workspace_other")
+    second, foreign = [
+        SimulatedAccountModel.objects.create(
+            user=user,
+            account_name=f"workspace-{user.pk}",
+            initial_capital="100000",
+            current_cash="100000",
+            total_value="100000",
+        )
+        for user in (auth_user, other)
+    ]
+    for account in (owned_account, second, foreign):
+        UnifiedRecommendationModel.objects.create(
+            recommendation_id=f"idea-{account.pk}",
+            account_id=str(account.pk),
+            security_code="600547.SH",
+            side="BUY",
+            composite_score=0.8,
+        )
+
+    url = "/api/decision/workspace/recommendations/"
+    foreign_id = f"idea-{foreign.pk}"
+    with (
+        patch(
+            "apps.decision_rhythm.interface.recommendation_api_views.refresh_workspace_recommendations"
+        ) as refresh,
+        CaptureQueriesContext(connection) as queries,
+    ):
+        for account in (owned_account, second, owned_account):
+            params = {"account_id": account.pk, "security_code": "600547.SH"}
+            response = authenticated_client.get(url, params)
+            assert response.status_code == 200
+            assert response["Content-Type"].startswith("application/json")
+            data = response.json()["data"]
+            assert data["total_count"] == 1
+            assert [row["recommendation_id"] for row in data["recommendations"]] == [
+                f"idea-{account.pk}"
+            ]
+            for filters, count in [({"page": 2}, 1), ({"recommendation_id": foreign_id}, 0)]:
+                empty = authenticated_client.get(url, {**params, **filters})
+                assert empty.status_code == 200
+                assert empty.json()["data"]["total_count"] == count
+                assert empty.json()["data"]["recommendations"] == []
+
+        for denied in (
+            authenticated_client.get(url, {"account_id": foreign.pk}),
+            authenticated_client.post(url + "refresh/", {"account_id": foreign.pk}, format="json"),
+            authenticated_client.post(
+                url + "action/",
+                {
+                    "account_id": owned_account.pk,
+                    "recommendation_id": foreign_id,
+                    "action": "ignore",
+                },
+                format="json",
+            ),
+        ):
+            assert denied.status_code == 403
+            assert denied["Content-Type"].startswith("application/json")
+            assert foreign_id not in denied.content.decode()
+        refresh.assert_not_called()
+    assert all(
+        query["sql"].lstrip().upper().startswith(("SELECT ", "SAVEPOINT ", "RELEASE "))
+        for query in queries
+    ), [query["sql"].split()[0] for query in queries]
 
 
 @pytest.mark.django_db

@@ -138,6 +138,9 @@ MODULE_TEST_MAP: dict[str, list[str]] = {
     # Account 模块
     "account": [
         "tests/api/test_account_api_edges.py",
+        # Account ownership determines the scope of both decision read surfaces.
+        "tests/api/test_decision_rhythm_api_edges.py",
+        "tests/api/test_workspace_recommendations_api_edges.py",
         "tests/integration/account/",
         "tests/integration/test_account_*.py",
         "tests/integration/test_unified_account_api.py",
@@ -164,6 +167,8 @@ MODULE_TEST_MAP: dict[str, list[str]] = {
     # Simulated Trading
     "simulated_trading": [
         "tests/api/test_simulated_trading_api_edges.py",
+        "tests/api/test_decision_rhythm_api_edges.py",
+        "tests/api/test_workspace_recommendations_api_edges.py",
         "tests/integration/simulated_trading/",
         "tests/unit/domain/simulated_trading/",
         "tests/unit/test_auto_trading_engine.py",

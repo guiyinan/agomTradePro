@@ -433,6 +433,20 @@ class TestSelectTests(unittest.TestCase):
         tests = select_tests_func({"account"}, ["apps/account/interface/profile_api_views.py"])
         self.assertIn("tests/api/test_account_api_edges.py", tests)
 
+    def test_account_changes_select_quota_and_workspace_read_consumers(self) -> None:
+        owner = "apps/account/application/interface_services.py"
+        gateway = "apps/simulated_trading/application/interface_services.py"
+        for changed in ([owner], [gateway], [owner, "sdk/agomtradepro_mcp/server.py"]):
+            with self.subTest(changed=changed):
+                targets = select_tests_func(
+                    get_changed_modules(changed), changed, "logic_guardrails"
+                )
+                self.assertIn("tests/api/test_decision_rhythm_api_edges.py", targets)
+                self.assertIn("tests/api/test_workspace_recommendations_api_edges.py", targets)
+                if len(changed) > 1:
+                    self.assertIn("sdk/tests/test_sdk/", targets)
+                    self.assertIn("sdk/tests/test_mcp/", targets)
+
     def test_select_tests_with_ai_provider_changes_include_api_tests(self):
         """ai_provider 变更必须带上 API 测试。"""
         tests = select_tests_func(

@@ -1,15 +1,18 @@
-from datetime import date
+from datetime import date, timedelta
 from unittest.mock import patch
 
 import pytest
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
+from django.utils import timezone
 
 from apps.alpha.application.services import AlphaProviderRegistry, AlphaService
 from apps.alpha.domain.entities import AlphaResult, StockScore
 from apps.alpha.domain.interfaces import AlphaProviderStatus
 from apps.alpha.infrastructure.adapters.qlib_adapter import QlibAlphaProvider
-from apps.alpha.infrastructure.models import AlphaAlertModel
+from apps.alpha.infrastructure.models import AlphaAlertModel, AlphaScoreCacheModel
 
 
 @pytest.fixture(autouse=True)
@@ -151,6 +154,51 @@ def test_alpha_score_get_is_read_only_on_qlib_cache_miss(
     ]
     assert trigger_calls == []
     assert AlphaAlertModel._default_manager.count() == alerts_before
+
+
+@pytest.mark.django_db
+def test_alpha_cache_reads_preserve_user_and_age_without_writes(client, auth_user):
+    """A fresh private score cannot replace another user's stale or missing observation."""
+    other = get_user_model().objects.create_user(username="alpha_fresh")
+    empty = get_user_model().objects.create_user(username="alpha_empty")
+    today = timezone.localdate()
+    for user, age, code in [(auth_user, 10, "600547.SH"), (other, 1, "600519.SH")]:
+        AlphaScoreCacheModel.objects.create(
+            user=user,
+            universe_id="csi300",
+            intended_trade_date=today,
+            asof_date=today - timedelta(days=age),
+            provider_source="qlib",
+            model_artifact_hash=f"private-{user.pk}",
+            scores=[{"code": code, "score": 0.8, "rank": 1, "confidence": 0.9, "factors": {}}],
+        )
+    url = "/api/alpha/scores/"
+    query = {"universe": "csi300", "provider": "cache", "trade_date": today.isoformat()}
+    for user in (auth_user, other, empty, auth_user):
+        client.force_login(user)
+        with CaptureQueriesContext(connection) as queries:
+            for _ in range(2):
+                response = client.get(url, query)
+                assert response.status_code == 200
+                assert response["Content-Type"].startswith("application/json")
+                body = response.json()
+                if user == empty:
+                    assert body["stocks"] == []
+                    assert body["status"] == "unavailable"
+                    continue
+                age, code = (10, "600547.SH") if user == auth_user else (1, "600519.SH")
+                assert [row["code"] for row in body["stocks"]] == [code]
+                assert body["staleness_days"] == age
+                metadata = body["metadata"]
+                assert metadata["asof_date"] == (today - timedelta(days=age)).isoformat()
+                if user == auth_user:
+                    assert metadata["must_not_use_for_decision"] is True
+                    assert metadata["freshness_status"] == "stale"
+                    assert metadata["blocked_reason"] == "alpha_source_data_stale"
+        assert all(
+            query["sql"].lstrip().upper().startswith(("SELECT ", "SAVEPOINT ", "RELEASE "))
+            for query in queries
+        ), [query["sql"].split()[0] for query in queries]
 
 
 @pytest.mark.django_db

@@ -5,6 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from apps.account.application.interface_services import list_investment_account_options
+from core.exceptions import AuthorizationError, ResourceNotFoundError
+
 from ..domain.entities import CooldownPeriod, DecisionQuota, DecisionRequest, QuotaPeriod
 
 
@@ -15,6 +18,8 @@ class QuotaRepositoryProtocol(Protocol):
         self,
         period: QuotaPeriod | None = None,
         account_id: str | None = None,
+        *,
+        account_ids: tuple[str, ...] | None = None,
     ) -> list[DecisionQuota]:
         """Return quota entities filtered by period and account."""
 
@@ -65,9 +70,44 @@ class DecisionRequestRepositoryProtocol(Protocol):
 
 
 @dataclass(frozen=True)
+class QuotaReadScope:
+    """Account IDs visible to a reader. Only quota administrators have unrestricted access."""
+
+    account_ids: tuple[str, ...] | None
+
+    @classmethod
+    def for_reader(cls, *, user_id: int | None, is_staff: bool) -> QuotaReadScope:
+        """Load current ownership on every read, including reads without an account filter."""
+        if type(user_id) is not int or user_id <= 0:
+            raise AuthorizationError()
+        if is_staff:
+            return cls(None)
+        return cls(
+            tuple(
+                str(option["value"])
+                for option in list_investment_account_options(user_id)
+                if type(option.get("value")) is int and option["value"] > 0
+            )
+        )
+
+    def resolve(self, account_id: str) -> str:
+        """Resolve the legacy default only when a single owned account is unambiguous."""
+        if self.account_ids is None:
+            return account_id
+        if account_id == "default":
+            if len(self.account_ids) != 1:
+                raise ResourceNotFoundError("请指定本人名下的账户")
+            return self.account_ids[0]
+        if account_id not in self.account_ids:
+            raise AuthorizationError("无权查看该账户的配额")
+        return account_id
+
+
+@dataclass(frozen=True)
 class ListDecisionQuotasRequest:
     """Request for listing decision quotas."""
 
+    scope: QuotaReadScope
     period: QuotaPeriod | None = None
     account_id: str | None = None
 
@@ -141,7 +181,8 @@ class ListDecisionQuotasUseCase:
         """Return quotas for the requested filter set."""
         return self.quota_repo.get_all_quotas(
             period=request.period,
-            account_id=request.account_id,
+            account_id=request.scope.resolve(request.account_id) if request.account_id else None,
+            account_ids=request.scope.account_ids,
         )
 
 

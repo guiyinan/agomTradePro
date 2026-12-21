@@ -4,6 +4,8 @@ from unittest.mock import patch
 
 import pytest
 from django.contrib.auth import get_user_model
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from rest_framework.test import APIClient
 
@@ -277,6 +279,52 @@ def test_task_attempt_context_is_independent_of_requested_row_and_page(staff_cli
     for record in [detail.json(), *page.json()["items"]]:
         assert record["current_attempt"]["task_id"] == "active-attempt"
         assert record["last_completed"]["task_id"] == "latest-finish"
+
+
+@pytest.mark.django_db
+def test_blocked_task_reads_keep_technical_success_and_do_not_write(client, staff_user, auth_user):
+    """Exercise persisted status, list and denied diagnostics without starting a worker."""
+    task = TaskExecutionModel.objects.create(
+        task_id="blocked-attempt",
+        task_name="diagnostics.blocked",
+        status="success",
+        finished_at=timezone.now(),
+        kwargs={"account_id": "private-account"},
+        result='{"outcome":"blocked","blocked_reason":"decision_runtime_blocked","stored":0}',
+        traceback="private-trace",
+    )
+    detail = f"/api/system/status/{task.task_id}/"
+    listing = "/api/system/list/"
+    for user in (staff_user, auth_user):
+        client.force_login(user)
+        with CaptureQueriesContext(connection) as queries:
+            for _ in range(2):
+                for path in (detail, listing):
+                    params = {"task_name": task.task_name} if path == listing else {}
+                    if not user.is_staff:
+                        params["diagnostics"] = "true"
+                    response = client.get(path, params)
+                    assert response["Content-Type"].startswith("application/json")
+                    assert b"private-account" not in response.content
+                    assert b"private-trace" not in response.content
+                    if not user.is_staff:
+                        assert response.status_code == 403
+                        assert task.task_id.encode() not in response.content
+                        continue
+                    assert response.status_code == 200
+                    body = response.json()
+                    row = body if path == detail else body["items"][0]
+                    for record in (row, row["last_completed"]):
+                        assert record["task_id"] == task.task_id
+                        assert record["status"] == "success"
+                        assert record["outcome"] == "blocked"
+                        assert record["blocked_reason"] == "decision_runtime_blocked"
+                        assert record["stored"] == 0
+                        assert record["requested"] is None
+        assert all(
+            query["sql"].lstrip().upper().startswith(("SELECT ", "SAVEPOINT ", "RELEASE "))
+            for query in queries
+        )
 
 
 @pytest.mark.django_db

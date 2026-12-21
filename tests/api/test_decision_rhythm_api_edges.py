@@ -4,6 +4,8 @@ from unittest.mock import patch
 
 import pytest
 from django.contrib.auth import get_user_model
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 
 from apps.decision_rhythm.domain.entities import (
     DecisionPriority,
@@ -14,6 +16,7 @@ from apps.decision_rhythm.domain.entities import (
     QuotaPeriod,
 )
 from apps.decision_rhythm.infrastructure.models import DecisionQuotaModel
+from apps.simulated_trading.infrastructure.models import SimulatedAccountModel
 
 
 @pytest.fixture
@@ -65,6 +68,126 @@ def _decision_request() -> DecisionRequest:
         execution_target=ExecutionTarget.SIMULATED,
         execution_status=ExecutionStatus.PENDING,
     )
+
+
+@pytest.fixture
+def quota_accounts(auth_user, owned_account, client):
+    other = get_user_model().objects.create_user(username="other_quota_reader")
+    second, foreign = [
+        SimulatedAccountModel.objects.create(
+            user=user,
+            account_name=f"quota-{user.pk}",
+            initial_capital="100000",
+            current_cash="100000",
+            total_value="100000",
+        )
+        for user in (auth_user, other)
+    ]
+    limits = [(owned_account.pk, 12), (second.pk, 23), (foreign.pk, 97), ("default", 88)]
+    for account, limit in limits:
+        DecisionQuotaModel.objects.create(
+            quota_id=f"daily-{account}",
+            account_id=str(account),
+            period=QuotaPeriod.DAILY.value,
+            max_decisions=limit,
+        )
+    client.force_login(auth_user)
+    return owned_account, second, foreign
+
+
+def _read_quota(client, path, query, status=200):
+    with CaptureQueriesContext(connection) as queries:
+        response = client.get(f"/api/decision-rhythm/{path}/", query)
+    assert response.status_code == status
+    assert response["Content-Type"].startswith("application/json")
+    assert all(
+        query["sql"].lstrip().upper().startswith(("SELECT ", "SAVEPOINT ", "RELEASE "))
+        for query in queries
+    ), [query["sql"].split()[0] for query in queries]
+    return response.json()
+
+
+@pytest.mark.django_db
+def test_quota_list_rechecks_ownership_on_every_read(client, quota_accounts):
+    first, second, foreign = quota_accounts
+    for _ in range(2):
+        body = _read_quota(client, "quotas", {})
+        assert body["count"] == 2
+        assert {row["account_id"] for row in body["results"]} == {str(first.pk), str(second.pk)}
+    second.user = foreign.user
+    second.save(update_fields=["user"])
+    body = _read_quota(client, "quotas", {"period": "daily"})
+    assert [row["account_id"] for row in body["results"]] == [str(first.pk)]
+    _read_quota(client, "quotas", {"account_id": second.pk}, 403)
+    client.force_login(foreign.user)
+    body = _read_quota(client, "quotas", {})
+    assert {row["account_id"] for row in body["results"]} == {str(second.pk), str(foreign.pk)}
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("path", ["quotas", "quotas/by-period", "trend-data"])
+def test_quota_reads_deny_foreign_accounts_without_writes(client, quota_accounts, path):
+    first, second, foreign = quota_accounts
+    for account in [first, second, first]:
+        query = {"account_id": account.pk, "period": "daily"}
+        body = _read_quota(client, path, query)
+        if path == "trend-data":
+            assert body["data"]["daily_quota_limit"] == (12 if account == first else 23)
+        else:
+            row = body["result"] if path == "quotas/by-period" else body["results"][0]
+            assert row["account_id"] == str(account.pk)
+    for account_id in [foreign.pk, "unknown", f"0{foreign.pk}"]:
+        denied = _read_quota(client, path, {"account_id": account_id, "period": "daily"}, 403)
+        assert denied["success"] is False
+        assert "daily-" not in str(denied)
+
+
+@pytest.mark.django_db
+def test_quota_reads_with_no_owned_accounts_do_not_fall_back_to_global(client, quota_accounts):
+    first, _, foreign = quota_accounts
+    SimulatedAccountModel.objects.filter(user=first.user).update(user=foreign.user)
+    assert _read_quota(client, "quotas", {}) == {"success": True, "count": 0, "results": []}
+    _read_quota(client, "quotas/by-period", {"period": "daily"}, 404)
+    _read_quota(client, "trend-data", {"account_id": "default"}, 404)
+
+
+@pytest.mark.django_db
+def test_quota_single_account_defaults_require_unambiguous_ownership(client, quota_accounts):
+    first, _, foreign = quota_accounts
+    _read_quota(client, "quotas/by-period", {"period": "daily"}, 404)
+    _read_quota(client, "trend-data", {}, 404)
+    SimulatedAccountModel.objects.filter(user=first.user).exclude(pk=first.pk).update(
+        user=foreign.user
+    )
+    body = _read_quota(client, "quotas/by-period", {"period": "daily"})
+    assert body["result"]["account_id"] == str(first.pk)
+    assert _read_quota(client, "trend-data", {})["data"]["daily_quota_limit"] == 12
+
+
+@pytest.mark.django_db
+def test_staff_quota_management_scope_is_preserved(admin_client, quota_accounts):
+    _, _, foreign = quota_accounts
+    assert _read_quota(admin_client, "quotas", {})["count"] == 4
+    query = {"period": "daily", "account_id": foreign.pk}
+    body = _read_quota(admin_client, "quotas/by-period", query)
+    assert body["result"]["account_id"] == str(foreign.pk)
+
+
+@pytest.mark.django_db
+def test_quota_page_rejects_foreign_account(client, quota_accounts):
+    first, _, foreign = quota_accounts
+    with CaptureQueriesContext(connection) as queries:
+        for _ in range(2):
+            owned = client.get("/decision-rhythm/quota/", {"account_id": first.pk})
+            assert owned.status_code == 200
+            assert owned.context["quota_total"] == 12
+            denied = client.get("/decision-rhythm/quota/", {"account_id": foreign.pk})
+            assert denied.status_code == 403
+            assert client.get("/decision-rhythm/quota/?account_id=acct-1").status_code == 403
+    assert all(
+        query["sql"].lstrip().upper().startswith(("SELECT ", "SAVEPOINT ", "RELEASE "))
+        for query in queries
+    ), [query["sql"].split()[0] for query in queries]
 
 
 @pytest.mark.django_db
@@ -425,7 +548,7 @@ def test_decision_rhythm_classic_pages_publish_role_appropriate_tui_links(
     assert anonymous_quota.status_code == 302
 
     client.force_login(test_user)
-    quota_response = client.get("/decision-rhythm/quota/?account_id=acct-1")
+    quota_response = client.get("/decision-rhythm/quota/")
     config_response = client.get("/decision-rhythm/config/")
     assert quota_response.status_code == 200
     assert (

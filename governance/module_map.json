@@ -34,7 +34,7 @@
           "imports": 22
         },
         "decision_rhythm": {
-          "imports": 5
+          "imports": 6
         },
         "equity": {
           "imports": 3
@@ -6023,7 +6023,7 @@
       },
       "depends_on": {
         "account": {
-          "imports": 5,
+          "imports": 6,
           "target_layers": [
             "application"
           ]
@@ -6389,6 +6389,7 @@
           "ListDecisionQuotasUseCase",
           "ListDecisionRequestsRequest",
           "ListDecisionRequestsUseCase",
+          "QuotaReadScope",
           "QuotaRepositoryProtocol"
         ],
         "application/repository_provider.py": [

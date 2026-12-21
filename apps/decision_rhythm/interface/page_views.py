@@ -9,6 +9,8 @@ from django.db import DatabaseError
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import render
 
+from core.exceptions import AuthorizationError, ResourceNotFoundError
+
 from ..application.page_workflows import (
     DecisionQuotaConfigPageRequest,
     DecisionQuotaPageRequest,
@@ -48,6 +50,7 @@ def decision_rhythm_quota_view(request: HttpRequest) -> HttpResponse:
                     requested_account_id=request.GET.get("account_id", ""),
                     user_id=request.user.id if request.user.is_authenticated else None,
                     is_authenticated=request.user.is_authenticated,
+                    is_staff=request.user.is_staff,
                 )
             )
             .to_context()
@@ -55,6 +58,8 @@ def decision_rhythm_quota_view(request: HttpRequest) -> HttpResponse:
 
         return render(request, "decision_rhythm/quota.html", context)
 
+    except (AuthorizationError, ResourceNotFoundError) as exc:
+        return HttpResponse(exc.message, status=exc.status_code, content_type="text/plain")
     except PAGE_RECOVERABLE_EXCEPTIONS as exc:
         logger.error(
             "Failed to load decision rhythm quota page (error_type=%s)",

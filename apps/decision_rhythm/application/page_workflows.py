@@ -14,6 +14,7 @@ from ..domain.entities import (
 from .query_workflows import (
     CooldownRepositoryProtocol,
     DecisionRequestRepositoryProtocol,
+    QuotaReadScope,
     QuotaRepositoryProtocol,
 )
 
@@ -177,6 +178,7 @@ class DecisionQuotaPageRequest:
     requested_account_id: str = ""
     user_id: int | None = None
     is_authenticated: bool = False
+    is_staff: bool = False
 
 
 @dataclass(frozen=True)
@@ -217,8 +219,14 @@ class GetDecisionQuotaPageUseCase:
             accounts,
         )
 
-        account_filter = current_account_id or "default"
-        quotas = self.quota_repo.get_all_quotas(account_id=account_filter)
+        scope = QuotaReadScope(None if request.is_staff else tuple(item.id for item in accounts))
+        if current_account_id:
+            current_account_id = scope.resolve(current_account_id)
+        quotas = (
+            self.quota_repo.get_all_quotas(account_id=current_account_id)
+            if current_account_id
+            else []
+        )
         current_quota = self._select_latest_quota(quotas)
 
         active_cooldowns = self.cooldown_repo.get_all_active()[:10]

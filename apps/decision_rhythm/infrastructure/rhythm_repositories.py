@@ -77,6 +77,8 @@ class QuotaRepository:
         self,
         period: QuotaPeriod | None = None,
         account_id: str | None = None,
+        *,
+        account_ids: tuple[str, ...] | None = None,
     ) -> list[DecisionQuota]:
         """
         获取所有配额
@@ -89,6 +91,9 @@ class QuotaRepository:
             DecisionQuota 实体列表
         """
         queryset = self.model.objects.all()
+
+        if account_ids is not None:
+            queryset = queryset.filter(account_id__in=account_ids)
 
         if account_id:
             queryset = queryset.filter(account_id=account_id)

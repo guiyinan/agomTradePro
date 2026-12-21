@@ -202,6 +202,9 @@ def _call_governed_legacy_tool(tool_name: str, arguments: dict[str, Any]) -> Any
     result = _call_registered_tool(tool_name, arguments)
     if tool_name == "list_signals":
         return normalize_signal_page(result, arguments)
+    if isinstance(result, list) and tool_name in {"list_decision_quotas", "list_decision_requests"}:
+        key = "quotas" if tool_name == "list_decision_quotas" else "requests"
+        return {key: result, "total_count": len(result)}
     return result
 
 

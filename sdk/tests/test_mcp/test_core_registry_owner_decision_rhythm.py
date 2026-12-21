@@ -4,6 +4,36 @@
 from .core_registry_support import *
 
 
+@pytest.mark.parametrize(
+    ("tool", "capability", "method", "key"),
+    [
+        ("list_decision_quotas", "decision_rhythm.read.quota_list", "list_quotas", "quotas"),
+        (
+            "list_decision_requests",
+            "decision_rhythm.read.request_list",
+            "list_requests",
+            "requests",
+        ),
+    ],
+)
+@pytest.mark.parametrize("rows", [[], [{"id": "only-visible"}]])
+def test_governed_decision_lists_preserve_raw_tool_contract(
+    monkeypatch, mock_config, legacy_enabled_mcp_server, tool, capability, method, key, rows
+):
+    """Governed reads count the visible rows while direct legacy calls still return lists."""
+    import agomtradepro_mcp.audit as audit
+    from agomtradepro.modules.decision_rhythm import DecisionRhythmModule
+
+    monkeypatch.setattr(audit, "_audit_logger", SimpleNamespace(log_mcp_call=lambda **kw: None))
+    monkeypatch.setattr(DecisionRhythmModule, method, lambda self: rows)
+    args = {"capability_key": capability, "arguments": {}}
+    call = legacy_enabled_mcp_server.call_tool
+    governed = asyncio.run(call("agom_capability_call", args))[1]
+    assert governed["ok"] is True
+    assert governed["result"] == {key: rows, "total_count": len(rows)}
+    assert asyncio.run(call(tool, {}))[1]["result"] == rows
+
+
 def test_decision_rhythm_core_only_fallbacks_use_canonical_sdk_methods(
     monkeypatch: pytest.MonkeyPatch,
 ):
