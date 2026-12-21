@@ -335,6 +335,52 @@ def test_page_limits_history_before_slicing_and_keeps_staff_diagnostics(
 
 
 @pytest.mark.django_db
+def test_quota_names_use_local_master_only_on_cold_and_repeated_reads(client, quota_accounts):
+    first, _, _ = quota_accounts
+    code = "600547.SH"
+    rec = UnifiedRecommendationModel.objects.create(
+        recommendation_id="cold-name", account_id=str(first.pk), security_code=code, side="BUY"
+    )
+    DecisionRequestModel.objects.create(
+        request_id="cold-name",
+        asset_class="equity",
+        asset_code=code,
+        direction="BUY",
+        unified_recommendation=rec,
+    )
+    CooldownPeriodModel.objects.create(
+        cooldown_id="cold-name", asset_code=code, last_decision_at=timezone.now()
+    )
+    with (
+        patch("apps.asset_analysis.infrastructure.asset_name_resolver.cache") as name_cache,
+        patch(
+            "apps.equity.infrastructure.stock_info_repository.backfill_asset_master_codes_port"
+        ) as backfill,
+        CaptureQueriesContext(connection) as queries,
+    ):
+        name_cache.get.return_value = None
+        query = {"account_id": first.pk}
+        missing = client.get("/decision-rhythm/quota/", query)
+        assert missing.status_code == 200
+        backfill.assert_not_called()
+        with patch("apps.data_center.composition.get_asset_repository") as repository:
+            lookup = repository.return_value.get_by_code
+            lookup.return_value = SimpleNamespace(is_active=True, short_name="山东黄金", name="")
+            present = client.get("/decision-rhythm/quota/", query)
+            assert present.status_code == 200
+            lookup.assert_called_once_with(code)
+        backfill.assert_not_called()
+        name_cache.set.assert_not_called()
+    for key in ("active_cooldowns", "recent_requests"):
+        assert missing.context[key][0].asset_name == code
+        assert present.context[key][0].asset_name == "山东黄金"
+    assert all(
+        query["sql"].lstrip().upper().startswith(("SELECT ", "SAVEPOINT ", "RELEASE "))
+        for query in queries
+    )
+
+
+@pytest.mark.django_db
 def test_asset_cooldown_readiness_does_not_publish_raw_history(client, quota_accounts, admin_user):
     now = timezone.now() - timedelta(minutes=30)
     CooldownPeriodModel.objects.create(

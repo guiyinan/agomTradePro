@@ -164,10 +164,10 @@ def _recommendation_repository() -> RecommendationWriteRepositoryProtocol:
 
 
 def _resolve_asset_names(codes: list[str]) -> dict[str, str]:
-    """Resolve asset display names through the owning Application service."""
+    """Read local names for the quota page without backfilling missing assets."""
 
     module = import_module("apps.asset_analysis.application.asset_name_service")
-    resolver = cast(AssetNameResolver, module.resolve_asset_names)
+    resolver = cast(AssetNameResolver, module.resolve_asset_names_read_only)
     return resolver(codes)
 
 
