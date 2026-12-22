@@ -39,7 +39,7 @@
   "counts": {
     "approved_non_data_http_imports": 5,
     "cross_app_orm_imports": 47,
-    "current_surface_references": 7936,
+    "current_surface_references": 7938,
     "data_write_task_decorators": 66,
     "direct_data_center_imports_outside_data_center": 0,
     "external_http_imports_for_review": 0,
@@ -14603,6 +14603,10 @@
       "text": "{\"code\": row[\"indicator_code\"], \"count\": row[\"count\"], \"latest\": row[\"latest\"]}"
     },
     {
+      "path": "apps/data_center/infrastructure/macro_source_owner_models.py",
+      "text": "\"\"\"Exact, transaction-bound V1 provider. No registration or latest fallback.\"\"\""
+    },
+    {
       "path": "apps/data_center/infrastructure/macro_sources/failover_adapter.py",
       "text": "current = seen.get(key)"
     },
@@ -22045,6 +22049,10 @@
     {
       "path": "apps/research/infrastructure/r2_market_structure_trial_monitoring_repository.py",
       "text": "\"\"\"Return the current server timestamp.\"\"\""
+    },
+    {
+      "path": "apps/research/infrastructure/r3_runner_spec_owner_models.py",
+      "text": "\"\"\"Exact, transaction-bound V1 provider. No registration or latest fallback.\"\"\""
     },
     {
       "path": "apps/research/infrastructure/r4_promotion_monitoring_owner_adapters.py",

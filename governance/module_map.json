@@ -5973,7 +5973,7 @@
       "layers": {
         "application": 212,
         "domain": 75,
-        "infrastructure": 332,
+        "infrastructure": 333,
         "interface": 36,
         "management": 57,
         "root": 56
@@ -7749,7 +7749,7 @@
     "macro_factor": {
       "depended_by": {
         "research": {
-          "imports": 10
+          "imports": 11
         }
       },
       "entrypoints": {
@@ -9104,7 +9104,7 @@
           ]
         },
         "macro_factor": {
-          "imports": 10,
+          "imports": 11,
           "target_layers": [
             "domain"
           ]
@@ -9954,7 +9954,7 @@
       "layers": {
         "application": 76,
         "domain": 71,
-        "infrastructure": 114,
+        "infrastructure": 115,
         "interface": 6,
         "management": 4,
         "root": 38

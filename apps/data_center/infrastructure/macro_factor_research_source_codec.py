@@ -425,7 +425,16 @@ def _datetime_text(value: datetime) -> str:
     return value.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
+def decode_source_owner_definition(payload: object) -> MacroFactorResearchSourceDefinition:
+    """Restore the exact upstream definition without constructing a ledger record."""
+    item = _decode_definition(payload)
+    if item.canonical_payload() != payload:
+        raise MacroFactorResearchSourceCodecError("noncanonical owner definition")
+    return item.validated_copy()
+
+
 __all__ = [
+    "decode_source_owner_definition",
     "MacroFactorResearchSourceCodecError",
     "decode_persisted_macro_factor_research_source",
     "encode_persisted_macro_factor_research_source",

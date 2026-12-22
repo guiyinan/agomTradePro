@@ -865,3 +865,14 @@ R1 补核 16 季财报和 60 格上年同期对照，单列追溯调整，未形
 以 `df8db468c` 核对八个核心文件和运行规范的 21 个构造输入。Research 公开入口在连接数据库前因缺少权威规范提供方拒绝登记。尚缺按规范 ID、整数版本和截止时点精确回读的来源，以及冻结成员、版本和范围摘要。跨日复用同一目标事实版本的反例被拒绝，不能将月度观测直接前填为每日独立标签。
 
 隔离树 `ea86` 的 `.tmp/r3-1221/RESULT.md` 及同目录 `SHA256SUMS.txt` 记录 5 项单测、5 个时钟边界和 7 个反例，清单摘要为 `302b746c99ab60fd3ee56c3fd9046e81e8aed686341bcac60d53a297c9a41e41`。仅核验离线契约，未执行正式预演、登记或签发。
+
+### 2026-12-22｜R3 双定义库 V1 与回退保护
+
+在 `d6d257f78` 上整合 V1 只读模型，按版本、截止时点、正文和外部绑定摘要核验。未绑定真实权威正文，登记与签发继续关闭。V2 成员映射、分阶段绑定及月度评价口径另行评审。
+
+首版非空回退可误删正文。修订版在原子迁移内先锁表再查空，PostgreSQL 要求 READ COMMITTED 且能看见全部行。SQLite 与 PostgreSQL 16.15 各 35 项通过，双连接实测并发写入与回退互斥，拒绝后保留正文、触发器和权限。仅用合成数据与隔离角色，未验证生产授权。证据见隔离树 `ea86/.tmp/r3-pg-v2/V1-REVISED.md` 和 `SHA256SUMS.txt`，修订补丁 SHA-256 为 `cf7a8db0495cfbd37e61cc9784bc124f56f861bba1dcec48d2f68e5d0678da95`。
+
+| base_sha | identity | change_kind | rationale | consumer_audit | compatibility_or_rollback |
+| --- | --- | --- | --- | --- | --- |
+| d6d257f789349fe93b7cfd3ea8455b1bcd893c85 | data_center.MacroFactorSourceOwnerModel | added_concrete | 保存来源定义原文与权威依据，和登记回执分离 | 仅 MacroFactorSourceOwnerReader 同事务精确读取，未接通登记 | 0121 仅空表可逆，有正文时停用读取并保留表 |
+| d6d257f789349fe93b7cfd3ea8455b1bcd893c85 | research.R3RunnerSpecOwnerModel | added_concrete | 保存选择前已记录的运行规范及版本 | 仅 R3RunnerSpecOwnerReader 同事务精确读取，未接通登记 | 0032 仅空表可逆，有正文时停用读取并保留表 |

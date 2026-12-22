@@ -1112,3 +1112,8 @@ class FinancialScopeCapacityImportConsumptionModel(models.Model):
         """Preserve the one-time consumption audit event."""
 
         raise ValidationError("Financial scope capacity consumption is append-only.")
+
+
+from apps.data_center.infrastructure.macro_source_owner_models import (  # noqa: E402,F401
+    MacroFactorSourceOwnerModel,
+)

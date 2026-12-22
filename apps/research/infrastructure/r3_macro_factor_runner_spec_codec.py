@@ -723,7 +723,29 @@ def _utc_text(value: datetime) -> str:
     return value.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
+def encode_runner_owner_definition(spec: MacroFactorRunnerSpec) -> dict[str, object]:
+    """Encode the complete upstream V1 specification without a ledger timestamp."""
+    item = spec.validated_copy()
+    return {
+        "spec": item.canonical_payload,
+        "timing_policy": _encode_timing_policy(item.plan.timing),
+    }
+
+
+def decode_spec_owner_definition(payload: object) -> MacroFactorRunnerSpec:
+    """Restore the owner specification without synthesizing registration evidence."""
+    data = _object(payload, "owner definition")
+    _keys(data, {"spec", "timing_policy"}, "owner definition")
+    timing = _decode_timing_policy(_object(data["timing_policy"], "timing_policy"))
+    item = _decode_spec(_object(data["spec"], "spec"), timing=timing)
+    if data != encode_runner_owner_definition(item):
+        raise R3MacroFactorRunnerSpecCodecError("noncanonical owner definition")
+    return item.validated_copy()
+
+
 __all__ = [
+    "encode_runner_owner_definition",
+    "decode_spec_owner_definition",
     "R3MacroFactorRunnerSpecCodecError",
     "decode_persisted_macro_factor_runner_spec",
     "encode_persisted_macro_factor_runner_spec",

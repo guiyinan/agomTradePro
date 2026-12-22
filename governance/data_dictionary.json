@@ -35941,6 +35941,93 @@
         },
         {
           "bases": [
+            "ReadOnlyMixin",
+            "models.Model"
+          ],
+          "class_name": "MacroFactorSourceOwnerModel",
+          "docstring": "A single immutable V1 owner body and its externally supplied provenance.",
+          "fields": [
+            {
+              "field_type": "CharField",
+              "kwargs": {
+                "max_length": 192
+              },
+              "name": "source_id",
+              "positional_args": []
+            },
+            {
+              "field_type": "CharField",
+              "kwargs": {
+                "max_length": 192
+              },
+              "name": "source_version",
+              "positional_args": []
+            },
+            {
+              "field_type": "DateTimeField",
+              "name": "registered_at",
+              "positional_args": []
+            },
+            {
+              "field_type": "DateTimeField",
+              "name": "known_at",
+              "positional_args": []
+            },
+            {
+              "field_type": "DateTimeField",
+              "kwargs": {
+                "db_default": "Now()"
+              },
+              "name": "recorded_at",
+              "positional_args": []
+            },
+            {
+              "field_type": "DateTimeField",
+              "name": "valid_until",
+              "positional_args": []
+            },
+            {
+              "field_type": "CharField",
+              "kwargs": {
+                "max_length": 192
+              },
+              "name": "authority_ref",
+              "positional_args": []
+            },
+            {
+              "field_type": "CharField",
+              "kwargs": {
+                "max_length": 64
+              },
+              "name": "authority_sha256",
+              "positional_args": []
+            },
+            {
+              "field_type": "CharField",
+              "kwargs": {
+                "max_length": 64,
+                "unique": true
+              },
+              "name": "content_hash",
+              "positional_args": [],
+              "unique": true
+            },
+            {
+              "field_type": "JSONField",
+              "name": "payload",
+              "positional_args": []
+            }
+          ],
+          "meta": {
+            "base_manager_name": "objects",
+            "constraints": "[models.UniqueConstraint(fields=['source_id', 'source_version'], name='mf_source_owner_identity'), models.CheckConstraint(condition=models.Q(registered_at__lte=models.F('known_at'), known_at__lte=models.F('recorded_at'), recorded_at__lt=models.F('valid_until')), name='mf_source_owner_window'), models.CheckConstraint(condition=models.Q(source_id__regex='^\\\\S{1,192}$', source_version__regex='^\\\\S{1,192}$', authority_ref__regex='^\\\\S{1,192}$', authority_sha256__regex='^[0-9a-f]{64}$', content_hash__regex='^[0-9a-f]{64}$'), name='mf_source_owner_format')]",
+            "db_table": "data_center_macro_source_owner",
+            "default_manager_name": "objects"
+          },
+          "source_file": "infrastructure/macro_source_owner_models.py"
+        },
+        {
+          "bases": [
             "models.Model"
           ],
           "class_name": "MarketThermometerConfigModel",
@@ -69008,6 +69095,90 @@
             "default_manager_name": "objects"
           },
           "source_file": "infrastructure/r3_macro_factor_runner_spec_models.py"
+        },
+        {
+          "bases": [
+            "ReadOnlyMixin",
+            "models.Model"
+          ],
+          "class_name": "R3RunnerSpecOwnerModel",
+          "docstring": "A single immutable V1 owner body and its externally supplied provenance.",
+          "fields": [
+            {
+              "field_type": "CharField",
+              "kwargs": {
+                "max_length": 192
+              },
+              "name": "spec_id",
+              "positional_args": []
+            },
+            {
+              "field_type": "PositiveIntegerField",
+              "name": "spec_version",
+              "positional_args": []
+            },
+            {
+              "field_type": "DateTimeField",
+              "name": "registered_at",
+              "positional_args": []
+            },
+            {
+              "field_type": "DateTimeField",
+              "name": "known_at",
+              "positional_args": []
+            },
+            {
+              "field_type": "DateTimeField",
+              "kwargs": {
+                "db_default": "Now()"
+              },
+              "name": "recorded_at",
+              "positional_args": []
+            },
+            {
+              "field_type": "DateTimeField",
+              "name": "valid_until",
+              "positional_args": []
+            },
+            {
+              "field_type": "CharField",
+              "kwargs": {
+                "max_length": 192
+              },
+              "name": "authority_ref",
+              "positional_args": []
+            },
+            {
+              "field_type": "CharField",
+              "kwargs": {
+                "max_length": 64
+              },
+              "name": "authority_sha256",
+              "positional_args": []
+            },
+            {
+              "field_type": "CharField",
+              "kwargs": {
+                "max_length": 64,
+                "unique": true
+              },
+              "name": "content_hash",
+              "positional_args": [],
+              "unique": true
+            },
+            {
+              "field_type": "JSONField",
+              "name": "payload",
+              "positional_args": []
+            }
+          ],
+          "meta": {
+            "base_manager_name": "objects",
+            "constraints": "[models.UniqueConstraint(fields=['spec_id', 'spec_version'], name='r3_spec_owner_identity'), models.CheckConstraint(condition=models.Q(registered_at__lte=models.F('known_at'), known_at__lte=models.F('recorded_at'), recorded_at__lt=models.F('valid_until')), name='r3_spec_owner_window'), models.CheckConstraint(condition=models.Q(spec_id__regex='^\\\\S{1,192}$', spec_version__gt=0, authority_ref__regex='^\\\\S{1,192}$', authority_sha256__regex='^[0-9a-f]{64}$', content_hash__regex='^[0-9a-f]{64}$'), name='r3_spec_owner_format')]",
+            "db_table": "research_r3_runner_spec_owner",
+            "default_manager_name": "objects"
+          },
+          "source_file": "infrastructure/r3_runner_spec_owner_models.py"
         },
         {
           "abstract": true,

@@ -7,8 +7,8 @@
 ## 概览
 
 - App 数：42
-- 模型数：632
-- 字段数：9763
+- 模型数：634
+- 字段数：9783
 
 口径说明：仅覆盖 `apps/*/infrastructure/` 下的 `models.py`、`models/` 包与 `*_models.py`；字段为类体内显式赋值的 Django 字段，继承字段不展开，动态字段与隐式自增主键不在投影内。
 
@@ -5604,6 +5604,25 @@
 - 抽象模型：是
 - 说明：Base model enforcing repository-only inserts and immutable rows.
 
+### MacroFactorSourceOwnerModel
+
+- 来源文件：`apps/data_center/infrastructure/macro_source_owner_models.py`
+- 数据表：`data_center_macro_source_owner`
+- 说明：A single immutable V1 owner body and its externally supplied provenance.
+
+| 字段 | 类型 | null | unique | 默认值 | 说明 | 关系目标 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `source_id` | `CharField` |  |  |  |  |  |
+| `source_version` | `CharField` |  |  |  |  |  |
+| `registered_at` | `DateTimeField` |  |  |  |  |  |
+| `known_at` | `DateTimeField` |  |  |  |  |  |
+| `recorded_at` | `DateTimeField` |  |  |  |  |  |
+| `valid_until` | `DateTimeField` |  |  |  |  |  |
+| `authority_ref` | `CharField` |  |  |  |  |  |
+| `authority_sha256` | `CharField` |  |  |  |  |  |
+| `content_hash` | `CharField` |  | 是 |  |  |  |
+| `payload` | `JSONField` |  |  |  |  |  |
+
 ### MarketThermometerConfigModel
 
 - 来源文件：`apps/data_center/infrastructure/market_thermometer_models.py`
@@ -10947,6 +10966,25 @@
 | `must_not_use_for_decision` | `BooleanField` |  |  | True |  |  |
 | `must_not_execute` | `BooleanField` |  |  | True |  |  |
 | `persisted_at` | `DateTimeField` |  |  |  |  |  |
+
+### R3RunnerSpecOwnerModel
+
+- 来源文件：`apps/research/infrastructure/r3_runner_spec_owner_models.py`
+- 数据表：`research_r3_runner_spec_owner`
+- 说明：A single immutable V1 owner body and its externally supplied provenance.
+
+| 字段 | 类型 | null | unique | 默认值 | 说明 | 关系目标 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `spec_id` | `CharField` |  |  |  |  |  |
+| `spec_version` | `PositiveIntegerField` |  |  |  |  |  |
+| `registered_at` | `DateTimeField` |  |  |  |  |  |
+| `known_at` | `DateTimeField` |  |  |  |  |  |
+| `recorded_at` | `DateTimeField` |  |  |  |  |  |
+| `valid_until` | `DateTimeField` |  |  |  |  |  |
+| `authority_ref` | `CharField` |  |  |  |  |  |
+| `authority_sha256` | `CharField` |  |  |  |  |  |
+| `content_hash` | `CharField` |  | 是 |  |  |  |
+| `payload` | `JSONField` |  |  |  |  |  |
 
 ### R4PromotionAppendOnlyModel
 
