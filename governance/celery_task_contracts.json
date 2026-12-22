@@ -1697,6 +1697,10 @@
         "complete_failure": {
           "test_file": "tests/unit/alpha/test_daily_inference_refresh_blocking.py",
           "test_function": "test_scoped_refresh_failure_does_not_queue_predictions"
+        },
+        "zero_output": {
+          "test_file": "apps/alpha/tests/test_tasks_cache_fallback.py",
+          "test_function": "test_scoped_dispatch_respects_same_day_cache_restrictions"
         }
       }
     },

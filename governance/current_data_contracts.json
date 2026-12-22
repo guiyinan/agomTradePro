@@ -859,6 +859,7 @@
         "apps/alpha/management/commands/reconcile_alpha_score_cache.py",
         "apps/alpha/infrastructure/repositories.py",
         "apps/alpha/infrastructure/qlib_prediction_runtime.py",
+        "apps/alpha/infrastructure/qlib_runtime_init.py",
         "apps/alpha/application/services.py"
       ],
       "required_markers": {
@@ -890,6 +891,10 @@
         ],
         "apps/alpha/infrastructure/qlib_prediction_runtime.py": [
           "stale_prediction_metadata()"
+        ],
+        "apps/alpha/infrastructure/qlib_runtime_init.py": [
+          "_cache_is_fresh_for_trade_date(",
+          "must_not_use_for_decision"
         ]
       },
       "required_tests": [
@@ -1007,6 +1012,11 @@
           "case": "qlib_scoped_refresh_requires_complete_coverage",
           "test_file": "apps/alpha/tests/test_tasks_cache_fallback.py",
           "test_function": "test_incomplete_scope_coverage_blocks_all_children"
+        },
+        {
+          "case": "scoped_same_day_denial_cannot_skip_refresh",
+          "test_file": "apps/alpha/tests/test_tasks_cache_fallback.py",
+          "test_function": "test_scoped_dispatch_respects_same_day_cache_restrictions"
         }
       ]
     },

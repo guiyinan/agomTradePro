@@ -298,9 +298,15 @@ def _parse_universe_list(raw_universes: str | list[str] | tuple[str, ...] | None
     return [str(item).strip().lower() for item in raw_universes if str(item).strip()]
 
 
-def _cache_is_fresh_for_trade_date(cache_row: Any | None, trade_date: date) -> bool:
+def _cache_is_fresh_for_trade_date(cache_row: object | None, trade_date: date) -> bool:
     """Return whether one qlib cache row already satisfies same-day scoped inference."""
     if cache_row is None or not getattr(cache_row, "scores", None):
+        return False
+    metrics: object = getattr(cache_row, "metrics_snapshot", None)
+    if metrics is not None and (
+        not isinstance(metrics, dict)
+        or metrics.get("must_not_use_for_decision", False) is not False
+    ):
         return False
     return (
         getattr(cache_row, "status", "") == "available"

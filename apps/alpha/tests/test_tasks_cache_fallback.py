@@ -296,3 +296,77 @@ def test_verified_suspensions_keep_partial_dispatch_separate_from_storage(monkey
     assert (result["requested"], result["succeeded"], result["failed"]) == (3, 2, 1)
     assert result["queued_count"] == 1
     assert result["stored"] == 0
+
+
+@pytest.mark.parametrize(
+    ("metrics", "fresh"),
+    [
+        (None, True),
+        ({}, True),
+        ({"must_not_use_for_decision": False}, True),
+        ({"must_not_use_for_decision": True, "blocked_reason": "qlib_source_data_stale"}, False),
+        ({"must_not_use_for_decision": 0}, False),
+        ({"must_not_use_for_decision": "false"}, False),
+        (["unexpected"], False),
+    ],
+)
+def test_scoped_dispatch_respects_same_day_cache_restrictions(monkeypatch, metrics, fresh):
+    """A same-day row cannot suppress refresh when its decision eligibility is blocked."""
+    from apps.alpha.application import tasks
+
+    day = date(2026, 9, 22)
+    scope = AlphaPoolScope(
+        pool_type="portfolio_market",
+        market="CN",
+        pool_mode="price_covered",
+        selection_reason="test",
+        trade_date=day,
+        portfolio_id=135,
+        instrument_codes=("000001.SZ",),
+    )
+    cache = SimpleNamespace(
+        status="available",
+        asof_date=day,
+        scores=[{"code": "000001.SZ", "score": 0.5, "rank": 1}],
+        metrics_snapshot=metrics,
+    )
+    monkeypatch.setattr(
+        tasks,
+        "get_qlib_model_registry_repository",
+        lambda: SimpleNamespace(get_active_model=lambda: SimpleNamespace(artifact_hash="model-a")),
+    )
+    monkeypatch.setattr(
+        tasks,
+        "get_alpha_score_cache_repository",
+        lambda: SimpleNamespace(get_qlib_cache_for_trade_date=lambda **kwargs: cache),
+    )
+    monkeypatch.setattr(
+        tasks,
+        "get_alpha_pool_data_repository",
+        lambda: SimpleNamespace(
+            list_active_portfolio_refs=lambda **kwargs: [{"portfolio_id": 135, "user_id": 1}]
+        ),
+    )
+    monkeypatch.setattr(
+        "apps.alpha.application.pool_resolver.PortfolioAlphaPoolResolver.resolve",
+        lambda *args, **kwargs: SimpleNamespace(scope=scope),
+    )
+    refresh = Mock(return_value={"status": "blocked", "reason": "market_unavailable"})
+    queue = Mock()
+    monkeypatch.setattr(tasks, "_refresh_qlib_runtime_data_for_codes", refresh)
+    monkeypatch.setattr(tasks.qlib_predict_scores, "delay", queue)
+
+    result = qlib_daily_scoped_inference_alias.run(trade_date=day.isoformat(), only_missing=True)
+
+    assert result["fresh_cache_count"] == int(fresh)
+    assert result["stored"] == result["queued_count"] == 0
+    queue.assert_not_called()
+    if fresh:
+        refresh.assert_not_called()
+        assert result["reason"] == "all_scopes_fresh"
+        assert result["outcome"] == "noop"
+    else:
+        refresh.assert_called_once()
+        assert refresh.call_args.kwargs["stock_codes"] == set(scope.instrument_codes)
+        assert result["outcome"] == "blocked"
+        assert result["blocked_reason"] == "market_unavailable"
