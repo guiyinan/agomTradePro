@@ -356,11 +356,9 @@ def _download_verified(
             sftp.get_channel().settimeout(60)
             with sftp.open(remote_path, "rb") as remote_handle:
                 remote_handle.seek(transferred)
-                # Paramiko's default one-request-at-a-time reads are very
-                # slow on high-latency VPS links. Prefetch only the first
-                # stream; resumed streams use an explicit offset so the
-                # partial file remains the source of truth.
-                if transferred == 0:
+                # Paramiko starts prefetch at the position set by seek. Keep the
+                # same bounded read window after a reconnect on high-latency links.
+                if transferred < expected_size:
                     try:
                         remote_handle.prefetch(
                             file_size=expected_size,

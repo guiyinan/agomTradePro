@@ -152,9 +152,19 @@ def test_latest_download_script_is_remote_read_only_without_prune() -> None:
     assert "AGOM_BACKUP_MANIFEST_ENTRIES" in script
 
 
-def test_download_verified_resumes_after_sftp_drop(tmp_path: Path) -> None:
+def test_download_verified_resumes_after_sftp_drop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Resume from the verified partial offset after a transient stream drop."""
     content = bytes(range(256)) * (5 * 1024 * 1024 // 256)
+    requests: list[tuple[int, int, int]] = []
+
+    def record_prefetch(
+        handle: _FakeRemoteFile, *, file_size: int, max_concurrent_requests: int
+    ) -> None:
+        requests.append((handle._offset, file_size, max_concurrent_requests))
+
+    monkeypatch.setattr(_FakeRemoteFile, "prefetch", record_prefetch)
     ssh = _FakeSsh(content, failing=True)
     reconnected_ssh = _FakeSsh(content, failing=False)
 
@@ -173,6 +183,7 @@ def test_download_verified_resumes_after_sftp_drop(tmp_path: Path) -> None:
     assert not destination.with_name(f".{destination.name}.partial").exists()
     assert ssh.open_count == 1
     assert reconnected_ssh.open_count == 1
+    assert requests == [(0, len(content), 64), (4 * 1024 * 1024, len(content), 64)]
 
 
 def test_download_verified_cleans_partial_after_retry_exhaustion(tmp_path: Path) -> None:
