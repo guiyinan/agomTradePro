@@ -424,6 +424,57 @@ def test_current_v3_authorizes_all_exact_historical_reads(
     assert [call[1]["as_of"] for call in reads.calls] == [cutoff, cutoff, cutoff]
 
 
+@pytest.mark.parametrize("changed", [False, True])
+def test_runtime_rechecks_selection_after_track_and_envelope_reads(
+    evidence_world, read_fixtures, monkeypatch: pytest.MonkeyPatch, changed: bool
+) -> None:
+    """Bind the envelope's own hash and drop both results on late selector drift."""
+    from types import SimpleNamespace
+
+    from core.integration import evidence_read_runtime as runtime
+
+    _, current, command = evidence_world
+    operator, track, envelope = read_fixtures
+    reads = _EvidenceReads(operator, track, envelope)
+    authority = _CurrentReader(current)
+    selected = object()
+    final = object() if changed else selected
+    selectors = iter([selected, final, selected, final])
+    monkeypatch.setattr(
+        runtime, "_load_evidence_authority_selector", lambda **kwargs: next(selectors)
+    )
+    monkeypatch.setattr(
+        runtime,
+        "_request_authority",
+        lambda **kwargs: SimpleNamespace(facade=authority, command=command),
+    )
+    monkeypatch.setattr(runtime, "make_evidence_read_repository", lambda **kwargs: reads)
+    monkeypatch.setattr(
+        "core.integration.owner_tenant_evidence_scope_v3.DjangoEvidenceScopeClock.now",
+        lambda self: current.observed_at,
+    )
+    common = {"authenticated_user": object(), "using": "owner-test", "as_of": current.observed_at}
+    result = runtime.read_owner_scoped_track_record(
+        snapshot_id=track.snapshot_id,
+        snapshot_version=track.snapshot_version,
+        expected_content_hash=track.content_hash,
+        **common,
+    )
+    assert result is (None if changed else track)
+    output = envelope.output_artifact
+    assert output.content_hash != envelope.content_hash
+    bound = runtime.read_owner_scoped_envelope(
+        output_owner=output.owner,
+        output_artifact_type=output.artifact_type,
+        output_artifact_id=output.artifact_id,
+        output_artifact_version=output.artifact_version,
+        expected_content_hash=envelope.content_hash,
+        **common,
+    )
+    assert bound is (None if changed else envelope)
+    assert authority.calls == [command, command]
+
+
 def test_unknown_allowlist_artifact_is_rejected_before_authorization(
     evidence_world: tuple[
         _World,

@@ -637,6 +637,30 @@ def test_authenticated_admin_materializes_owner_scope_and_denies_substitution(
             assert http_read.status_code == 200, http_read.content
             assert http_read["Content-Type"].startswith("application/json")
             assert http_read.json() == spec_data
+            # A request that started on an authorized source must not return its
+            # materialized result once the server selects a different authority.
+            with monkeypatch.context() as drift:
+                selectors = iter((authority_bundle,))
+                replacement = replace(authority_bundle, scope_content_hash="c" * 64)
+                drift.setattr(
+                    "core.integration.evidence_read_runtime._load_evidence_authority_selector",
+                    lambda *, environment: next(selectors, replacement),
+                )
+                denied = client.get(read_url, read_query)
+                assert denied.status_code == 404
+                assert denied["Content-Type"].startswith("application/json")
+                assert spec_data["content_hash"] not in denied.content.decode()
+            with monkeypatch.context() as unavailable:
+                from unittest.mock import Mock
+
+                from apps.research.application.evidence_scope import EvidenceScopeUnavailable
+
+                unavailable.setattr(
+                    "core.integration.evidence_read_runtime._load_evidence_authority_selector",
+                    Mock(side_effect=[authority_bundle, EvidenceScopeUnavailable("disabled")]),
+                )
+                assert client.get(read_url, read_query).status_code == 404
+            assert client.get(read_url, read_query).status_code == 200
             assert (
                 client.get(read_url, read_query | {"expected_content_hash": "0" * 64}).status_code
                 == 404

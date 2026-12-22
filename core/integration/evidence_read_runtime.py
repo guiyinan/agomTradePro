@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import TypeVar
 
@@ -198,9 +198,11 @@ _Result = TypeVar("_Result")
 
 
 @dataclass(frozen=True, slots=True)
-class _GrantedOperatorReader:
+class _RequestBoundAuthorityReader:
     facade: OwnerTenantAuthorityV3Facade
-    artifact: ArtifactRef
+    selector: SystemAuditAuthorityBundleSelector
+    environment: str
+    operator_artifact: ArtifactRef | None
     using: str
 
     @property
@@ -209,14 +211,16 @@ class _GrantedOperatorReader:
         return self.facade.unit_of_work_key
 
     def _allowed(self, current: CurrentOwnerTenantAuthorityV3) -> bool:
+        if self.operator_artifact is None:
+            return True
         now = timezone.now()
         try:
             active = active_definition(
-                operator_id=self.artifact.artifact_id, as_of=now, using=self.using
+                operator_id=self.operator_artifact.artifact_id, as_of=now, using=self.using
             )
         except EvidenceOperatorSpecUnavailable:
             return False
-        if active.operator_spec.artifact_ref != self.artifact:
+        if active.operator_spec.artifact_ref != self.operator_artifact:
             return False
         binding = operator_read_binding(current, active)
         head = read_evidence_scope_source_head(
@@ -237,7 +241,16 @@ class _GrantedOperatorReader:
             value = operation(current)
             return value if self._allowed(current) else None
 
-        return self.facade.with_current(command, guarded)
+        value = self.facade.with_current(command, guarded)
+        if value is None:
+            return None
+        # The locked account graph may still be valid after the runtime profile
+        # has switched to another actor or scope. Recheck outside its snapshot.
+        try:
+            selected = _load_evidence_authority_selector(environment=self.environment)
+        except (EvidenceScopeUnavailable, SystemAuditRuntimeConfigurationUnavailable):
+            return None
+        return value if selected == self.selector else None
 
 
 def _scoped_reader(
@@ -251,7 +264,8 @@ def _scoped_reader(
     """Build one artifact-bound reader under the configured V3 authority."""
 
     try:
-        selector = _load_evidence_authority_selector(environment=_environment(environment))
+        resolved_environment = _environment(environment)
+        selector = _load_evidence_authority_selector(environment=resolved_environment)
     except (EvidenceScopeUnavailable, SystemAuditRuntimeConfigurationUnavailable):
         return None
     authority = _request_authority(
@@ -262,10 +276,12 @@ def _scoped_reader(
     if authority is None:
         return None
     return OwnerTenantAuthorityV3EvidenceReadFacade(
-        authority_reader=(
-            _GrantedOperatorReader(authority.facade, artifact, using)
-            if operator
-            else authority.facade
+        authority_reader=_RequestBoundAuthorityReader(
+            facade=authority.facade,
+            selector=selector,
+            environment=resolved_environment,
+            operator_artifact=artifact if operator else None,
+            using=using,
         ),
         evidence_reader=make_evidence_read_repository(using=using),
         authority_command=authority.command,
@@ -380,7 +396,9 @@ def read_owner_scoped_envelope(
         return None
     reader = _scoped_reader(
         authenticated_user=authenticated_user,
-        artifact=canonical.output_artifact,
+        # The exact envelope key combines the output coordinates with the
+        # envelope's own digest, distinct from the digest of the output.
+        artifact=replace(canonical.output_artifact, content_hash=canonical.content_hash),
         using=using,
         environment=environment,
     )
