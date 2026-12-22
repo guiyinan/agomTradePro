@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import threading
 from pathlib import Path
 
 import pytest
@@ -288,3 +289,109 @@ def test_write_backup_evidence_rejects_partial_or_negative_age(tmp_path: Path) -
     kwargs["remote_collected_epoch"] = 999
     with pytest.raises(RuntimeError, match="negative"):
         MODULE._write_backup_evidence(tmp_path / "negative.json", **kwargs)
+
+
+def test_download_streams_selectable_only_by_explicit_flag() -> None:
+    """Preserve the default path and reject unbounded fan-out."""
+    parser = MODULE._build_parser()
+    assert parser.parse_args([]).download_streams == 1
+    assert parser.parse_args(["--download-streams", "8"]).download_streams == 8
+    with pytest.raises(SystemExit):
+        parser.parse_args(["--download-streams", "9"])
+
+
+@pytest.mark.parametrize("fault", ["none", "disconnect", "corrupt", "short"])
+def test_ordered_parallel_ranges(tmp_path: Path, fault: str) -> None:
+    """Check offsets, a delayed first range, partial tail, retry and hash failures."""
+    size = 1024 * 1024
+    data = b"".join(bytes([i]) * size for i in range(25)) + b"last"
+    ranges: list[tuple[int, int, int]] = []
+    released = threading.Event()
+    failures = 0
+    peers: list[Client] = []
+
+    class Reader(_FakeRemoteFile):
+        def prefetch(self, **kwargs: object) -> None:
+            stop = kwargs["file_size"]
+            cap = kwargs["max_concurrent_requests"]
+            assert isinstance(stop, int) and isinstance(cap, int)
+            ranges.append((self._offset, stop, cap))
+
+        def read(self, length: int) -> bytes:
+            nonlocal failures
+            if self._offset == 0:
+                assert released.wait(5)
+            if self._offset == size:
+                released.set()
+            if self._offset == 18 * size:
+                if fault == "disconnect" and failures == 0:
+                    failures += 1
+                    raise OSError("connection lost")
+                if fault == "short":
+                    return b""
+                if fault == "corrupt":
+                    return bytes(length)
+            return super().read(length)
+
+    class Sftp(_FakeSftp):
+        def open(self, _remote_path: str, _mode: str) -> Reader:
+            return Reader(data)
+
+    class Client:
+        closed = False
+
+        def close(self) -> None:
+            self.closed = True
+
+        def open_sftp(self) -> Sftp:
+            return Sftp(data)
+
+    def peer(_primary: Client) -> Client:
+        client = Client()
+        peers.append(client)
+        return client
+
+    def download() -> Path:
+        return MODULE._download_verified(
+            ssh=Client(),
+            remote_path="/opt/agomtradepro/backups/postgres-ranges.dump",
+            expected_hash=_sha256_bytes(data),
+            expected_size=len(data),
+            output_dir=tmp_path,
+            max_attempts=2,
+            reconnect=Client,
+            open_peer=peer,
+        )
+
+    if fault in ("short", "corrupt"):
+        with pytest.raises(RuntimeError, match="SHA-256 mismatch|SFTP download failed"):
+            download()
+        assert not (tmp_path / "postgres-ranges.dump").exists()
+        assert not list(tmp_path.glob("*.sha256"))
+    else:
+        out = download()
+        assert out.read_bytes() == data
+        assert out.with_suffix(".dump.sha256").read_text() == f"{_sha256_bytes(data)}  {out.name}\n"
+        assert sum(1 for start, _, _ in ranges if start < 18 * size) == 18
+        assert failures == int(fault == "disconnect")
+    assert 0 < len(peers) <= 14 and all(p.closed for p in peers)
+    assert all(a % size == 0 and b == min(len(data), a + size) and w == 8 for a, b, w in ranges)
+
+
+def test_range_connections_pin_host_before_login(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Use only the primary connection's key for peer connections, including nonstandard ports."""
+    import paramiko
+
+    pinned = paramiko.RSAKey.generate(2048)
+    seen: list[str] = []
+
+    def inspect_connect(client: paramiko.SSHClient, **kwargs: object) -> None:
+        assert client.get_host_keys().lookup("[backup.invalid]:2222") == {pinned.get_name(): pinned}
+        assert isinstance(client._policy, paramiko.RejectPolicy)
+        assert kwargs["allow_agent"] is False and kwargs["look_for_keys"] is False
+        seen.append(str(kwargs["hostname"]))
+
+    monkeypatch.setattr(paramiko.SSHClient, "connect", inspect_connect)
+    client = MODULE._connect_ssh("backup.invalid", 2222, "sample", "", 30, pinned_key=pinned)
+    client.close()
+    assert seen == ["backup.invalid"]

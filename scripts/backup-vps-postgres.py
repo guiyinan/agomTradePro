@@ -9,8 +9,13 @@ import json
 import os
 import shlex
 import sys
+import threading
+from collections import deque
 from collections.abc import Callable
+from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import ExitStack
 from datetime import UTC, datetime
+from itertools import islice
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -32,6 +37,7 @@ def _connect_ssh(
     user: str,
     password: str,
     timeout: int,
+    pinned_key: Any | None = None,
 ) -> Any:
     """Open an SSH connection without persisting credentials."""
     try:
@@ -42,8 +48,14 @@ def _connect_ssh(
         ) from exc
 
     client = paramiko.SSHClient()
-    client.load_system_host_keys()
-    client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+    if pinned_key is None:
+        client.load_system_host_keys()
+        client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+    else:
+        # Additional connections must authenticate the same server before login.
+        alias = host if port == 22 else f"[{host}]:{port}"
+        client.get_host_keys().add(alias, pinned_key.get_name(), pinned_key)
+        client.set_missing_host_key_policy(paramiko.RejectPolicy())
     client.connect(
         hostname=host,
         port=port,
@@ -313,6 +325,69 @@ printf 'AGOM_BACKUP_MANIFEST_ENTRIES=%s\\n' "$manifest_entries"
 """
 
 
+def _download_ranges(
+    primary: Any,
+    open_peer: Callable[[Any], Any],
+    remote_path: str,
+    partial: Path,
+    offset: int,
+    total: int,
+    progress: Callable[[int, int], None],
+) -> None:
+    """Append consecutive verified-length ranges, retaining only a contiguous prefix on error."""
+    block_size = 1024 * 1024
+    workers = 8
+    local = threading.local()
+    lock = threading.Lock()
+    first = True
+    with ExitStack() as resources:
+
+        def read_range(start: int) -> bytes:
+            nonlocal first
+            if not hasattr(local, "sftp"):
+                with lock:
+                    use_primary = first
+                    first = False
+                client = primary if use_primary else open_peer(primary)
+                if not use_primary:
+                    with lock:
+                        resources.callback(client.close)
+                sftp = client.open_sftp()
+                with lock:
+                    resources.callback(sftp.close)
+                sftp.get_channel().settimeout(60)
+                local.sftp = sftp
+            stop = min(total, start + block_size)
+            with local.sftp.open(remote_path, "rb") as handle:
+                handle.seek(start)
+                handle.prefetch(file_size=stop, max_concurrent_requests=64 // workers)
+                data: bytes = handle.read(stop - start)
+                if len(data) != stop - start:
+                    raise RuntimeError("SFTP range length mismatch")
+                return data
+
+        # Workers read independently. Only the caller appends data, in order.
+        pool = ThreadPoolExecutor(max_workers=workers)
+        pending: deque[Future[bytes]] = deque()
+        try:
+            with partial.open("ab") as target:
+                if target.tell() != offset:
+                    raise RuntimeError("SFTP partial size changed")
+                offsets = iter(range(offset, total, block_size))
+                for start in islice(offsets, workers * 3):
+                    pending.append(pool.submit(read_range, start))
+                while pending:
+                    block = pending.popleft().result()
+                    if target.write(block) != len(block):
+                        raise OSError("Short write to backup partial")
+                    progress(target.tell(), total)
+                    next_offset = next(offsets, None)
+                    if next_offset is not None:
+                        pending.append(pool.submit(read_range, next_offset))
+        finally:
+            pool.shutdown(wait=True, cancel_futures=True)
+
+
 def _download_verified(
     ssh: Any,
     remote_path: str,
@@ -322,6 +397,7 @@ def _download_verified(
     *,
     max_attempts: int = 5,
     reconnect: Callable[[], Any] | None = None,
+    open_peer: Callable[[Any], Any] | None = None,
 ) -> Path:
     """Download an archive atomically, resuming bounded SFTP retries."""
     if max_attempts < 1:
@@ -352,6 +428,17 @@ def _download_verified(
             if transferred > expected_size:
                 partial.unlink(missing_ok=True)
                 transferred = 0
+            if open_peer is not None:
+                _download_ranges(
+                    active_ssh,
+                    open_peer,
+                    remote_path,
+                    partial,
+                    transferred,
+                    expected_size,
+                    progress,
+                )
+                break
             sftp = active_ssh.open_sftp()
             sftp.get_channel().settimeout(60)
             with sftp.open(remote_path, "rb") as remote_handle:
@@ -436,6 +523,13 @@ def _build_parser() -> argparse.ArgumentParser:
         "--evidence-output",
         help="Write an immutable JSON evidence envelope after a verified download",
     )
+    parser.add_argument(
+        "--download-streams",
+        type=int,
+        choices=(1, 8),
+        default=1,
+        help="Use one SFTP stream or eight ordered range readers for one verified archive.",
+    )
     return parser
 
 
@@ -511,6 +605,22 @@ def main() -> int:
 
         _info(f"Remote archive validated: {remote_path} ({expected_size} bytes)")
 
+        pinned_key = (
+            ssh.get_transport().get_remote_server_key() if args.download_streams == 8 else None
+        )
+
+        def open_peer(primary: Any) -> Any:
+            if pinned_key is None or primary.get_transport().get_remote_server_key() != pinned_key:
+                raise RuntimeError("Backup server identity changed")
+            return _connect_ssh(
+                host=host,
+                port=args.port,
+                user=user,
+                password=password,
+                timeout=min(30, args.timeout),
+                pinned_key=pinned_key,
+            )
+
         def reconnect() -> Any:
             nonlocal ssh
             if ssh is not None:
@@ -521,6 +631,7 @@ def main() -> int:
                 user=user,
                 password=password,
                 timeout=args.timeout,
+                pinned_key=pinned_key,
             )
             return ssh
 
@@ -531,6 +642,7 @@ def main() -> int:
             expected_size=expected_size,
             output_dir=Path(args.output_dir).expanduser().resolve(),
             reconnect=reconnect,
+            open_peer=open_peer if args.download_streams == 8 else None,
         )
         _info(f"Local archive: {destination}")
         _info(f"SHA-256: {expected_hash}")
