@@ -22614,6 +22614,62 @@
       "days_credited": 0,
       "data02_exit_met": false,
       "next_step": "Retain the failed transfer and official backup. The original job must recheck free space, permissions, signatures and clock on the next eligible date and obtain a new verified backup. Do not replay Dec 22."
+    },
+    "dec23_isolated_preparation": {
+      "session_date": "2026-12-23",
+      "prepared_date": "2026-12-22",
+      "outcome": "offline_only_pending_live_preflight",
+      "expected_candidate": "1989146cb66491e62695b59a48a83e7f6f94c2f0",
+      "expected_release": "20261221182126",
+      "expected_image": "sha256:e1b90b32381c42331c2621ff61003dd96d472b006f52e69e7c092f276fefe296",
+      "local_client_commit": "fc0d82476673b0d6174d77d28365b9bdcfb4e850",
+      "scope": {
+        "members": 24,
+        "checks": 442,
+        "previous_open_reference": "2026-12-22"
+      },
+      "capacity": "Read-only review stopped on a missing historical path. Independent reconciliation matched the separate coordinator cleanup of 19 links including 30/32. Both target manifests retained. No further deletion. Recheck current free space before and after the next backup.",
+      "transport": {
+        "archive_bytes": 296197593,
+        "real_backup_retried": false,
+        "initial_probe": "Single SFTP stream reached the 110 second sample guard before completing 8 MiB. Six fixed ranges delivered 122959 bytes/s overall.",
+        "dynamic_sample_bytes": 25165824,
+        "elapsed_seconds": 59.091,
+        "bytes_per_second": 425883,
+        "limitations": "Synthetic /dev/zero, no SSH compression. This is a short sample, not a successful backup. The live download and 30-minute age remain unverified."
+      },
+      "checks": "pytest tests/unit/test_backup_vps_postgres.py: 17 passed, one cache option warning. Black, isort, Ruff and both mypy gates passed. Local SFTP fault injection at 65011712 bytes resumed and verified the entire synthetic archive. All 12 dated offline checks passed. Original failures retained.",
+      "next_step": "Only the existing close task may claim Dec 23. Verify deployment, session, date, clocks, resources, lease, single direct route and zero prior requests. Use one fresh archive with 8 ordered range readers, 64 total prefetch requests and the original 1100-second deadline. Check server and local proof before controlled calendars and isolation. No carryover.",
+      "offline_sources": [
+        "stage1060",
+        "package1061",
+        "fresh1075",
+        "review1076",
+        "daily1077",
+        "backup1078",
+        "isolation1079",
+        "route1080",
+        "phase1081",
+        "egress1082",
+        "close1083",
+        "space1084"
+      ],
+      "receipt_files": 83,
+      "evidence": {
+        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit1086.dpapi",
+        "size_bytes": 12566,
+        "ciphertext_sha256": "9fba8da168310cd737b7357da7dee051eeeee8616097cf31cc6cf9d1e6a4bac0"
+      },
+      "execution_authorized_by_record": false,
+      "new_supplier_requests": 0,
+      "market_charged": 27,
+      "market_remaining": 405,
+      "calendar_requests": 0,
+      "production_data_writes": 0,
+      "market_current_changed": false,
+      "days_credited": 0,
+      "data02_exit_met": false,
+      "data03_started": false
     }
   }
 }
