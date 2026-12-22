@@ -104,3 +104,112 @@ tests:
       - eval_time: 2m
         alertname: AuditOutboxDeliveryFailure
         exp_alerts: []
+  - name: Expired claims survive unrelated delivery progress and clear on recovery
+    interval: 30s
+    input_series:
+      - series: 'up{job="agomtradepro",instance="web:8000"}'
+        values: '1+0x7'
+      - series: 'system_audit_outbox_projection_success{owner="audit",job="agomtradepro",instance="web:8000"}'
+        values: '1+0x7'
+      - series: 'system_audit_outbox_expired_claimed{owner="audit",job="agomtradepro",instance="web:8000"}'
+        values: '1 0 0 1 1 2 0 0'
+      - series: 'system_audit_outbox_delivered{owner="audit",job="agomtradepro",instance="web:8000"}'
+        values: '10+1x7'
+      - series: 'system_audit_outbox_failed{owner="audit",job="agomtradepro",instance="web:8000"}'
+        values: '0+0x7'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: AuditOutboxClaimExpired
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: AuditOutboxClaimExpired
+        exp_alerts: []
+      - eval_time: 2m30s
+        alertname: AuditOutboxClaimExpired
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              owner: audit
+            exp_annotations:
+              summary: Audit delivery claims remain expired
+              description: Check worker leases and receipts before reclaiming expired rows.
+      - eval_time: 3m
+        alertname: AuditOutboxClaimExpired
+        exp_alerts: []
+  - name: Due work stalls with no failures and clears when deliveries resume
+    interval: 30s
+    input_series:
+      - series: 'up{job="agomtradepro",instance="web:8000"}'
+        values: '1+0x23'
+      - series: 'system_audit_outbox_projection_success{owner="audit",job="agomtradepro",instance="web:8000"}'
+        values: '1+0x23'
+      - series: 'system_audit_outbox_due_pending{owner="audit",job="agomtradepro",instance="web:8000"}'
+        values: '0 1+0x21 0'
+      - series: 'system_audit_outbox_delivered{owner="audit",job="agomtradepro",instance="web:8000"}'
+        values: '20+0x21 21 22'
+      - series: 'system_audit_outbox_failed{owner="audit",job="agomtradepro",instance="web:8000"}'
+        values: '0+0x23'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: AuditOutboxDispatchStalled
+        exp_alerts: []
+      - eval_time: 10m30s
+        alertname: AuditOutboxDispatchStalled
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              owner: audit
+            exp_annotations:
+              summary: Due audit deliveries have stalled
+              description: Check the dispatch schedule, workers and durable receipts for due rows.
+      - eval_time: 11m
+        alertname: AuditOutboxDispatchStalled
+        exp_alerts: []
+  - name: Healthy progress and future work do not mask unhealthy target isolation
+    interval: 30s
+    input_series:
+      - series: 'up{job="agomtradepro",instance="ok"}'
+        values: '1+0x25'
+      - series: 'system_audit_outbox_projection_success{owner="audit",job="agomtradepro",instance="ok"}'
+        values: '1+0x25'
+      - series: 'system_audit_outbox_due_pending{owner="audit",job="agomtradepro",instance="ok"}'
+        values: '8+0x25'
+      - series: 'system_audit_outbox_delivered{owner="audit",job="agomtradepro",instance="ok"}'
+        values: '3+0x9 4+0x9 5+0x5'
+      - series: 'up{job="agomtradepro",instance="future"}'
+        values: '1+0x25'
+      - series: 'system_audit_outbox_projection_success{owner="audit",job="agomtradepro",instance="future"}'
+        values: '1+0x25'
+      - series: 'system_audit_outbox_pending{owner="audit",job="agomtradepro",instance="future"}'
+        values: '9+0x25'
+      - series: 'system_audit_outbox_due_pending{owner="audit",job="agomtradepro",instance="future"}'
+        values: '0+0x25'
+      - series: 'system_audit_outbox_delivered{owner="audit",job="agomtradepro",instance="future"}'
+        values: '0+0x25'
+      - series: 'up{job="agomtradepro",instance="invalid"}'
+        values: '1+0x25'
+      - series: 'system_audit_outbox_projection_success{owner="audit",job="agomtradepro",instance="invalid"}'
+        values: '0+0x25'
+      - series: 'system_audit_outbox_expired_claimed{owner="audit",job="agomtradepro",instance="invalid"}'
+        values: '3+0x25'
+      - series: 'system_audit_outbox_due_pending{owner="audit",job="agomtradepro",instance="invalid"}'
+        values: '3+0x25'
+      - series: 'system_audit_outbox_delivered{owner="audit",job="agomtradepro",instance="invalid"}'
+        values: '4+0x25'
+      - series: 'up{job="agomtradepro",instance="down"}'
+        values: '0+0x25'
+      - series: 'system_audit_outbox_projection_success{owner="audit",job="agomtradepro",instance="down"}'
+        values: '1+0x25'
+      - series: 'system_audit_outbox_expired_claimed{owner="audit",job="agomtradepro",instance="down"}'
+        values: '1+0x25'
+      - series: 'system_audit_outbox_due_pending{owner="audit",job="agomtradepro",instance="down"}'
+        values: '1+0x25'
+      - series: 'system_audit_outbox_delivered{owner="audit",job="agomtradepro",instance="down"}'
+        values: '0+0x25'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: AuditOutboxDispatchStalled
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: AuditOutboxClaimExpired
+        exp_alerts: []

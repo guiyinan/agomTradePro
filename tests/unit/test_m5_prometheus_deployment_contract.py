@@ -162,3 +162,25 @@ def test_audit_alerts_cover_cold_start_and_failed_projection() -> None:
     assert write["for"] == projection["for"] == "1m"
     assert write["labels"]["severity"] == "critical"
     assert projection["labels"]["severity"] == "warning"
+
+
+def test_audit_recovery_alerts_require_healthy_matching_targets() -> None:
+    """Monitor expired claims and stalled due work independently of failed rows."""
+    rules = {
+        rule["alert"]: rule
+        for group in _yaml(ALERTS_PATH)["groups"]
+        for rule in group["rules"]
+        if "alert" in rule
+    }
+    expired = rules["AuditOutboxClaimExpired"]
+    stalled = rules["AuditOutboxDispatchStalled"]
+    assert 'system_audit_outbox_expired_claimed{owner="audit"} > 0' in expired["expr"]
+    assert expired["for"] == "1m"
+    assert 'system_audit_outbox_due_pending{owner="audit"} > 0' in stalled["expr"]
+    assert 'changes(system_audit_outbox_delivered{owner="audit"}[90s]) == 0' in stalled["expr"]
+    assert stalled["for"] == "10m"
+    for rule in (expired, stalled):
+        assert 'system_audit_outbox_projection_success{owner="audit"} == 1' in rule["expr"]
+        assert 'and on (job, instance) up{job="agomtradepro"} == 1' in rule["expr"]
+        assert "max by (owner)" in rule["expr"]
+        assert rule["labels"] == {"severity": "critical"}

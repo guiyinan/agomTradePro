@@ -52,6 +52,22 @@ The gauge can clear during a claim. Confirm receipt integrity on a subsequent
 poll before closing an incident. A missing receipt on a delivered row is a
 dispatcher reconciliation failure and may leave the failed gauge at zero.
 
+`AuditOutboxClaimExpired` fires after one minute with expired claims, even
+when other streams are advancing. Check the claim deadline and worker state.
+Reconcile each event with its durable receipt before allowing recovery.
+
+`AuditOutboxDispatchStalled` fires when due work remains and the delivered
+count shows no change for ten minutes. This allows two default 300-second
+dispatch cycles. Review the alert window before changing the Beat interval.
+Each evaluation looks back 90 seconds for a change in the delivered gauge.
+Any change, including a drop after maintenance, resets the timer. Scheduled
+future work alone cannot trigger it. Check Beat, workers and stream order.
+
+Both rules require a successful scrape and a valid projection on the same
+target. They report only the audit owner. A cleared alert can also mean
+lost observations. Confirm healthy samples and matching receipts before
+closing the incident. Neither alert authorizes a replay.
+
 Run `promtool check rules monitoring/alerts.yml` and
 `promtool test rules monitoring/audit.rules.test.yml` from the repository root.
 

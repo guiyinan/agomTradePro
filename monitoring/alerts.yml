@@ -167,6 +167,37 @@ groups:
           summary: Audit deliveries require reconciliation
           description: Check failed rows and durable receipts even if pending is zero.
 
+      - alert: AuditOutboxClaimExpired
+        expr: |
+          max by (owner) (
+            system_audit_outbox_expired_claimed{owner="audit"} > 0
+            and system_audit_outbox_projection_success{owner="audit"} == 1
+            and on (job, instance) up{job="agomtradepro"} == 1
+          )
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: Audit delivery claims remain expired
+          description: Check worker leases and receipts before reclaiming expired rows.
+
+      # The default dispatch interval is 300s. Allow two cycles for progress.
+      - alert: AuditOutboxDispatchStalled
+        expr: |
+          max by (owner) (
+            system_audit_outbox_due_pending{owner="audit"} > 0
+            and system_audit_outbox_delivered{owner="audit"} >= 0
+            and changes(system_audit_outbox_delivered{owner="audit"}[90s]) == 0
+            and system_audit_outbox_projection_success{owner="audit"} == 1
+            and on (job, instance) up{job="agomtradepro"} == 1
+          )
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: Due audit deliveries have stalled
+          description: Check the dispatch schedule, workers and durable receipts for due rows.
+
       - alert: AuditOutboxProjectionFailure
         expr: |
           min by (owner) (system_audit_outbox_projection_success{owner="audit"}) == 0
