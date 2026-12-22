@@ -358,3 +358,79 @@ def test_envelope_route_contains_owner_and_all_exact_identity_components() -> No
 
     assert '"evidence/envelopes/<str:output_owner>/<str:output_artifact_type>/"' in source
     assert '"<str:output_artifact_id>/versions/<str:output_artifact_version>/"' in source
+
+
+@pytest.mark.parametrize(
+    ("view", "method", "identity", "record"),
+    [
+        (EvidenceOperatorSpecDetailView, "get_operator_spec", ("operator-1", "v1"), _operator),
+        (EvidenceTrackRecordDetailView, "get_track_record", ("track-1", "v1"), _track_record),
+        (
+            EvidenceEnvelopeDetailView,
+            "get_envelope",
+            ("research", "scenario_forecast", "forecast-1", "v1"),
+            _envelope,
+        ),
+    ],
+)
+@pytest.mark.parametrize(
+    "failure",
+    [
+        "actor_conflict",
+        "actor_unavailable",
+        "actor_corrupt",
+        "owner_unavailable",
+        "owner_corrupt",
+        "owner_conflict",
+    ],
+)
+def test_authority_lookup_failure_is_non_enumerating(
+    view, method, identity, record, failure, caplog
+) -> None:
+    """Support identical denial before and inside the current-authority callback."""
+    from apps.account.application.account_owner_assignment_actor_authority_source_v3 import (
+        AccountOwnerAssignmentActorAuthoritySourceV3Conflict,
+        AccountOwnerAssignmentActorAuthoritySourceV3Corruption,
+        AccountOwnerAssignmentActorAuthoritySourceV3Unavailable,
+    )
+    from apps.account.application.owner_tenant_authority_v3_contracts import (
+        OwnerTenantAuthorityV3Conflict,
+        OwnerTenantAuthorityV3Corruption,
+        OwnerTenantAuthorityV3Unavailable,
+    )
+    from core.integration import evidence_read_runtime as runtime
+
+    error = {
+        "actor_conflict": AccountOwnerAssignmentActorAuthoritySourceV3Conflict,
+        "actor_unavailable": AccountOwnerAssignmentActorAuthoritySourceV3Unavailable,
+        "actor_corrupt": AccountOwnerAssignmentActorAuthoritySourceV3Corruption,
+        "owner_unavailable": OwnerTenantAuthorityV3Unavailable,
+        "owner_corrupt": OwnerTenantAuthorityV3Corruption,
+        "owner_conflict": OwnerTenantAuthorityV3Conflict,
+    }[failure]
+    item = record()
+    request = APIRequestFactory().get(
+        "/api/research/evidence/",
+        {"expected_content_hash": item.content_hash, "as_of": AS_OF.isoformat()},
+    )
+    force_authenticate(request, user=_staff())
+    with (
+        patch.object(runtime, "make_evidence_read_repository") as build,
+        patch.object(runtime, "_load_evidence_authority_selector"),
+        patch.object(
+            runtime, "_request_authority", side_effect=error("sensitive diagnostic")
+        ) as authority,
+    ):
+        getattr(build.return_value, method).return_value = item
+        response = view.as_view()(request, *identity)
+        authority.assert_called_once()
+    assert response.status_code == 404
+    assert response.data == {
+        "error": "Exact evidence was not found at the requested cutoff.",
+        "code": "API_ERROR",
+    }
+    response.render()
+    assert response["Content-Type"].startswith("application/json")
+    if failure.endswith("_corrupt"):
+        assert "EvidenceScopeCorruption" in caplog.text
+        assert "sensitive diagnostic" not in caplog.text

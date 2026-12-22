@@ -14,6 +14,9 @@ from apps.account.account_actor_authority_capture_composition import (
     build_account_actor_authority_request_reader,
 )
 from apps.account.application.account_owner_assignment_actor_authority_source_v3 import (
+    AccountOwnerAssignmentActorAuthoritySourceV3Conflict,
+    AccountOwnerAssignmentActorAuthoritySourceV3Corruption,
+    AccountOwnerAssignmentActorAuthoritySourceV3Unavailable,
     GetCurrentAccountOwnerAssignmentActorAuthoritySourceV3Command,
 )
 from apps.account.application.account_owner_assignment_actor_authority_v3 import (
@@ -24,6 +27,9 @@ from apps.account.application.owner_tenant_authority_v3 import (
 )
 from apps.account.application.owner_tenant_authority_v3_contracts import (
     CurrentOwnerTenantAuthorityV3,
+    OwnerTenantAuthorityV3Conflict,
+    OwnerTenantAuthorityV3Corruption,
+    OwnerTenantAuthorityV3Unavailable,
 )
 from apps.account.application.single_owner_actor_authority import SingleOwnerPolicyBinding
 from apps.account.owner_tenant_authority_v3_composition import (
@@ -39,7 +45,10 @@ from apps.research.application.evidence_definition_workflow import ReadBinding
 from apps.research.application.evidence_operator_spec_lifecycle import (
     EvidenceOperatorSpecUnavailable,
 )
-from apps.research.application.evidence_scope import EvidenceScopeUnavailable
+from apps.research.application.evidence_scope import (
+    EvidenceScopeCorruption,
+    EvidenceScopeUnavailable,
+)
 from apps.research.domain.evidence_contracts import (
     ArtifactRef,
     EvidenceEnvelope,
@@ -268,11 +277,26 @@ def _scoped_reader(
         selector = _load_evidence_authority_selector(environment=resolved_environment)
     except (EvidenceScopeUnavailable, SystemAuditRuntimeConfigurationUnavailable):
         return None
-    authority = _request_authority(
-        authenticated_user=authenticated_user,
-        selector=selector,
-        using=using,
-    )
+    # The preliminary Account lookup runs before the protected with_current
+    # callback. Apply the same denial contract to failures at either stage.
+    try:
+        authority = _request_authority(
+            authenticated_user=authenticated_user,
+            selector=selector,
+            using=using,
+        )
+    except (
+        AccountOwnerAssignmentActorAuthoritySourceV3Corruption,
+        OwnerTenantAuthorityV3Corruption,
+    ) as exc:
+        raise EvidenceScopeCorruption("Evidence authority source is corrupt") from exc
+    except (
+        AccountOwnerAssignmentActorAuthoritySourceV3Conflict,
+        AccountOwnerAssignmentActorAuthoritySourceV3Unavailable,
+        OwnerTenantAuthorityV3Conflict,
+        OwnerTenantAuthorityV3Unavailable,
+    ):
+        return None
     if authority is None:
         return None
     return OwnerTenantAuthorityV3EvidenceReadFacade(
