@@ -22434,6 +22434,104 @@
       "days_credited": 0,
       "data02_exit_met": false,
       "data03_started": false
+    },
+    "dec22_close_preflight_and_backup_timeout": {
+      "session_date": "2026-12-22",
+      "observed_at_utc": "2026-12-22T12:52:03.427139+00:00",
+      "production_candidate": "1989146cb66491e62695b59a48a83e7f6f94c2f0",
+      "release": "20261221182126",
+      "image": "sha256:e1b90b32381c42331c2621ff61003dd96d472b006f52e69e7c092f276fefe296",
+      "outcome": "blocked_backup_download_timeout",
+      "scope": {
+        "members": 24,
+        "checks": 442,
+        "metadata_holds": 24
+      },
+      "readback": "Read-only OID 43995 and two backends on isolated OID 648584. Four services matched the deployment snapshot. Lease observed before and after. Calendar and isolated route previews were direct across unknown, demo-vps and runtime regions. No actual provider egress to certify.",
+      "coverage": {
+        "financial": {
+          "applicable": 14,
+          "stored": 14,
+          "current_members": 0,
+          "holds": {
+            "no_publication": 14
+          }
+        },
+        "nav": {
+          "applicable": 10,
+          "stored": 0,
+          "current_members": 0,
+          "holds": {
+            "facts_absent": 10
+          }
+        },
+        "price": {
+          "applicable": 24,
+          "stored": 17,
+          "current_members": 14,
+          "holds": {
+            "facts_absent": 7,
+            "not_a_member": 3,
+            "prior_date_review": 14
+          }
+        },
+        "quote": {
+          "applicable": 24,
+          "stored": 15,
+          "current_members": 14,
+          "holds": {
+            "facts_absent": 9,
+            "not_a_member": 1,
+            "prior_date_review": 14
+          }
+        },
+        "valuation": {
+          "applicable": 14,
+          "stored": 14,
+          "current_members": 14,
+          "holds": {
+            "prior_date_review": 14
+          }
+        }
+      },
+      "timing": "W32Time running on VM IC. Independent local monotonic and NTP-synchronized server bounds checked through reconciliation. Old read1009 failure retained. The independent clock samples are not a freshness receipt.",
+      "lease_until_utc": "2026-12-26T10:16:36.904049+00:00",
+      "lease_renewed": false,
+      "backup": {
+        "remote_archive": "postgres-20261222T123314Z.dump",
+        "remote_sha256": "b2574f36a479ed24e4f0b593fab17ddec52eda8428cbc412826fbb7a5a370001",
+        "remote_bytes": 296197593,
+        "remote_toc_lines": 8323,
+        "partial_bytes": 65011712,
+        "local_prefix_matched": true,
+        "local_verified": false,
+        "timeout_seconds": 1100,
+        "free_before": 13424103424,
+        "free_after": 13125955584,
+        "attempts": 1
+      },
+      "development": {
+        "commit": "93253dbc8104cf4f30f0fab7ee81f5a90fedaa22",
+        "scope": "Local backup client only. Resume bounded prefetch after a seek. A reconnect during the timed out transfer is unproven. No live retest or change to the deployed candidate.",
+        "checks": "pytest tests/unit/test_backup_vps_postgres.py 11 passed, one cache option warning. Original resume assertion failed offline. Black, isort, Ruff, incremental mypy and debt ceiling passed."
+      },
+      "checks": "daily1020, route1027, backup1021, phase1031, egress1033, close1034, space1044, reconcile1049 check passed. Double inventory load rejected offline before corrected launch. Single daily1020 and route1027 reads passed. backup1021 timed out. reconcile1049 read only.",
+      "evidence": {
+        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit1053.dpapi",
+        "size_bytes": 10758,
+        "ciphertext_sha256": "16759782d2a2fc13d202c2cd35c621e0bc0a637126a6da92e6b04cbd5d945e8b"
+      },
+      "files": 69,
+      "new_supplier_requests": 0,
+      "market_charged": 27,
+      "market_remaining": 405,
+      "calendar_requests": 0,
+      "production_data_writes": 0,
+      "market_current_changed": false,
+      "days_credited": 0,
+      "data02_exit_met": false,
+      "data03_started": false,
+      "next_step": "Retain the partial and the remote archive. No repeat or reuse. Recheck capacity before the next session. Bind the revised local downloader separately from the serving candidate. Revalidate the date, authorization, clocks, scope and source files, then require one fresh verified backup, both calendars and the isolated pilot before starting five sessions."
     }
   }
 }
