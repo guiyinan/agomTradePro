@@ -22745,6 +22745,29 @@
       "days_credited": 0,
       "data02_exit_met": false,
       "data03_started": false
+    },
+    "five_session_listing_request_recheck": {
+      "checked_at_utc": "2026-12-22T17:21:19.402818+00:00",
+      "development_candidate": "31789d01884f9076b4e29a73d1a6df8a6bbf4c94",
+      "production_candidate_unchanged": "1989146cb66491e62695b59a48a83e7f6f94c2f0",
+      "status": "offline_only",
+      "finding": "The five-session comparison accepted reuse of a listing request across issuers, sessions and opposite passes. All three reproduced before the fix.",
+      "change": "Bind the two distinct audited query identities consumed by each stock review across the whole window. Require two per stock and session without re-reading the listing or excluding unchanged quarterly filings.",
+      "checks": "32 window tests and 392 tests across all seven personal review suites passed. The two-stock test uses real amendment checks and simulated other member reads. Both mypy gates, Black, isort, Ruff and 124 freshness contracts passed.",
+      "archived_evidence": "Recomputed the 32 unique request identities and checked body hashes and response metadata for 14 initial pairs and two later pairs (96 retained files). This does not renew evidence or clear the accounting hold.",
+      "failures": "Initial test configuration omitted Django settings. Reran with isolated SQLite. An archive check initially expected an extra failed row outside the selected 32 responses. Corrected the count and retained both logs.",
+      "limitations": "Actual daily issuer reviews, the isolated pilot and five qualifying sessions remain pending. No acquisition authority is granted.",
+      "evidence": {
+        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/listing-manifest1117.json",
+        "sha256": "775533f147a818b191de1d8bcc9eef6185c981b500d969d44d1ec9e9937ba2d7"
+      },
+      "production_deployed": false,
+      "new_supplier_requests": 0,
+      "production_writes": 0,
+      "market_current_changed": false,
+      "days_credited": 0,
+      "data02_exit_met": false,
+      "data03_started": false
     }
   }
 }
