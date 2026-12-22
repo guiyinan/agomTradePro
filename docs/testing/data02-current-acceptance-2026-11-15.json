@@ -22358,6 +22358,82 @@
       "market_current_changed": false,
       "data02_exit_met": false,
       "data03_started": false
+    },
+    "calendar_fix_handoff_and_close_preparation": {
+      "checked_at_utc": "2026-12-22T00:15:31.059048+00:00",
+      "reference_commit": "b8a6fd9b0a71305afe7b52eb78a01a2f780886e7",
+      "production_candidate": "1989146cb66491e62695b59a48a83e7f6f94c2f0",
+      "release": "20261221182126",
+      "image": "sha256:e1b90b32381c42331c2621ff61003dd96d472b006f52e69e7c092f276fefe296",
+      "manifest_sha256": "a451a4f6368e37c36741cb5bc8e0104a922dafa235ed4b70e38511553eff93e5",
+      "standby_candidate": "d59e4093a58daada100bc3d37c30fe90f85907b0",
+      "outcome": "deployed_close_unverified",
+      "verification": "EVID-01 handoff. Checked 64 indexed hashes and both successful deployment exits. Four healthy services on the candidate, removed worker absent, 601 migrations. Independent read-only production and isolated identities verified. Two isolated sessions agreed and all 33 historical environment references matched. No new S6.",
+      "audit": {
+        "required": true,
+        "valid_until_utc": "2026-12-26T10:16:36.904049+00:00",
+        "renewed": false,
+        "previous_request_usable": false,
+        "limits": "Approval and Evidence V5 have the same deadline. The old predecessor and profile do not match. Ordinary renewal cannot extend V5."
+      },
+      "clock": {
+        "diagnostic_passed": false,
+        "local_ahead_seconds": [
+          103.097369838,
+          106.878206555
+        ],
+        "source": "VPS synchronized. Application and DB clocks agreed. Windows time service disabled. One Windows time source timeout then two observations about 107 seconds ahead locally.",
+        "policy": "Retain failed 90-second diagnostic. Verify both raw clocks, ordering and expiry independently before collection. No timestamp override."
+      },
+      "retired_diagnostics": {
+        "removed_now": 3,
+        "removed_total": 28,
+        "remaining": 35,
+        "physical_bytes": 867024896,
+        "logical_bytes_total": 8065357272,
+        "logical_limit": 13958643712,
+        "free_bytes": 13529878528,
+        "minimum_including_recent_backup": 13295120517,
+        "verification": "Three single-link retired files, two restricted local copies per file on one disk, SHA-256 and pg_restore lists verified. Three remote manifests retained. Other original files rechecked. Recheck actual free space before and after backup."
+      },
+      "close": {
+        "scope": 24,
+        "required_cells": 442,
+        "financial_dependencies": 140,
+        "market_dependencies": 302,
+        "charged": 27,
+        "maximum": 432,
+        "isolated_limit": 37,
+        "five_day_reserve": 360,
+        "unallocated": 8,
+        "calendar_limit": 2,
+        "region": "unknown",
+        "live_route_verified": false,
+        "fresh_backup_verified": false,
+        "calendar_renewals": 0,
+        "isolated_passed": false,
+        "observations": 0
+      },
+      "commands": [
+        "read1009 read, lease1010 read, env1011 read, handoff1012 save",
+        "space1024 read, retired1025 check / review / reclaim / verify",
+        "pytest tests/unit/test_backup_vps_postgres.py tests/unit/data_center/test_calendar_capture_limit.py tests/unit/data_center/test_tushare_exchange_calendar_source.py -q -p no:cacheprovider --disable-warnings",
+        "stage1013, package1015, review1019, isolation1026 check / save. fresh1018, daily1020, route1027, backup1021 check"
+      ],
+      "results": "32 tests passed, one warning. Offline time, budget, route, original baseline and duplicate guards checked. read1008 path handling, read1009 clock, space1022 historical receipt shape and space1023 helper name failures retained. No live daily attempt.",
+      "evidence": {
+        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit1028.dpapi",
+        "size_bytes": 14086,
+        "ciphertext_sha256": "40c6f6ab2c09109657c94a438763a1c08dd47f1b5a7712727df537a9a8240fca"
+      },
+      "files": 94,
+      "next_step": "Exclusive close task only. Verify deployment, clocks, lease, no prior calls, three-region direct route, new backup under 30 minutes and fresh calendars. Resolve source, financial, NAV and coverage holds before counting five actual sessions.",
+      "production_data_writes": 0,
+      "new_supplier_requests": 0,
+      "market_current_changed": false,
+      "days_credited": 0,
+      "data02_exit_met": false,
+      "data03_started": false
     }
   }
 }
