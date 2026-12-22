@@ -44,6 +44,14 @@ flag for one minute raises `AuditOutboxProjectionFailure`. Verify that the new
 exporter is serving the flag before switching rules. A failed scrape also needs
 target health checks. Projection status alone says nothing about backlog size.
 
+`AuditOutboxDeliveryFailure` fires after one minute of failed rows with a
+healthy projection on the same target. It covers outstanding failures even
+when another stream progresses. Inspect the task outcome, reason and
+`unresolved_failed` alongside the ledger, outbox and durable receipts.
+The gauge can clear during a claim. Confirm receipt integrity on a subsequent
+poll before closing an incident. A missing receipt on a delivered row is a
+dispatcher reconciliation failure and may leave the failed gauge at zero.
+
 Run `promtool check rules monitoring/alerts.yml` and
 `promtool test rules monitoring/audit.rules.test.yml` from the repository root.
 

@@ -679,3 +679,62 @@ def test_postgresql_backlog_snapshot_is_closed_world_and_read_only() -> None:
     delivered_restored = repository.get_exact(outbox_id=delivered_record.outbox_id)
     assert delivered_restored is not None
     assert delivered_restored.status == SystemAuditOutboxModel.STATUS_DELIVERED
+
+
+def test_reconciled_claim_skip_locked_preserves_same_stream_order() -> None:
+    """A second worker may only advance a different stream while the head is locked."""
+    from apps.audit.infrastructure.system_audit_delivery_receipt import (
+        DjangoSystemAuditDeliveryReceiptPublisher,
+        SystemAuditDeliveryReceiptModel,
+    )
+    from tests.support.isolated_schema import isolated_schema
+
+    head = _event(event_id="recovery-head", idempotency_key="fixture:head", stream_id="a")
+    tail = _event(
+        event_id="recovery-tail",
+        idempotency_key="fixture:tail",
+        stream_id="a",
+        sequence_no=2,
+        predecessor_hash=head.content_hash,
+    )
+    other = _event(event_id="recovery-other", idempotency_key="fixture:other", stream_id="b")
+    scope = head.scope
+    assert scope is not None
+    with isolated_schema((SystemAuditDeliveryReceiptModel,)):
+        ledger = _repository()
+        repo = _outbox_repository()
+        for event in (head, tail, other):
+            with ledger.atomic():
+                ledger.append(
+                    event, expected_predecessor_hash=event.predecessor_hash, recorded_at=NOW
+                )
+            with repo.atomic():
+                repo.enqueue(event, created_at=NOW, available_at=NOW)
+
+        def claim(worker: str, limit: int) -> tuple[SystemAuditOutboxClaim, ...]:
+            try:
+                instance = _outbox_repository()
+                with instance.atomic():
+                    return instance.claim_reconciled(
+                        worker_id=worker,
+                        as_of=LATER,
+                        limit=limit,
+                        scope=scope,
+                        sink_id=DjangoSystemAuditDeliveryReceiptPublisher.SINK_ID,
+                    )
+            finally:
+                connections.close_all()
+
+        with repo.atomic():
+            (first,) = repo.claim_reconciled(
+                worker_id="one",
+                as_of=LATER,
+                limit=1,
+                scope=scope,
+                sink_id=DjangoSystemAuditDeliveryReceiptPublisher.SINK_ID,
+            )
+            assert first.event == head
+            with ThreadPoolExecutor(max_workers=1) as executor:
+                (next_row,) = executor.submit(claim, "two", 3).result(timeout=10)
+                assert next_row.event == other
+        assert SystemAuditOutboxModel.objects.get(event_id=tail.event_id).attempt_count == 0

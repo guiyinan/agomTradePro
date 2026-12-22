@@ -127,7 +127,12 @@ def dispatch_system_audit_outbox_task(
             "Audit outbox dispatch unavailable (error_type=%s)",
             type(exc).__name__,
         )
-        if exc.reason_code in {"authority_not_wired", "authority_unavailable"}:
+        if exc.reason_code in {
+            "authority_not_wired",
+            "authority_unavailable",
+            "delivery_retry_wait",
+            "delivery_scope_mismatch",
+        }:
             return BlockedSystemAuditOutboxDispatchResult(
                 requested=command.limit,
                 reason_code=exc.reason_code,
@@ -152,12 +157,17 @@ def dispatch_system_audit_outbox_task(
     return {
         "outcome": outcome,
         "success": outcome in {"success", "noop"},
-        "reason_code": {
-            "success": "dispatch_completed",
-            "noop": "no_due_rows",
-            "partial": "dispatch_partially_failed",
-            "failed": "dispatch_failed",
-        }[outcome],
+        **({"unresolved_failed": result.unresolved_failed} if result.unresolved_failed else {}),
+        "reason_code": (
+            "dispatch_reconciliation_required"
+            if result.unresolved_failed
+            else {
+                "success": "dispatch_completed",
+                "noop": "no_due_rows",
+                "partial": "dispatch_partially_failed",
+                "failed": "dispatch_failed",
+            }[outcome]
+        ),
         "requested": result.requested,
         "claimed": result.claimed,
         "delivered": result.delivered,

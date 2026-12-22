@@ -79,3 +79,28 @@ tests:
             exp_annotations:
               summary: Audit outbox snapshot unavailable
               description: Check the audit projection and scrape target before interpreting backlog.
+  - name: A terminal failed row remains visible after pending drains
+    interval: 30s
+    input_series:
+      - series: 'system_audit_outbox_failed{owner="audit",job="agomtradepro"}'
+        values: '1 1 1 1 0'
+      - series: 'system_audit_outbox_projection_success{owner="audit",job="agomtradepro"}'
+        values: '0 1 1 1 1'
+      - series: 'system_audit_outbox_pending{owner="audit",job="agomtradepro"}'
+        values: '0+0x4'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: AuditOutboxDeliveryFailure
+        exp_alerts: []
+      - eval_time: 1m30s
+        alertname: AuditOutboxDeliveryFailure
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              owner: audit
+            exp_annotations:
+              summary: Audit deliveries require reconciliation
+              description: Check failed rows and durable receipts even if pending is zero.
+      - eval_time: 2m
+        alertname: AuditOutboxDeliveryFailure
+        exp_alerts: []

@@ -19,11 +19,13 @@ from django.db import IntegrityError, connections, transaction
 from django.db.models import Q
 from django.utils import timezone
 
+from apps.audit.application.system_audit_composition import CanonicalSystemAuditPublishReceipt
 from apps.audit.application.system_audit_outbox_dispatcher import SystemAuditOutboxClaimDTO
 from apps.audit.application.system_audit_outbox_observability import (
     SystemAuditOutboxBacklogSnapshot,
 )
-from apps.audit.domain.system_audit_event import JSONValue, SystemAuditEvent
+from apps.audit.domain.system_audit_event import AuditScopeRef, JSONValue, SystemAuditEvent
+from apps.audit.infrastructure.system_audit_delivery_recovery import MAX_ATTEMPTS, plan_dispatch
 from apps.audit.infrastructure.system_audit_event_codec import decode, encode
 from apps.audit.infrastructure.system_audit_outbox_models import (
     _UOW,
@@ -526,10 +528,51 @@ class DjangoSystemAuditOutboxRepository:
             # Wait for their outcome before reporting that the queue is empty.
             rows = list(candidates.select_for_update()[:limit])
         self._state()
+        return self._claim_rows(rows, worker_id, as_of, {})
+
+    def claim_reconciled(
+        self, *, worker_id: str, as_of: datetime, limit: int, scope: AuditScopeRef, sink_id: str
+    ) -> tuple[SystemAuditOutboxClaim, ...]:
+        """Claim a bounded batch with durable receipt and predecessor checks."""
+        self._require_uow()
+        self._require_text(worker_id, "worker_id", max_length=128)
+        self._require_cutoff(as_of)
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise SystemAuditOutboxConflict("invalid claim limit")
+        records = tuple(r.record for r in self._state())
+        rows, receipts = plan_dispatch(
+            using=self._using,
+            records=records,
+            scope=scope,
+            sink_id=sink_id,
+            as_of=as_of,
+            lease=self._lease_duration,
+            limit=limit,
+        )
+        selected = {r.outbox_id for r in rows}
+        unresolved = sum(
+            1
+            for r in records
+            if r.status == SystemAuditOutboxModel.STATUS_FAILED
+            and r.outbox_id not in selected
+            and (r.event.scope == scope or r.event.scope is None)
+        )
+        return self._claim_rows(rows, worker_id, as_of, receipts, unresolved)
+
+    def _claim_rows(
+        self,
+        rows: list[SystemAuditOutboxModel],
+        worker_id: str,
+        as_of: datetime,
+        receipts: dict[str, CanonicalSystemAuditPublishReceipt],
+        unresolved: int = 0,
+    ) -> tuple[SystemAuditOutboxClaim, ...]:
         claims: list[SystemAuditOutboxClaim] = []
         for row in rows:
             item = self._restore(row)
             token = uuid4().hex
+            row.last_error_at = None
+            row.last_error_code = None
             row.status = SystemAuditOutboxModel.STATUS_CLAIMED
             row.attempt_count = item.attempt_count + 1
             row.claimed_at = as_of
@@ -541,6 +584,8 @@ class DjangoSystemAuditOutboxRepository:
                 fields=(
                     "status",
                     "attempt_count",
+                    "last_error_code",
+                    "last_error_at",
                     "claimed_at",
                     "claimed_by",
                     "claim_token",
@@ -555,6 +600,10 @@ class DjangoSystemAuditOutboxRepository:
                     claim_token=token,
                     claimed_at=as_of,
                     attempt_count=item.attempt_count + 1,
+                    prior_receipt=receipts.get(item.event.event_id),
+                    unresolved_failed=unresolved,
+                    exhausted=item.attempt_count >= MAX_ATTEMPTS
+                    and item.event.event_id not in receipts,
                 )
             )
         return tuple(claims)
@@ -648,12 +697,15 @@ class DjangoSystemAuditOutboxRepository:
             raise SystemAuditOutboxConflict("failure clock precedes claim")
         row = item._row
         row.status = SystemAuditOutboxModel.STATUS_FAILED
+        if error_code in {"predecessor_unconfirmed", "retry_exhausted"}:
+            # No publisher call took place for this reservation.
+            row.attempt_count -= 1
         row.last_error_code = error_code
         row.last_error_at = failed_at
         row.updated_at = failed_at
         self._save_state(
             row,
-            fields=("status", "last_error_code", "last_error_at", "updated_at"),
+            fields=("status", "attempt_count", "last_error_code", "last_error_at", "updated_at"),
         )
         return self._restore(row)
 

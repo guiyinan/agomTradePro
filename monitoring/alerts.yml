@@ -156,6 +156,17 @@ groups:
           summary: "Audit write failures detected"
           description: "Audit log write is failing"
 
+      - alert: AuditOutboxDeliveryFailure
+        expr: |
+          max by (owner) (system_audit_outbox_failed{owner="audit"} > 0
+            and system_audit_outbox_projection_success{owner="audit"} == 1)
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: Audit deliveries require reconciliation
+          description: Check failed rows and durable receipts even if pending is zero.
+
       - alert: AuditOutboxProjectionFailure
         expr: |
           min by (owner) (system_audit_outbox_projection_success{owner="audit"}) == 0

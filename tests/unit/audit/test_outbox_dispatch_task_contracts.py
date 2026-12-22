@@ -224,3 +224,47 @@ def test_runtime_composition_maps_missing_snapshot_to_blocked_reason(
         get_system_audit_outbox_dispatcher()
 
     assert exc_info.value.reason_code == "snapshot_unavailable"
+
+
+def test_dispatch_reports_unresolved_other_stream(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Preserve the claimed batch counts alongside unresolved previous failures."""
+    dispatcher = Mock()
+    dispatcher.execute.return_value = DispatchSystemAuditOutboxResult(
+        1, 1, 1, 0, unresolved_failed=2
+    )
+    monkeypatch.setattr(tasks, "get_system_audit_outbox_dispatcher", lambda: dispatcher)
+    result = tasks.dispatch_system_audit_outbox_task.run(limit=1, worker_id="audit-worker")
+    assert result["outcome"] == "partial" and result["success"] is False
+    assert result["reason_code"] == "dispatch_reconciliation_required"
+    assert (
+        result["claimed"],
+        result["delivered"],
+        result["failed"],
+        result["unresolved_failed"],
+    ) == (1, 1, 0, 2)
+
+
+@pytest.mark.parametrize(
+    ("reason", "outcome"),
+    (
+        ("delivery_retry_wait", "blocked"),
+        ("delivery_scope_mismatch", "blocked"),
+        ("delivery_manual_review", "failed"),
+        ("delivery_retry_exhausted", "failed"),
+        ("delivery_receipt_missing", "failed"),
+        ("delivery_receipt_mismatch", "failed"),
+    ),
+)
+def test_reconciliation_reason_survives_task_boundary(
+    monkeypatch: pytest.MonkeyPatch, reason: str, outcome: str
+) -> None:
+    """Waiting and blocked authorization differ from durable evidence failure."""
+    dispatcher = Mock()
+    dispatcher.execute.side_effect = SystemAuditOutboxDispatchUnavailable(
+        "unavailable", reason_code=reason
+    )
+    monkeypatch.setattr(tasks, "get_system_audit_outbox_dispatcher", lambda: dispatcher)
+    result = tasks.dispatch_system_audit_outbox_task.run(limit=1, worker_id="audit-worker")
+    assert result["outcome"] == outcome and result["success"] is False
+    assert result["reason_code"] == reason
+    assert result["claimed"] == result["delivered"] == 0

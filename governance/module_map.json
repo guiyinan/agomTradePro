@@ -2883,7 +2883,7 @@
       "layers": {
         "application": 42,
         "domain": 12,
-        "infrastructure": 28,
+        "infrastructure": 29,
         "interface": 15,
         "management": 9,
         "root": 12,

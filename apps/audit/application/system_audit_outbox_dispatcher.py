@@ -21,7 +21,7 @@ from apps.audit.application.system_audit_composition import (
     inspect_canonical_system_audit_publisher,
 )
 from apps.audit.application.system_audit_query import SystemAuditReaderContext
-from apps.audit.domain.system_audit_event import SystemAuditEvent
+from apps.audit.domain.system_audit_event import AuditScopeRef, SystemAuditEvent
 
 
 class SystemAuditOutboxDispatchUnavailable(Exception):
@@ -63,6 +63,18 @@ class SystemAuditOutboxClaimDTO:
     claim_token: str
     claimed_at: datetime
     attempt_count: int
+    prior_receipt: CanonicalSystemAuditPublishReceipt | None = None
+    exhausted: bool = False
+    unresolved_failed: int = 0
+
+
+@runtime_checkable
+class _ReconciledRepository(Protocol):
+    def claim_reconciled(
+        self, *, worker_id: str, as_of: datetime, limit: int, scope: AuditScopeRef, sink_id: str
+    ) -> tuple[SystemAuditOutboxClaimDTO, ...]:
+        """Reserve eligible claims after reconciling the durable sink."""
+        ...
 
 
 @runtime_checkable
@@ -132,12 +144,13 @@ class DispatchSystemAuditOutboxResult:
     claimed: int
     delivered: int
     failed: int
+    unresolved_failed: int = 0
 
     @property
     def outcome(self) -> str:
         """Publish a task-contract-compatible business outcome."""
 
-        if self.failed:
+        if self.failed or self.unresolved_failed:
             return "partial" if self.delivered else "failed"
         return "success" if self.delivered else "noop"
 
@@ -196,7 +209,7 @@ class DispatchSystemAuditOutboxUseCase:
         """Claim, publish, and finalize one bounded batch."""
 
         self._validate(command)
-        self._preflight_authority(command)
+        authority = self._preflight_authority(command)
         try:
             publisher, preflight = inspect_canonical_system_audit_publisher(self._publisher)
         except SystemAuditCompositionUnavailable as error:
@@ -207,11 +220,20 @@ class DispatchSystemAuditOutboxUseCase:
         claimed: tuple[SystemAuditOutboxClaimDTO, ...]
         try:
             with self._unit_of_work:
-                claimed = self._repository.claim_due(
-                    worker_id=command.worker_id,
-                    as_of=command.as_of,
-                    limit=command.limit,
-                )
+                if isinstance(self._repository, _ReconciledRepository):
+                    claimed = self._repository.claim_reconciled(
+                        worker_id=command.worker_id,
+                        as_of=command.as_of,
+                        limit=command.limit,
+                        scope=authority.scope,
+                        sink_id=preflight.sink_id,
+                    )
+                else:
+                    claimed = self._repository.claim_due(
+                        worker_id=command.worker_id, as_of=command.as_of, limit=command.limit
+                    )
+        except SystemAuditOutboxDispatchUnavailable:
+            raise
         except Exception as error:
             raise SystemAuditOutboxDispatchUnavailable("outbox claim failed") from error
 
@@ -223,15 +245,36 @@ class DispatchSystemAuditOutboxUseCase:
         verified: list[SystemAuditOutboxClaimDTO] = []
         delivered = 0
         failed = 0
+        stalled: set[str] = set()
         for item in claimed:
+            stream = item.event.stream_id
+            if stream in stalled or item.exhausted:
+                failed += 1
+                code = "retry_exhausted" if item.exhausted else "predecessor_unconfirmed"
+                stalled.add(stream)
+                try:
+                    with self._unit_of_work:
+                        self._repository.mark_failed(
+                            outbox_id=item.outbox_id,
+                            worker_id=item.worker_id,
+                            claim_token=item.claim_token,
+                            error_code=code,
+                            failed_at=command.as_of,
+                        )
+                except Exception as error:
+                    raise SystemAuditOutboxDispatchConflict(
+                        "outbox deferred transition was not committed"
+                    ) from error
+                continue
             try:
-                receipt = publisher.publish(item.event)
+                receipt = item.prior_receipt or publisher.publish(item.event)
                 if not isinstance(receipt, CanonicalSystemAuditPublishReceipt):
                     raise SystemAuditPublisherContractViolation(
                         "publisher returned no canonical preservation receipt"
                     )
                 receipt.validate_for(item.event, expected_sink_id=preflight.sink_id)
             except SystemAuditPublisherContractViolation:
+                stalled.add(stream)
                 failed += 1
                 try:
                     with self._unit_of_work:
@@ -248,6 +291,7 @@ class DispatchSystemAuditOutboxUseCase:
                     ) from error
                 continue
             except Exception:
+                stalled.add(stream)
                 failed += 1
                 try:
                     with self._unit_of_work:
@@ -293,9 +337,12 @@ class DispatchSystemAuditOutboxUseCase:
             claimed=len(claimed),
             delivered=delivered,
             failed=failed,
+            unresolved_failed=claimed[0].unresolved_failed if claimed else 0,
         )
 
-    def _preflight_authority(self, command: DispatchSystemAuditOutboxCommand) -> None:
+    def _preflight_authority(
+        self, command: DispatchSystemAuditOutboxCommand
+    ) -> SystemAuditReaderContext:
         """Require provider-issued authority before publisher or repository access."""
 
         if self._authority_preflight is None:
@@ -320,6 +367,8 @@ class DispatchSystemAuditOutboxUseCase:
                 "system audit authority is unavailable",
                 reason_code="authority_unavailable",
             )
+
+        return context
 
     @staticmethod
     def _validate(command: DispatchSystemAuditOutboxCommand) -> None:

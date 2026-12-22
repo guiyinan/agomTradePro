@@ -27,11 +27,13 @@ from apps.audit.infrastructure import system_audit_outbox_runtime as runtime
 from apps.audit.infrastructure.system_audit_delivery_receipt import (
     SystemAuditDeliveryReceiptModel,
 )
+from apps.audit.infrastructure.system_audit_models import SystemAuditEventModel
 from apps.audit.infrastructure.system_audit_outbox_models import SystemAuditOutboxModel
 from apps.audit.infrastructure.system_audit_outbox_repository import (
     DjangoSystemAuditOutboxRepository,
     SystemAuditOutboxConflict,
 )
+from apps.audit.infrastructure.system_audit_repository import DjangoSystemAuditEventRepository
 from core.integration.system_audit_authority import SystemAuditAuthorityReaders
 from core.integration.system_audit_runtime_config import SystemAuditRuntimeConfigBinding
 from tests.support.isolated_schema import isolated_schema
@@ -47,8 +49,18 @@ def _schema(django_db_blocker: object) -> Iterator[None]:
     """Isolate the exact outbox and receipt tables used by this proof."""
 
     with django_db_blocker.unblock():  # type: ignore[attr-defined]
-        with isolated_schema((SystemAuditOutboxModel, SystemAuditDeliveryReceiptModel)):
+        with isolated_schema(
+            (SystemAuditEventModel, SystemAuditOutboxModel, SystemAuditDeliveryReceiptModel)
+        ):
             yield
+
+
+def _ledger(event):
+    ledger = DjangoSystemAuditEventRepository()
+    with ledger.atomic():
+        ledger.append(
+            event, expected_predecessor_hash=event.predecessor_hash, recorded_at=event.recorded_at
+        )
 
 
 def _selector() -> SystemAuditAuthorityBundleSelector:
@@ -138,6 +150,11 @@ def _install_inputs(
     *,
     actor_available: bool = True,
 ) -> None:
+    from apps.audit.infrastructure.system_audit_delivery_receipt import (
+        DjangoSystemAuditDeliveryReceiptClock,
+    )
+
+    monkeypatch.setattr(DjangoSystemAuditDeliveryReceiptClock, "now", lambda self: NOW)
     selector = _selector()
     binding = _binding(selector)
     readers = SystemAuditAuthorityReaders(
@@ -169,6 +186,7 @@ def test_production_factory_claims_persists_receipt_and_marks_delivered(
     repository = dispatcher._repository
     assert isinstance(repository, DjangoSystemAuditOutboxRepository)
     event = make_event()
+    _ledger(event)
     with repository.atomic():
         enqueued = repository.enqueue(
             event,
@@ -230,6 +248,7 @@ def test_expired_claim_with_durable_receipt_reuses_the_original_delivery(
     repository = dispatcher._repository
     assert isinstance(repository, DjangoSystemAuditOutboxRepository)
     event = make_event()
+    _ledger(event)
     with repository.atomic():
         repository.enqueue(event, created_at=event.recorded_at, available_at=event.recorded_at)
         (claim,) = repository.claim_due(worker_id="interrupted", as_of=NOW, limit=1)
@@ -304,6 +323,7 @@ def _seed_batch(repository: DjangoSystemAuditOutboxRepository) -> None:
                 event_id=f"batch-{index}",
                 idempotency_key=f"batch:{index}",
             )
+            _ledger(event)
             repository.enqueue(event, created_at=event.recorded_at, available_at=event.recorded_at)
             previous = event.content_hash
 
@@ -399,7 +419,7 @@ def test_batch_rollback_preserves_existing_receipts(monkeypatch: pytest.MonkeyPa
 
 
 def test_batch_excludes_invalid_receipt(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A substituted receipt fails only the mismatched claim."""
+    """A substituted receipt blocks the remaining dependent suffix."""
     from apps.audit.application.system_audit_composition import CanonicalSystemAuditPublishReceipt
     from apps.audit.domain.system_audit_event import SystemAuditEvent
     from apps.audit.infrastructure.system_audit_delivery_receipt import (
@@ -423,8 +443,305 @@ def test_batch_excludes_invalid_receipt(monkeypatch: pytest.MonkeyPatch) -> None
 
     monkeypatch.setattr(DjangoSystemAuditDeliveryReceiptPublisher, "publish", substitute)
     result = dispatcher.execute(DispatchSystemAuditOutboxCommand("batch", NOW, 3))
-    assert (result.outcome, result.delivered, result.failed) == ("partial", 2, 1)
-    failed = SystemAuditOutboxModel.objects.get(status="failed")
+    assert (result.outcome, result.delivered, result.failed) == ("partial", 1, 2)
+    failed = SystemAuditOutboxModel.objects.get(status="failed", event_id="batch-2")
     assert failed.event_id == "batch-2"
     assert failed.last_error_code == "publisher_contract_violation"
-    assert SystemAuditOutboxModel.objects.filter(status="delivered").count() == 2
+    deferred = SystemAuditOutboxModel.objects.get(status="failed", event_id="batch-3")
+    assert (deferred.last_error_code, deferred.attempt_count) == ("predecessor_unconfirmed", 0)
+    assert set(SystemAuditDeliveryReceiptModel.objects.values_list("event_id", flat=True)) == {
+        "batch-1",
+        "batch-2",
+    }
+    assert SystemAuditOutboxModel.objects.filter(status="delivered").count() == 1
+
+
+def test_recovery_blocks_successors_until_retry_and_reuses_existing_receipt(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An interrupted response cannot send the successor or duplicate the stored receipt."""
+    _install_inputs(monkeypatch)
+    dispatcher = runtime.build_system_audit_outbox_dispatcher()
+    repository = dispatcher._repository
+    assert isinstance(repository, DjangoSystemAuditOutboxRepository)
+    _seed_batch(repository)
+    from apps.audit.infrastructure.system_audit_delivery_receipt import (
+        DjangoSystemAuditDeliveryReceiptPublisher as Publisher,
+    )
+
+    original = Publisher.publish
+    calls = []
+
+    def lose_reply(self, event):
+        calls.append(event.event_id)
+        receipt = original(self, event)
+        if event.sequence_no == 1:
+            raise TimeoutError("lost reply")
+        return receipt
+
+    monkeypatch.setattr(Publisher, "publish", lose_reply)
+    first = dispatcher.execute(DispatchSystemAuditOutboxCommand("one", NOW, 3))
+    assert first.failed == 3 and calls == ["batch-1"]
+    before = SystemAuditDeliveryReceiptModel.objects.get()
+    result = dispatcher.execute(
+        DispatchSystemAuditOutboxCommand("two", NOW + timedelta(minutes=5), 3)
+    )
+    assert result.delivered == 3 and calls == ["batch-1", "batch-2", "batch-3"]
+    assert (
+        SystemAuditDeliveryReceiptModel.objects.get(pk=before.pk).published_at
+        == before.published_at
+    )
+    assert SystemAuditDeliveryReceiptModel.objects.count() == 3
+
+
+def test_recovery_exhaustion_and_missing_delivery(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A terminal gap never becomes an empty successful poll."""
+    _install_inputs(monkeypatch)
+    dispatcher = runtime.build_system_audit_outbox_dispatcher()
+    repository = dispatcher._repository
+    assert isinstance(repository, DjangoSystemAuditOutboxRepository)
+    _seed_batch(repository)
+    from apps.audit.infrastructure.system_audit_delivery_receipt import (
+        DjangoSystemAuditDeliveryReceiptPublisher as Publisher,
+    )
+
+    calls = []
+
+    def down(self, event):
+        calls.append(event.sequence_no)
+        raise OSError("offline")
+
+    monkeypatch.setattr(Publisher, "publish", down)
+    for second in (0, 300, 600):
+        result = dispatcher.execute(
+            DispatchSystemAuditOutboxCommand("a", NOW + timedelta(seconds=second), 1)
+        )
+        assert result.failed == 1
+    with pytest.raises(SystemAuditOutboxDispatchUnavailable) as caught:
+        dispatcher.execute(DispatchSystemAuditOutboxCommand("b", NOW + timedelta(seconds=1200), 3))
+    assert caught.value.reason_code == "delivery_retry_exhausted"
+    assert calls == [1, 1, 1]
+    assert SystemAuditOutboxModel.objects.filter(status="pending").count() == 2
+
+
+def test_failed_history_reconciles_exact_receipt_and_no_repeat(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A valid old receipt finalizes without calling publish again."""
+    _install_inputs(monkeypatch)
+    dispatcher = runtime.build_system_audit_outbox_dispatcher()
+    repo = dispatcher._repository
+    assert isinstance(repo, DjangoSystemAuditOutboxRepository)
+    _seed_batch(repo)
+    with repo.atomic():
+        (claim,) = repo.claim_reconciled(
+            worker_id="legacy",
+            as_of=NOW,
+            limit=1,
+            scope=make_event().scope,
+            sink_id=dispatcher._publisher.preflight().sink_id,
+        )
+        repo.mark_failed(
+            outbox_id=claim.outbox_id,
+            worker_id="legacy",
+            claim_token=claim.claim_token,
+            error_code="publisher_error",
+            failed_at=NOW,
+        )
+    existing = dispatcher._publisher.publish(claim.event)
+
+    def unexpected(*args):
+        pytest.fail("duplicate publish")
+
+    monkeypatch.setattr(type(dispatcher._publisher), "publish", unexpected)
+    assert (
+        dispatcher.execute(
+            DispatchSystemAuditOutboxCommand("recover", NOW + timedelta(minutes=5), 1)
+        ).delivered
+        == 1
+    )
+    assert SystemAuditDeliveryReceiptModel.objects.get().delivery_id == existing.delivery_id
+
+
+def test_noop_is_not_reconciliation(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A delivered event without a receipt must fail the next poll."""
+    from django.db import connection
+
+    _install_inputs(monkeypatch)
+    dispatcher = runtime.build_system_audit_outbox_dispatcher()
+    repo = dispatcher._repository
+    assert isinstance(repo, DjangoSystemAuditOutboxRepository)
+    _seed_batch(repo)
+    assert dispatcher.execute(DispatchSystemAuditOutboxCommand("one", NOW, 3)).delivered == 3
+    with connection.cursor() as cursor:
+        cursor.execute("DELETE FROM audit_system_delivery_receipt WHERE event_id=%s", ["batch-1"])
+    with pytest.raises(SystemAuditOutboxDispatchUnavailable) as caught:
+        dispatcher.execute(DispatchSystemAuditOutboxCommand("two", NOW, 1))
+    assert caught.value.reason_code == "delivery_receipt_missing"
+
+
+def test_retries_wait_then_recover_in_order(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The original failed row is eligible at five minutes, not before."""
+    _install_inputs(monkeypatch)
+    dispatcher = runtime.build_system_audit_outbox_dispatcher()
+    repo = dispatcher._repository
+    assert isinstance(repo, DjangoSystemAuditOutboxRepository)
+    _seed_batch(repo)
+    with monkeypatch.context() as m:
+
+        def down(*args):
+            raise OSError("unavailable")
+
+        m.setattr(type(dispatcher._publisher), "publish", down)
+        assert dispatcher.execute(DispatchSystemAuditOutboxCommand("one", NOW, 1)).failed == 1
+    with pytest.raises(SystemAuditOutboxDispatchUnavailable) as caught:
+        dispatcher.execute(DispatchSystemAuditOutboxCommand("two", NOW + timedelta(seconds=299), 3))
+    assert caught.value.reason_code == "delivery_retry_wait"
+    assert (
+        dispatcher.execute(
+            DispatchSystemAuditOutboxCommand("two", NOW + timedelta(seconds=300), 3)
+        ).delivered
+        == 3
+    )
+    assert list(
+        SystemAuditDeliveryReceiptModel.objects.order_by("pk").values_list("sequence_no", flat=True)
+    ) == [1, 2, 3]
+
+
+def test_chained_failures_keep_each_successors_retry_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Two failures on A and one on B must leave C's budget intact."""
+    _install_inputs(monkeypatch)
+    dispatcher = runtime.build_system_audit_outbox_dispatcher()
+    repo = dispatcher._repository
+    assert isinstance(repo, DjangoSystemAuditOutboxRepository)
+    _seed_batch(repo)
+    from apps.audit.infrastructure.system_audit_delivery_receipt import (
+        DjangoSystemAuditDeliveryReceiptPublisher as Publisher,
+    )
+
+    original = Publisher.publish
+    calls = []
+
+    def flaky(self, event):
+        calls.append(event.sequence_no)
+        if calls.count(event.sequence_no) <= {1: 2, 2: 1, 3: 0}[event.sequence_no]:
+            raise TimeoutError("temporary")
+        return original(self, event)
+
+    monkeypatch.setattr(Publisher, "publish", flaky)
+    for tick, expected in enumerate(((1, 0, 0), (2, 0, 0), (3, 1, 0), (3, 2, 1))):
+        result = dispatcher.execute(
+            DispatchSystemAuditOutboxCommand("chain", NOW + timedelta(minutes=5 * tick), 3)
+        )
+        assert (
+            tuple(
+                SystemAuditOutboxModel.objects.order_by("event_id").values_list(
+                    "attempt_count", flat=True
+                )
+            )
+            == expected
+        )
+        assert result.outcome == ("failed", "failed", "partial", "success")[tick]
+    assert calls == [1, 1, 1, 2, 2, 3]
+    assert SystemAuditDeliveryReceiptModel.objects.count() == 3
+
+
+def test_independent_stream_progress_does_not_hide_failed_rows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An independent stream can drain while an unresolved contract error stays visible."""
+    from dataclasses import fields
+
+    from apps.audit.domain.system_audit_event import SystemAuditEvent
+
+    _install_inputs(monkeypatch)
+    dispatcher = runtime.build_system_audit_outbox_dispatcher()
+    repo = dispatcher._repository
+    assert isinstance(repo, DjangoSystemAuditOutboxRepository)
+    _seed_batch(repo)
+    with repo.atomic():
+        (first,) = repo.claim_reconciled(
+            worker_id="broken",
+            as_of=NOW,
+            limit=1,
+            scope=make_event().scope,
+            sink_id=dispatcher._publisher.preflight().sink_id,
+        )
+        repo.mark_failed(
+            outbox_id=first.outbox_id,
+            worker_id="broken",
+            claim_token=first.claim_token,
+            error_code="publisher_contract_violation",
+            failed_at=NOW,
+        )
+    base = make_event(event_id="independent", idempotency_key="independent")
+    values = {
+        f.name: getattr(base, f.name)
+        for f in fields(base)
+        if f.name not in ("content_hash", "identity_hash", "stream_id")
+    }
+    event = SystemAuditEvent.create(**values, stream_id="another")
+    _ledger(event)
+    with repo.atomic():
+        repo.enqueue(event, created_at=event.recorded_at, available_at=event.recorded_at)
+    result = dispatcher.execute(
+        DispatchSystemAuditOutboxCommand("next", NOW + timedelta(minutes=5), 3)
+    )
+    assert result.outcome == "partial"
+    assert (result.claimed, result.delivered, result.failed, result.unresolved_failed) == (
+        1,
+        1,
+        0,
+        1,
+    )
+    assert SystemAuditDeliveryReceiptModel.objects.get().event_id == "independent"
+    with pytest.raises(SystemAuditOutboxDispatchUnavailable) as gap:
+        dispatcher.execute(DispatchSystemAuditOutboxCommand("next", NOW + timedelta(minutes=10), 1))
+    assert gap.value.reason_code == "delivery_manual_review"
+
+
+def test_recovery_denies_wrong_scope_and_sink_before_claim(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Access to the worker does not authorize another tenant or delivery sink."""
+    from apps.audit.domain.system_audit_event import AuditScopeRef
+
+    _install_inputs(monkeypatch)
+    dispatcher = runtime.build_system_audit_outbox_dispatcher()
+    repo = dispatcher._repository
+    assert isinstance(repo, DjangoSystemAuditOutboxRepository)
+    _seed_batch(repo)
+    own = make_event().scope
+    assert own is not None
+    target = dispatcher._publisher.preflight().sink_id
+    for scope, sink, code in (
+        (AuditScopeRef("tenant:other", own.owner_id), target, "delivery_scope_mismatch"),
+        (AuditScopeRef(own.tenant_id, "owner:other"), target, "delivery_scope_mismatch"),
+        (own, "wrong-sink", "delivery_sink_mismatch"),
+    ):
+        with pytest.raises(SystemAuditOutboxDispatchUnavailable) as error, repo.atomic():
+            repo.claim_reconciled(worker_id="worker", as_of=NOW, limit=3, scope=scope, sink_id=sink)
+        assert error.value.reason_code == code
+    assert SystemAuditOutboxModel.objects.filter(status="pending", attempt_count=0).count() == 3
+    assert not SystemAuditDeliveryReceiptModel.objects.exists()
+
+
+def test_recovery_rejects_wrong_receipt_header(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A receipt with a substituted delivery ID cannot attest delivery."""
+    from django.db import connection
+
+    _install_inputs(monkeypatch)
+    dispatcher = runtime.build_system_audit_outbox_dispatcher()
+    repo = dispatcher._repository
+    assert isinstance(repo, DjangoSystemAuditOutboxRepository)
+    _seed_batch(repo)
+    assert dispatcher.execute(DispatchSystemAuditOutboxCommand("one", NOW, 3)).delivered == 3
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "UPDATE audit_system_delivery_receipt SET delivery_id=%s WHERE event_id=%s",
+            ["wrong", "batch-1"],
+        )
+    with pytest.raises(SystemAuditOutboxDispatchUnavailable) as error:
+        dispatcher.execute(DispatchSystemAuditOutboxCommand("two", NOW, 1))
+    assert error.value.reason_code == "delivery_receipt_mismatch"
+    assert SystemAuditDeliveryReceiptModel.objects.count() == 3
