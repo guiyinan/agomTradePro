@@ -8,8 +8,10 @@ from uuid import uuid4
 import pytest
 
 from scripts import review_personal_l1 as daily
+from scripts.review_personal_financial import verify_amendment_review
 from scripts.review_personal_window import SessionReadback, compare_five_sessions
 from tests.unit import test_review_personal_etf_close as prices
+from tests.unit import test_review_personal_financial as filings
 from tests.unit import test_review_personal_l1 as pool
 from tests.unit import test_review_personal_quote as quotes
 from tests.unit import test_review_personal_valuation as values
@@ -275,13 +277,26 @@ def test_quarterly_report_can_persist_but_daily_valuation_cannot(
 ):
     """Exercise cross-day joins after the individual read comparisons."""
     scope = replace(SCOPE, stocks=frozenset({CODES[1]}), funds=frozenset({CODES[0]}))
-    monkeypatch.setattr(
-        daily,
-        "compare_research_member",
-        lambda _, market, *args, **kwargs: daily.DataComparison(
-            12 if market.receipt.asset_code in scope.funds else 14, 1, ""
-        ),
-    )
+
+    def compare_member(_, market, member, *, session, cutoff):
+        if market.receipt.asset_code in scope.funds:
+            return daily.DataComparison(12, 1, "")
+        report = member.financial
+        review = report.reopen_amendments(report.filing, cutoff)
+        verify_amendment_review(report.filing, cutoff, review)
+        return daily.DataComparison(14, 1, "")
+
+    def reopen(filing, cutoff):
+        review = filings._review(filing, cutoff)
+        n = cutoff.date().toordinal() * 2
+        return replace(
+            review,
+            first=replace(review.first, request_sha256=f"{n:064x}"),
+            second=replace(review.second, request_sha256=f"{n+1:064x}"),
+        )
+
+    monkeypatch.setattr(daily, "compare_research_member", compare_member)
+    evidence = replace(evidence, reopen_amendments=reopen)
     verifier = Mock()
     for i, row in enumerate(compared):
         first, (market, _) = row.reads
@@ -306,3 +321,83 @@ def test_quarterly_report_can_persist_but_daily_valuation_cannot(
         result = compare()
         assert result.fields_per_session == 26 and result.days_credited == 0
     verifier.assert_not_called()
+
+
+@pytest.mark.parametrize("reuse", [None, "other_issuer", "prior_day", "other_pass", "missing"])
+def test_listing_requests_belong_to_one_issuer_and_day(compared, monkeypatch, evidence, reuse):
+    """The quarterly filing persists, but the two daily queries must be distinct."""
+    scope = replace(SCOPE, stocks=frozenset(CODES), funds=frozenset())
+    opened = []
+
+    def compare_member(_, market, stock, *, session, cutoff):
+        if reuse == "missing" and len(opened) == 9:
+            return daily.DataComparison(14, 1, "")
+        e = stock.financial
+        review = e.reopen_amendments(e.filing, cutoff)
+        verify_amendment_review(e.filing, cutoff, review)
+        return daily.DataComparison(14, 1, "")
+
+    monkeypatch.setattr(daily, "compare_research_member", compare_member)
+
+    def reopen(filing, cutoff):
+        opened.append((filing.asset_code, cutoff))
+        review = filings._review(filing, cutoff)
+        if filing.exchange == "SSE":
+            (row,) = review.first.notices
+            notices = (replace(row, sse_file_type=0),)
+            review = replace(
+                review,
+                first=replace(review.first, notices=notices),
+                second=replace(review.second, notices=notices),
+            )
+        n = len(opened) * 2
+        first, second = n, n + 1
+        if len(opened) == 10:
+            if reuse == "other_issuer":
+                first = n - 2
+            elif reuse == "prior_day":
+                second = n - 3
+            elif reuse == "other_pass":
+                first = n - 3
+        return replace(
+            review,
+            first=replace(review.first, request_sha256=f"{first:064x}"),
+            second=replace(review.second, request_sha256=f"{second:064x}"),
+        )
+
+    for i, row in enumerate(compared):
+        pairs = []
+        for market, _ in row.reads:
+            code = market.receipt.asset_code
+            filing = replace(evidence.filing, asset_code=code)
+            if code.endswith(".SH"):
+                filing = replace(filing, exchange="SSE", szse_listing=None)
+            financial = replace(
+                evidence,
+                filing=filing,
+                asset_code=code,
+                session=row.session,
+                cutoff=row.cutoff,
+                reopen_amendments=reopen,
+            )
+            valuation = replace(
+                values.EXPECTED,
+                asset_code=code,
+                session=row.session,
+                publication_id=f"valuation-{i}",
+            )
+            pairs.append((market, daily.StockEvidence(valuation, values.BODY, financial, Mock())))
+        compared[i] = replace(row, reads=tuple(pairs))
+
+    def compare():
+        return compare_five_sessions(
+            scope, compared, candidate=SHA, scope_sha256=SCOPE_HASH, reviewed_at=NOW
+        )
+
+    if reuse:
+        with pytest.raises(ValueError, match="l1_window_listing"):
+            compare()
+    else:
+        assert compare().days_credited == 0
+    expected = [(code, day.cutoff) for day in compared for code in CODES]
+    assert opened == (expected[:-1] if reuse == "missing" else expected)
