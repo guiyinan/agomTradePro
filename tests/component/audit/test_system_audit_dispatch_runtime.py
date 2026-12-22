@@ -753,6 +753,8 @@ def test_recovery_rejects_wrong_receipt_header(monkeypatch: pytest.MonkeyPatch) 
         ("absent", "delivery_outbox_missing"),
         ("changed_policy", "delivery_outbox_missing"),
         ("version", "delivery_ledger_mismatch"),
+        ("ledger_payload", "delivery_ledger_mismatch"),
+        ("receipt_payload", "delivery_receipt_missing"),
         ("clock", "delivery_receipt_clock"),
     ),
 )
@@ -779,6 +781,16 @@ def test_completed_history_requires_all_three_preservation_records(
                     "UPDATE audit_system_event SET write_policy=%s WHERE event_id=%s",
                     ["required", "batch-3"],
                 )
+        elif damage == "ledger_payload":
+            cursor.execute(
+                "UPDATE audit_system_event SET canonical_payload=%s WHERE event_id=%s",
+                ["{}", "batch-2"],
+            )
+        elif damage == "receipt_payload":
+            cursor.execute(
+                "UPDATE audit_system_delivery_receipt SET canonical_payload=%s WHERE event_id=%s",
+                ["{}", "batch-2"],
+            )
         elif damage == "version":
             cursor.execute(
                 "UPDATE audit_system_event SET event_version=%s WHERE event_id=%s",

@@ -6,8 +6,9 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
 from django.db import connections
-from django.db.models import Exists, OuterRef, Q
+from django.db.models import Exists, OuterRef, Q, Subquery
 from django.db.models.fields.json import KeyTextTransform
+from django.db.models.lookups import IsNull
 
 from apps.audit.application.system_audit_composition import (
     CanonicalSystemAuditPublishReceipt,
@@ -82,9 +83,15 @@ def _receipts(
         event_version=KeyTextTransform("event_version", "canonical_payload"),
         write_policy=KeyTextTransform("write_policy", "canonical_payload"),
     )
-    if delivered.filter(~Exists(matching_ledger)).exists():
+    # Keep correlated equality checks on the keyed row, avoiding a wide
+    # pairwise JSON comparison when an anti-join estimates too few matches.
+    match_id = matching_ledger.order_by().values("event_id")[:1]
+    if delivered.filter(IsNull(Subquery(match_id), True)).exists():
         raise _gap("delivery_ledger_mismatch")
-    if delivered.filter(~Exists(receipt_rows.filter(**same, sink_id=Publisher.SINK_ID))).exists():
+    receipt_id = (
+        receipt_rows.filter(**same, sink_id=Publisher.SINK_ID).order_by().values("event_id")[:1]
+    )
+    if delivered.filter(IsNull(Subquery(receipt_id), True)).exists():
         raise _gap("delivery_receipt_missing")
     outstanding = {r.event.event_id for r in records if r.status != Box.STATUS_DELIVERED}
     seen: set[str] = set()
