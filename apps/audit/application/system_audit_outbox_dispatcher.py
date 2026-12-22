@@ -78,6 +78,16 @@ class _ReconciledRepository(Protocol):
 
 
 @runtime_checkable
+class _StreamFailureRepository(Protocol):
+    """Atomic transition for a failed head and its unpublished successors."""
+
+    def mark_failed_stream(
+        self, *, claims: tuple[SystemAuditOutboxClaimDTO, ...], error_code: str, failed_at: datetime
+    ) -> None:
+        """Check all tokens before failing the head and deferring its suffix."""
+
+
+@runtime_checkable
 class _BatchDeliveryRepository(Protocol):
     """Optional atomic completion port for validated durable receipts."""
 
@@ -246,66 +256,30 @@ class DispatchSystemAuditOutboxUseCase:
         delivered = 0
         failed = 0
         stalled: set[str] = set()
-        for item in claimed:
+        for index, item in enumerate(claimed):
             stream = item.event.stream_id
-            if stream in stalled or item.exhausted:
-                failed += 1
-                code = "retry_exhausted" if item.exhausted else "predecessor_unconfirmed"
-                stalled.add(stream)
-                try:
-                    with self._unit_of_work:
-                        self._repository.mark_failed(
-                            outbox_id=item.outbox_id,
-                            worker_id=item.worker_id,
-                            claim_token=item.claim_token,
-                            error_code=code,
-                            failed_at=command.as_of,
-                        )
-                except Exception as error:
-                    raise SystemAuditOutboxDispatchConflict(
-                        "outbox deferred transition was not committed"
-                    ) from error
+            if stream in stalled:
                 continue
-            try:
-                receipt = item.prior_receipt or publisher.publish(item.event)
-                if not isinstance(receipt, CanonicalSystemAuditPublishReceipt):
-                    raise SystemAuditPublisherContractViolation(
-                        "publisher returned no canonical preservation receipt"
-                    )
-                receipt.validate_for(item.event, expected_sink_id=preflight.sink_id)
-            except SystemAuditPublisherContractViolation:
-                stalled.add(stream)
-                failed += 1
+            code = ""
+            if item.exhausted:
+                code = "retry_exhausted"
+            else:
                 try:
-                    with self._unit_of_work:
-                        self._repository.mark_failed(
-                            outbox_id=item.outbox_id,
-                            worker_id=item.worker_id,
-                            claim_token=item.claim_token,
-                            error_code="publisher_contract_violation",
-                            failed_at=command.as_of,
+                    receipt = item.prior_receipt or publisher.publish(item.event)
+                    if not isinstance(receipt, CanonicalSystemAuditPublishReceipt):
+                        raise SystemAuditPublisherContractViolation(
+                            "publisher returned no canonical preservation receipt"
                         )
-                except Exception as error:
-                    raise SystemAuditOutboxDispatchConflict(
-                        "outbox publisher-contract failure transition was not committed"
-                    ) from error
-                continue
-            except Exception:
+                    receipt.validate_for(item.event, expected_sink_id=preflight.sink_id)
+                except SystemAuditPublisherContractViolation:
+                    code = "publisher_contract_violation"
+                except Exception:
+                    code = "publisher_error"
+            if code:
                 stalled.add(stream)
-                failed += 1
-                try:
-                    with self._unit_of_work:
-                        self._repository.mark_failed(
-                            outbox_id=item.outbox_id,
-                            worker_id=item.worker_id,
-                            claim_token=item.claim_token,
-                            error_code="publisher_error",
-                            failed_at=command.as_of,
-                        )
-                except Exception as error:
-                    raise SystemAuditOutboxDispatchConflict(
-                        "outbox failure transition was not committed"
-                    ) from error
+                suffix = tuple(row for row in claimed[index:] if row.event.stream_id == stream)
+                self._fail_stream(suffix, code, command.as_of)
+                failed += len(suffix)
                 continue
             if batch is not None:
                 verified.append(item)
@@ -339,6 +313,39 @@ class DispatchSystemAuditOutboxUseCase:
             failed=failed,
             unresolved_failed=claimed[0].unresolved_failed if claimed else 0,
         )
+
+    def _fail_stream(
+        self, claims: tuple[SystemAuditOutboxClaimDTO, ...], code: str, failed_at: datetime
+    ) -> None:
+        try:
+            with self._unit_of_work:
+                # A legacy partial delivery may already have completed an
+                # intervening row. Only group genuinely contiguous claims.
+                contiguous = all(
+                    current.event.predecessor_hash == previous.event.content_hash
+                    for previous, current in zip(claims, claims[1:], strict=False)
+                )
+                if (
+                    len(claims) > 1
+                    and contiguous
+                    and isinstance(self._repository, _StreamFailureRepository)
+                ):
+                    self._repository.mark_failed_stream(
+                        claims=claims, error_code=code, failed_at=failed_at
+                    )
+                    return
+                for i, item in enumerate(claims):
+                    self._repository.mark_failed(
+                        outbox_id=item.outbox_id,
+                        worker_id=item.worker_id,
+                        claim_token=item.claim_token,
+                        error_code=code if i == 0 else "predecessor_unconfirmed",
+                        failed_at=failed_at,
+                    )
+        except Exception as error:
+            raise SystemAuditOutboxDispatchConflict(
+                "outbox failure transition was not committed"
+            ) from error
 
     def _preflight_authority(
         self, command: DispatchSystemAuditOutboxCommand

@@ -546,6 +546,7 @@ class DjangoSystemAuditOutboxRepository:
             scope=scope,
             sink_id=sink_id,
             as_of=as_of,
+            observed_at=self.now(),
             lease=self._lease_duration,
             limit=limit,
         )
@@ -632,8 +633,16 @@ class DjangoSystemAuditOutboxRepository:
     ) -> None:
         """Complete verified receipts under ordered row locks and one complete snapshot."""
 
+        for item in self._locked_batch(claims, delivered_at):
+            self._deliver(item, delivered_at)
+
+    def _locked_batch(
+        self,
+        claims: tuple[SystemAuditOutboxClaimDTO, ...],
+        completed_at: datetime,
+    ) -> tuple[_StateRow, ...]:
         self._require_uow()
-        self._require_cutoff(delivered_at)
+        self._require_cutoff(completed_at)
         if not 1 <= len(claims) <= 100:
             raise SystemAuditOutboxConflict("outbox delivery batch is outside 1..100")
         by_id = {claim.outbox_id: claim for claim in claims}
@@ -655,7 +664,7 @@ class DjangoSystemAuditOutboxRepository:
             self._require_claimed(item, claim.worker_id, claim.claim_token)
             if (
                 item.claimed_at is None
-                or delivered_at < item.claimed_at
+                or completed_at < item.claimed_at
                 or item.claimed_at != claim.claimed_at
                 or item.attempt_count != claim.attempt_count
                 or item.event.event_id != claim.event.event_id
@@ -665,8 +674,28 @@ class DjangoSystemAuditOutboxRepository:
                 or item.event.identity_hash != claim.event.identity_hash
             ):
                 raise SystemAuditOutboxConflict("outbox delivery claim no longer matches")
-        for item in items:
-            self._deliver(item, delivered_at)
+        return items
+
+    def mark_failed_stream(
+        self, *, claims: tuple[SystemAuditOutboxClaimDTO, ...], error_code: str, failed_at: datetime
+    ) -> None:
+        """Fail one head and defer only its contiguous, unattempted suffix."""
+        if error_code not in {"publisher_error", "publisher_contract_violation", "retry_exhausted"}:
+            raise SystemAuditOutboxConflict("invalid stream failure")
+        items = self._locked_batch(claims, failed_at)
+        by_id = {item.outbox_id: item for item in items}
+        ordered = [by_id[claim.outbox_id] for claim in claims]
+        for prev, current in zip(ordered, ordered[1:], strict=False):
+            if (
+                current.event.stream_id != prev.event.stream_id
+                or current.event.sequence_no != prev.event.sequence_no + 1
+                or current.event.predecessor_hash != prev.event.content_hash
+                or current.claimed_by != prev.claimed_by
+                or current.claimed_at != prev.claimed_at
+            ):
+                raise SystemAuditOutboxConflict("invalid stream failure suffix")
+        for i, item in enumerate(ordered):
+            self._fail(item, error_code if i == 0 else "predecessor_unconfirmed", failed_at)
 
     def _deliver(self, item: _StateRow, delivered_at: datetime) -> SystemAuditOutboxRecord:
         row = item._row
@@ -695,6 +724,11 @@ class DjangoSystemAuditOutboxRepository:
         self._require_claimed(item, worker_id, claim_token)
         if item.claimed_at is None or failed_at < item.claimed_at:
             raise SystemAuditOutboxConflict("failure clock precedes claim")
+        return self._fail(item, error_code, failed_at)
+
+    def _fail(
+        self, item: _StateRow, error_code: str, failed_at: datetime
+    ) -> SystemAuditOutboxRecord:
         row = item._row
         row.status = SystemAuditOutboxModel.STATUS_FAILED
         if error_code in {"predecessor_unconfirmed", "retry_exhausted"}:

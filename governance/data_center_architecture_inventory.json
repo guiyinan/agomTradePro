@@ -39,7 +39,7 @@
   "counts": {
     "approved_non_data_http_imports": 5,
     "cross_app_orm_imports": 47,
-    "current_surface_references": 7938,
+    "current_surface_references": 7946,
     "data_write_task_decorators": 66,
     "direct_data_center_imports_outside_data_center": 0,
     "external_http_imports_for_review": 0,
@@ -6815,6 +6815,14 @@
       "text": "\"\"\"Read only the latest event of the selected stream and scope.\"\"\""
     },
     {
+      "path": "apps/audit/application/system_audit_outbox_dispatcher.py",
+      "text": "current.event.predecessor_hash == previous.event.content_hash"
+    },
+    {
+      "path": "apps/audit/application/system_audit_outbox_dispatcher.py",
+      "text": "for previous, current in zip(claims, claims[1:], strict=False)"
+    },
+    {
       "path": "apps/audit/application/system_audit_outbox_observability.py",
       "text": "\"\"\"Return the non-negative age of the oldest current claim lease.\"\"\""
     },
@@ -6993,6 +7001,30 @@
     {
       "path": "apps/audit/infrastructure/system_audit_outbox_repository.py",
       "text": "\"\"\"Return the current timezone-aware timestamp.\"\"\""
+    },
+    {
+      "path": "apps/audit/infrastructure/system_audit_outbox_repository.py",
+      "text": "current.event.stream_id != prev.event.stream_id"
+    },
+    {
+      "path": "apps/audit/infrastructure/system_audit_outbox_repository.py",
+      "text": "for prev, current in zip(ordered, ordered[1:], strict=False):"
+    },
+    {
+      "path": "apps/audit/infrastructure/system_audit_outbox_repository.py",
+      "text": "or current.claimed_at != prev.claimed_at"
+    },
+    {
+      "path": "apps/audit/infrastructure/system_audit_outbox_repository.py",
+      "text": "or current.claimed_by != prev.claimed_by"
+    },
+    {
+      "path": "apps/audit/infrastructure/system_audit_outbox_repository.py",
+      "text": "or current.event.predecessor_hash != prev.event.content_hash"
+    },
+    {
+      "path": "apps/audit/infrastructure/system_audit_outbox_repository.py",
+      "text": "or current.event.sequence_no != prev.event.sequence_no + 1"
     },
     {
       "path": "apps/audit/infrastructure/system_audit_outbox_runtime.py",

@@ -46,6 +46,8 @@
 
 系统审计沿用原调度和 Celery `max_retries=0`。每轮先核 authority、作用域、账本及本地持久 sink。仅认可已注册且通过专用校验的无作用域日历与涨跌停事件。历史和新增的 `publisher_error` 及 `predecessor_unconfirmed` 等待至少 5 分钟并在下一次合格调度重查。每行最多 3 次尝试（含首次，失联领取保守计入）。前驱未确认时同流后继不得发布，已领取但被前驱阻挡的行退还本次预算。精确回执可直接补记完成，回执冲突、未知错误和发布契约异常停止自动处置。禁止手工改状态、清计数或仅凭队列为空解除故障。
 
+领取前从事务型账本反查 Outbox，防止末条与回执同时丢失时误报空批。普通 required 账本允许无 Outbox。已投递事件还须核对账本版本和写入策略与原件一致，回执时间不得晚于受信时钟。缺事务行、账本不符、回执时间异常分别返回 `delivery_outbox_missing`、`delivery_ledger_mismatch`、`delivery_receipt_clock`，均停止本轮且不补造历史。连续同流失败在同一事务按稳定顺序锁定后缀，验证全部领取身份及前驱后再写入。任一校验或写入失败则回滚整组。
+
 同作用域其他流可继续投递。批外未解决失败单列 `unresolved_failed`，不混入本次 `failed`；有成功行时为 `partial/dispatch_reconciliation_required`。无可领行时等待或作用域不符返回 blocked，耗尽、人工复核和证据缺失返回 failed。账本、链或回执完整性错误在领取前中止本轮。处置时比对事件 ID、版本、幂等键、流序号与前驱、原件和哈希、sink 及 delivery ID，复验下一轮无重复并核对监控恢复。
 
 关键任务的返回载荷必须包含 `outcome`：

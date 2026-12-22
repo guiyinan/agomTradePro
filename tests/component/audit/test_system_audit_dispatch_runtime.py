@@ -745,3 +745,152 @@ def test_recovery_rejects_wrong_receipt_header(monkeypatch: pytest.MonkeyPatch) 
         dispatcher.execute(DispatchSystemAuditOutboxCommand("two", NOW, 1))
     assert error.value.reason_code == "delivery_receipt_mismatch"
     assert SystemAuditDeliveryReceiptModel.objects.count() == 3
+
+
+@pytest.mark.parametrize(
+    ("damage", "reason"),
+    (
+        ("absent", "delivery_outbox_missing"),
+        ("changed_policy", "delivery_outbox_missing"),
+        ("version", "delivery_ledger_mismatch"),
+        ("clock", "delivery_receipt_clock"),
+    ),
+)
+def test_completed_history_requires_all_three_preservation_records(
+    monkeypatch: pytest.MonkeyPatch, damage: str, reason: str
+) -> None:
+    """Missing transactional tails, substituted headers or future receipts are not a clean poll."""
+    from django.db import connection
+
+    _install_inputs(monkeypatch)
+    dispatcher = runtime.build_system_audit_outbox_dispatcher()
+    repo = dispatcher._repository
+    assert isinstance(repo, DjangoSystemAuditOutboxRepository)
+    _seed_batch(repo)
+    assert dispatcher.execute(DispatchSystemAuditOutboxCommand("first", NOW, 3)).delivered == 3
+    with connection.cursor() as cursor:
+        if damage in {"absent", "changed_policy"}:
+            cursor.execute(
+                "DELETE FROM audit_system_delivery_receipt WHERE event_id=%s", ["batch-3"]
+            )
+            cursor.execute("DELETE FROM audit_system_outbox WHERE event_id=%s", ["batch-3"])
+            if damage == "changed_policy":
+                cursor.execute(
+                    "UPDATE audit_system_event SET write_policy=%s WHERE event_id=%s",
+                    ["required", "batch-3"],
+                )
+        elif damage == "version":
+            cursor.execute(
+                "UPDATE audit_system_event SET event_version=%s WHERE event_id=%s",
+                ["wrong", "batch-3"],
+            )
+        else:
+            cursor.execute(
+                "UPDATE audit_system_delivery_receipt SET published_at=%s WHERE event_id=%s",
+                ["2095-01-01 00:00:00", "batch-3"],
+            )
+    before = list(SystemAuditOutboxModel.objects.order_by("event_id").values())
+    for _ in range(2):
+        with pytest.raises(SystemAuditOutboxDispatchUnavailable) as caught:
+            dispatcher.execute(DispatchSystemAuditOutboxCommand("history", NOW, 3))
+        assert caught.value.reason_code == reason
+    assert list(SystemAuditOutboxModel.objects.order_by("event_id").values()) == before
+
+
+def test_completed_history_does_not_require_nontransactional_outbox(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A required ledger-only event needs no synthetic outbox or receipt."""
+    from dataclasses import fields
+
+    from apps.audit.domain.system_audit_event import AuditWritePolicy, SystemAuditEvent
+
+    _install_inputs(monkeypatch)
+    base = make_event()
+    values = {
+        f.name: getattr(base, f.name)
+        for f in fields(base)
+        if f.name not in ("identity_hash", "content_hash", "write_policy")
+    }
+    _ledger(SystemAuditEvent.create(**values, write_policy=AuditWritePolicy.REQUIRED))
+    dispatcher = runtime.build_system_audit_outbox_dispatcher()
+    assert dispatcher.execute(DispatchSystemAuditOutboxCommand("clean", NOW, 3)).outcome == "noop"
+    assert not SystemAuditOutboxModel.objects.exists()
+    assert not SystemAuditDeliveryReceiptModel.objects.exists()
+
+
+def test_failed_suffix_has_two_snapshots_and_preserves_attempts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failed head and deferred suffix use one locked completion snapshot."""
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    _install_inputs(monkeypatch)
+    dispatcher = runtime.build_system_audit_outbox_dispatcher()
+    repo = dispatcher._repository
+    assert isinstance(repo, DjangoSystemAuditOutboxRepository)
+    _seed_batch(repo)
+    calls = []
+
+    def down(self, event):
+        calls.append(event.event_id)
+        raise TimeoutError("fixture")
+
+    monkeypatch.setattr(type(dispatcher._publisher), "publish", down)
+    with CaptureQueriesContext(connection) as queries:
+        result = dispatcher.execute(DispatchSystemAuditOutboxCommand("failure", NOW, 3))
+    assert calls == ["batch-1"] and result.failed == 3
+    assert list(
+        SystemAuditOutboxModel.objects.order_by("event_id").values_list(
+            "attempt_count", "last_error_code"
+        )
+    ) == [(1, "publisher_error"), (0, "predecessor_unconfirmed"), (0, "predecessor_unconfirmed")]
+    assert (
+        len(
+            [
+                q
+                for q in queries
+                if 'FROM "audit_system_outbox"' in q["sql"] and " WHERE " not in q["sql"]
+            ]
+        )
+        == 2
+    )
+
+
+def test_failed_suffix_rejects_stale_claim_and_rolls_back_partial_writes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No stale peer or interrupted write may consume the suffix budget."""
+    _install_inputs(monkeypatch)
+    dispatcher = runtime.build_system_audit_outbox_dispatcher()
+    repo = dispatcher._repository
+    assert isinstance(repo, DjangoSystemAuditOutboxRepository)
+    _seed_batch(repo)
+    with repo.atomic():
+        claims = repo.claim_reconciled(
+            worker_id="held",
+            as_of=NOW,
+            limit=3,
+            scope=make_event().scope,
+            sink_id=dispatcher._publisher.preflight().sink_id,
+        )
+    before = list(SystemAuditOutboxModel.objects.order_by("event_id").values())
+    for bad in (
+        (claims[0], replace(claims[1], claim_token="stale"), claims[2]),
+        (claims[0], claims[2]),
+    ):
+        with pytest.raises(SystemAuditOutboxConflict), repo.atomic():
+            repo.mark_failed_stream(claims=bad, error_code="publisher_error", failed_at=NOW)
+        assert list(SystemAuditOutboxModel.objects.order_by("event_id").values()) == before
+    original = DjangoSystemAuditOutboxRepository._save_state
+
+    def interrupt(self, row, *, fields):
+        original(self, row, fields=fields)
+        if row.event_id == "batch-2":
+            raise RuntimeError("interrupted")
+
+    monkeypatch.setattr(DjangoSystemAuditOutboxRepository, "_save_state", interrupt)
+    with pytest.raises(RuntimeError, match="interrupted"), repo.atomic():
+        repo.mark_failed_stream(claims=claims, error_code="publisher_error", failed_at=NOW)
+    assert list(SystemAuditOutboxModel.objects.order_by("event_id").values()) == before

@@ -6,7 +6,8 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
 from django.db import connections
-from django.db.models import Exists, OuterRef
+from django.db.models import Exists, OuterRef, Q
+from django.db.models.fields.json import KeyTextTransform
 
 from apps.audit.application.system_audit_composition import (
     CanonicalSystemAuditPublishReceipt,
@@ -25,7 +26,7 @@ from apps.audit.domain.price_limit_publication_audit import (
     PRICE_LIMIT_PUBLICATION_ROLLED_BACK_EVENT,
     validate_price_limit_publication_event,
 )
-from apps.audit.domain.system_audit_event import AuditScopeRef, SystemAuditEvent
+from apps.audit.domain.system_audit_event import AuditScopeRef, AuditWritePolicy, SystemAuditEvent
 from apps.audit.infrastructure.system_audit_delivery_receipt import (
     DjangoSystemAuditDeliveryReceiptPublisher as Publisher,
 )
@@ -50,7 +51,7 @@ def _gap(reason: str) -> SystemAuditOutboxDispatchUnavailable:
 
 
 def _receipts(
-    using: str, records: tuple[SystemAuditOutboxRecord, ...], as_of: datetime
+    using: str, records: tuple[SystemAuditOutboxRecord, ...], as_of: datetime, observed_at: datetime
 ) -> dict[str, CanonicalSystemAuditPublishReceipt]:
     expected = {item.event.event_id: item.event for item in records}
     ledger = DjangoSystemAuditEventRepository(using=using)
@@ -66,7 +67,22 @@ def _receipts(
         "content_hash": OuterRef("payload_hash"),
         "idempotency_key": OuterRef("idempotency_key"),
     }
-    if delivered.filter(~Exists(ledger_rows.filter(**same))).exists():
+    # Drive the reverse check from the ledger. A missing tail leaves no
+    # successor or receipt to expose the gap in an outbox-only walk.
+    linked = Box.objects.using(using).filter(event_id=OuterRef("event_id"))
+    policy = AuditWritePolicy.TRANSACTIONAL_OUTBOX.value
+    if (
+        ledger_rows.filter(~Exists(linked))
+        .filter(Q(write_policy=policy) | Q(canonical_payload__write_policy=policy))
+        .exists()
+    ):
+        raise _gap("delivery_outbox_missing")
+    matching_ledger = ledger_rows.filter(
+        **same,
+        event_version=KeyTextTransform("event_version", "canonical_payload"),
+        write_policy=KeyTextTransform("write_policy", "canonical_payload"),
+    )
+    if delivered.filter(~Exists(matching_ledger)).exists():
         raise _gap("delivery_ledger_mismatch")
     if delivered.filter(~Exists(receipt_rows.filter(**same, sink_id=Publisher.SINK_ID))).exists():
         raise _gap("delivery_receipt_missing")
@@ -80,11 +96,15 @@ def _receipts(
     if seen != outstanding:
         raise _gap("delivery_ledger_missing")
     result: dict[str, CanonicalSystemAuditPublishReceipt] = {}
+    # A completed receipt may legitimately postdate a historical scheduling
+    # cutoff. Compare against the trusted repository clock for completed rows.
     for row in receipt_rows.defer("canonical_payload").iterator():
         original = expected.get(row.event_id)
         if original is None or row.event_id in result:
             raise _gap("delivery_receipt_orphan")
         if row.event_id not in outstanding:
+            if row.published_at > observed_at:
+                raise _gap("delivery_receipt_clock")
             if (
                 row.delivery_id != publisher._delivery_id(original)
                 or row.published_at < original.recorded_at
@@ -138,13 +158,14 @@ def plan_dispatch(
     scope: AuditScopeRef,
     sink_id: str,
     as_of: datetime,
+    observed_at: datetime,
     lease: timedelta,
     limit: int,
 ) -> tuple[list[Box], dict[str, CanonicalSystemAuditPublishReceipt]]:
     """Lock eligible rows in stream order and reject ambiguous preservation evidence."""
     if sink_id != Publisher.SINK_ID:
         raise _gap("delivery_sink_mismatch")
-    receipts = _receipts(using, records, as_of)
+    receipts = _receipts(using, records, as_of, observed_at)
     heads: dict[str, SystemAuditOutboxRecord] = {}
     ready: set[str] = set()
     rows: list[Box] = []
