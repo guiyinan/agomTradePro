@@ -1,8 +1,10 @@
 """Offline supplemental issuer dates never infer source instants from a receipt."""
 
 import json
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from hashlib import sha256
+from uuid import UUID
 
 import pytest
 
@@ -135,3 +137,68 @@ def test_joins_originals_without_promoting_conflicts_or_missing_endpoints(tmp_pa
     ):
         with pytest.raises(ValueError):
             supplemental._compare(original, {**item, **corrupt})
+
+
+@pytest.mark.parametrize("duplicate", [None, "listing_id", "source_document_id"])
+def test_join_checks_issuer_uuids_across_ordinary_and_supplemental_groups(
+    tmp_path, monkeypatch, duplicate
+):
+    sample = _run(tmp_path, *_files(tmp_path))
+    entries = []
+    rows = []
+    for number in range(1, 101):
+        listing = str(UUID(int=number + 1000))
+        document = str(UUID(int=number + 2000))
+        if number == 100 and duplicate == "listing_id":
+            listing = entries[0].entry.listing_id.upper()
+        if number == 100 and duplicate == "source_document_id":
+            document = entries[0].entry.source_document_id
+        entry = replace(
+            sample.entry,
+            announcement_id=number,
+            listing_id=listing,
+            source_document_id=document,
+            source_url=sample.entry.source_url.replace(sample.entry.source_document_id, document),
+        )
+        filing = replace(
+            sample.filing,
+            asset_code=f"{number:06}.SZ",
+            announcement_id=str(number),
+            document_sha256=sha256(str(number).encode()).hexdigest(),
+            szse_listing=entry,
+        )
+        entries.append(replace(sample, entry=entry, filing=filing))
+        rows.append(
+            {
+                "asset_code": filing.asset_code,
+                "period_end": "2026-09-30",
+                "pdf_sha256": filing.document_sha256,
+                "issuer_notice": "2026-10-28",
+                "main_notice": "2026-10-28",
+                "balance_notice": "2026-10-28",
+                "available_at": None,
+                "source_published_at": None,
+            }
+        )
+
+    pins = {"hundred-review.json": "a" * 64, "review-inputs.json": "b" * 64}
+    previous = {"membership_sha256": "c" * 64, "evidence": {"sha256": pins}}
+    index = {"current_hundred_isolated_source_review": previous}
+    report = {"issuers": rows, "membership_sha256": previous["membership_sha256"]}
+    monkeypatch.setattr(
+        supplemental,
+        "read_first_batch_json",
+        lambda root, name, *args: report if name == "hundred-review.json" else index,
+    )
+    monkeypatch.setattr(supplemental, "review", lambda *args: report)
+    monkeypatch.setattr(
+        "scripts.reopen_financial_market_filings.reopen_financial_market_filings",
+        lambda **kwargs: entries[:88],
+    )
+    monkeypatch.setattr(supplemental, "reopen_supplemental_filings", lambda root: entries[88:])
+    if duplicate is None:
+        result = supplemental.review_archived_market_notices(tmp_path)
+        assert result["matched_dates"] == 100 and result["publication_authorized"] is False
+    else:
+        with pytest.raises(ValueError, match="repeated SZSE"):
+            supplemental.review_archived_market_notices(tmp_path)

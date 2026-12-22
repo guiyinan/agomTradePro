@@ -9,6 +9,7 @@ import re
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
+from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from django.conf import settings
@@ -108,6 +109,23 @@ def _reopen(
     return SupplementalFiling(entry, filing, tuple(hashes))
 
 
+def _validate_szse_identities(filings: list[MarketFiling]) -> None:
+    """Check the listing and PDF identifiers independently, including across review groups."""
+    listings: set[UUID] = set()
+    documents: set[UUID] = set()
+    for filing in filings:
+        filing.validate_listing_identity()
+        entry = filing.szse_listing
+        if entry is None:
+            raise ValueError("Missing SZSE issuer listing")
+        listing = UUID(entry.listing_id)
+        document = UUID(entry.source_document_id)
+        if listing in listings or document in documents:
+            raise ValueError("Archive contains repeated SZSE listing or PDF identity")
+        listings.add(listing)
+        documents.add(document)
+
+
 def reopen_supplemental_filings(evidence_root: Path) -> tuple[SupplementalFiling, ...]:
     """Recheck both passes, complete original PDFs and exception-specific proofs before dating."""
     root = evidence_root / "data02-capacity-review-20261215" / "szse-public-20261215"
@@ -129,6 +147,7 @@ def reopen_supplemental_filings(evidence_root: Path) -> tuple[SupplementalFiling
     results = tuple(_reopen(root, pins, aux, _obj(i)) for i in _seq(report["reconciled"]))
     if len(results) != 12 or len({r.filing.asset_code for r in results}) != len(results):
         raise ValueError("Incomplete supplemental coverage")
+    _validate_szse_identities([result.filing for result in results])
     return results
 
 
@@ -182,6 +201,7 @@ def review_archived_market_notices(evidence_root: Path) -> dict[str, object]:
     )
     supplements = reopen_supplemental_filings(evidence_root)
     filings = [entry.filing for entry in standard] + [extra.filing for extra in supplements]
+    _validate_szse_identities(filings)
     data = [_obj(r) for r in _seq(original["issuers"])]
     rows = {_text(v["asset_code"]): v for v in data}
     if (
