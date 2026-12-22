@@ -1,10 +1,227 @@
 from datetime import date, timedelta
+from types import SimpleNamespace
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
+from django.utils import timezone
 
+from apps.alpha.application.interface_services import upload_alpha_scores
 from apps.alpha.domain.entities import AlphaPoolScope
+from apps.alpha.domain.interfaces import AlphaProviderStatus
 from apps.alpha.infrastructure.adapters.cache_adapter import CacheAlphaProvider
+from apps.alpha.infrastructure.adapters.qlib_adapter import QlibAlphaProvider
 from apps.alpha.infrastructure.models import AlphaScoreCacheModel
+from apps.alpha.infrastructure.qlib_prediction_runtime import _reuse_latest_qlib_cache
+from apps.alpha.infrastructure.repositories import AlphaScoreCacheRepository
+
+
+def _pool(day, portfolio_id):
+    return AlphaPoolScope(
+        pool_type="portfolio_market",
+        market="CN",
+        pool_mode="price_covered",
+        instrument_codes=("000001.SZ",),
+        selection_reason="test",
+        trade_date=day,
+        portfolio_id=portfolio_id,
+        portfolio_name=f"account-{portfolio_id}",
+    )
+
+
+def _sample(day, *, user=None, scope=None, model="model-a", score=0.25):
+    row = {
+        "code": "000001.SZ",
+        "rank": 1,
+        "score": score,
+        "confidence": 0.9,
+        "factors": {},
+        "source": "qlib",
+    }
+    if scope is None:
+        return upload_alpha_scores(
+            write_user=user,
+            universe_id="csi300",
+            asof_date=day,
+            intended_trade_date=day,
+            model_id=model,
+            model_artifact_hash=model,
+            scores=[row],
+        )[0]
+    return AlphaScoreCacheRepository().upsert_qlib_cache(
+        universe_id=scope.universe_id,
+        user=user,
+        trade_date=day,
+        asof_date=day,
+        model_id=model,
+        model_artifact_hash=model,
+        scores=[row],
+        pool_scope=scope,
+    )[0]
+
+
+@pytest.fixture
+def qlib_reader(monkeypatch):
+    provider = QlibAlphaProvider(provider_uri=".", model_path=".")
+    monkeypatch.setattr(provider, "_get_active_model", lambda: {"artifact_hash": "model-a"})
+    return provider
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("has_public", [False, True])
+def test_qlib_personal_upload_does_not_shadow_system_reads(
+    django_user_model, qlib_reader, has_public
+):
+    today = timezone.localdate()
+    owner = django_user_model.objects.create_user(username="owner")
+    other = django_user_model.objects.create_user(username="other")
+    if has_public:
+        _sample(today)
+    _sample(today, user=owner, score=0.91)
+    cache = CacheAlphaProvider()
+    with CaptureQueriesContext(connection) as queries:
+        own = cache.get_stock_scores("csi300", today, user=owner)
+        assert own.scores[0].score == 0.91
+        for provider in (qlib_reader, cache):
+            for reader in (None, other):
+                result = provider.get_stock_scores("csi300", today, user=reader)
+                assert [row.score for row in result.scores] == ([0.25] if has_public else [])
+                assert result.success is has_public
+        assert qlib_reader._has_recent_cache() is has_public
+        assert cache.get_latest_cache_date("csi300") == (today if has_public else None)
+        assert cache.health_check() is (
+            AlphaProviderStatus.AVAILABLE if has_public else AlphaProviderStatus.DEGRADED
+        )
+    assert all(q["sql"].lstrip().upper().startswith("SELECT ") for q in queries)
+
+
+@pytest.mark.django_db
+def test_qlib_private_scope_cannot_skip_scheduled_inference(django_user_model):
+    today = timezone.localdate()
+    scope = _pool(today, 7)
+    _sample(today, user=django_user_model.objects.create_user(username="owner"), scope=scope)
+    repo = AlphaScoreCacheRepository()
+    lookup = {
+        "universe_id": scope.universe_id,
+        "trade_date": today,
+        "model_artifact_hash": "model-a",
+        "scope_hash": scope.scope_hash,
+    }
+    assert repo.get_qlib_cache_for_trade_date(**lookup) is None
+    shared = _sample(today, scope=scope)
+    assert repo.get_qlib_cache_for_trade_date(**lookup) == shared
+
+
+@pytest.mark.django_db
+def test_qlib_scope_requires_matching_context_before_broader_lookup(qlib_reader):
+    today = timezone.localdate()
+    mine, other = _pool(today, 7), _pool(today, 8)
+    _sample(today, scope=other, score=0.91)
+    for provider in (CacheAlphaProvider(), qlib_reader):
+        assert provider.get_stock_scores(other.universe_id, today, pool_scope=other).success
+        assert not provider.get_stock_scores(other.universe_id, today).scores
+        assert not provider.get_stock_scores(mine.universe_id, today, pool_scope=mine).scores
+    _sample(today)
+    result = CacheAlphaProvider().get_stock_scores(mine.universe_id, today, pool_scope=mine)
+    assert [row.score for row in result.scores] == [0.25]
+    assert result.metadata["scope_fallback_universe_id"] == "csi300"
+    assert other.universe_id not in str(result.metadata)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("scoped", [False, True])
+@pytest.mark.parametrize(
+    "source", ["private", "other_model", "future", "bad_row", "unavailable", "valid"]
+)
+def test_qlib_reuse_preserves_owner_model_and_source_date(
+    django_user_model, source, scoped, qlib_reader
+):
+    today = timezone.localdate()
+    scope = _pool(today, 7) if scoped else None
+    day = today + timedelta(days=1 if source == "future" else -1)
+    owner = django_user_model.objects.create_user(username="owner") if source == "private" else None
+    original = _sample(day, user=owner, model="model-b" if source == "other_model" else "model-a")
+    if source == "bad_row":
+        original.scores.append({"code": "600519.SH", "asof_date": today.isoformat()})
+        original.save(update_fields=["scores"])
+    if source == "unavailable":
+        original.status = "unavailable"
+        original.save(update_fields=["status"])
+    target = scope.universe_id if scoped else "csi300"
+    with CaptureQueriesContext(connection) as queries:
+        result = _reuse_latest_qlib_cache(
+            active_model=SimpleNamespace(artifact_hash="model-a", model_name="model-a"),
+            universe_id=target,
+            trade_date=today,
+            top_n=1,
+            failure_reason="offline",
+            pool_scope=scope,
+        )
+    rows = AlphaScoreCacheModel.objects.filter(
+        universe_id=target, user=None, intended_trade_date=today
+    )
+    if source != "valid":
+        assert result is None
+        assert not rows.exists()
+        assert all(q["sql"].lstrip().upper().startswith("SELECT ") for q in queries)
+        return
+    reused = rows.get()
+    assert result["fallback_used"] is True
+    assert reused.status == "degraded" and reused.asof_date == day
+    assert reused.model_artifact_hash == "model-a"
+    assert reused.metrics_snapshot["fallback_source_trade_date"] == day.isoformat()
+    displayed = qlib_reader.get_stock_scores(target, today, pool_scope=scope)
+    assert displayed.success and displayed.status == "degraded"
+    assert displayed.scores[0].asof_date == day
+    assert displayed.metadata["must_not_use_for_decision"] is True
+
+
+@pytest.mark.django_db
+def test_qlib_reuse_skips_other_portfolio_before_limit():
+    today = timezone.localdate()
+    mine = _pool(today, 7)
+    _sample(today - timedelta(days=1))
+    _sample(today, scope=_pool(today, 8), score=0.91)
+    candidate, scores = AlphaScoreCacheRepository().find_broader_qlib_cache_for_scope(
+        trade_date=today,
+        model_artifact_hash="model-a",
+        scope_hash=mine.scope_hash,
+        allowed_codes=set(mine.instrument_codes),
+        limit=1,
+    )
+    assert candidate.universe_id == "csi300"
+    assert scores[0]["score"] == 0.25
+
+
+@pytest.mark.django_db
+def test_unavailable_scores_cannot_be_promoted_by_exact_or_broader_lookup(qlib_reader):
+    today = timezone.localdate()
+    row = _sample(today)
+    row.status = "unavailable"
+    row.save(update_fields=["status"])
+    scope = _pool(today, 7)
+    for provider in (qlib_reader, CacheAlphaProvider()):
+        assert not provider.get_stock_scores("csi300", today).scores
+        assert not provider.get_stock_scores(scope.universe_id, today, pool_scope=scope).scores
+
+
+@pytest.mark.django_db
+def test_qlib_reuse_continues_past_invalid_source_without_changing_old_date():
+    today = timezone.localdate()
+    valid_day = today - timedelta(days=3)
+    _sample(valid_day)
+    bad = _sample(today - timedelta(days=1))
+    bad.scores[0]["asof_date"] = today.isoformat()
+    bad.save(update_fields=["scores"])
+    result = _reuse_latest_qlib_cache(
+        active_model=SimpleNamespace(artifact_hash="model-a", model_name="model-a"),
+        universe_id="csi300",
+        trade_date=today,
+        top_n=1,
+        failure_reason="offline",
+    )
+    assert result["fallback_source_asof_date"] == valid_day.isoformat()
+    assert AlphaScoreCacheModel.objects.get(intended_trade_date=today).asof_date == valid_day
 
 
 @pytest.mark.django_db

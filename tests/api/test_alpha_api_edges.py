@@ -157,6 +157,47 @@ def test_alpha_score_get_is_read_only_on_qlib_cache_miss(
 
 
 @pytest.mark.django_db
+def test_qlib_score_get_isolates_personal_uploads(client, auth_user, monkeypatch):
+    """A shared active model ID cannot make an uploaded score public."""
+    other = get_user_model().objects.create_user(username="other_qlib_reader")
+    today = timezone.localdate()
+    provider = QlibAlphaProvider(provider_uri=".", model_path=".")
+    monkeypatch.setattr(provider, "health_check", lambda: AlphaProviderStatus.AVAILABLE)
+    monkeypatch.setattr(provider, "_get_active_model", lambda: {"artifact_hash": "active"})
+    registry = AlphaProviderRegistry()
+    registry.register(provider)
+    service = object.__new__(AlphaService)
+    service._registry = registry
+    monkeypatch.setattr("apps.alpha.interface.views.AlphaService", lambda: service)
+    query = {"universe": "csi300", "provider": "qlib", "trade_date": today.isoformat()}
+    client.force_login(other)
+    for user, code in ((auth_user, "600547.SH"), (None, "600519.SH")):
+        AlphaScoreCacheModel.objects.create(
+            user=user,
+            universe_id="csi300",
+            intended_trade_date=today,
+            asof_date=today,
+            provider_source="qlib",
+            model_artifact_hash="active",
+            scores=[{"code": code, "score": 0.8, "rank": 1, "confidence": 0.9, "factors": {}}],
+        )
+        with CaptureQueriesContext(connection) as queries:
+            for _ in range(2):
+                response = client.get("/api/alpha/scores/", query)
+                assert response.status_code == 200
+                assert response["Content-Type"].startswith("application/json")
+                assert b"600547.SH" not in response.content
+                body = response.json()
+                assert [s["code"] for s in body["stocks"]] == ([] if user else ["600519.SH"])
+                if user:
+                    assert body["status"] == "unavailable"
+        assert all(
+            q["sql"].lstrip().upper().startswith(("SELECT ", "SAVEPOINT ", "RELEASE "))
+            for q in queries
+        )
+
+
+@pytest.mark.django_db
 def test_alpha_cache_reads_preserve_user_and_age_without_writes(client, auth_user):
     """A fresh private score cannot replace another user's stale or missing observation."""
     other = get_user_model().objects.create_user(username="alpha_fresh")

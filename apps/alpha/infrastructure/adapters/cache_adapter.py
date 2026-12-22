@@ -16,6 +16,7 @@ from django.utils import timezone
 
 from ...domain.entities import AlphaPoolScope, AlphaResult, StockScore, normalize_stock_code
 from ...domain.interfaces import AlphaProviderStatus
+from ...infrastructure.cache_validation import READABLE_CACHE_STATUSES
 from ...infrastructure.models import AlphaScoreCacheModel
 from .base import BaseAlphaProvider, provider_safe
 
@@ -85,9 +86,13 @@ class CacheAlphaProvider(BaseAlphaProvider):
             Provider 状态
         """
         try:
-            latest_cache = AlphaScoreCacheModel._default_manager.order_by(
-                "-asof_date", "-created_at"
-            ).first()
+            latest_cache = (
+                AlphaScoreCacheModel._default_manager.filter(
+                    user=None, status__in=READABLE_CACHE_STATUSES
+                )
+                .order_by("-asof_date", "-created_at")
+                .first()
+            )
             if not latest_cache:
                 self._last_health_message = "暂无缓存数据"
                 return AlphaProviderStatus.DEGRADED
@@ -153,6 +158,7 @@ class CacheAlphaProvider(BaseAlphaProvider):
             universe_id=universe_id,
             pool_scope=pool_scope,
         )
+        universe_filter["status__in"] = READABLE_CACHE_STATUSES
 
         # 1. 优先查用户个人评分
         if user is not None and getattr(user, "is_authenticated", False) is True:
@@ -348,7 +354,7 @@ class CacheAlphaProvider(BaseAlphaProvider):
                 "scope_hash": pool_scope.scope_hash,
                 "universe_id": pool_scope.universe_id,
             }
-        return {"universe_id": universe_id}
+        return {"universe_id": universe_id, "scope_hash": None}
 
     def _select_best_cache(
         self,
@@ -414,12 +420,13 @@ class CacheAlphaProvider(BaseAlphaProvider):
         broader_caches = (
             AlphaScoreCacheModel._default_manager.filter(
                 user=None,
+                scope_hash=None,
+                status__in=READABLE_CACHE_STATUSES,
                 provider_source=AlphaScoreCacheModel.PROVIDER_QLIB,
                 intended_trade_date__lte=intended_trade_date,
                 asof_date__lte=intended_trade_date,
             )
             .exclude(scores=[])
-            .exclude(scope_hash=pool_scope.scope_hash)
             .order_by("-asof_date", "-intended_trade_date", "-created_at")[:30]
         )
 
@@ -686,7 +693,12 @@ class CacheAlphaProvider(BaseAlphaProvider):
         self._validate_universe_id(universe_id)
 
         cache = (
-            AlphaScoreCacheModel._default_manager.filter(universe_id=universe_id)
+            AlphaScoreCacheModel._default_manager.filter(
+                user=None,
+                universe_id=universe_id,
+                scope_hash=None,
+                status__in=READABLE_CACHE_STATUSES,
+            )
             .order_by("-intended_trade_date")
             .first()
         )

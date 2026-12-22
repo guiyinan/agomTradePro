@@ -11,6 +11,7 @@ from datetime import date
 from math import isfinite
 from typing import Any, TypedDict, cast
 
+from apps.alpha.application.task_outcome_contracts import stale_prediction_metadata
 from apps.alpha.domain.entities import normalize_stock_code
 from apps.alpha.infrastructure.providers import AlphaScoreCacheRepository
 from apps.alpha.infrastructure.qlib_runtime_init import (
@@ -120,6 +121,7 @@ def _reuse_latest_qlib_cache(
     cache_repository = get_alpha_score_cache_repository()
     latest_cache = cache_repository.get_latest_qlib_cache(
         universe_id=universe_id,
+        trade_date=trade_date,
         model_artifact_hash=active_model.artifact_hash,
         scope_hash=getattr(pool_scope, "scope_hash", None),
     )
@@ -162,6 +164,8 @@ def _reuse_latest_qlib_cache(
         )
     if extra_metadata:
         metrics_snapshot.update(extra_metadata)
+    if latest_cache.asof_date < trade_date:
+        metrics_snapshot.update(stale_prediction_metadata())
 
     _, created = _upsert_qlib_cache(
         active_model=active_model,

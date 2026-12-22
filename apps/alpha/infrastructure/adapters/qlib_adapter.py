@@ -18,9 +18,11 @@ from typing import TypedDict
 from celery import current_app
 from django.conf import settings
 from django.core.cache import cache
+from django.utils import timezone
 
 from ...domain.entities import AlphaPoolScope, AlphaResult, StockScore, normalize_stock_code
 from ...domain.interfaces import AlphaProviderStatus
+from ..cache_validation import READABLE_CACHE_STATUSES
 from ..scientific_runtime import get_pandas
 from .base import BaseAlphaProvider, provider_safe, qlib_safe
 
@@ -357,14 +359,15 @@ class QlibAlphaProvider(BaseAlphaProvider):
                 return None
 
             # 查询缓存
-            cache_filter = {
+            cache_filter: dict[str, object] = {
+                "user": None,
+                "status__in": READABLE_CACHE_STATUSES,
+                "scope_hash": pool_scope.scope_hash if pool_scope is not None else None,
                 "universe_id": pool_scope.universe_id if pool_scope is not None else universe_id,
                 "intended_trade_date": intended_trade_date,
                 "provider_source": "qlib",
                 "model_artifact_hash": active_model["artifact_hash"],
             }
-            if pool_scope is not None:
-                cache_filter["scope_hash"] = pool_scope.scope_hash
 
             cache = (
                 AlphaScoreCacheModel._default_manager.filter(**cache_filter)
@@ -420,6 +423,8 @@ class QlibAlphaProvider(BaseAlphaProvider):
                     self.max_staleness_days,
                 )
                 # 仍然返回，但标记为 degraded
+                status = "degraded"
+            elif getattr(cache, "status", None) == "degraded":
                 status = "degraded"
             else:
                 status = "available"
@@ -555,10 +560,15 @@ class QlibAlphaProvider(BaseAlphaProvider):
         try:
             from ...infrastructure.models import AlphaScoreCacheModel
 
-            cutoff_date = date.today() - timedelta(days=10)
+            today = timezone.localdate()
+            cutoff_date = today - timedelta(days=10)
 
             has_cache = AlphaScoreCacheModel._default_manager.filter(
-                provider_source="qlib", intended_trade_date__gte=cutoff_date
+                user=None,
+                provider_source="qlib",
+                status__in=READABLE_CACHE_STATUSES,
+                intended_trade_date__range=(cutoff_date, today),
+                asof_date__lte=today,
             ).exists()
 
             return has_cache

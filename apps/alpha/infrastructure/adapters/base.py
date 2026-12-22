@@ -13,6 +13,7 @@ from typing import Any, ParamSpec, TypeVar, cast
 
 from ...domain.entities import AlphaPoolScope, AlphaResult, StockScore
 from ...domain.interfaces import AlphaProvider
+from ..cache_validation import cache_source_date_error
 
 logger = logging.getLogger(__name__)
 
@@ -238,10 +239,8 @@ class BaseAlphaProvider(AlphaProvider):
 
         header_asof_is_date = type(header_asof_date) is date
         header_trade_is_date = type(header_intended_trade_date) is date
-        request_is_date = type(requested_trade_date) is date
         source_asof = header_asof_date if header_asof_is_date else None
         source_trade = header_intended_trade_date if header_trade_is_date else None
-        request_date = requested_trade_date if request_is_date else None
 
         def _blocked(reason: str) -> AlphaResult:
             metadata = dict(source_metadata or {})
@@ -267,31 +266,10 @@ class BaseAlphaProvider(AlphaProvider):
                 metadata=metadata,
             )
 
-        if source_asof is None or source_trade is None or request_date is None:
-            return _blocked("alpha_cache_source_date_invalid")
-        if not (source_asof <= source_trade <= request_date):
-            return _blocked("alpha_cache_source_date_invalid")
-        if not isinstance(raw_scores, list):
-            return _blocked("alpha_cache_source_date_invalid")
-
-        for item in raw_scores:
-            if not isinstance(item, Mapping):
-                continue
-            raw_asof_date = item.get("asof_date")
-            if raw_asof_date is None:
-                continue
-            if not isinstance(raw_asof_date, str) or not raw_asof_date:
-                return _blocked("alpha_cache_source_date_invalid")
-            try:
-                row_asof_date = date.fromisoformat(raw_asof_date)
-            except ValueError:
-                return _blocked("alpha_cache_source_date_invalid")
-            if row_asof_date.isoformat() != raw_asof_date:
-                return _blocked("alpha_cache_source_date_invalid")
-            if row_asof_date != source_asof:
-                return _blocked("alpha_cache_source_date_conflict")
-
-        return None
+        error = cache_source_date_error(
+            raw_scores, header_asof_date, header_intended_trade_date, requested_trade_date
+        )
+        return _blocked(error) if error else None
 
     def _create_degraded_result(
         self, scores: list[StockScore], staleness_days: int, reason: str = ""

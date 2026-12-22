@@ -8,6 +8,10 @@ from datetime import date, datetime, timedelta
 from typing import Any, cast
 
 from apps.alpha.domain.entities import normalize_stock_code
+from apps.alpha.infrastructure.cache_validation import (
+    READABLE_CACHE_STATUSES,
+    cache_source_date_error,
+)
 from apps.data_center.application.public import (
     list_active_stock_codes,
     list_published_price_covered_codes,
@@ -546,28 +550,37 @@ class AlphaScoreCacheRepository:
         self,
         *,
         universe_id: str,
+        trade_date: date,
         model_artifact_hash: str,
         scope_hash: str | None = None,
     ) -> Any | None:
+        """Choose a verified system cache for the requested model, scope and date."""
         from .models import AlphaScoreCacheModel
 
-        queryset = AlphaScoreCacheModel._default_manager.filter(
-            universe_id=universe_id,
-            provider_source=AlphaScoreCacheModel.PROVIDER_QLIB,
-        ).exclude(scores=[])
-        if scope_hash is not None:
-            queryset = queryset.filter(scope_hash=scope_hash)
-
-        latest_cache = (
-            queryset.filter(
+        candidates = (
+            AlphaScoreCacheModel._default_manager.filter(
+                user=None,
+                universe_id=universe_id,
+                scope_hash=scope_hash,
+                status__in=READABLE_CACHE_STATUSES,
+                provider_source=AlphaScoreCacheModel.PROVIDER_QLIB,
+                intended_trade_date__lte=trade_date,
                 model_artifact_hash=model_artifact_hash,
             )
-            .order_by("-intended_trade_date", "-created_at")
-            .first()
+            .exclude(scores=[])
+            .order_by("-intended_trade_date", "-created_at")[:30]
         )
-        if latest_cache is not None:
-            return latest_cache
-        return queryset.order_by("-intended_trade_date", "-created_at").first()
+        for row in candidates.iterator(chunk_size=1):
+            if self._can_reuse_qlib_scores(row, trade_date):
+                return row
+        return None
+
+    @staticmethod
+    def _can_reuse_qlib_scores(row: Any, trade_date: date) -> bool:
+        """Reject a corrupt source even when its invalid rows would be trimmed."""
+        return cache_source_date_error(
+            row.scores, row.asof_date, row.intended_trade_date, trade_date
+        ) is None and all(isinstance(item, dict) for item in row.scores)
 
     def get_qlib_cache_for_trade_date(
         self,
@@ -577,19 +590,21 @@ class AlphaScoreCacheRepository:
         model_artifact_hash: str | None = None,
         scope_hash: str | None = None,
     ) -> Any | None:
-        """Return one qlib cache row for one universe/scope on one intended trade date."""
+        """Return a system Qlib cache for the exact universe, scope and intended date."""
         from .models import AlphaScoreCacheModel
 
         queryset = AlphaScoreCacheModel._default_manager.filter(
+            user=None,
+            scope_hash=scope_hash,
+            status__in=READABLE_CACHE_STATUSES,
             universe_id=universe_id,
             intended_trade_date=trade_date,
             provider_source=AlphaScoreCacheModel.PROVIDER_QLIB,
         )
         if model_artifact_hash:
             queryset = queryset.filter(model_artifact_hash=model_artifact_hash)
-        if scope_hash is not None:
-            queryset = queryset.filter(scope_hash=scope_hash)
-        return queryset.order_by("-created_at").first()
+        row = queryset.order_by("-created_at").first()
+        return row if row is not None and self._can_reuse_qlib_scores(row, trade_date) else None
 
     def find_broader_qlib_cache_for_scope(
         self,
@@ -600,37 +615,36 @@ class AlphaScoreCacheRepository:
         allowed_codes: set[str],
         limit: int = 30,
     ) -> tuple[Any, list[dict[str, Any]]] | None:
+        """Clip a general system cache to the requested account pool, never another pool."""
         from .models import AlphaScoreCacheModel
 
-        if not allowed_codes:
+        if not allowed_codes or not scope_hash:
             return None
 
-        querysets = [
+        candidates = (
             AlphaScoreCacheModel._default_manager.filter(
+                user=None,
+                scope_hash=None,
+                status__in=READABLE_CACHE_STATUSES,
                 provider_source=AlphaScoreCacheModel.PROVIDER_QLIB,
                 intended_trade_date__lte=trade_date,
                 model_artifact_hash=model_artifact_hash,
-            ).exclude(scores=[]),
-            AlphaScoreCacheModel._default_manager.filter(
-                provider_source=AlphaScoreCacheModel.PROVIDER_QLIB,
-                intended_trade_date__lte=trade_date,
-            ).exclude(scores=[]),
-        ]
-
-        for queryset in querysets:
-            broader_caches = queryset.exclude(scope_hash=scope_hash).order_by(
-                "-asof_date", "-intended_trade_date", "-created_at"
-            )[:limit]
-            for broader_cache in broader_caches:
-                filtered_scores: list[dict[str, Any]] = []
-                for raw_score in broader_cache.scores or []:
-                    score_item = dict(raw_score)
-                    normalized_code = normalize_stock_code(score_item.get("code"))
-                    if normalized_code and normalized_code in allowed_codes:
-                        score_item["code"] = normalized_code
-                        filtered_scores.append(score_item)
-                if filtered_scores:
-                    return broader_cache, filtered_scores
+            )
+            .exclude(scores=[])
+            .order_by("-asof_date", "-intended_trade_date", "-created_at")[:limit]
+        )
+        for broader_cache in candidates.iterator(chunk_size=1):
+            if not self._can_reuse_qlib_scores(broader_cache, trade_date):
+                continue
+            filtered_scores: list[dict[str, Any]] = []
+            for raw_score in broader_cache.scores:
+                score_item = dict(raw_score)
+                normalized_code = normalize_stock_code(score_item.get("code"))
+                if normalized_code and normalized_code in allowed_codes:
+                    score_item["code"] = normalized_code
+                    filtered_scores.append(score_item)
+            if filtered_scores:
+                return broader_cache, filtered_scores
         return None
 
 

@@ -274,6 +274,8 @@ Alpha Qlib 推理缓存必须按 `asof_date` 核对请求交易日；旧源日�
 `degraded`，发布 `must_not_use_for_decision=true` 和 `qlib_source_data_stale`，
 并跳过下游推荐刷新。每日行情额度耗尽直接返回阻断且零写入，不改变旧评分时间。
 
+Qlib 系统读取、调度查重和失败回填按系统所有者、模型版本与账户池范围查找。个人上传仅通过有身份的 Cache 查询读取。账户池缺失时，宽池来源限于未绑定账户池的系统评分，先过滤再限量。回填前校验整批源日期，不得用截断或裁剪隐藏冲突。不可用记录不参与复用，旧源回填保留降级标记和原始日期。只读与回填的反例登记在 `alpha.qlib_prediction_source_freshness`。
+
 1. **排序最新不等于当前可用**：`get_latest()` 之后必须执行 freshness/reliability 判断。
 2. **源观测时间不可变**：`snapshot_at`、`observed_at`、`bar_date`、`as_of` 必须来自源数据；不得用请求时间或计算时间覆盖。
 3. **过期结果不能截断 failover**：provider 返回非空但已过期时，组合数据源必须继续尝试后续来源。
