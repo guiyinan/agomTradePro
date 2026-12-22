@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
+from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
@@ -10,6 +11,9 @@ from scripts import review_personal_l1 as daily
 from scripts.review_personal_window import SessionReadback, compare_five_sessions
 from tests.unit import test_review_personal_etf_close as prices
 from tests.unit import test_review_personal_l1 as pool
+from tests.unit import test_review_personal_quote as quotes
+from tests.unit import test_review_personal_valuation as values
+from tests.unit.test_review_personal_financial import evidence as evidence
 
 SHA = "a" * 40
 SCOPE_HASH = "b" * 64
@@ -52,7 +56,23 @@ def series(monkeypatch):
         for code, venue in zip(CODES, ("SSE", "SZSE"), strict=True):
             receipt = replace(market.receipt, asset_code=code, session=day, request_id=uuid4())
             calendar = _calendar(venue, day, previous, cutoff)
-            pairs.append((replace(market, receipt=receipt, calendar=calendar), fund))
+            audit = replace(
+                market.binding.raw_audit, raw_audit_id=str(1 + len(days) * 2 + len(pairs))
+            )
+            binding = replace(
+                market.binding,
+                raw_audit=audit,
+                audit_reference=audit.exact_reference(),
+                publication_id=f"quote-{day}",
+            )
+            bar = replace(market.bar, publication_id=f"bar-{day}")
+            day_fund = replace(fund, original=replace(fund.original, publication_id=f"nav-{day}"))
+            pairs.append(
+                (
+                    replace(market, receipt=receipt, calendar=calendar, binding=binding, bar=bar),
+                    day_fund,
+                )
+            )
         days.append(
             SessionReadback(
                 SHA, SCOPE_HASH, day, cutoff, cutoff + timedelta(minutes=1), tuple(pairs)
@@ -144,3 +164,145 @@ def test_cannot_replay_a_future_observation(compared):
     compared[-1] = replace(compared[-1], recorded_at=NOW + timedelta(seconds=1))
     with pytest.raises(ValueError):
         _run(compared)
+
+
+def _session(monkeypatch, day, previous, index, reuse):
+    """Create independent source bytes, captures and research sections for one ETF."""
+    cutoff = datetime.combine(day, prices._END.time(), UTC)
+    close = cutoff.replace(hour=7)
+    observed = close + timedelta(seconds=3)
+    end = cutoff - timedelta(minutes=5)
+    request = uuid4()
+    with monkeypatch.context() as context:
+        for name, value in {
+            "_DAY": day,
+            "_CLOSE": close,
+            "_OBS": observed,
+            "_END": end,
+            "_CUTOFF": cutoff,
+            "_RUN": uuid4(),
+            "_INGESTED": uuid4(),
+            "_BATCH": uuid4(),
+            "_REQUEST": request,
+            "_ROW": {**quotes._ROW, "f124": int(observed.timestamp())},
+            "_AUDIT": replace(
+                quotes._AUDIT, request_id=request, created_at=end + timedelta(seconds=1)
+            ),
+        }.items():
+            context.setattr(quotes, name, value)
+        context.setattr(prices, "_DAY", day)
+        context.setattr(prices, "_END", cutoff)
+        context.setattr(prices, "_ROW", [pool.CODE, day.strftime("%Y%m%d"), *prices._ROW[2:]])
+        market, fund = pool._fixture(context)
+
+    def identity(kind):
+        return 1 if index == 5 and reuse == kind else index
+
+    audit = replace(market.binding.raw_audit, raw_audit_id=str(identity("audit")))
+    quote_id = f"quote-{identity('quote')}"
+    bar_id = f"bar-{identity('bar')}"
+    nav_id = f"nav-{identity('nav')}"
+    binding = replace(
+        market.binding,
+        raw_audit=audit,
+        audit_reference=audit.exact_reference(),
+        publication_id=quote_id,
+    )
+    market.snapshot.sections["latest_quote"].data["publication_id"] = quote_id
+    market.snapshot.sections["price_history"].data["publication_id"] = bar_id
+    market = replace(
+        market,
+        binding=binding,
+        calendar=_calendar("SSE", day, previous, cutoff),
+        bar=replace(market.bar, publication_id=bar_id),
+    )
+    fund.payload["contract"]["publication_id"] = nav_id
+    fund = replace(fund, original=replace(fund.original, publication_id=nav_id))
+    result = daily.compare_research_pool(pool.SCOPE, [(market, fund)], session=day, cutoff=cutoff)
+    assert result.compared_fields == 12 and result.days_credited == 0
+    return SessionReadback(
+        SHA, SCOPE_HASH, day, cutoff, cutoff + timedelta(minutes=1), ((market, fund),)
+    )
+
+
+@pytest.mark.parametrize("reuse", [None, "audit", "quote", "bar", "nav"])
+def test_independent_daily_reads_cannot_recycle_audit_or_publication(monkeypatch, reuse):
+    """Every single-day comparison succeeds, including the individually consistent replays."""
+    days = [
+        _session(monkeypatch, day, DAYS[i - 1] if i else START - timedelta(days=1), i + 1, reuse)
+        for i, day in enumerate(DAYS)
+    ]
+
+    def compare():
+        return compare_five_sessions(
+            pool.SCOPE, days, candidate=SHA, scope_sha256=SCOPE_HASH, reviewed_at=NOW
+        )
+
+    if reuse:
+        reason = "l1_window_audit" if reuse == "audit" else "l1_window_publication"
+        with pytest.raises(ValueError, match=reason):
+            compare()
+    else:
+        result = compare()
+        assert result.sessions == DAYS and result.fields_per_session == 12
+        assert result.days_credited == 0 and result.must_not_use_for_decision is True
+
+
+def test_different_requests_cannot_share_one_audit_in_a_session(compared):
+    row = compared[1]
+    (first, fund), (second, other) = row.reads
+    reused = replace(second.binding.raw_audit, raw_audit_id=first.binding.raw_audit.raw_audit_id)
+    binding = replace(second.binding, raw_audit=reused, audit_reference=reused.exact_reference())
+    compared[1] = replace(row, reads=((first, fund), (replace(second, binding=binding), other)))
+    with pytest.raises(ValueError, match="l1_window_audit"):
+        _run(compared)
+
+
+def test_daily_publication_uuid_case_cannot_hide_reuse(compared):
+    identity = "be326ae0-e0d2-46ce-aa98-2b020ad24786"
+    for i, publication in ((0, identity), (3, identity.upper())):
+        row = compared[i]
+        market, other = row.reads[0]
+        binding = replace(market.binding, publication_id=publication)
+        compared[i] = replace(row, reads=((replace(market, binding=binding), other), row.reads[1]))
+    with pytest.raises(ValueError, match="l1_window_publication"):
+        _run(compared)
+
+
+@pytest.mark.parametrize("repeat_valuation", [False, True])
+def test_quarterly_report_can_persist_but_daily_valuation_cannot(
+    compared, monkeypatch, evidence, repeat_valuation
+):
+    """Exercise cross-day joins after the individual read comparisons."""
+    scope = replace(SCOPE, stocks=frozenset({CODES[1]}), funds=frozenset({CODES[0]}))
+    monkeypatch.setattr(
+        daily,
+        "compare_research_member",
+        lambda _, market, *args, **kwargs: daily.DataComparison(
+            12 if market.receipt.asset_code in scope.funds else 14, 1, ""
+        ),
+    )
+    verifier = Mock()
+    for i, row in enumerate(compared):
+        first, (market, _) = row.reads
+        valuation = replace(
+            values.EXPECTED,
+            asset_code=CODES[1],
+            session=row.session,
+            publication_id=f"valuation-{0 if i==4 and repeat_valuation else i}",
+        )
+        stock = daily.StockEvidence(valuation, values.BODY, evidence, verifier)
+        compared[i] = replace(row, reads=(first, (market, stock)))
+
+    def compare():
+        return compare_five_sessions(
+            scope, compared, candidate=SHA, scope_sha256=SCOPE_HASH, reviewed_at=NOW
+        )
+
+    if repeat_valuation:
+        with pytest.raises(ValueError, match="l1_window_publication"):
+            compare()
+    else:
+        result = compare()
+        assert result.fields_per_session == 26 and result.days_credited == 0
+    verifier.assert_not_called()

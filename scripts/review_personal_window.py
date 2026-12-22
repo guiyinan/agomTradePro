@@ -65,19 +65,58 @@ def _check_capture(row: SessionReadback, reviewed_at: datetime) -> None:
         raise ValueError("l1_window_clock")
 
 
-def _check_continuity(row: SessionReadback, previous: date | None, seen: set[UUID]) -> None:
+@dataclass(slots=True)
+class _WindowIdentities:
+    requests: set[UUID] = field(default_factory=set)
+    audits: set[str] = field(default_factory=set)
+    publications: dict[str, tuple[str, date]] = field(default_factory=dict)
+
+    def check_member(
+        self,
+        market: DailyMarketEvidence,
+        evidence: FundEvidence | StockEvidence,
+        session: date,
+    ) -> None:
+        """Bind each quote audit once and each daily publication to one dataset and session."""
+        receipt = market.receipt
+        if receipt.session != session or receipt.request_id in self.requests:
+            raise ValueError("l1_window_receipt")
+        self.requests.add(receipt.request_id)
+        audit_id = market.binding.audit_reference.raw_audit_id
+        if audit_id in self.audits:
+            raise ValueError("l1_window_audit")
+        self.audits.add(audit_id)
+
+        # A quarterly filing can remain current across sessions. These daily reads
+        # all require publication at or after their own close, before that day's cutoff.
+        specific = (
+            ("nav", evidence.original.publication_id)
+            if isinstance(evidence, FundEvidence)
+            else ("valuation", evidence.valuation.publication_id)
+        )
+        for kind, identity in (
+            ("quote", market.binding.publication_id),
+            ("bar", market.bar.publication_id),
+            specific,
+        ):
+            try:
+                key = str(UUID(identity))
+            except ValueError:
+                key = identity
+            if self.publications.setdefault(key, (kind, session)) != (kind, session):
+                raise ValueError("l1_window_publication")
+
+
+def _check_continuity(row: SessionReadback, previous: date | None, seen: _WindowIdentities) -> None:
     predecessors: set[date] = set()
     venues: set[str] = set()
-    for market, _ in row.reads:
-        receipt = market.receipt
-        if receipt.session != row.session or receipt.request_id in seen:
-            raise ValueError("l1_window_receipt")
-        seen.add(receipt.request_id)
-        venue = receipt.asset_code[-2:]
+    for market, evidence in row.reads:
+        seen.check_member(market, evidence, row.session)
+        venue = market.receipt.asset_code[-2:]
         if venue in venues:
             continue  # compare_research_pool has already required identical venue snapshots.
         venues.add(venue)
-        _verify_session(market.calendar, receipt.asset_code, row.session, row.cutoff)
+        _verify_session(market.calendar, market.receipt.asset_code, row.session, row.cutoff)
         snapshot = market.calendar.record.seal.snapshot
         (day,) = (d for d in snapshot.days if d.calendar_date == row.session)
         predecessors.add(day.previous_open_date)
@@ -105,7 +144,7 @@ def compare_five_sessions(
         raise ValueError("l1_window_binding")
     members = len(scope.stocks) + len(scope.funds)
     fields = (13 + len(scope.metrics)) * len(scope.stocks) + 12 * len(scope.funds)
-    seen: set[UUID] = set()
+    seen = _WindowIdentities()
     previous: date | None = None
     for row in rows:
         if (
