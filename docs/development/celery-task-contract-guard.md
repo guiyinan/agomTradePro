@@ -136,6 +136,8 @@ ASH-05 的 `update_position_prices_task` 从 Data Center 收到未知或复权�
 - Prometheus 指标使用 `success / partial / noop / blocked / failed` 标签；
 - 老任务没有结构化返回载荷时暂按历史成功口径处理，迁移后应显式发布 `outcome`。
 
+Celery 的 `task_retry` 从 `request.id` 取任务编号，核对任务名、执行标识和当前重试序号。只有当前 STARTED 可转为 RETRY，此时 `retries` 表示下一次投递的序号。等待期间旧投递和迟到的完成信号不得抢占记录。新一轮执行使用新标识，保留首次开始时间，清除上一轮进度与错误。若漏收重试信号，同名任务更高序号的投递仍可接续。状态查询区分等待中的 `current_attempt` 和此前的 `last_completed`。
+
 `TaskMonitorConfig.ready()` 必须导入生命周期信号所在的任务模块，保证 `django.setup()` 后的进程内
 `Task.apply()` 同样创建 STARTED 记录并绑定 attempt identity。`record_pending_task` 只记录异步排队状态，不能替代
 `task_prerun`；缺少信号生成的 marker 时，attempt identity 校验仍须失败关闭。

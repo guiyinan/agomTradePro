@@ -273,7 +273,21 @@ class DjangoTaskRecordRepository(TaskRecordRepositoryProtocol):
                     model.status = TaskStatus.STARTED.value
                     model.attempt_id = record.attempt_id or model.attempt_id
                     model.retries = record.retries
-                    model.save(update_fields=["status", "attempt_id", "retries", "updated_at"])
+                    # Progress and failure details describe the previous attempt.
+                    model.result = None
+                    model.exception = None
+                    model.traceback = None
+                    model.save(
+                        update_fields=[
+                            "status",
+                            "attempt_id",
+                            "retries",
+                            "result",
+                            "exception",
+                            "traceback",
+                            "updated_at",
+                        ]
+                    )
                 return str(model.id)
 
             model.status = record.status.value
@@ -301,22 +315,17 @@ class DjangoTaskRecordRepository(TaskRecordRepositoryProtocol):
     def _attempt_conflicts(model: TaskExecutionModel, record: TaskExecutionRecord) -> bool:
         """Return whether an event belongs to a different execution attempt."""
 
-        if model.attempt_id == record.attempt_id:
-            return False
-        if model.attempt_id is None and record.attempt_id is None:
-            return False
-        if record.status is TaskStatus.STARTED and model.status in {
-            TaskStatus.PENDING.value,
-            TaskStatus.RETRY.value,
-        }:
-            return False
-        if (
-            record.status is TaskStatus.STARTED
-            and model.status == TaskStatus.STARTED.value
-            and record.retries > model.retries
-        ):
-            return False
-        return True
+        if record.status is TaskStatus.STARTED:
+            if model.status == TaskStatus.PENDING.value:
+                return False
+            if model.task_name != record.task_name:
+                return True
+            if model.status == TaskStatus.RETRY.value:
+                return record.retries < model.retries
+            if model.status == TaskStatus.STARTED.value and record.retries > model.retries:
+                # A newer delivery can arrive even if its retry signal was lost.
+                return False
+        return model.attempt_id != record.attempt_id
 
     def save_if_attempt(
         self,
@@ -338,6 +347,17 @@ class DjangoTaskRecordRepository(TaskRecordRepositoryProtocol):
                 .first()
             )
             if model is None:
+                return None
+            # Recheck after locking: the same marker survives while a retry
+            # waits for delivery, and after a terminal result has been saved.
+            if record.status is TaskStatus.RETRY and (
+                model.status != TaskStatus.STARTED.value
+                or record.task_name != model.task_name
+                or record.attempt_id != expected_attempt_id
+                or record.retries != model.retries + 1
+            ):
+                return None
+            if model.status == TaskStatus.RETRY.value and record.status is not TaskStatus.REVOKED:
                 return None
             # A failed task may signal both failure and postrun. Only the
             # winning transition can reach the notification side effect.

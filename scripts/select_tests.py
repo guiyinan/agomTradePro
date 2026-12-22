@@ -298,6 +298,9 @@ MODULE_TEST_MAP: dict[str, list[str]] = {
     "task_monitor": [
         "tests/api/test_task_monitor_api.py",
         "tests/unit/test_task_monitor.py",
+        "tests/unit/task_monitor/test_duplicate_delivery_record.py",
+        "tests/unit/task_monitor/test_current_task_attempt_identity.py",
+        "tests/unit/task_monitor/test_t4b_monitoring_outcome_contracts.py",
     ],
     # Terminal
     "terminal": [

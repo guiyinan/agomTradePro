@@ -504,7 +504,30 @@ def task_prerun_handler(
             )
             return
 
-        is_retry_attempt = existing is not None and existing.status is TaskStatus.RETRY
+        if existing is not None and existing.status is TaskStatus.RETRY:
+            # RETRY stores the next expected ordinal. Never promote an older
+            # delivery to that ordinal just because it arrived first.
+            request = _task_request(task)
+            if (
+                isinstance(request, Mapping)
+                and "retries" not in request
+                and request_attempt_id
+                and request_attempt_id == existing_attempt_id
+            ):
+                # Compatibility with callers reusing an unnumbered request.
+                retries = existing.retries
+            if retries < existing.retries:
+                _set_task_attempt_id(task, uuid4().hex)
+                logger.warning(
+                    "task_delivery_duplicate_detected code=%s task_id=%s status=retry",
+                    _DUPLICATE_DELIVERY_CODE,
+                    task_id,
+                )
+                return
+        is_retry_attempt = existing is not None and (
+            existing.status is TaskStatus.RETRY
+            or (existing.status is TaskStatus.STARTED and retries > existing.retries)
+        )
         attempt_id = uuid4().hex if is_retry_attempt else request_attempt_id or uuid4().hex
         _set_task_attempt_id(task, attempt_id)
         queue, worker = _task_queue_and_worker(task)
@@ -730,11 +753,16 @@ def task_retry_handler(
     sender: Any = None,
     task_id: str | None = None,
     request: Any | None = None,
-    reason: str | None = None,
+    reason: object | None = None,
     einfo: Any | None = None,
     **kwds: Any,
 ) -> None:
-    """任务重试记录"""
+    """Record Celery's retry signal for the attempt identified by its request."""
+    if request is not None:
+        request_id = _request_value(request, "id")
+        if not isinstance(request_id, str) or not request_id or task_id not in (None, request_id):
+            return
+        task_id = request_id
     if not task_id:
         return
 
@@ -742,11 +770,27 @@ def task_retry_handler(
         repository = get_repository()
         existing = repository.get_by_task_id(task_id)
 
-        if not existing:
+        if not existing or existing.status is not TaskStatus.STARTED:
             return
 
-        attempt_id = _task_attempt_id(sender if sender is not None else None)
-        if sender is None and existing.attempt_id is not None:
+        attempt_id = _task_attempt_id(sender)
+        if request is not None:
+            marker = _request_value(request, "_task_monitor_attempt_id")
+            if not isinstance(marker, str) or not marker or marker != existing.attempt_id:
+                return
+            ordinal = _request_value(request, "retries")
+            if (
+                isinstance(ordinal, bool)
+                or not isinstance(ordinal, int)
+                or ordinal != existing.retries
+            ):
+                return
+            if sender is not None and (
+                marker != attempt_id or getattr(sender, "name", None) != existing.task_name
+            ):
+                return
+            attempt_id = marker
+        elif sender is None and existing.attempt_id is not None:
             attempt_id = existing.attempt_id
         if existing.attempt_id is not None and attempt_id != existing.attempt_id:
             logger.warning(
@@ -755,12 +799,6 @@ def task_retry_handler(
                 task_id,
             )
             return
-        retry_value = _request_value(request, "retries", existing.retries + 1)
-        retries = (
-            retry_value
-            if isinstance(retry_value, int) and not isinstance(retry_value, bool)
-            else existing.retries + 1
-        )
 
         # 更新重试次数
         record = TaskExecutionRecord(
@@ -779,7 +817,7 @@ def task_retry_handler(
             ),
             traceback=None,
             runtime_seconds=None,
-            retries=max(existing.retries + 1, retries),
+            retries=existing.retries + 1,
             priority=existing.priority,
             queue=existing.queue,
             worker=existing.worker,

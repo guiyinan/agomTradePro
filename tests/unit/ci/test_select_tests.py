@@ -31,6 +31,20 @@ select_tests_func = select_tests.select_tests
 class TestSelectTests(unittest.TestCase):
     """测试智能测试选择逻辑"""
 
+    def test_task_monitor_source_change_selects_attempt_and_delivery_contracts(self) -> None:
+        for source in ("application/tasks.py", "infrastructure/repositories.py"):
+            changed = [f"apps/task_monitor/{source}"]
+            for profile in ("default", "logic_guardrails"):
+                with self.subTest(source=source, profile=profile):
+                    targets = select_tests_func(get_changed_modules(changed), changed, profile)
+                    self.assertIn("tests/api/test_task_monitor_api.py", targets)
+                    for contract in (
+                        "duplicate_delivery_record",
+                        "current_task_attempt_identity",
+                        "t4b_monitoring_outcome_contracts",
+                    ):
+                        self.assertIn(f"tests/unit/task_monitor/test_{contract}.py", targets)
+
     def test_signal_or_policy_change_selects_read_contract(self) -> None:
         for module in ("signal", "policy"):
             with self.subTest(module=module):

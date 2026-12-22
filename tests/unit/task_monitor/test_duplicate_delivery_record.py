@@ -2,17 +2,232 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import timedelta
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
+from celery import Celery
+from celery.app.task import Context
+from celery.signals import task_retry
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
+from apps.task_monitor.application import tasks as monitor
+from apps.task_monitor.application.use_cases import RecordTaskExecutionUseCase
 from apps.task_monitor.domain.entities import TaskExecutionRecord, TaskPriority, TaskStatus
 from apps.task_monitor.infrastructure.models import TaskExecutionModel
 from apps.task_monitor.infrastructure.repositories import DjangoTaskRecordRepository
+
+
+@pytest.fixture
+def retry_monitor(db, monkeypatch):
+    """Use the real task row and signal handlers without external alert channels."""
+    repo = DjangoTaskRecordRepository()
+    monkeypatch.setattr(monitor, "get_repository", lambda: repo)
+    monkeypatch.setattr(monitor, "get_use_case", lambda: RecordTaskExecutionUseCase(repo))
+    return repo
+
+
+@dataclass(eq=False)
+class _Task:
+    name: str
+    request: Context
+
+
+def _delivery(retries: int) -> _Task:
+    return _Task(
+        name="demo.task",
+        request=Context(id="delivery-retry", retries=retries, hostname="local-worker"),
+    )
+
+
+def test_real_eager_retry_records_waiting_before_the_next_attempt(retry_monitor):
+    """Exercise the Celery tracer and signal ordering without a worker or broker."""
+    with Celery(
+        "retry-test", broker="memory://", backend="cache+memory://", set_as_current=False
+    ) as app:
+
+        @app.task(bind=True, shared=False, name="tests.monitor.retry_once", max_retries=1)
+        def retry_once(self):
+            if not self.request.retries:
+                raise self.retry(countdown=0, exc=RuntimeError("private"))
+            return {"outcome": "success", "stored": 1}
+
+        with patch.object(
+            retry_monitor, "save_if_attempt", wraps=retry_monitor.save_if_attempt
+        ) as save:
+            result = retry_once.apply(task_id="eager-retry", throw=False)
+        assert result.successful()
+        transitions = [call.args[0] for call in save.call_args_list]
+        assert [row.status for row in transitions] == [TaskStatus.RETRY, TaskStatus.SUCCESS]
+        waiting, final = transitions
+        assert waiting.attempt_id and final.attempt_id and waiting.attempt_id != final.attempt_id
+        assert waiting.retries == final.retries == 1
+        assert retry_monitor.get_by_task_id("eager-retry").status is TaskStatus.SUCCESS
+
+
+def test_celery_retry_signal_transfers_ownership_once(retry_monitor):
+    """Celery supplies request.id, not a separate task_id keyword."""
+    task = _delivery(0)
+    key = task.request.id
+    monitor.task_prerun_handler(task_id=key, task=task)
+    first = retry_monitor.get_by_task_id(key)
+    assert first is not None and first.attempt_id
+    for _ in range(2):
+        task_retry.send(
+            sender=task, request=task.request, reason=RuntimeError("private"), einfo=None
+        )
+        row = retry_monitor.get_by_task_id(key)
+        assert row.status is TaskStatus.RETRY and row.retries == 1
+        assert row.finished_at is None and row.exception == "RuntimeError"
+    monitor.task_postrun_handler(task_id=key, task=task, state="SUCCESS", retval={"stored": 99})
+    assert retry_monitor.get_by_task_id(key) == row
+    current = _delivery(1)
+    monitor.task_prerun_handler(task_id=key, task=current)
+    owner = retry_monitor.get_by_task_id(key)
+    assert owner.status is TaskStatus.STARTED and owner.started_at == first.started_at
+    assert owner.attempt_id == current.request._task_monitor_attempt_id != first.attempt_id
+    assert owner.exception is None and owner.result is None
+    monitor.task_postrun_handler(task_id=key, task=task, state="SUCCESS", retval={"stored": 99})
+    assert retry_monitor.get_by_task_id(key) == owner
+    monitor.task_postrun_handler(
+        task_id=key, task=current, state="SUCCESS", retval={"outcome": "blocked", "stored": 0}
+    )
+    terminal = retry_monitor.get_by_task_id(key)
+    assert terminal.status is TaskStatus.SUCCESS and terminal.finished_at is not None
+    monitor.task_retry_handler(sender=current, task_id=key, request=current.request)
+    assert retry_monitor.get_by_task_id(key) == terminal
+
+
+def test_waiting_retry_is_current_and_does_not_replace_previous_completion(
+    retry_monitor, client, django_user_model
+):
+    task = _delivery(0)
+    key = task.request.id
+    TaskExecutionModel.objects.create(
+        task_id="earlier", task_name=task.name, status="success", finished_at=timezone.now()
+    )
+    monitor.task_prerun_handler(task_id=key, task=task)
+    task_retry.send(sender=task, request=task.request, reason=RuntimeError("private"))
+    for is_staff in (True, False):
+        client.force_login(
+            django_user_model.objects.create_user(username=f"reader-{is_staff}", is_staff=is_staff)
+        )
+        with CaptureQueriesContext(connection) as queries:
+            for path in (f"/api/system/status/{key}/", "/api/system/list/"):
+                response = client.get(path, {"task_name": task.name, "limit": 1})
+                assert response["Content-Type"].startswith("application/json")
+                assert task.request._task_monitor_attempt_id.encode() not in response.content
+                assert b"private" not in response.content
+                if not is_staff:
+                    assert response.status_code == 403 and key.encode() not in response.content
+                    continue
+                assert response.status_code == 200
+                body = response.json()
+                row = body["items"][0] if "items" in body else body
+                assert row["current_attempt"]["task_id"] == key
+                assert row["current_attempt"]["status"] == "retry"
+                assert row["last_completed"]["task_id"] == "earlier"
+        assert all(
+            query["sql"].lstrip().upper().startswith(("SELECT ", "SAVEPOINT ", "RELEASE "))
+            for query in queries
+        )
+
+
+def test_new_delivery_after_missing_retry_signal_discards_stale_progress(retry_monitor):
+    task = _delivery(0)
+    key = task.request.id
+    monitor.task_prerun_handler(task_id=key, task=task)
+    first = retry_monitor.get_by_task_id(key)
+    update = {
+        "task_id": key,
+        "result": '{"progress":42}',
+        "expected_status": TaskStatus.STARTED,
+        "expected_attempt_id": first.attempt_id,
+    }
+    assert retry_monitor.update_result_if_status(**update)
+    task.request.retries = 1
+    monitor.task_prerun_handler(task_id=key, task=task)
+    current = retry_monitor.get_by_task_id(key)
+    assert current.attempt_id == task.request._task_monitor_attempt_id != first.attempt_id
+    assert current.retries == 1 and current.started_at == first.started_at
+    assert current.result is None
+    assert not retry_monitor.update_result_if_status(**update)
+
+
+def test_lower_retry_ordinal_cannot_claim_waiting_attempt(retry_monitor):
+    original = _delivery(0)
+    key = original.request.id
+    monitor.task_prerun_handler(task_id=key, task=original)
+    monitor.task_retry_handler(sender=original, task_id=key, request=original.request)
+    waiting = retry_monitor.get_by_task_id(key)
+    assert waiting.status is TaskStatus.RETRY and waiting.retries == 1
+    duplicate = _delivery(0)
+    monitor.task_prerun_handler(task_id=key, task=duplicate)
+    assert retry_monitor.get_by_task_id(key) == waiting
+
+
+@pytest.mark.parametrize("waiting", [False, True])
+def test_different_task_name_cannot_claim_retry_with_same_task_id(retry_monitor, waiting):
+    original = _delivery(0)
+    key = original.request.id
+    monitor.task_prerun_handler(task_id=key, task=original)
+    if waiting:
+        monitor.task_retry_handler(sender=original, request=original.request)
+    before = retry_monitor.get_by_task_id(key)
+    unrelated = _delivery(1)
+    unrelated.name = "another.task"
+    monitor.task_prerun_handler(task_id=key, task=unrelated)
+    assert retry_monitor.get_by_task_id(key) == before
+    monitor.task_postrun_handler(task_id=key, task=unrelated, state="SUCCESS", retval={"stored": 5})
+    assert retry_monitor.get_by_task_id(key) == before
+
+
+def test_retry_ordinal_is_rechecked_under_row_lock(retry_monitor):
+    original = _delivery(0)
+    key = original.request.id
+    monitor.task_prerun_handler(task_id=key, task=original)
+    monitor.task_retry_handler(sender=original, task_id=key, request=original.request)
+    waiting = retry_monitor.get_by_task_id(key)
+    # The stale worker may already have read STARTED before RETRY committed.
+    retry_monitor.save(replace(waiting, status=TaskStatus.STARTED, retries=0, attempt_id="stale"))
+    assert retry_monitor.get_by_task_id(key) == waiting
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [("_task_monitor_attempt_id", "other"), ("id", "other"), ("retries", 2), ("retries", False)],
+)
+def test_retry_event_cannot_replace_another_request(retry_monitor, field, value):
+    current = _delivery(0)
+    key = current.request.id
+    monitor.task_prerun_handler(task_id=key, task=current)
+    started = retry_monitor.get_by_task_id(key)
+    stale = _delivery(0)
+    stale.request._task_monitor_attempt_id = started.attempt_id
+    setattr(stale.request, field, value)
+    monitor.task_retry_handler(sender=current, request=stale.request, task_id=key)
+    assert retry_monitor.get_by_task_id(key) == started
+
+
+def test_retry_event_cannot_replace_terminal_result(retry_monitor):
+    current = _delivery(0)
+    key = current.request.id
+    monitor.task_prerun_handler(task_id=key, task=current)
+    started = retry_monitor.get_by_task_id(key)
+    monitor.task_postrun_handler(task_id=key, task=current, state="SUCCESS", retval={"stored": 1})
+    terminal = retry_monitor.get_by_task_id(key)
+    assert terminal.status is TaskStatus.SUCCESS
+    # Reproduce a retry handler that read STARTED just before the successful postrun.
+    saved = retry_monitor.save_if_attempt(
+        replace(started, status=TaskStatus.RETRY, retries=1),
+        expected_attempt_id=started.attempt_id,
+    )
+    assert saved is None
+    assert retry_monitor.get_by_task_id(key) == terminal
 
 
 @pytest.mark.django_db
