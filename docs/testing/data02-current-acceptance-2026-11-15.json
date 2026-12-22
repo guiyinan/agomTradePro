@@ -22695,6 +22695,28 @@
       "days_credited": 0,
       "data02_exit_met": false,
       "data03_started": false
+    },
+    "five_session_identity_recheck": {
+      "checked_at_utc": "2026-12-22T15:47:52.057376+00:00",
+      "development_candidate": "3701918c716aafc9e6ea67464c9877f20ef7cc02",
+      "production_candidate_unchanged": "1989146cb66491e62695b59a48a83e7f6f94c2f0",
+      "status": "offline_only",
+      "finding": "Individually consistent daily quote, bar and ETF NAV reads could reuse a prior session's publication or quote ingestion audit under a new request ID. All four cases reproduced.",
+      "change": "Check exact raw audit IDs across the pool and window. Bind each daily publication to one dataset and session. Shared same-day members and reusable quarterly financial statements remain supported.",
+      "checks": "27 window tests passed, including five synthetic ETF days over a weekend with member comparisons enabled. The mixed stock and ETF test isolates the join using a stub for individual comparisons. 387 tests passed across all seven personal review suites. Black, isort, Ruff, both mypy gates and 124 freshness contracts passed.",
+      "isolated_preparation": "Dec 23 consumer check only. Synthetic responses exercised 24 quotes, three daily tables and ten NAV slots. Cumulative joins checked 3, 13 and 37 requests. Twelve altered inputs rejected. Untimed and prior-session NAV observations remain on hold. The existing task can use synthetic1092/reopen1096.py read-only after each complete market phase. No successful live transfer or pilot inferred.",
+      "timing": "Reference calendars only. A successful Dec 23 pilot could precede observations on Dec 24, 25, 28, 29 and 30. Recheck real market status and audit authority for each session. Dec 26 V5 expiry falls inside that window. No new authority obtained.",
+      "evidence": {
+        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/isowindow1097/window-checks.json",
+        "sha256": "0daef3c8bdba1039a5f9e5c982e318dbe22e8faedd7a0ed164d5f90cfc1dee76"
+      },
+      "production_deployed": false,
+      "production_writes": 0,
+      "new_supplier_requests": 0,
+      "market_current_changed": false,
+      "days_credited": 0,
+      "data02_exit_met": false,
+      "data03_started": false
     }
   }
 }
