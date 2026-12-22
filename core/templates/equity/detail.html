@@ -135,7 +135,7 @@
             <div>
                 <h1 style="display: flex; align-items: center; gap: 12px;">
                     <span id="stockCode">{{ stock_code }}</span>
-                    <span id="stockName" style="font-size: 22px; color: #6b7280;">加载中...</span>
+                    <span id="stockName" style="font-size: 22px; color: #6b7280;">{{ stock_name }}</span>
                 </h1>
                 <p style="margin-top: 8px;">个股估值分析与基本面指标</p>
             </div>
@@ -151,6 +151,13 @@
         </div>
     </div>
 
+    {% if research_restriction %}
+    <div class="card" role="status" id="researchRestriction">
+        <strong>部分研究资料暂不可用</strong>
+        <p>{{ research_restriction }}</p>
+        <p>仍可查看已发布的行情快照、资金流向和新闻。</p>
+    </div>
+    {% endif %}
     <!-- 基本信息卡片 -->
     <div class="card">
         <h2 class="card-title">基本信息</h2>
@@ -186,15 +193,18 @@
                     </svg>
                     数据更新于: --
                 </span>
-                <button id="refreshDataBtn" onclick="refreshStockData()" class="btn btn-secondary" style="font-size: 12px; padding: 4px 10px;" title="手动刷新数据">
+                <button type="button" class="btn btn-secondary" onclick="window.location.reload()">重新读取</button>
+                {% if user.is_staff and not research_restriction %}
+                <button type="button" id="refreshDataBtn" onclick="refreshStockData()" class="btn btn-secondary" style="font-size: 12px; padding: 4px 10px;" title="请求同步估值与财务数据，可能消耗数据源额度">
                     <svg id="refreshIcon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align: middle;">
                         <path d="M21 2v6h-6"/>
                         <path d="M3 12a9 9 0 0 1 15-6.7L21 8"/>
                         <path d="M3 22v-6h6"/>
                         <path d="M21 12a9 9 0 0 1-15 6.7L3 16"/>
                     </svg>
-                    <span id="refreshBtnText">刷新</span>
+                    <span id="refreshBtnText">同步估值与财务数据</span>
                 </button>
+                {% endif %}
                 <a id="eastmoneyLink" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-secondary" style="font-size: 12px; padding: 4px 10px;">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align: middle;">
                         <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
@@ -205,11 +215,14 @@
                 </a>
             </div>
         </div>
+        <div id="syncStatus" role="status"></div>
+        <div id="valuationStatus" role="status"></div>
         <div class="metric-grid">
             <div class="metric-card">
-                <div class="metric-label">最新市价</div>
-                <div class="metric-value" id="detailPrice">-</div>
-                <div class="metric-subvalue" id="detailPriceTimestamp">实时价格时间: --</div>
+                <div class="metric-label" id="detailPriceLabel">最新市价</div>
+                <div class="metric-value" id="detailPrice">暂无</div>
+                <div class="metric-subvalue" id="detailPriceTimestamp">正在读取行情快照</div>
+                <div class="metric-subvalue" id="quoteNotice" role="status"></div>
             </div>
             <div class="metric-card">
                 <div class="metric-label">市盈率 (PE)</div>
@@ -463,6 +476,7 @@
 {{ market_session_profile|json_script:"equity-detail-market-session" }}
 <script>
 const stockCode = '{{ stock_code }}';
+const researchRestricted = Boolean(document.getElementById('researchRestriction'));
 const marketSessionProfile = JSON.parse(
     document.getElementById('equity-detail-market-session').textContent
 );
@@ -572,12 +586,8 @@ function buildTechnicalRequest(timeframe) {
 }
 
 async function fetchJsonOrThrowCompat(resource, init = {}) {
-    if (typeof window.fetchJsonOrThrow === 'function') {
-        return window.fetchJsonOrThrow(resource, init);
-    }
-
-    const { timeoutMs, ...fetchInit } = init;
-    const method = (fetchInit.method || 'GET').toUpperCase();
+    const method = (init.method || 'GET').toUpperCase();
+    const { timeoutMs = method === 'GET' ? 10000 : 0, ...fetchInit } = init;
     const headers = new Headers(fetchInit.headers || {});
     if (!['GET', 'HEAD', 'OPTIONS', 'TRACE'].includes(method) && window.csrfToken && !headers.has('X-CSRFToken')) {
         headers.set('X-CSRFToken', window.csrfToken);
@@ -586,63 +596,52 @@ async function fetchJsonOrThrowCompat(resource, init = {}) {
     const shouldCreateTimeoutSignal =
         Number.isFinite(timeoutMs) &&
         timeoutMs > 0 &&
-        !fetchInit.signal &&
         typeof AbortController !== 'undefined';
     const controller = shouldCreateTimeoutSignal ? new AbortController() : null;
+    const cancel = () => controller?.abort();
+    if (fetchInit.signal?.aborted) cancel();
+    else fetchInit.signal?.addEventListener('abort', cancel, { once: true });
     const timeoutHandle = controller ? window.setTimeout(() => controller.abort(), timeoutMs) : null;
 
-    let response;
     try {
-        response = await fetch(resource, {
+        const response = await fetch(resource, {
             credentials: fetchInit.credentials || 'same-origin',
             ...fetchInit,
             method,
             headers,
             signal: controller ? controller.signal : fetchInit.signal,
         });
-    } catch (error) {
-        if (error && error.name === 'AbortError') {
-            throw new Error('请求超时');
+        try {
+            await window.assertOkResponse(response);
+        } catch (error) {
+            error.status = response.status;
+            throw error;
         }
+        if (!(response.headers.get('content-type') || '').includes('application/json')) {
+            throw new Error('响应格式异常');
+        }
+        return JSON.parse(await response.text());
+    } catch (error) {
+        // Chromium can surface an aborted body stream as a generic network error.
+        if (controller?.signal.aborted) throw controller.signal.reason || new DOMException('', 'AbortError');
         throw error;
     } finally {
+        fetchInit.signal?.removeEventListener('abort', cancel);
         if (timeoutHandle !== null) {
             window.clearTimeout(timeoutHandle);
         }
     }
-
-    if (!response.ok) {
-        let message = `HTTP ${response.status}`;
-        try {
-            const contentType = response.headers.get('content-type') || '';
-            if (contentType.includes('application/json')) {
-                const payload = await response.clone().json();
-                message = payload.detail || payload.error || payload.message || message;
-            } else {
-                const text = (await response.clone().text()).trim();
-                if (text) {
-                    message = text;
-                }
-            }
-        } catch (_) {
-        }
-        throw new Error(message);
-    }
-
-    const contentType = response.headers.get('content-type') || '';
-    if (!contentType.includes('application/json')) {
-        throw new Error(`Expected JSON but received ${contentType || 'unknown content type'}`);
-    }
-
-    return response.json();
 }
 
-function setDetailHeaderFallback() {
-    const stockNameEl = document.getElementById('stockName');
-    if (!stockNameEl || (stockNameEl.textContent && stockNameEl.textContent.trim() !== '加载中...')) {
-        return;
-    }
-    stockNameEl.textContent = stockCode;
+function panelFailure(label, error) {
+    if (error?.status === 403) return `当前账户无权查看${label}。`;
+    if (error?.name === 'AbortError') return `${label}读取超时，请稍后重新读取。`;
+    return `${label}暂不可用，请稍后重新读取。`;
+}
+
+function isRestricted(result) {
+    return result?.must_not_use_for_decision === true || result?.status === 'blocked' ||
+        result?.status === 'failed' || result?.success === false;
 }
 
 // 生成东方财富链接
@@ -714,18 +713,40 @@ function updatePriceTimestamp(timestamp, sourceLabel = '价格时间') {
     el.textContent = `${sourceLabel}: ${formatPreciseTimestamp(timestamp)}`;
 }
 
-function setFallbackClosePrice(price, tradeDate) {
-    const priceEl = document.getElementById('detailPrice');
-    if (price !== undefined && price !== null && Number(price) > 0) {
-        priceEl.textContent = Number(price).toFixed(2);
-        priceEl.className = 'metric-value';
-        updatePriceTimestamp(tradeDate, '上一交易日收盘');
-        return;
-    }
+let currentQuote = null;
+let historicalClose = null;
+let quoteNotice = '正在读取行情快照';
 
-    priceEl.textContent = '-';
+function setFallbackClosePrice(price, tradeDate) {
+    historicalClose = Number.isFinite(price) && price > 0 && tradeDate ? { price, tradeDate } : null;
+    renderDetailPrice();
+}
+
+function renderDetailPrice() {
+    const priceEl = document.getElementById('detailPrice');
+    const label = document.getElementById('detailPriceLabel');
+    const notice = document.getElementById('quoteNotice');
     priceEl.className = 'metric-value';
-    document.getElementById('detailPriceTimestamp').textContent = '上一交易日收盘不可用';
+    label.textContent = '最新市价';
+    notice.textContent = '';
+    if (currentQuote) {
+        if (currentQuote.freshness_status === 'latest_completed_session') {
+            label.textContent = '最近收盘行情';
+        }
+        priceEl.textContent = currentQuote.current_price.toFixed(2);
+        updatePriceTimestamp(currentQuote.snapshot_at, '行情快照时间');
+        const change = currentQuote.change_pct ?? (currentQuote.prev_close > 0
+            ? currentQuote.current_price - currentQuote.prev_close : null);
+        if (Number.isFinite(change)) priceEl.classList.add(change >= 0 ? 'text-rise' : 'text-fall');
+    } else if (historicalClose) {
+        label.textContent = '历史收盘价';
+        priceEl.textContent = historicalClose.price.toFixed(2);
+        document.getElementById('detailPriceTimestamp').textContent = `交易日 ${historicalClose.tradeDate}`;
+        notice.textContent = quoteNotice;
+    } else {
+        priceEl.textContent = '暂无';
+        document.getElementById('detailPriceTimestamp').textContent = quoteNotice;
+    }
 }
 
 function clampPercentile(value) {
@@ -1141,6 +1162,7 @@ function renderTechnicalChart(payload) {
 }
 
 async function loadTechnicalChart(timeframe = activeTechnicalTimeframe) {
+    if (researchRestricted) return;
     activeTechnicalTimeframe = timeframe;
     const requestToken = ++technicalRequestToken;
     setTechnicalButtonState(timeframe);
@@ -1167,6 +1189,7 @@ async function loadTechnicalChart(timeframe = activeTechnicalTimeframe) {
         const payload = await fetchJsonOrThrowCompat(request.url, {
             signal: technicalRequestController ? technicalRequestController.signal : undefined,
         });
+        if (isRestricted(payload)) throw new Error('技术图表数据受限');
         if (requestToken !== technicalRequestToken || timeframe !== activeTechnicalTimeframe) {
             return;
         }
@@ -1177,7 +1200,6 @@ async function loadTechnicalChart(timeframe = activeTechnicalTimeframe) {
         if (requestToken !== technicalRequestToken || timeframe !== activeTechnicalTimeframe) {
             return;
         }
-        console.error('加载技术图表失败:', error);
         const emptyPayload = timeframe === 'intraday'
             ? { timeframe, points: [], latest_point: null, session_date: null }
             : { timeframe, candles: [], signals: [], latest_signal: null };
@@ -1186,7 +1208,8 @@ async function loadTechnicalChart(timeframe = activeTechnicalTimeframe) {
         } else {
             renderTechnicalChart(emptyPayload);
         }
-        summaryEl.textContent = `${getTimeframeLabel(timeframe)}加载失败`;
+        document.getElementById('technicalChartEmpty').style.display = 'none';
+        summaryEl.textContent = panelFailure(getTimeframeLabel(timeframe), error);
     } finally {
         if (requestToken === technicalRequestToken) {
             technicalRequestController = null;
@@ -1202,6 +1225,7 @@ function prefetchTechnicalChart(timeframe) {
     const request = buildTechnicalRequest(timeframe);
     fetchJsonOrThrowCompat(request.url)
         .then(payload => {
+            if (isRestricted(payload)) return;
             const normalizedPayload = timeframe === 'intraday' ? { ...payload, timeframe } : payload;
             setCachedTechnicalPayload(timeframe, normalizedPayload);
         })
@@ -1291,59 +1315,56 @@ async function loadStockDetail() {
             timeoutMs: valuationLoadTimeoutMs,
         });
 
-        if (result.success) {
+        if (result.success && !isRestricted(result)) {
+            document.getElementById('valuationStatus').textContent = '';
             updateBasicInfo(result);
             updateValuation(result);
             updateFinancials(result);
             createCharts(result);
         } else {
-            setDetailHeaderFallback();
+            document.getElementById('valuationStatus').textContent = panelFailure('估值资料');
             updateDataTime(null);
-            console.warn('估值详情返回失败状态:', result.error || result);
         }
     } catch (error) {
-        console.error('加载股票详情失败:', error);
-        setDetailHeaderFallback();
+        document.getElementById('valuationStatus').textContent = panelFailure('估值资料', error);
         updateDataTime(null);
     }
 }
 
 // 获取实时价格
 async function loadRealtimePrice() {
-    const priceEl = document.getElementById('detailPrice');
+    currentQuote = null;
     try {
         const quote = await fetchJsonOrThrowCompat(
-            `/api/data-center/prices/quotes/?asset_code=${encodeURIComponent(stockCode)}`
+            `/api/data-center/prices/quotes/?asset_code=${encodeURIComponent(stockCode)}&mode=published`
         );
-        const latestPrice = typeof quote.current_price === 'number'
-            ? quote.current_price
-            : quote.price;
-        if (latestPrice && latestPrice > 0) {
-            priceEl.textContent = latestPrice.toFixed(2);
-            updatePriceTimestamp(quote.snapshot_at || quote.timestamp, '行情快照时间');
-            const changePct = quote.change_pct !== undefined && quote.change_pct !== null
-                ? quote.change_pct
-                : (
-                    quote.prev_close && quote.prev_close > 0
-                        ? ((latestPrice - quote.prev_close) / quote.prev_close) * 100
-                        : null
-                );
-            if (changePct !== undefined && changePct !== null) {
-                const changeClass = changePct >= 0 ? 'text-rise' : 'text-fall';
-                priceEl.className = 'metric-value ' + changeClass;
-            }
-            return;
+        if (quote.blocked_reason === 'canonical_publication_missing') {
+            quoteNotice = '行情快照尚未发布，请等待数据更新。';
+        } else if (quote.blocked_reason === 'canonical_quote_missing_before_publication_as_of') {
+            quoteNotice = '本期发布中暂无该证券的行情快照。';
+        } else if (quote.blocked_reason === 'quote_full_day_suspension') {
+            quoteNotice = '该证券当日停牌，暂无行情快照。';
+        } else if (isRestricted(quote) || quote.must_not_use_for_decision !== false ||
+                   !quote.publication_id || quote.asset_code !== stockCode || quote.is_stale ||
+                   !['fresh', 'latest_completed_session'].includes(quote.freshness_status)) {
+            quoteNotice = '行情快照未通过校验，不可用于投资决策。';
+        } else if (!Number.isFinite(quote.current_price) || quote.current_price <= 0 ||
+                   !quote.snapshot_at || !Number.isFinite(Date.parse(quote.snapshot_at))) {
+            quoteNotice = '行情快照不完整，不可用于投资决策。';
+        } else {
+            currentQuote = quote;
         }
-    } catch (e) {
-        console.warn('获取实时价格失败:', e);
+    } catch (error) {
+        quoteNotice = error.status === 404 && error.message === 'No quote found.'
+            ? '暂无行情快照' : panelFailure('行情快照', error);
     }
-    if (priceEl.textContent === '-' || !priceEl.textContent.trim()) {
-        document.getElementById('detailPriceTimestamp').textContent = '实时价格不可用';
-    }
+    renderDetailPrice();
 }
 
 function updateBasicInfo(data) {
-    document.getElementById('stockName').textContent = data.name || data.stock_name || '未知';
+    const name = [data.stock_name, data.name].find(value =>
+        typeof value === 'string' && value.trim() && value.trim().toUpperCase() !== stockCode);
+    if (name) document.getElementById('stockName').textContent = name.trim();
     document.getElementById('detailSector').textContent = data.sector || '-';
     document.getElementById('detailMarket').textContent = data.market || '-';
     document.getElementById('detailListDate').textContent = data.list_date || '-';
@@ -1525,8 +1546,9 @@ async function loadRegimeCorrelation() {
         const result = await fetchJsonOrThrowCompat(`/api/equity/regime-correlation/${stockCode}/`);
         const rows = Array.isArray(result.regime_performance) ? result.regime_performance : [];
 
-        if (!result.success || rows.length === 0) {
-            renderRegimeCorrelationMessage(result.error || '暂无 Regime 相关性数据');
+        if (!result.success || isRestricted(result) || rows.length === 0) {
+            renderRegimeCorrelationMessage(result.success && !isRestricted(result)
+                ? '暂无市场环境相关性数据' : panelFailure('市场环境相关性分析'));
             return;
         }
 
@@ -1553,8 +1575,7 @@ async function loadRegimeCorrelation() {
             </tr>`;
         }).join('');
     } catch (error) {
-        console.warn('加载 Regime 相关性失败:', error);
-        renderRegimeCorrelationMessage(error.message || '加载 Regime 相关性失败');
+        renderRegimeCorrelationMessage(panelFailure('市场环境相关性分析', error));
     }
 }
 
@@ -1562,7 +1583,7 @@ function renderPulseMessage(message) {
     document.getElementById('pulseCompositeScore').textContent = '-';
     document.getElementById('pulseRegimeContext').textContent = '-';
     document.getElementById('pulseStrength').textContent = '-';
-    document.getElementById('pulseTransitionWarning').textContent = escapeHtml(message);
+    document.getElementById('pulseTransitionWarning').textContent = '暂无';
     document.getElementById('pulseDimensionGrid').innerHTML = '';
     const reasonsEl = document.getElementById('pulseReasons');
     reasonsEl.style.display = 'block';
@@ -1607,14 +1628,13 @@ function updatePulseCard(data) {
 async function loadPulseContext() {
     try {
         const result = await fetchJsonOrThrowCompat('/api/pulse/current/');
-        if (!result.success || !result.data) {
-            renderPulseMessage(result.error || '暂无 Pulse 数据');
+        if (!result.success || isRestricted(result) || !result.data || isRestricted(result.data)) {
+            renderPulseMessage(panelFailure('市场脉搏'));
             return;
         }
         updatePulseCard(result.data);
     } catch (error) {
-        console.warn('加载 Pulse 数据失败:', error);
-        renderPulseMessage(error.message || '加载 Pulse 数据失败');
+        renderPulseMessage(panelFailure('市场脉搏', error));
     }
 }
 
@@ -1630,7 +1650,11 @@ async function loadCapitalFlow() {
             `/api/data-center/capital-flows/?asset_code=${stockCode}&start=${start.toISOString().slice(0, 10)}`
         );
         loading.style.display = 'none';
-        if (!result.data || result.data.length === 0) {
+        table.style.display = 'none';
+        empty.style.display = 'none';
+        if (isRestricted(result) || !Array.isArray(result.data)) throw new Error('资金流向不可用');
+        if (result.data.length === 0) {
+            empty.textContent = '暂无资金流向数据';
             empty.style.display = 'block';
             return;
         }
@@ -1647,7 +1671,7 @@ async function loadCapitalFlow() {
             return `<tr>
                 <td>${row.trade_date}</td>
                 <td class="${cls(row.main_net_inflow)}">${fmt(row.main_net_inflow)}</td>
-                <td class="${cls(row.main_net_ratio)}">${parseFloat(row.main_net_ratio).toFixed(2)}%</td>
+                <td class="${cls(row.main_net_ratio)}">${formatMetricPercent(row.main_net_ratio)}</td>
                 <td class="${cls(row.super_large_net_inflow)}">${fmt(row.super_large_net_inflow)}</td>
                 <td class="${cls(row.large_net_inflow)}">${fmt(row.large_net_inflow)}</td>
                 <td class="${cls(row.medium_net_inflow)}">${fmt(row.medium_net_inflow)}</td>
@@ -1657,7 +1681,8 @@ async function loadCapitalFlow() {
     } catch (e) {
         loading.style.display = 'none';
         empty.style.display = 'block';
-        console.warn('加载资金流向失败:', e);
+        table.style.display = 'none';
+        empty.textContent = panelFailure('资金流向', e);
     }
 }
 
@@ -1669,7 +1694,8 @@ async function loadStockNews() {
     try {
         const result = await fetchJsonOrThrowCompat(`/api/data-center/news/?asset_code=${stockCode}&limit=10`);
         loading.style.display = 'none';
-        if (!result.data || result.data.length === 0) {
+        if (isRestricted(result) || !Array.isArray(result.data)) throw new Error('新闻不可用');
+        if (result.data.length === 0) {
             empty.style.display = 'block';
             return;
         }
@@ -1694,17 +1720,21 @@ async function loadStockNews() {
     } catch (e) {
         loading.style.display = 'none';
         empty.style.display = 'block';
-        console.warn('加载新闻失败:', e);
+        list.style.display = 'none';
+        empty.textContent = panelFailure('新闻', e);
     }
 }
 
-// 手动刷新数据
+// 管理员明确发起同步。重新读取只加载本页，不走写入接口。
 let isRefreshing = false;
 
 async function refreshStockData() {
-    if (isRefreshing) return;
+    if (isRefreshing || researchRestricted) return;
     
     const btn = document.getElementById('refreshDataBtn');
+    if (!btn) return;
+    const status = document.getElementById('syncStatus');
+    let stage = '估值';
     const icon = document.getElementById('refreshIcon');
     const text = document.getElementById('refreshBtnText');
     
@@ -1712,7 +1742,8 @@ async function refreshStockData() {
     isRefreshing = true;
     btn.disabled = true;
     icon.style.animation = 'spin 1s linear infinite';
-    text.textContent = '刷新中...';
+    text.textContent = '同步中…';
+    status.textContent = '正在同步估值数据。';
     
     try {
         // 1. 同步估值数据
@@ -1726,12 +1757,15 @@ async function refreshStockData() {
             })
         });
         
-        if (!syncResult.success && !syncResult.synced_count) {
-            throw new Error(syncResult.error || '同步失败');
+        if (syncResult.outcome !== 'success' || syncResult.success === false) {
+            status.textContent = '估值同步未完成，未发起财务同步。请重新读取以核对已有资料。';
+            return;
         }
         
         // 2. 同步财务数据
-        await fetchJsonOrThrowCompat('/api/equity/financial-data/sync/', {
+        stage = '财务';
+        status.textContent = '估值已同步，正在同步财务数据。';
+        const financialResult = await fetchJsonOrThrowCompat('/api/equity/financial-data/sync/', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -1741,31 +1775,24 @@ async function refreshStockData() {
             })
         });
         
-        // 3. 重新加载数据
-        await Promise.allSettled([
-            loadStockDetail(),
-            loadCapitalFlow(),
-            loadTechnicalChart(activeTechnicalTimeframe),
-            loadRealtimePrice(),
-        ]);
-        
-        // 4. 更新时间显示
-        updateDataTime(new Date().toISOString());
-        
-        // 显示成功提示
-        text.textContent = '已刷新';
-        setTimeout(() => {
-            text.textContent = '刷新';
-        }, 2000);
-        
+        if (financialResult.outcome !== 'success' || financialResult.success === false) {
+            status.textContent = '估值已同步，财务同步未完成。请重新读取以核对已有资料。';
+            return;
+        }
+        // 重新请求页面和权限，不复用上次的估值、收盘价或图表缓存。
+        status.textContent = '正在重新读取资料…';
+        window.location.reload();
     } catch (e) {
-        console.error('刷新数据失败:', e);
-        text.textContent = '失败';
-        setTimeout(() => {
-            text.textContent = '刷新';
-        }, 2000);
-        alert('刷新数据失败: ' + e.message);
+        if (stage === '财务' && e.status === 409) {
+            status.textContent = '估值已同步，财务同步受限。请联系数据管理员核对同步额度和授权。';
+        } else {
+            const prefix = stage === '财务' ? '估值已同步。' : '';
+            status.textContent = prefix + (e.status === 403
+                ? `当前账户无权同步${stage}数据。`
+                : `${stage}同步结果未确认，请重新读取并核对后再操作。`);
+        }
     } finally {
+        text.textContent = '同步估值与财务数据';
         isRefreshing = false;
         btn.disabled = false;
         icon.style.animation = '';
@@ -1774,17 +1801,26 @@ async function refreshStockData() {
 
 function initializeDetailPage() {
     activeTechnicalTimeframe = resolveInitialTechnicalTimeframe(marketSessionProfile);
-    setDetailHeaderFallback();
-    initTechnicalControls();
     setExternalLinks();
-    loadStockDetail();
-    loadTechnicalChart(activeTechnicalTimeframe);
-    warmTechnicalChartCache();
     loadRealtimePrice();
-    loadPulseContext();
-    loadRegimeCorrelation();
     loadCapitalFlow();
     loadStockNews();
+    if (researchRestricted) {
+        document.getElementById('valuationStatus').textContent = '估值和财务分析暂停提供。';
+        document.getElementById('technicalSummary').textContent = '技术图表暂停提供。';
+        document.getElementById('technicalChartEmpty').style.display = 'none';
+        document.querySelectorAll('[data-technical-timeframe]').forEach(button => { button.disabled = true; });
+        renderPulseMessage('市场脉搏暂停提供。');
+        renderRegimeCorrelationMessage('市场环境相关性分析暂停提供。');
+        return;
+    }
+    initTechnicalControls();
+    loadStockDetail();
+    loadTechnicalChart(activeTechnicalTimeframe).then(() => {
+        if (getCachedTechnicalPayload(activeTechnicalTimeframe)) warmTechnicalChartCache();
+    });
+    loadPulseContext();
+    loadRegimeCorrelation();
 }
 
 if (document.readyState === 'loading') {

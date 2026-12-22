@@ -5,6 +5,7 @@ Owns the login-required HTML page entries. The compatibility facade in
 import it here.
 """
 
+import logging
 import re
 
 from django.contrib.auth.decorators import login_required
@@ -18,9 +19,12 @@ from django.http import (
 from django.shortcuts import render
 from django.views.decorators.http import require_http_methods
 
+from apps.asset_analysis.application.asset_name_service import resolve_asset_names_read_only
+from apps.config_center.application.use_cases import GetDecisionRuntimeStateUseCase
 from apps.equity.application.market_sessions import (
     get_equity_detail_market_session_profile,
 )
+from core.decision_runtime_public import get_public_decision_runtime_block_details
 from core.integration.portfolio_account_access import check_portfolio_account_access
 
 # ============================================================================
@@ -54,6 +58,21 @@ def _validate_optional_account_scope(request: HttpRequest) -> HttpResponse | Non
     return None
 
 
+def _research_restriction() -> str:
+    """Explain a closed gate before loading panels. Each API still checks its own gate."""
+    try:
+        state = GetDecisionRuntimeStateUseCase().execute()
+    except Exception:
+        logging.getLogger(__name__).exception("Unable to read the research page decision gate")
+        status = "unavailable"
+    else:
+        if not state.must_not_use_for_decision:
+            return ""
+        status = state.status.value
+    reason, _, role = get_public_decision_runtime_block_details(status)
+    return f"{reason}处理方为{role}。"
+
+
 # 页面视图（前端）
 # ============================================================================
 
@@ -81,8 +100,11 @@ def detail_page(request: HttpRequest, stock_code: str) -> HttpResponse:
     account_scope_error = _validate_optional_account_scope(request)
     if account_scope_error is not None:
         return account_scope_error
+    name = resolve_asset_names_read_only([normalized_code]).get(normalized_code, "").strip()
     context = {
         "stock_code": normalized_code,
+        "stock_name": name if name.upper() != normalized_code else "",
+        "research_restriction": _research_restriction(),
         "market_session_profile": get_equity_detail_market_session_profile(normalized_code),
     }
     return render(request, "equity/detail.html", context)

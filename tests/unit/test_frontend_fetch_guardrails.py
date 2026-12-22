@@ -158,14 +158,16 @@ def test_equity_detail_uses_single_asset_realtime_endpoint_and_renders_price_tim
 
     assert 'id="detailPriceTimestamp"' in content
     assert "loadRealtimePrice()" in content
-    assert "/api/data-center/prices/quotes/?asset_code=${encodeURIComponent(stockCode)}" in content
-    assert "updatePriceTimestamp(quote.snapshot_at || quote.timestamp, '行情快照时间')" in content
     assert (
-        "document.getElementById('detailPriceTimestamp').textContent = '实时价格不可用'" in content
+        "/api/data-center/prices/quotes/?asset_code=${encodeURIComponent(stockCode)}&mode=published"
+        in content
     )
+    assert "updatePriceTimestamp(currentQuote.snapshot_at, '行情快照时间')" in content
+    assert "quote.must_not_use_for_decision !== false" in content
+    assert "暂无行情快照" in content
     assert "setFallbackClosePrice(latest.price, latest.trade_date)" in content
-    assert "updatePriceTimestamp(tradeDate, '上一交易日收盘')" in content
-    assert "上一交易日收盘不可用" in content
+    assert "历史收盘价" in content and "交易日 ${historicalClose.tradeDate}" in content
+    assert "updateDataTime(new Date()" not in content
     assert "最新市价" in content
     assert "second: '2-digit'" in content
     assert "fetchJsonOrThrowCompat('/api/realtime/prices/', {" not in content

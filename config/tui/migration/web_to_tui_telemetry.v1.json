@@ -1,7 +1,7 @@
 {
   "version": "web-to-tui-telemetry.v1",
   "source_matrix": "docs/plans/web-to-tui-migration-matrix-2026-07-25.csv",
-  "source_sha256": "0b0c9fb45f87ae94361c3446c6c7020cac551a133a86f3ce8f40e9a1b941056a",
+  "source_sha256": "f32ba68d5421b60c51079961c12050ab2b0c8554dff9d3e91969b49c65a230cd",
   "classic_routes": [
     {
       "url_name": "account:mcp_guide",
