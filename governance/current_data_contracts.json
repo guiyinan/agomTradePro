@@ -854,6 +854,9 @@
         "apps/alpha/infrastructure/adapters/cache_adapter.py",
         "apps/alpha/infrastructure/adapters/qlib_adapter.py",
         "apps/alpha/infrastructure/cache_validation.py",
+        "apps/alpha/infrastructure/cache_reconciliation.py",
+        "apps/alpha/management/commands/bootstrap_alpha_cold_start.py",
+        "apps/alpha/management/commands/reconcile_alpha_score_cache.py",
         "apps/alpha/infrastructure/repositories.py",
         "apps/alpha/infrastructure/qlib_prediction_runtime.py",
         "apps/alpha/application/services.py"
@@ -952,6 +955,21 @@
           "case": "qlib_broader_cache_filtered_before_limit",
           "test_file": "apps/alpha/tests/test_cache_adapter.py",
           "test_function": "test_qlib_reuse_skips_other_portfolio_before_limit"
+        },
+        {
+          "case": "bootstrap_respects_user_and_scope",
+          "test_file": "apps/alpha/tests/test_cache_reconciliation.py",
+          "test_function": "test_bootstrap_only_targets_general_system_cache"
+        },
+        {
+          "case": "bootstrap_rejects_conflicting_source_dates",
+          "test_file": "apps/alpha/tests/test_cache_reconciliation.py",
+          "test_function": "test_bootstrap_rejects_conflicting_dates_before_overwrite"
+        },
+        {
+          "case": "qlib_history_read_only_across_pages",
+          "test_file": "apps/alpha/tests/test_cache_reconciliation.py",
+          "test_function": "test_reconciliation_is_bounded_private_and_read_only"
         }
       ]
     },

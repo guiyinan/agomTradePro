@@ -276,6 +276,12 @@ Alpha Qlib 推理缓存必须按 `asof_date` 核对请求交易日；旧源日�
 
 Qlib 系统读取、调度查重和失败回填按系统所有者、模型版本与账户池范围查找。个人上传仅通过有身份的 Cache 查询读取。账户池缺失时，宽池来源限于未绑定账户池的系统评分，先过滤再限量。回填前校验整批源日期，不得用截断或裁剪隐藏冲突。不可用记录不参与复用，旧源回填保留降级标记和原始日期。只读与回填的反例登记在 `alpha.qlib_prediction_source_freshness`。
 
+冷启动查重和覆盖只匹配系统通用记录。写入前校验整批日期，冲突时保留原记录并报告跳过原因。
+
+历史核对在已授权的只读离线快照上按计划交易日执行 `python manage.py reconcile_alpha_score_cache --trade-date YYYY-MM-DD --limit 100`。每页 1–500 条，按主键递增。保持快照与交易日不变，按 `next_after_id` 传入 `--after-id`，直至 `has_more=false`。逐页汇总 `scanned = personal + system` 并与冻结分母核对。同一行可有多个原因，按行号复核，不累加原因数当作异常行数。
+
+返回值只表示本页的核查结果。`empty` 表示没有记录，`no_findings` 表示本页已查条件没有异常，`review` 表示需要复核。退出码零只说明命令执行完成。历史前推记录的日期不能证明原始模型和上传者，统一标为 `fallback_origin_unverified`。未保留所有者的归档摘要、已删除或覆盖的原行不能从现表还原。需另取保留的原始快照和任务回执，不据此自动修正、清理或授予决策资格。
+
 1. **排序最新不等于当前可用**：`get_latest()` 之后必须执行 freshness/reliability 判断。
 2. **源观测时间不可变**：`snapshot_at`、`observed_at`、`bar_date`、`as_of` 必须来自源数据；不得用请求时间或计算时间覆盖。
 3. **过期结果不能截断 failover**：provider 返回非空但已过期时，组合数据源必须继续尝试后续来源。

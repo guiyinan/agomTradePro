@@ -6,8 +6,10 @@ from datetime import date
 from typing import Any
 
 from django.core.management.base import BaseCommand, CommandError
+from django.utils import timezone
 
 from apps.alpha.application.tasks import _execute_qlib_prediction
+from apps.alpha.infrastructure.cache_validation import cache_source_date_error
 from apps.alpha.infrastructure.models import AlphaScoreCacheModel, QlibModelRegistryModel
 
 _UNIVERSE_PATTERN = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
@@ -17,6 +19,7 @@ class Command(BaseCommand):
     help = "Bootstrap Alpha caches using real Qlib assets only"
 
     def add_arguments(self, parser: ArgumentParser) -> None:
+        """Register the bootstrap scope, date and write options."""
         parser.add_argument(
             "--universes",
             default="csi300",
@@ -24,7 +27,7 @@ class Command(BaseCommand):
         )
         parser.add_argument(
             "--trade-date",
-            default=date.today().isoformat(),
+            default=timezone.localdate().isoformat(),
             help="Trade date to bootstrap in ISO format (default: today).",
         )
         parser.add_argument(
@@ -40,6 +43,7 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args: Any, **options: Any) -> None:
+        """Populate general system caches without replacing user or portfolio scores."""
         raw_trade_date = options.get("trade_date")
         raw_universes = options.get("universes")
         top_n = options.get("top_n")
@@ -89,6 +93,8 @@ class Command(BaseCommand):
 
         for universe_id in universes:
             existing = AlphaScoreCacheModel._default_manager.filter(
+                user=None,
+                scope_hash=None,
                 universe_id=universe_id,
                 intended_trade_date=trade_date,
                 provider_source=AlphaScoreCacheModel.PROVIDER_QLIB,
@@ -123,7 +129,15 @@ class Command(BaseCommand):
                 )
                 continue
 
+            error = cache_source_date_error(scores_data, trade_date, trade_date, trade_date)
+            if error:
+                skipped += 1
+                self.stdout.write(self.style.WARNING(f"[skip] alpha:{universe_id} {error}"))
+                continue
+
             _, created = AlphaScoreCacheModel._default_manager.update_or_create(
+                user=None,
+                scope_hash=None,
                 universe_id=universe_id,
                 intended_trade_date=trade_date,
                 provider_source=AlphaScoreCacheModel.PROVIDER_QLIB,

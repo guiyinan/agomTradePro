@@ -2069,11 +2069,11 @@
       "layers": {
         "application": 23,
         "domain": 5,
-        "infrastructure": 21,
+        "infrastructure": 22,
         "interface": 6,
-        "management": 10,
+        "management": 11,
         "root": 5,
-        "tests": 13
+        "tests": 14
       },
       "orm_models": {
         "infrastructure/models.py": [
