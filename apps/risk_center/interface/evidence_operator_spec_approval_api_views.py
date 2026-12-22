@@ -29,7 +29,7 @@ from apps.risk_center.interface.evidence_operator_spec_approval_serializers impo
     ApproveOperatorSpecSerializer,
     RegisterOperatorSpecApprovalSubjectSerializer,
 )
-from core.integration.evidence_operator_spec_governance import (
+from core.integration.evidence_definition_workflow import (
     build_operator_spec_approval_write_runtime,
 )
 

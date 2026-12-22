@@ -241,7 +241,15 @@ class DjangoEvidenceOperatorSpecLifecycleRepository:
                     "operator specification activation append conflicted without a winner"
                 ) from None
             return winner
-        return self._restore(activation_model)
+        # Keep the receipt join on the activation alias even with a database router.
+        persisted = self.get_exact(
+            operator_id=record.operator_spec.operator_id,
+            operator_version=record.operator_spec.operator_version,
+            as_of=record.recorded_at,
+        )
+        if persisted != record:
+            raise EvidenceOperatorSpecCorruption("Activation read-back mismatch")
+        return persisted
 
     def _require_cutoff(self, as_of: datetime) -> None:
         if as_of.tzinfo is None or as_of.utcoffset() is None:

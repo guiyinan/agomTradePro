@@ -5,8 +5,10 @@ from __future__ import annotations
 from datetime import datetime
 
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 from rest_framework import serializers
 
+from apps.research.domain.evidence_contracts import ClaimKind, DependencyFlag, MethodKind
 from apps.research.interface.serializers import StrictFieldsSerializer
 
 
@@ -25,6 +27,67 @@ class EvidenceIdentityField(serializers.CharField):
         if not value.strip() or any(character.isspace() for character in value):
             raise serializers.ValidationError("A non-blank token without whitespace is required.")
         return value
+
+
+class SubmitDefinitionSerializer(StrictFieldsSerializer):
+    """Accept research semantics only, never permission levels or identity bindings."""
+
+    operator_id = EvidenceIdentityField()
+    operator_version = EvidenceIdentityField()
+    research_family = EvidenceIdentityField()
+    output_artifact_type = EvidenceIdentityField()
+    claim_kind = serializers.ChoiceField(choices=[v.value for v in ClaimKind])
+    method_kind = serializers.ChoiceField(choices=[v.value for v in MethodKind])
+    required_input_roles = serializers.ListField(child=EvidenceIdentityField(), max_length=192)
+    dependency_flags = serializers.ListField(
+        child=serializers.ChoiceField(choices=[v.value for v in DependencyFlag]),
+        max_length=len(DependencyFlag),
+    )
+    requires_track_record = serializers.BooleanField()
+    valid_until = serializers.DateTimeField()
+
+    def validate(self, attrs: dict[str, object]) -> dict[str, object]:
+        """Reject path confusion, duplicates, naive cutoffs and boolean coercion."""
+        for key in ("operator_id", "operator_version"):
+            value = str(attrs[key])
+            if value in (".", "..") or any(ch in value for ch in "/\\?#%"):
+                raise serializers.ValidationError({key: "A path-safe identity is required."})
+        for key in ("required_input_roles", "dependency_flags"):
+            values = attrs[key]
+            if not isinstance(values, list) or len(values) != len(set(values)):
+                raise serializers.ValidationError({key: "Duplicate entries are not allowed."})
+        if type(self.initial_data.get("requires_track_record")) is not bool:
+            raise serializers.ValidationError(
+                {"requires_track_record": "A JSON boolean is required."}
+            )
+        raw = self.initial_data.get("valid_until")
+        expiry = parse_datetime(raw) if isinstance(raw, str) else None
+        if expiry is None or timezone.is_naive(expiry) or expiry <= timezone.now():
+            raise serializers.ValidationError(
+                {"valid_until": "A future timestamp with timezone is required."}
+            )
+        return attrs
+
+
+class ReviewDefinitionSerializer(StrictFieldsSerializer):
+    """Select the submitted Risk subject, never an asserted definition."""
+
+    subject_id = EvidenceIdentityField()
+    subject_version = EvidenceIdentityField()
+
+
+class OperatorGrantSerializer(StrictFieldsSerializer):
+    """Require the activation receipt that the Owner intends to authorize."""
+
+    operator_id = EvidenceIdentityField()
+    operator_version = EvidenceIdentityField()
+    activation_hash = serializers.RegexField(regex=r"^[0-9a-f]{64}\Z")
+
+
+class OperatorRevocationSerializer(OperatorGrantSerializer):
+    """Require the exact grant being revoked."""
+
+    grant_hash = serializers.RegexField(regex=r"^[0-9a-f]{64}\Z")
 
 
 class ExactEvidenceReadSerializer(StrictFieldsSerializer):

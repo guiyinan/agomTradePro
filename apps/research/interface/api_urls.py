@@ -2,6 +2,10 @@ from django.urls import path
 
 from .api_views import ExperimentListCreateView, PromotionEvaluationView, TrialListCreateView
 from .evidence_api_views import (
+    EvidenceDefinitionAction,
+    EvidenceDefinitionGrantView,
+    EvidenceDefinitionReviewView,
+    EvidenceDefinitionRevokeView,
     EvidenceEnvelopeDetailView,
     EvidenceOperatorSpecActivateView,
     EvidenceOperatorSpecDetailView,
@@ -11,6 +15,26 @@ from .evidence_api_views import (
 app_name = "research"
 
 urlpatterns = [
+    path(
+        "evidence/operator-specs/",
+        EvidenceDefinitionAction.as_view(),
+        name="evidence-operator-spec-submit",
+    ),
+    path(
+        "evidence/operator-spec-reviews/",
+        EvidenceDefinitionReviewView.as_view(),
+        name="evidence-operator-spec-review",
+    ),
+    path(
+        "evidence/operator-spec-grants/",
+        EvidenceDefinitionGrantView.as_view(),
+        name="evidence-operator-spec-grant",
+    ),
+    path(
+        "evidence/operator-spec-revocations/",
+        EvidenceDefinitionRevokeView.as_view(),
+        name="evidence-operator-spec-revoke",
+    ),
     path("experiments/", ExperimentListCreateView.as_view(), name="experiment-list"),
     path("trials/", TrialListCreateView.as_view(), name="trial-list"),
     path("trials/<str:trial_id>/promotion/", PromotionEvaluationView.as_view(), name="promotion"),

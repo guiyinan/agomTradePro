@@ -8,16 +8,31 @@ mutable Django rows.
 
 from __future__ import annotations
 
+import logging
+from collections.abc import Callable
 from datetime import datetime
-from typing import Protocol, TypeAlias
+from functools import wraps
+from typing import ParamSpec, Protocol, TypeAlias, TypeVar
 
+from apps.research.application.evidence_definition_workflow import (
+    ReadBinding,
+    SubmitDefinition,
+    change_read_scope,
+)
+from apps.research.application.evidence_operator_spec_lifecycle import (
+    EvidenceOperatorSpecConflict,
+    EvidenceOperatorSpecCorruption,
+    EvidenceOperatorSpecUnavailable,
+)
 from apps.research.application.evidence_reads import (
     EvidenceReadRepository,
     ScopedEvidenceReadFacade,
 )
 from apps.research.application.evidence_scope import (
     EvidenceScopeAuthorizer,
+    EvidenceScopeCorruption,
     EvidenceScopeGrant,
+    EvidenceScopeUnavailable,
 )
 from apps.research.application.evidence_scope_source_v1 import (
     GetCurrentEvidenceScopeSourceV1,
@@ -29,8 +44,11 @@ from apps.research.application.evidence_scope_source_v1_provider import (
     EvidenceScopeSourceV1Provider,
     EvidenceScopeSourceV1SelectorProvider,
 )
-from apps.research.domain.evidence_contracts import ArtifactRef
+from apps.research.domain.evidence_contracts import ArtifactRef, EvidenceOperatorSpec
 from apps.research.domain.evidence_scope_source_v1 import EvidenceScopeSourceV1
+from apps.research.infrastructure.evidence_operator_spec_definition_provider import (
+    DjangoEvidenceOperatorSpecDefinitionProvider,
+)
 
 # Keep callers typed without exposing the infrastructure implementation name
 # outside this composition root.  The concrete facade remains mandatory and
@@ -112,6 +130,36 @@ def make_evidence_read_facade(*, using: str = "default") -> ScopedEvidenceReadFa
     )
 
 
+_Params = ParamSpec("_Params")
+_Value = TypeVar("_Value")
+
+
+def non_enumerating_evidence_read(
+    operation: Callable[_Params, _Value | None],
+) -> Callable[_Params, _Value | None]:
+    """Deny invalid exact selectors uniformly without weakening repository integrity checks."""
+    from apps.research.infrastructure.evidence_repository import (
+        EvidenceRepositoryCorruption,
+        EvidenceRepositoryUnavailable,
+    )
+
+    @wraps(operation)
+    def guarded(*args: _Params.args, **kwargs: _Params.kwargs) -> _Value | None:
+        try:
+            return operation(*args, **kwargs)
+        except (EvidenceRepositoryCorruption, EvidenceScopeCorruption) as exc:
+            logging.getLogger(__name__).warning(
+                "Evidence exact identity or integrity check failed in %s (%s)",
+                operation.__name__,
+                type(exc).__name__,
+            )
+            return None
+        except (EvidenceRepositoryUnavailable, EvidenceScopeUnavailable):
+            return None
+
+    return guarded
+
+
 def make_evidence_read_repository(*, using: str = "default") -> EvidenceReadPort:
     """Build the public exact-read port without exposing Infrastructure to callers."""
 
@@ -174,6 +222,58 @@ def make_authorized_evidence_read_facade(
         evidence_repository,
         scope_authorizer=EvidenceScopeAuthorizer(scope_provider),
     )
+
+
+def append_research_definition(
+    command: SubmitDefinition, *, using: str
+) -> tuple[EvidenceOperatorSpec, bool]:
+    """Persist a display-only submission using the canonical private write unit."""
+    from django.utils import timezone
+
+    from apps.research.infrastructure.evidence_repository import (
+        EvidenceRepositoryConflict,
+        EvidenceRepositoryCorruption,
+        EvidenceRepositoryUnavailable,
+        _build_evidence_store,
+    )
+
+    store = _build_evidence_store(using=using)
+    try:
+        with store.atomic():
+            now = timezone.now()
+            existing = DjangoEvidenceOperatorSpecDefinitionProvider(using=using).get_exact(
+                operator_id=command.operator_id,
+                operator_version=command.operator_version,
+                as_of=now,
+            )
+            spec = command.materialize(
+                now=now, existing=existing.operator_spec if existing else None
+            )
+            return store.append_operator_spec(spec, recorded_at=now), existing is None
+    except EvidenceRepositoryConflict as exc:
+        raise EvidenceOperatorSpecConflict("Definition collision") from exc
+    except EvidenceRepositoryUnavailable as exc:
+        raise EvidenceOperatorSpecUnavailable("Definition unavailable") from exc
+    except EvidenceRepositoryCorruption as exc:
+        raise EvidenceOperatorSpecCorruption("Invalid definition") from exc
+
+
+def change_definition_grant(
+    binding: ReadBinding, *, revoke_hash: str | None, using: str
+) -> EvidenceScopeSourceV1:
+    """Translate a concurrent append into a closed application outcome."""
+    from apps.research.infrastructure.evidence_scope_source_v1_repository import (
+        EvidenceScopeSourceV1Conflict,
+    )
+
+    try:
+        return change_read_scope(
+            make_evidence_scope_source_v1_lifecycle_repository(using=using),
+            binding,
+            revoke_hash=revoke_hash,
+        )
+    except EvidenceScopeSourceV1Conflict as exc:
+        raise EvidenceOperatorSpecConflict("Grant changed") from exc
 
 
 def read_evidence_scope_source_head(

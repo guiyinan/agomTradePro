@@ -70,17 +70,67 @@ def _append_canonical_spec() -> EvidenceOperatorSpec:
     return spec
 
 
+def _submitted_spec(monkeypatch, requester):
+    """Keep Risk and Research persistence real, isolating only the PostgreSQL Account boundary."""
+    from types import SimpleNamespace
+
+    from django.contrib.auth.models import Permission
+
+    from apps.research.application.evidence_definition_workflow import SubmitDefinition
+    from apps.research.application.evidence_operator_spec_lifecycle import (
+        EvidenceOperatorSpecUnavailable,
+    )
+    from core.integration import evidence_definition_workflow as workflow
+
+    requester.user_permissions.add(
+        Permission.objects.get(
+            content_type__app_label="research", codename="add_evidenceoperatorspecmodel"
+        )
+    )
+    selector = SimpleNamespace(scope_content_hash="d" * 64)
+    monkeypatch.setattr(workflow, "_selector", lambda: selector)
+    monkeypatch.setattr(workflow, "_submission_selector", lambda user, using: selector)
+
+    def owner(user, using, operation):
+        if user.username != "reviewer":
+            raise EvidenceOperatorSpecUnavailable("Wrong Owner")
+        return operation(
+            SimpleNamespace(
+                authentication=SimpleNamespace(user_id=user.pk),
+                authority=SimpleNamespace(content_hash=selector.scope_content_hash),
+            )
+        )
+
+    monkeypatch.setattr(workflow, "_owner", owner)
+    return workflow.submit_definition(
+        authenticated_user=requester,
+        command=SubmitDefinition(
+            operator_id="sector-score",
+            operator_version="1",
+            research_family="sector",
+            output_artifact_type="sector_score",
+            claim_kind=ClaimKind.DERIVED,
+            method_kind=MethodKind.DETERMINISTIC,
+            required_input_roles=("sector_observations",),
+            dependency_flags=frozenset({DependencyFlag.ESTIMATED_INPUT}),
+            requires_track_record=False,
+            valid_until=timezone.now() + timedelta(days=30),
+        ),
+    )
+
+
 @pytest.mark.django_db
-def test_staff_csrf_writes_use_the_trusted_research_definition_provider() -> None:
-    spec = _append_canonical_spec()
+def test_staff_csrf_writes_use_the_trusted_research_definition_provider(monkeypatch) -> None:
+    requester_client, requester, requester_csrf = _staff_client(username="requester")
+    submitted = _submitted_spec(monkeypatch, requester)
+    spec = submitted.spec
     register_url = reverse("api_risk_center:evidence-operator-spec-approval-subject-register")
     register_payload = {
-        "subject_id": "operator-subject:sector-score:v1",
+        "subject_id": submitted.subject.subject_id,
         "subject_version": "1",
         "operator_id": spec.operator_id,
         "operator_version": spec.operator_version,
     }
-    requester_client, _, requester_csrf = _staff_client(username="requester")
 
     assert requester_client.post(register_url, register_payload).status_code == 403
     response = requester_client.post(
@@ -103,7 +153,7 @@ def test_staff_csrf_writes_use_the_trusted_research_definition_provider() -> Non
     approval = reviewer_client.post(
         reverse("api_risk_center:evidence-operator-spec-approve"),
         {
-            "subject_id": "operator-subject:sector-score:v1",
+            "subject_id": submitted.subject.subject_id,
             "subject_version": "1",
             "approval_id": "operator-approval:sector-score:v1",
             "approval_version": "1",

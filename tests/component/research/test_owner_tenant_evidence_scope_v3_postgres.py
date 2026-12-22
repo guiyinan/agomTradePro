@@ -106,9 +106,18 @@ from apps.research.evidence_composition import make_evidence_read_repository
 from apps.research.infrastructure.evidence_models import (
     EvidenceEnvelopeModel,
     EvidenceOperatorSpecModel,
+    EvidenceScopeSourceV1Model,
     EvidenceTrackRecordModel,
 )
+from apps.research.infrastructure.evidence_operator_spec_lifecycle_models import (
+    ActivatedEvidenceOperatorSpecModel,
+    EvidenceOperatorSpecApprovalReceiptModel,
+)
 from apps.research.infrastructure.evidence_repository import _build_evidence_store
+from apps.risk_center.infrastructure.evidence_operator_spec_approval_models import (
+    EvidenceOperatorSpecApprovalRecordModel,
+    EvidenceOperatorSpecApprovalSubjectModel,
+)
 from apps.simulated_trading.account_physical_row_v2_composition import (
     build_account_physical_row_v2_provider,
 )
@@ -168,6 +177,11 @@ _EXTRA_MODELS = (
     EvidenceOperatorSpecModel,
     EvidenceTrackRecordModel,
     EvidenceEnvelopeModel,
+    EvidenceScopeSourceV1Model,
+    EvidenceOperatorSpecApprovalSubjectModel,
+    EvidenceOperatorSpecApprovalRecordModel,
+    EvidenceOperatorSpecApprovalReceiptModel,
+    ActivatedEvidenceOperatorSpecModel,
 )
 
 
@@ -496,13 +510,151 @@ def test_authenticated_admin_materializes_owner_scope_and_denies_substitution(
             "expected_content_hash": spec.content_hash,
             "as_of": authority.recorded_at.isoformat(),
         }
-        with override_settings(ROOT_URLCONF="core.urls"):
-            http_read = client.get(read_url, read_query)
-        assert http_read.status_code == 200, http_read.content
-        assert http_read["Content-Type"].startswith("application/json")
-        assert http_read.json()["content_hash"] == spec.content_hash
+        from functools import partial
 
-        other_user, _ = _new_user(alias, username="other-owner")
+        from django.urls import reverse
+
+        from apps.research.interface import evidence_api_views as views
+        from apps.risk_center.interface import (
+            evidence_operator_spec_approval_api_views as risk_views,
+        )
+        from tests.component.research.test_evidence_definition_workflow import definition
+
+        for module, name in [
+            (views, "submit_definition"),
+            (views, "review_submission"),
+            (views, "change_operator_access"),
+            (views, "activate_operator_spec"),
+            (risk_views, "build_operator_spec_approval_write_runtime"),
+        ]:
+            monkeypatch.setattr(module, name, partial(getattr(module, name), using=alias))
+        from django.contrib.auth.models import Permission
+        from django.contrib.contenttypes.models import ContentType
+
+        from tests.component.account import (
+            test_account_actor_authority_raw_source_publisher_http as auth_http,
+        )
+
+        # Route Django permission checks, including group lookups, to the
+        # disposable auth tables. Keep the default-connection tripwire active.
+        monkeypatch.setattr(
+            auth_http,
+            "_OWNED_MODEL_LABELS",
+            auth_http._OWNED_MODEL_LABELS
+            | {"auth.permission", "auth.group", "contenttypes.contenttype"},
+        )
+        other_user = User.objects.db_manager(alias).create_user(
+            username="research-author", password="evid06-test-password", is_staff=True
+        )
+        assert not other_user.is_superuser
+        author = Client(enforce_csrf_checks=True)
+        assert author.login(username=other_user.username, password="evid06-test-password")
+        author_csrf = _csrf_token(author)
+
+        def send(who, action, body, code=201):
+            route = (
+                (
+                    "api_risk_center:"
+                    if action in ("approve", "approval-subject-register")
+                    else "api_research:"
+                )
+                + "evidence-operator-spec-"
+                + action
+            )
+            resp = who.post(
+                reverse(route),
+                body,
+                content_type="application/json",
+                HTTP_X_CSRFTOKEN=csrf if who is client else author_csrf,
+            )
+            assert resp.status_code == code, resp.content[:350]
+            assert resp["Content-Type"].startswith("application/json")
+            return resp.json().get("data")
+
+        with override_settings(ROOT_URLCONF="core.urls"):
+            # A repository row or a valid audit selector alone cannot grant access.
+            assert client.get(read_url, read_query).status_code == 404
+            proposal = definition()
+            send(client, "submit", proposal, 409)
+            send(author, "submit", proposal, 403)
+            content_type = ContentType.objects.db_manager(alias).get_for_model(
+                EvidenceOperatorSpecModel
+            )
+            permission, _ = Permission.objects.using(alias).get_or_create(
+                content_type=content_type,
+                codename="add_evidenceoperatorspecmodel",
+                defaults={"name": "Can add Evidence operator spec"},
+            )
+            other_user.user_permissions.add(permission)
+            submission = send(author, "submit", proposal)
+            assert submission == send(author, "submit", proposal)
+            send(author, "submit", proposal | {"research_family": "other"}, 409)
+            spec_data = submission["definition"]
+            assert spec_data["maximum_permission"] == "display_only"
+            identity = {k: spec_data[k] for k in ("operator_id", "operator_version")}
+            subject = {k: submission[k] for k in ("subject_id", "subject_version")}
+            assert (
+                send(author, "approval-subject-register", identity | subject)["content_hash"]
+                == submission["subject_hash"]
+            )
+            send(author, "review", subject, 409)
+            assert send(client, "review", subject, 200) == submission
+            approval = {"approval_id": "sector-approval", "approval_version": "1"}
+            send(author, "approve", subject | approval, 409)
+            read_url = reverse("api_research:evidence-operator-spec-detail", kwargs=identity)
+            read_query = {
+                "expected_content_hash": spec_data["content_hash"],
+                "as_of": timezone.now().isoformat(),
+            }
+            assert client.get(read_url, read_query).status_code == 404
+            approved = send(client, "approve", subject | approval)
+            assert approved["subject_hash"] == submission["subject_hash"]
+            assert approved == send(client, "approve", subject | approval)
+            send(author, "activate", identity | approval, 409)
+            activation = send(client, "activate", identity | approval)
+            assert activation == send(client, "activate", identity | approval)
+            send(client, "review", subject, 409)
+            assert client.get(read_url, read_query).status_code == 404
+            target = identity | {"activation_hash": activation["content_hash"]}
+            send(client, "grant", identity | {"activation_hash": "0" * 64}, 409)
+            send(author, "grant", target, 409)
+            with monkeypatch.context() as drift:
+                selectors = iter(
+                    (authority_bundle, replace(authority_bundle, scope_content_hash="c" * 64))
+                )
+                drift.setattr(
+                    "core.integration.evidence_read_runtime._load_evidence_authority_selector",
+                    lambda *, environment: next(selectors),
+                )
+                send(client, "grant", target, 409)
+            assert not EvidenceScopeSourceV1Model.objects.using(alias).exists()
+            grant = send(client, "grant", target)
+            assert grant == send(client, "grant", target)
+            assert grant["status"] == "active" and grant["must_not_execute"]
+            assert grant["artifact"]["content_hash"] == spec_data["content_hash"]
+            read_query["as_of"] = timezone.now().isoformat()
+            http_read = client.get(read_url, read_query)
+            assert http_read.status_code == 200, http_read.content
+            assert http_read["Content-Type"].startswith("application/json")
+            assert http_read.json() == spec_data
+            assert (
+                client.get(read_url, read_query | {"expected_content_hash": "0" * 64}).status_code
+                == 404
+            )
+            assert author.get(read_url, read_query).status_code == 404
+            send(client, "revoke", target | {"grant_hash": "0" * 64}, 409)
+            assert client.get(read_url, read_query).status_code == 200
+            request = target | {"grant_hash": grant["content_hash"]}
+            send(author, "revoke", request, 409)
+            # The append-only scope ledger requires a strictly later server
+            # timestamp. Retain the old read cutoff to test PIT bypass attempts.
+            stable_clock += timedelta(microseconds=1)
+            revoked = send(client, "revoke", request)
+            assert revoked["status"] == "revoked"
+            assert revoked == send(client, "revoke", request)
+            assert client.get(read_url, read_query).status_code == 404
+            send(client, "grant", target, 409)
+            send(client, "review", subject, 409)
         other_principal = AuthenticatedAccountPrincipalV3(
             actor_row.principal_id,
             cast(int, other_user.pk),
@@ -591,4 +743,5 @@ def test_authenticated_admin_materializes_owner_scope_and_denies_substitution(
         )
         with override_settings(ROOT_URLCONF="core.urls"):
             revoked_http_read = client.get(read_url, read_query)
+            send(client, "approve", subject | approval, 409)
         assert revoked_http_read.status_code == 404

@@ -266,6 +266,41 @@ def test_exact_lookup_miss_is_non_enumerating_not_found() -> None:
     }
 
 
+@pytest.mark.parametrize(
+    ("view", "method", "identity"),
+    [
+        (EvidenceOperatorSpecDetailView, "get_operator_spec", ("operator-1", "v1")),
+        (EvidenceTrackRecordDetailView, "get_track_record", ("track-1", "v1")),
+        (
+            EvidenceEnvelopeDetailView,
+            "get_envelope",
+            ("research", "scenario_forecast", "forecast-1", "v1"),
+        ),
+    ],
+)
+def test_substituted_identity_has_the_same_response_as_a_miss(view, method, identity) -> None:
+    """The strict repository rejects collisions without disclosing which ID exists."""
+    from apps.research.infrastructure.evidence_repository import EvidenceRepositoryCorruption
+
+    request = APIRequestFactory().get(
+        "/api/research/evidence/",
+        {"expected_content_hash": "0" * 64, "as_of": AS_OF.isoformat()},
+    )
+    force_authenticate(request, user=_staff())
+    with patch("core.integration.evidence_read_runtime.make_evidence_read_repository") as build:
+        read = getattr(build.return_value, method)
+        read.side_effect = EvidenceRepositoryCorruption("private identity mismatch")
+        response = view.as_view()(request, *identity)
+        read.assert_called_once()
+    assert response.status_code == 404
+    assert response.data == {
+        "error": "Exact evidence was not found at the requested cutoff.",
+        "code": "API_ERROR",
+    }
+    response.render()
+    assert response["Content-Type"].startswith("application/json")
+
+
 def test_track_record_api_preserves_decimal_text_and_pit_selector() -> None:
     factory = APIRequestFactory()
     track = _track_record()

@@ -9231,6 +9231,11 @@
           "DuplicateJsonKeyError",
           "loads_evid_json"
         ],
+        "application/evidence_definition_workflow.py": [
+          "ReadBinding",
+          "SubmitDefinition",
+          "change_read_scope"
+        ],
         "application/evidence_operator_spec_approval_adapter.py": [
           "ExternalOperatorSpecApprovalProjection",
           "project_operator_spec_owner_approval"
@@ -9942,6 +9947,10 @@
       },
       "http_routes": {
         "interface/api_urls.py": [
+          "evidence/operator-specs/",
+          "evidence/operator-spec-reviews/",
+          "evidence/operator-spec-grants/",
+          "evidence/operator-spec-revocations/",
           "experiments/",
           "trials/",
           "trials/<str:trial_id>/promotion/",
@@ -9952,7 +9961,7 @@
         ]
       },
       "layers": {
-        "application": 76,
+        "application": 77,
         "domain": 71,
         "infrastructure": 115,
         "interface": 6,

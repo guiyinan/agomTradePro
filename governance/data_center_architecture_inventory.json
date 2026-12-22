@@ -39,7 +39,7 @@
   "counts": {
     "approved_non_data_http_imports": 5,
     "cross_app_orm_imports": 47,
-    "current_surface_references": 7946,
+    "current_surface_references": 7976,
     "data_write_task_decorators": 66,
     "direct_data_center_imports_outside_data_center": 0,
     "external_http_imports_for_review": 0,
@@ -20955,6 +20955,10 @@
       "text": "\"this offline contract cannot invent current-head audit evidence\""
     },
     {
+      "path": "apps/research/application/evidence_definition_workflow.py",
+      "text": "\"\"\"Resolve solely from the enclosing current-authority callback.\"\"\""
+    },
+    {
       "path": "apps/research/application/evidence_operator_spec_lifecycle.py",
       "text": "\"\"\"Restore the latest knowable chain head, active or expired.\"\"\""
     },
@@ -21987,6 +21991,10 @@
       "text": "publishes a current state, authorizes a decision, or replaces canonical Regime."
     },
     {
+      "path": "apps/research/evidence_operator_spec_lifecycle_composition.py",
+      "text": "\"\"\"Require the current approved chain head under the requested database alias.\"\"\""
+    },
+    {
       "path": "apps/research/infrastructure/etf_activity_sources.py",
       "text": "\"\"\"Keep all knowable named periods without inferring current ownership.\"\"\""
     },
@@ -22197,6 +22205,10 @@
     {
       "path": "apps/research/infrastructure/state_model_qualification_repository.py",
       "text": "\"\"\"Return the current timezone-aware server timestamp.\"\"\""
+    },
+    {
+      "path": "apps/research/interface/evidence_api_views.py",
+      "text": "\"\"\"Grant exact read access to the current Owner.\"\"\""
     },
     {
       "path": "apps/research/order_execution_evidence_composition.py",
@@ -31227,8 +31239,116 @@
       "text": "\"\"\"Owner facade consumed by Config Center readiness and summary screens.\"\"\""
     },
     {
+      "path": "core/integration/evidence_definition_workflow.py",
+      "text": "!= _subject_id(current.authority.content_hash, active.operator_spec)"
+    },
+    {
+      "path": "core/integration/evidence_definition_workflow.py",
+      "text": "\"\"\"Bind Risk HTTP writes to the submitted subject and current Owner.\"\"\""
+    },
+    {
+      "path": "core/integration/evidence_definition_workflow.py",
+      "text": "\"\"\"Bind grant or terminal revocation to an approved activation and current Owner.\"\"\""
+    },
+    {
+      "path": "core/integration/evidence_definition_workflow.py",
+      "text": "\"\"\"Compose Research submissions, independent Risk approval and current Owner V3 grants.\"\"\""
+    },
+    {
+      "path": "core/integration/evidence_definition_workflow.py",
+      "text": "binding = reads.operator_read_binding(current, active)"
+    },
+    {
+      "path": "core/integration/evidence_definition_workflow.py",
+      "text": "current, record.subject.subject_id, record.subject.subject_version, using"
+    },
+    {
+      "path": "core/integration/evidence_definition_workflow.py",
+      "text": "current: CurrentOwnerTenantAuthorityV3, subject_id: str, subject_version: str, using: str"
+    },
+    {
+      "path": "core/integration/evidence_definition_workflow.py",
+      "text": "def activate(current: CurrentOwnerTenantAuthorityV3) -> ActivatedEvidenceOperatorSpec:"
+    },
+    {
+      "path": "core/integration/evidence_definition_workflow.py",
+      "text": "def approve(current: CurrentOwnerTenantAuthorityV3) -> EvidenceOperatorSpecApprovalRecord:"
+    },
+    {
+      "path": "core/integration/evidence_definition_workflow.py",
+      "text": "def issue(current: CurrentOwnerTenantAuthorityV3) -> EvidenceScopeSourceV1:"
+    },
+    {
+      "path": "core/integration/evidence_definition_workflow.py",
+      "text": "def review(current: CurrentOwnerTenantAuthorityV3) -> Submission:"
+    },
+    {
+      "path": "core/integration/evidence_definition_workflow.py",
+      "text": "if record is None or record.approved_by.user_id != current.authentication.user_id:"
+    },
+    {
+      "path": "core/integration/evidence_definition_workflow.py",
+      "text": "or record.approved_by.user_id != current.authentication.user_id"
+    },
+    {
+      "path": "core/integration/evidence_definition_workflow.py",
+      "text": "or source.approved_by.user_id != current.authentication.user_id"
+    },
+    {
+      "path": "core/integration/evidence_definition_workflow.py",
+      "text": "or subject.requested_by.user_id == current.authentication.user_id"
+    },
+    {
+      "path": "core/integration/evidence_definition_workflow.py",
+      "text": "or subject_id != _subject_id(current.authority.content_hash, definition.operator_spec)"
+    },
+    {
+      "path": "core/integration/evidence_definition_workflow.py",
+      "text": "raise EvidenceOperatorSpecUnavailable(\"No current server selector\") from exc"
+    },
+    {
+      "path": "core/integration/evidence_definition_workflow.py",
+      "text": "submission = _checked(current, command.subject_id, command.subject_version, self.using)"
+    },
+    {
+      "path": "core/integration/evidence_definition_workflow.py",
+      "text": "submission = _checked(current, subject_id, subject_version, using)"
+    },
+    {
       "path": "core/integration/evidence_operator_spec_governance.py",
       "text": "\"\"\"Return one current approval after exact authority and selector checks.\"\"\""
+    },
+    {
+      "path": "core/integration/evidence_read_runtime.py",
+      "text": "a = current.authority"
+    },
+    {
+      "path": "core/integration/evidence_read_runtime.py",
+      "text": "binding = operator_read_binding(current, active)"
+    },
+    {
+      "path": "core/integration/evidence_read_runtime.py",
+      "text": "current: CurrentOwnerTenantAuthorityV3, active: ActivatedEvidenceOperatorSpec"
+    },
+    {
+      "path": "core/integration/evidence_read_runtime.py",
+      "text": "def _allowed(self, current: CurrentOwnerTenantAuthorityV3) -> bool:"
+    },
+    {
+      "path": "core/integration/evidence_read_runtime.py",
+      "text": "def guarded(current: CurrentOwnerTenantAuthorityV3) -> _Result | None:"
+    },
+    {
+      "path": "core/integration/evidence_read_runtime.py",
+      "text": "if not self._allowed(current):"
+    },
+    {
+      "path": "core/integration/evidence_read_runtime.py",
+      "text": "return value if self._allowed(current) else None"
+    },
+    {
+      "path": "core/integration/evidence_read_runtime.py",
+      "text": "value = operation(current)"
     },
     {
       "path": "core/integration/owner_tenant_evidence_scope_v1.py",

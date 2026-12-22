@@ -1,0 +1,398 @@
+"""Compose Research submissions, independent Risk approval and current Owner V3 grants."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime
+from hashlib import sha256
+from typing import TypeVar
+
+from django.db import transaction
+from django.utils import timezone
+
+from apps.account.application.owner_tenant_authority_v3_contracts import (
+    CurrentOwnerTenantAuthorityV3,
+    OwnerTenantAuthorityV3Conflict,
+    OwnerTenantAuthorityV3Corruption,
+    OwnerTenantAuthorityV3Unavailable,
+)
+from apps.account.owner_tenant_authority_v3_composition import (
+    read_provisional_owner_tenant_authority_v3,
+)
+from apps.audit.application.system_audit_authority_provider import (
+    SystemAuditAuthorityBundleSelector,
+)
+from apps.research.application.evidence_definition_workflow import (
+    SubmitDefinition,
+)
+from apps.research.application.evidence_operator_spec_lifecycle import (
+    EvidenceOperatorSpecConflict,
+    EvidenceOperatorSpecCorruption,
+    EvidenceOperatorSpecUnavailable,
+)
+from apps.research.application.evidence_scope import EvidenceScopeUnavailable
+from apps.research.application.evidence_scope_source_v1 import EvidenceScopeSourceV1Unavailable
+from apps.research.application.evidence_scope_source_v1_lifecycle import (
+    EvidenceScopeSourceV1LifecycleConflict,
+)
+from apps.research.domain.evidence_contracts import EvidenceOperatorSpec
+from apps.research.domain.evidence_operator_spec_lifecycle import ActivatedEvidenceOperatorSpec
+from apps.research.domain.evidence_scope_source_v1 import EvidenceScopeSourceV1
+from apps.research.evidence_composition import (
+    append_research_definition,
+    change_definition_grant,
+)
+from apps.research.evidence_operator_spec_lifecycle_composition import (
+    active_definition,
+    build_evidence_operator_spec_definition_provider,
+    read_definition_activation,
+)
+from apps.risk_center.application.evidence_operator_spec_approval import (
+    ApproveEvidenceOperatorSpecCommand,
+    EvidenceOperatorSpecApprovalConflict,
+    EvidenceOperatorSpecApprovalCorruption,
+    EvidenceOperatorSpecApprovalUnavailable,
+    RegisterEvidenceOperatorSpecApprovalSubjectCommand,
+)
+from apps.risk_center.domain.evidence_operator_spec_approval import (
+    EvidenceOperatorSpecApprovalRecord,
+    EvidenceOperatorSpecApprovalSubject,
+)
+from apps.risk_center.evidence_operator_spec_approval_composition import (
+    build_evidence_operator_spec_approval_repository,
+)
+from core.integration import evidence_read_runtime as reads
+from core.integration.evidence_operator_spec_governance import activate_operator_spec as _activate
+from core.integration.evidence_operator_spec_governance import (
+    build_operator_spec_approval_write_runtime as _risk,
+)
+from core.integration.system_audit_runtime_config import SystemAuditRuntimeConfigurationUnavailable
+
+_T = TypeVar("_T")
+
+
+def _selector() -> SystemAuditAuthorityBundleSelector:
+    try:
+        return reads._load_evidence_authority_selector(environment=reads._environment(None))
+    except (EvidenceScopeUnavailable, SystemAuditRuntimeConfigurationUnavailable) as exc:
+        raise EvidenceOperatorSpecUnavailable("No current server selector") from exc
+
+
+def _owner(
+    user: object, using: str, operation: Callable[[CurrentOwnerTenantAuthorityV3], _T]
+) -> _T:
+    # Keep an outer savepoint: with_current discards the result on late drift.
+    # Such a discard must roll back *every* inner insert as well.
+    try:
+        # Actor capture owns a top-level PostgreSQL snapshot. The facade then
+        # locks and revalidates that exact graph around the transactional write.
+        selector = _selector()
+        authority = reads._request_authority(
+            authenticated_user=user, selector=selector, using=using
+        )
+        if authority is None:
+            raise EvidenceOperatorSpecUnavailable("Owner unavailable")
+        with transaction.atomic(using=using):
+            result = authority.facade.with_current(authority.command, operation)
+            if result is None or _selector() != selector:
+                raise EvidenceOperatorSpecUnavailable("Owner source changed")
+            return result
+    except (
+        OwnerTenantAuthorityV3Unavailable,
+        OwnerTenantAuthorityV3Conflict,
+        OwnerTenantAuthorityV3Corruption,
+    ) as exc:
+        raise EvidenceOperatorSpecUnavailable("Owner unavailable") from exc
+
+
+def _subject_id(authority_hash: str, spec: EvidenceOperatorSpec) -> str:
+    return "research:" + sha256((authority_hash + ":" + spec.content_hash).encode()).hexdigest()
+
+
+class ResearchAuthorRequired(EvidenceOperatorSpecUnavailable):
+    """The session lacks permission to submit a research definition."""
+
+
+def _author(user: object) -> None:
+    checker = getattr(user, "has_perm", None)
+    if not (
+        getattr(user, "is_active", False) is True
+        and getattr(user, "is_staff", False) is True
+        and getattr(user, "is_authenticated", False) is True
+        and callable(checker)
+        and checker("research.add_evidenceoperatorspecmodel")
+    ):
+        raise ResearchAuthorRequired("Research author required")
+
+
+def _submission_selector(user: object, using: str) -> SystemAuditAuthorityBundleSelector:
+    selector = _selector()
+    owner = read_provisional_owner_tenant_authority_v3(
+        authority_id=selector.scope_source_id,
+        authority_version=selector.scope_source_version,
+        expected_content_hash=selector.scope_content_hash,
+        using=using,
+    )
+    if (
+        owner is None
+        or not owner.is_current_at(timezone.now())
+        or owner.actor_user_id == getattr(user, "pk", None)
+    ):
+        raise EvidenceOperatorSpecUnavailable("Independent Owner required")
+    return selector
+
+
+@dataclass(frozen=True, slots=True)
+class Submission:
+    """Immutable submitted business definition and independently approvable subject."""
+
+    spec: EvidenceOperatorSpec
+    subject: EvidenceOperatorSpecApprovalSubject
+
+
+def submit_definition(
+    *, authenticated_user: object, command: SubmitDefinition, using: str = "default"
+) -> Submission:
+    """Create and register in one transaction. No approval, activation or access is implied."""
+    _author(authenticated_user)
+    with transaction.atomic(using=using):
+        selector = _submission_selector(authenticated_user, using)
+        spec, created = append_research_definition(command, using=using)
+        registration = RegisterEvidenceOperatorSpecApprovalSubjectCommand(
+            subject_id=_subject_id(selector.scope_content_hash, spec),
+            subject_version=spec.operator_version,
+            operator_id=spec.operator_id,
+            operator_version=spec.operator_version,
+            as_of=timezone.now(),
+        )
+        try:
+            if created:
+                subject = _risk(
+                    authenticated_user=authenticated_user, using=using
+                ).register_subject.execute(registration)
+            else:
+                subject = _Register(authenticated_user, using).execute(registration)
+        except EvidenceOperatorSpecApprovalCorruption as exc:
+            raise EvidenceOperatorSpecCorruption("Invalid subject") from exc
+        except (
+            EvidenceOperatorSpecApprovalConflict,
+            EvidenceOperatorSpecApprovalUnavailable,
+        ) as exc:
+            raise EvidenceOperatorSpecConflict("Invalid registration") from exc
+        if _selector() != selector or subject.requested_by.user_id != getattr(
+            authenticated_user, "pk", None
+        ):
+            raise EvidenceOperatorSpecConflict("Submission changed")
+        return Submission(spec, subject)
+
+
+def _checked(
+    current: CurrentOwnerTenantAuthorityV3, subject_id: str, subject_version: str, using: str
+) -> Submission:
+    now = timezone.now()
+    subject = build_evidence_operator_spec_approval_repository(using=using).get_subject_winner(
+        subject_id=subject_id, subject_version=subject_version, as_of=now
+    )
+    if (
+        subject is None
+        or not subject.is_valid_at(now)
+        or subject.requested_by.user_id == current.authentication.user_id
+    ):
+        raise EvidenceOperatorSpecUnavailable("Independent review unavailable")
+    definition = build_evidence_operator_spec_definition_provider(using=using).get_exact(
+        operator_id=subject.operator_id, operator_version=subject.operator_version, as_of=now
+    )
+    if (
+        definition is None
+        or definition.content_hash != subject.definition_hash
+        or subject_id != _subject_id(current.authority.content_hash, definition.operator_spec)
+        or subject_version != subject.operator_version
+    ):
+        raise EvidenceOperatorSpecUnavailable("Definition unavailable")
+    return Submission(definition.operator_spec, subject)
+
+
+def review_submission(
+    *, authenticated_user: object, subject_id: str, subject_version: str, using: str = "default"
+) -> Submission:
+    """Allow only the bound independent Owner to inspect an unactivated proposal."""
+
+    def review(current: CurrentOwnerTenantAuthorityV3) -> Submission:
+        submission = _checked(current, subject_id, subject_version, using)
+        if (
+            read_definition_activation(
+                operator_id=submission.spec.operator_id,
+                operator_version=submission.spec.operator_version,
+                as_of=timezone.now(),
+                using=using,
+            )
+            is not None
+        ):
+            raise EvidenceOperatorSpecUnavailable("Review already closed")
+        return submission
+
+    return _owner(authenticated_user, using, review)
+
+
+@dataclass(frozen=True, slots=True)
+class _Register:
+    user: object
+    using: str
+
+    def execute(
+        self, command: RegisterEvidenceOperatorSpecApprovalSubjectCommand
+    ) -> EvidenceOperatorSpecApprovalSubject:
+        """Replay a prior submission only. Never rebind a definition to another Owner."""
+        _author(self.user)
+        selector = _submission_selector(self.user, self.using)
+        existing = build_evidence_operator_spec_approval_repository(
+            using=self.using
+        ).get_subject_winner(
+            subject_id=command.subject_id,
+            subject_version=command.subject_version,
+            as_of=command.as_of,
+        )
+        if existing is None or existing.requested_by.user_id != getattr(self.user, "pk", None):
+            raise EvidenceOperatorSpecApprovalUnavailable("Registration requires a submission")
+        definition = build_evidence_operator_spec_definition_provider(using=self.using).get_exact(
+            operator_id=existing.operator_id,
+            operator_version=existing.operator_version,
+            as_of=command.as_of,
+        )
+        if definition is None or command.subject_id != _subject_id(
+            selector.scope_content_hash, definition.operator_spec
+        ):
+            raise EvidenceOperatorSpecApprovalUnavailable("Owner changed")
+        return _risk(authenticated_user=self.user, using=self.using).register_subject.execute(
+            command
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class _Approve:
+    user: object
+    using: str
+
+    def execute(
+        self, command: ApproveEvidenceOperatorSpecCommand
+    ) -> EvidenceOperatorSpecApprovalRecord:
+        """Verify the authenticated Owner and source again before Risk commits."""
+
+        def approve(current: CurrentOwnerTenantAuthorityV3) -> EvidenceOperatorSpecApprovalRecord:
+            submission = _checked(current, command.subject_id, command.subject_version, self.using)
+            record = _risk(authenticated_user=self.user, using=self.using).approve.execute(command)
+            if (
+                record.subject != submission.subject
+                or record.approved_by.user_id != current.authentication.user_id
+            ):
+                raise EvidenceOperatorSpecApprovalUnavailable("Approval mismatch")
+            return record
+
+        try:
+            return _owner(self.user, self.using, approve)
+        except EvidenceOperatorSpecUnavailable as exc:
+            raise EvidenceOperatorSpecApprovalUnavailable("Not eligible for approval") from exc
+
+
+@dataclass(frozen=True, slots=True)
+class RequestRiskRuntime:
+    """Risk command handles retaining the request actor and the same database."""
+
+    register_subject: _Register
+    approve: _Approve
+
+
+def build_operator_spec_approval_write_runtime(
+    *, authenticated_user: object, using: str = "default"
+) -> RequestRiskRuntime:
+    """Bind Risk HTTP writes to the submitted subject and current Owner."""
+    return RequestRiskRuntime(
+        _Register(authenticated_user, using), _Approve(authenticated_user, using)
+    )
+
+
+def activate_operator_spec(
+    *,
+    authenticated_user: object,
+    operator_id: str,
+    operator_version: str,
+    approval_id: str,
+    approval_version: str,
+    as_of: datetime,
+    using: str = "default",
+) -> ActivatedEvidenceOperatorSpec:
+    """Activate only the authenticated Owner's exact independent approval."""
+
+    def activate(current: CurrentOwnerTenantAuthorityV3) -> ActivatedEvidenceOperatorSpec:
+        record = build_evidence_operator_spec_approval_repository(using=using).get_approval_winner(
+            approval_id=approval_id, approval_version=approval_version, as_of=as_of
+        )
+        if record is None or record.approved_by.user_id != current.authentication.user_id:
+            raise EvidenceOperatorSpecUnavailable("Approval unavailable")
+        submission = _checked(
+            current, record.subject.subject_id, record.subject.subject_version, using
+        )
+        if submission.subject != record.subject or (operator_id, operator_version) != (
+            submission.spec.operator_id,
+            submission.spec.operator_version,
+        ):
+            raise EvidenceOperatorSpecUnavailable("Subject unavailable")
+        return _activate(
+            operator_id=operator_id,
+            operator_version=operator_version,
+            approval_id=approval_id,
+            approval_version=approval_version,
+            as_of=as_of,
+            using=using,
+        )
+
+    return _owner(authenticated_user, using, activate)
+
+
+def change_operator_access(
+    *,
+    authenticated_user: object,
+    operator_id: str,
+    operator_version: str,
+    activation_hash: str,
+    revoke_hash: str | None,
+    using: str = "default",
+) -> EvidenceScopeSourceV1:
+    """Bind grant or terminal revocation to an approved activation and current Owner."""
+
+    def issue(current: CurrentOwnerTenantAuthorityV3) -> EvidenceScopeSourceV1:
+        active = active_definition(operator_id=operator_id, as_of=timezone.now(), using=using)
+        if (
+            active.operator_spec.operator_version != operator_version
+            or active.content_hash != activation_hash
+        ):
+            raise EvidenceOperatorSpecUnavailable("Stale activation")
+        receipt = active.approval
+        source = build_evidence_operator_spec_approval_repository(using=using).get_exact_by_hash(
+            approval_id=receipt.approval_id,
+            approval_version=receipt.approval_version,
+            expected_content_hash=receipt.owner_record_hash,
+            as_of=timezone.now(),
+        )
+        if (
+            source is None
+            or source.approved_by.user_id != current.authentication.user_id
+            or source.subject.subject_id
+            != _subject_id(current.authority.content_hash, active.operator_spec)
+        ):
+            raise EvidenceOperatorSpecUnavailable("Approval no longer matches")
+        binding = reads.operator_read_binding(current, active)
+        try:
+            result = change_definition_grant(
+                binding,
+                using=using,
+                revoke_hash=revoke_hash,
+            )
+        except (EvidenceScopeSourceV1LifecycleConflict, EvidenceScopeSourceV1Unavailable) as exc:
+            raise EvidenceOperatorSpecConflict("Scope unavailable") from exc
+        if active_definition(operator_id=operator_id, as_of=timezone.now(), using=using) != active:
+            raise EvidenceOperatorSpecConflict("Activation changed")
+        return result
+
+    return _owner(authenticated_user, using, issue)

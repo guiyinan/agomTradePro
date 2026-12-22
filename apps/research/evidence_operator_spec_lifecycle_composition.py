@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 
 from apps.research.application.evidence_operator_spec_lifecycle import (
     ActivateEvidenceOperatorSpec,
@@ -11,6 +12,7 @@ from apps.research.application.evidence_operator_spec_lifecycle import (
     GetExactActivatedOperatorSpec,
     RiskCenterEvidenceOperatorSpecApprovalQuery,
 )
+from apps.research.domain.evidence_operator_spec_lifecycle import ActivatedEvidenceOperatorSpec
 from apps.research.infrastructure.evidence_operator_spec_definition_provider import (
     DjangoEvidenceOperatorSpecDefinitionProvider,
 )
@@ -50,6 +52,24 @@ def build_django_evidence_operator_spec_runtime(
         ),
         get_exact=GetExactActivatedOperatorSpec(research_repository),
         get_active=GetActiveOperatorSpec(research_repository),
+    )
+
+
+def read_definition_activation(
+    *, operator_id: str, operator_version: str, as_of: datetime, using: str
+) -> ActivatedEvidenceOperatorSpec | None:
+    """Return an immutable activation for a review boundary, even if superseded."""
+    return DjangoEvidenceOperatorSpecLifecycleRepository(using=using).get_exact(
+        operator_id=operator_id, operator_version=operator_version, as_of=as_of
+    )
+
+
+def active_definition(
+    *, operator_id: str, as_of: datetime, using: str
+) -> ActivatedEvidenceOperatorSpec:
+    """Require the current approved chain head under the requested database alias."""
+    return DjangoEvidenceOperatorSpecLifecycleRepository(using=using).get_active(
+        operator_id=operator_id, as_of=as_of
     )
 
 

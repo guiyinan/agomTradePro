@@ -6346,3 +6346,25 @@ S6 已完成前 11 个阶段，包括回放、全市场容量、生产策略一�
 回退镜像临时卸载后从已校验的 TAR 恢复，镜像 ID 一致。05:23 隔离 PostgreSQL 验证了提交前故障回滚、提交后选择兼容版、主备双向读写和加密配置回读。05:45:13 生产升级和发布后检查均返回 0。生产保留 PostgreSQL 数据卷与数据目录配置，`decision_rhythm.0017` 已应用，迁移记录 600 → 601，`previous` 指向兼容版。Web、两个 Worker 和 Beat 均运行主版镜像 `sha256:e1b90b32381c…`，公网健康检查、Celery ping 通过。Beat 内存占用告警 81.7%，未见重启或 OOM。审计投递任务已启用，首轮无到期事件，6,062 条历史投递均能匹配回执，尚无新投递可验证。新备份清单 `/opt/agomtradepro/backups/meta/manifest-20261221-222548.txt` 已复核。回执、部署报告、失败尝试及授权盘点索引见 `.tmp/evid01-s6-halts/rollback/deploy-198/index.json`。
 
 生产只读盘点匹配 1 条员工与 Owner 的 V3 授权关联，最早到期为北京时间 12 月 26 日 18:16:36。Evidence 范围、算子定义、跟踪记录、信封、审批及激活均为 0。三类匿名读取均返回 403。两次生成授权盘点摘要一致，结论为 `blocked_unverified_authority`。在服提交的 `append_operator_spec` 仅找到仓储定义，未找到业务调用方。EVID-01 保持 `awaiting_production`。须通过正式入口取得已批准对象、版本、审批引用和授权范围，验证真实用户、租户、参与者、Owner、账户在读取及审批边界的当前来源授权与替换、撤销拒绝，再完成独立复核和 Owner 签收。本轮未创建业务对象、撤销真实权限或代签。
+
+## 2026-12-22 EVID-01 算子登记、独立审批与对象授权
+
+本轮先接入可独立登记的算子定义。登记人须为持有 `research.add_evidenceoperatorspecmodel` 的在职员工，审批人为服务端当前 V3 绑定的另一位员工 Owner。两人各自登录，写请求使用本人会话、CSRF 和 JSON。登记人不得指定审批人、租户、账户、权限上限、来源哈希或服务器时间。跟踪记录和信封依赖真实业绩和血缘，本轮没有开放手工填数入口。
+
+下表中 Research 路径以 `/api/research/evidence/` 为前缀。每次操作保留响应中的对象、版本和哈希，按原值传递。登记、审批、激活、授权和撤销成功返回 201，待审查看与授权读取返回 200。
+
+| 操作 | 入口 | 输入和核对事项 |
+| --- | --- | --- |
+| 登记人提交 | POST `operator-specs/` | 输入 `operator_id`、`operator_version`、`research_family`、`output_artifact_type`、`claim_kind`、`method_kind`、`required_input_roles`、`dependency_flags`、布尔值 `requires_track_record` 和带时区的 `valid_until`。枚举见 Research 的 `evidence_contracts.py`。定义与待审记录同事务写入，权限上限为 `display_only`。旧 Risk 登记入口仅允许原登记人精确重放。 |
+| Owner 查看待审定义 | POST `operator-spec-reviews/` | 输入 `subject_id`、`subject_version`。逐项核对登记人、用途、输入、有效期、`definition_hash` 和 `subject_hash`。激活后此入口关闭。 |
+| Owner 本人审批 | POST `/api/risk-center/evidence/operator-spec-approvals/` | 使用同一待审标识、版本与真实 `approval_id`、`approval_version`。核对回执中的待审哈希。未经本人批准时停在上一步。 |
+| Owner 激活 | POST `operator-spec-activations/` | 传入算子标识、版本与审批标识、版本。核对定义哈希，保存激活回执的 `content_hash`。此时详情仍应拒绝读取。 |
+| Owner 授权 | POST `operator-spec-grants/` | 传入算子标识、版本和激活回执哈希 `activation_hash`。仅授权当前绑定读取该版本，核对 `artifact`、`valid_until`、`must_not_execute`，保留授权回执的 `content_hash`。 |
+| 本人核读 | GET `operator-specs/{operator_id}/versions/{operator_version}/` | 查询参数 `expected_content_hash` 取登记回执的 `definition.content_hash`，`as_of` 为带时区的读取时点。核对内容与登记一致，换人或换哈希应返回 404。 |
+| 经批准的撤销 | POST `operator-spec-revocations/` | 授权参数加原授权回执哈希 `grant_hash`。撤销只追加终态，旧读取时点也应返回 404，同一绑定不可重授。不得为测试撤销在用权限。 |
+
+出现 409 时复核当前身份、有效期、审批和版本，禁止用修改身份或哈希的方式重试。无需数据库迁移。回退时须保留新账本，旧版缺少显式对象授权校验，回退前须先阻断相应入口并复核读取拒绝。
+
+隔离验收使用一次性 PostgreSQL 和两个独立登录会话。普通员工缺登记权限返回 403，赋予单项权限后可提交；本人自批、换人、换激活哈希、换授权哈希均被拒绝。授权落库后模拟服务端来源变化，整笔授权回滚。正常授权后读取成功，撤销后按原时点读取仍返回 404，重复撤销返回同一记录，重授被拒绝。原始 V3 来源撤销后审批重放也被拒绝。测试固定了服务端选择器与时钟，实际执行账户来源、审批、激活、授权和读取，禁止访问默认库。此前暴露的嵌套快照、跨库回读和错误对象哈希返回 500 问题均已修复。三类详情对错误哈希均返回 404。
+
+本地原件见 `.tmp/evid01-create/index.json`，包括 88 项契约和仓储回归、12 项范围仓储验证、修复后 25 项读取与组合检查及 1 项 PostgreSQL 端到端测试，去重后 104 项。生产仍为 `awaiting_production`。本次未在 VPS 创建账号、对象或权限。新的候选需重新绑定发布证据，落实真实登记材料、本人审批和可撤销范围，在候选上完成真实验收、独立复核与 Owner 签收。

@@ -365,7 +365,13 @@ class _DjangoEvidenceScopeSourceV1Store(DjangoEvidenceScopeSourceV1Repository):
         values = _source_values(exact, predecessor_id=predecessor_id)
         model = EvidenceScopeSourceV1Model(**values)
         try:
-            model.full_clean()
+            # Django's implicit FK and uniqueness queries may escape this alias.
+            # The predecessor above is restored by exact hash on this connection.
+            # Keep scalar validation local and let the owning DB enforce FK,
+            # uniqueness and check constraints in the insert/savepoint below.
+            model.full_clean(
+                exclude={"predecessor"}, validate_unique=False, validate_constraints=False
+            )
             with transaction.atomic(using=self._using):
                 with _claim_evidence_insert(
                     token=self._token,

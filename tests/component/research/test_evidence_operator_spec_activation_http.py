@@ -13,21 +13,22 @@ from apps.research.infrastructure.evidence_operator_spec_lifecycle_models import
     EvidenceOperatorSpecApprovalReceiptModel,
 )
 from tests.component.risk_center.test_evidence_operator_spec_approval_http import (
-    _append_canonical_spec,
     _staff_client,
+    _submitted_spec,
 )
 
 
 @pytest.mark.django_db
-def test_staff_csrf_activation_uses_the_exact_risk_approval() -> None:
+def test_staff_csrf_activation_uses_the_exact_risk_approval(monkeypatch) -> None:
     """Register, approve, and activate one definition without caller-authored hashes."""
 
-    spec = _append_canonical_spec()
-    requester, _, requester_csrf = _staff_client(username="requester")
+    requester, author, requester_csrf = _staff_client(username="requester")
+    submitted = _submitted_spec(monkeypatch, author)
+    spec = submitted.spec
     subject = requester.post(
         reverse("api_risk_center:evidence-operator-spec-approval-subject-register"),
         {
-            "subject_id": "operator-subject:sector-score:v1",
+            "subject_id": submitted.subject.subject_id,
             "subject_version": "1",
             "operator_id": spec.operator_id,
             "operator_version": spec.operator_version,
@@ -41,7 +42,7 @@ def test_staff_csrf_activation_uses_the_exact_risk_approval() -> None:
     approval = reviewer.post(
         reverse("api_risk_center:evidence-operator-spec-approve"),
         {
-            "subject_id": "operator-subject:sector-score:v1",
+            "subject_id": submitted.subject.subject_id,
             "subject_version": "1",
             "approval_id": "operator-approval:sector-score:v1",
             "approval_version": "1",

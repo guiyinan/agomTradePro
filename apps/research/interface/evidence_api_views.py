@@ -10,19 +10,25 @@ from django.utils import timezone
 from rest_framework import status
 from rest_framework.authentication import SessionAuthentication
 from rest_framework.exceptions import NotFound
+from rest_framework.parsers import JSONParser
 from rest_framework.permissions import BasePermission, IsAdminUser, IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.research.application.evidence_definition_workflow import SubmitDefinition
 from apps.research.application.evidence_operator_spec_lifecycle import (
     EvidenceOperatorSpecConflict,
     EvidenceOperatorSpecCorruption,
     EvidenceOperatorSpecUnavailable,
 )
+from apps.research.application.evidence_scope_source_v1 import EvidenceScopeSourceV1Corruption
 from apps.research.domain.evidence_contracts import (
+    ClaimKind,
+    DependencyFlag,
     EvidenceEnvelope,
     EvidenceOperatorSpec,
+    MethodKind,
     TrackRecordSnapshot,
 )
 from apps.research.domain.evidence_operator_spec_lifecycle import (
@@ -31,10 +37,22 @@ from apps.research.domain.evidence_operator_spec_lifecycle import (
 from apps.research.interface.evidence_serializers import (
     ActivateOperatorSpecSerializer,
     EnvelopeExactReadSerializer,
+    OperatorGrantSerializer,
+    OperatorRevocationSerializer,
     OperatorSpecExactReadSerializer,
+    ReviewDefinitionSerializer,
+    SubmitDefinitionSerializer,
     TrackRecordExactReadSerializer,
 )
-from core.integration.evidence_operator_spec_governance import activate_operator_spec
+from apps.research.interface.serializers import StrictFieldsSerializer
+from core.integration.evidence_definition_workflow import (
+    ResearchAuthorRequired,
+    Submission,
+    activate_operator_spec,
+    change_operator_access,
+    review_submission,
+    submit_definition,
+)
 from core.integration.evidence_read_runtime import (
     read_owner_scoped_envelope,
     read_owner_scoped_operator_spec,
@@ -47,6 +65,128 @@ class _StaffExactEvidenceReadView(APIView):
 
     permission_classes: list[type[BasePermission]] = [IsAuthenticated, IsAdminUser]
     http_method_names: list[str] = ["get", "head", "options"]
+
+
+class EvidenceDefinitionAction(APIView):
+    """Require a CSRF-protected human session for every definition action."""
+
+    authentication_classes = [SessionAuthentication]
+    permission_classes: list[type[BasePermission]] = [IsAuthenticated, IsAdminUser]
+    parser_classes = [JSONParser]
+    http_method_names: list[str] = ["post", "options"]
+    serializer_class: type[StrictFieldsSerializer] = SubmitDefinitionSerializer
+    action = "submit"
+
+    def post(self, request: Request) -> Response:
+        """Translate validated business inputs and return only the signed-in actor's result."""
+        serializer = self.serializer_class(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        v = serializer.validated_data
+        try:
+            if self.action == "submit":
+                result = submit_definition(
+                    authenticated_user=request.user,
+                    command=SubmitDefinition(
+                        operator_id=cast(str, v["operator_id"]),
+                        operator_version=cast(str, v["operator_version"]),
+                        research_family=cast(str, v["research_family"]),
+                        output_artifact_type=cast(str, v["output_artifact_type"]),
+                        claim_kind=ClaimKind(v["claim_kind"]),
+                        method_kind=MethodKind(v["method_kind"]),
+                        required_input_roles=tuple(
+                            sorted(cast(list[str], v["required_input_roles"]))
+                        ),
+                        dependency_flags=frozenset(
+                            DependencyFlag(item) for item in cast(list[str], v["dependency_flags"])
+                        ),
+                        requires_track_record=cast(bool, v["requires_track_record"]),
+                        valid_until=cast(datetime, v["valid_until"]),
+                    ),
+                )
+                return Response(
+                    {"data": _submission_payload(result)}, status=status.HTTP_201_CREATED
+                )
+            if self.action == "review":
+                result = review_submission(
+                    authenticated_user=request.user,
+                    subject_id=cast(str, v["subject_id"]),
+                    subject_version=cast(str, v["subject_version"]),
+                )
+                return Response({"data": _submission_payload(result)})
+            source = change_operator_access(
+                authenticated_user=request.user,
+                operator_id=cast(str, v["operator_id"]),
+                operator_version=cast(str, v["operator_version"]),
+                activation_hash=cast(str, v["activation_hash"]),
+                revoke_hash=cast(str, v["grant_hash"]) if self.action == "revoke" else None,
+            )
+            return Response(
+                {
+                    "data": {
+                        "source_id": source.source_id,
+                        "source_version": source.source_version,
+                        "status": source.status,
+                        "content_hash": source.content_hash,
+                        "artifact": source.artifact.to_payload(),
+                        "recorded_at": _utc_text(source.recorded_at),
+                        "valid_until": _utc_text(source.valid_until),
+                        "permission": source.permission,
+                        "must_not_execute": source.must_not_execute,
+                    }
+                },
+                status=status.HTTP_201_CREATED,
+            )
+        except ResearchAuthorRequired:
+            return _activation_error("operator_spec_author_unavailable", status.HTTP_403_FORBIDDEN)
+        except (
+            EvidenceOperatorSpecCorruption,
+            EvidenceScopeSourceV1Corruption,
+        ):
+            return _activation_error(
+                "operator_spec_integrity_failure", status.HTTP_503_SERVICE_UNAVAILABLE
+            )
+        except (
+            EvidenceOperatorSpecUnavailable,
+            EvidenceOperatorSpecConflict,
+            TypeError,
+            ValueError,
+        ):
+            return _activation_error("operator_spec_action_unavailable", status.HTTP_409_CONFLICT)
+
+
+def _submission_payload(value: Submission) -> dict[str, object]:
+    subject = value.subject
+    return {
+        "definition": _operator_payload(value.spec),
+        "subject_id": subject.subject_id,
+        "subject_version": subject.subject_version,
+        "subject_hash": subject.content_hash,
+        "definition_hash": subject.definition_hash,
+        "requested_by": subject.requested_by.actor_id,
+        "requested_at": _utc_text(subject.requested_at),
+        "valid_until": _utc_text(subject.valid_until),
+    }
+
+
+class EvidenceDefinitionReviewView(EvidenceDefinitionAction):
+    """Inspect a pending definition on the independent review boundary."""
+
+    serializer_class = ReviewDefinitionSerializer
+    action = "review"
+
+
+class EvidenceDefinitionGrantView(EvidenceDefinitionAction):
+    """Grant exact read access to the current Owner."""
+
+    serializer_class = OperatorGrantSerializer
+    action = "grant"
+
+
+class EvidenceDefinitionRevokeView(EvidenceDefinitionAction):
+    """Revoke one exact currently held grant."""
+
+    serializer_class = OperatorRevocationSerializer
+    action = "revoke"
 
 
 class EvidenceOperatorSpecActivateView(APIView):
@@ -64,6 +204,7 @@ class EvidenceOperatorSpecActivateView(APIView):
         values = serializer.validated_data
         try:
             activation = activate_operator_spec(
+                authenticated_user=request.user,
                 operator_id=cast(str, values["operator_id"]),
                 operator_version=cast(str, values["operator_version"]),
                 approval_id=cast(str, values["approval_id"]),

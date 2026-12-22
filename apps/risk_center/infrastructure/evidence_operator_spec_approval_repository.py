@@ -217,7 +217,16 @@ class DjangoEvidenceOperatorSpecApprovalRepository:
                     "approval append conflicted without a visible first winner"
                 ) from None
             return winner
-        return self._restore_approval(approval_model)
+        # Reload both rows on the owning alias. A lazy subject lookup on the
+        # just-inserted instance can be redirected by an unrelated router.
+        persisted = self.get_approval_winner(
+            approval_id=approval.approval_id,
+            approval_version=approval.approval_version,
+            as_of=recorded_at,
+        )
+        if persisted != approval:
+            raise EvidenceOperatorSpecApprovalCorruption("Approval read-back mismatch")
+        return persisted
 
     def append_subject(
         self,
