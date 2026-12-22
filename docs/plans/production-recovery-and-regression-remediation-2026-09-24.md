@@ -140,6 +140,8 @@ handoff receipt 与同镜像部署证据，并冻结 provider、资产/公告日
 | S4 | 规模测算 | 从当前冻结 universe 取规模，测请求数/配额/并发/数据库查询和写入/内存/任务时限，保留假设与余量；50 样本不能替代全市场容量证据 |
 | S5 | component 进入 PR CI | 保留已存在的按模块 component 选择，补 SDK/MCP 路径与跨模块消费者选择回归；关键 PG 并发不因 SQLite skip 被计通过；选测和执行结果均可追溯 |
 
+2026-12-22 S5 选测与整合。账户池与选测补丁合并后，在主仓离线环境执行 355 项测试，全部通过。原件索引见 `.tmp/coord-1222-1747/index.json`。仅修改 Alpha 源码时，原有文件名匹配会漏选 Qlib 日线刷新、评分时点、运行时、账户池证据、任务结果、失败处理及下游工作台与推荐回归。两种选测模式补齐这些用例，默认模式另选 Qlib 集成文件。混合 SDK/MCP 变更保留客户端选测。5bbf 原件索引见 `.tmp/data18/selection-8afb30a4e/selection-acceptance.json`。回滚范围为 Alpha 选测映射、对应测试和本说明。正式候选 CI、原生 PostgreSQL 并发和独立复核仍待完成。
+
 ## 6. 新功能生产预演门槛（S6）
 
 工具链恢复规则见 [S6 预检、续跑和诊断](../development/s6-rehearsal-recovery.md)。以下执行台账中的“无 resume”描述保留为当时事实；支持检查点的新版本按该规范续跑，不因同一候选的环境修复自动重跑全量。

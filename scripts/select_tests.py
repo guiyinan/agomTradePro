@@ -127,6 +127,16 @@ MODULE_TEST_MAP: dict[str, list[str]] = {
     "alpha": [
         "tests/api/test_alpha_api_edges.py",
         "tests/integration/test_alpha_*.py",
+        "tests/integration/test_qlib_integration.py",
+        # The top-level Alpha glob misses Qlib and downstream workspace contracts.
+        "tests/unit/alpha/test_daily_inference_refresh_blocking.py",
+        "tests/unit/alpha/test_qlib_adapter_financial_truth.py",
+        "tests/unit/alpha/test_qlib_runtime_contracts.py",
+        "tests/unit/alpha/test_qlib_scope_evidence.py",
+        "tests/unit/alpha/test_qlib_task_outcome_contracts.py",
+        "tests/unit/alpha/test_t3b_task_failure_contracts.py",
+        "tests/unit/decision_rhythm/test_alpha_workspace_consistency.py",
+        "tests/unit/test_unified_recommendation_use_cases.py",
         "tests/unit/test_alpha*.py",
         "tests/unit/test_alpha_exit_loop_end_to_end.py",
         "tests/e2e/test_alpha_dashboard_e2e.py",

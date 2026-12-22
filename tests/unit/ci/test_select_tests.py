@@ -487,6 +487,47 @@ class TestSelectTests(unittest.TestCase):
         tests = select_tests_func({"alpha"}, ["apps/alpha/interface/views.py"])
         self.assertIn("tests/api/test_alpha_api_edges.py", tests)
 
+    def test_alpha_source_selects_qlib_and_workspace_contracts(self) -> None:
+        required = {
+            "apps/alpha/tests/",
+            "tests/component/alpha/",
+            "tests/api/test_alpha_api_edges.py",
+            "tests/unit/alpha/test_daily_inference_refresh_blocking.py",
+            "tests/unit/alpha/test_qlib_adapter_financial_truth.py",
+            "tests/unit/alpha/test_qlib_runtime_contracts.py",
+            "tests/unit/alpha/test_qlib_scope_evidence.py",
+            "tests/unit/alpha/test_qlib_task_outcome_contracts.py",
+            "tests/unit/alpha/test_t3b_task_failure_contracts.py",
+            "tests/unit/decision_rhythm/test_alpha_workspace_consistency.py",
+            "tests/unit/test_unified_recommendation_use_cases.py",
+        }
+        integration = "tests/integration/test_qlib_integration.py"
+        for source in (
+            "apps/alpha/application/daily_inference_orchestration.py",
+            "apps/alpha/infrastructure/qlib_prediction_runtime.py",
+            "apps/alpha/infrastructure/adapters/cache_adapter.py",
+        ):
+            for profile in ("default", "logic_guardrails"):
+                with self.subTest(source=source, profile=profile):
+                    changed = [source]
+                    targets = select_tests_func(get_changed_modules(changed), changed, profile)
+                    self.assertSetEqual(required.intersection(targets), required)
+                    self.assertEqual(integration in targets, profile == "default")
+                    self.assertNotIn("tests/unit/", targets)
+
+    def test_alpha_selection_survives_mixed_mcp_and_shared_changes(self) -> None:
+        changed = [
+            "apps/alpha/infrastructure/cache_validation.py",
+            "shared/numeric.py",
+            "sdk/agomtradepro_mcp/registry/dispatcher.py",
+        ]
+        targets = select_tests_func(get_changed_modules(changed), changed, "logic_guardrails")
+        self.assertIn("sdk/tests/test_mcp/", targets)
+        self.assertIn("sdk/tests/test_sdk/", targets)
+        self.assertIn("tests/unit/alpha/test_qlib_adapter_financial_truth.py", targets)
+        self.assertIn("tests/unit/test_unified_recommendation_use_cases.py", targets)
+        self.assertFalse(any(t.startswith(("tests/integration/", "tests/e2e/")) for t in targets))
+
     def test_logic_guardrails_profile_excludes_alpha_heavy_targets(self):
         """Logic Guardrails profile 不应选择 alpha 集成和 e2e 压测。"""
         tests = select_tests_func(
