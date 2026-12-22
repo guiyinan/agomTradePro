@@ -3528,9 +3528,6 @@
         "backtest": {
           "imports": 1
         },
-        "equity": {
-          "imports": 1
-        },
         "simulated_trading": {
           "imports": 2
         },
@@ -6567,12 +6564,6 @@
           "target_layers": [
             "application",
             "domain"
-          ]
-        },
-        "config_center": {
-          "imports": 1,
-          "target_layers": [
-            "application"
           ]
         },
         "data_center": {
