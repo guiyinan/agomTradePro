@@ -102,7 +102,19 @@ JSON 保留实际来源时间与抽样覆盖率，始终标明 `release_approval
 
 诊断不 reserve attempt、不创建隔离库、不生成 receipt，也不重跑已封存的历史全量回填验收。
 Publication CI 与 S6 共用必需用例的核对函数。预约窗口前，按候选 `REQUIRED_JUNIT_FILES` 读取官方归档，
-其中 `account-authority-shadow-postgres.xml` 提供账户读写与撤销用例。额外上传的 XML 仍逐份检查执行结果。
+并核对以下四组账户授权用例在各自的 JUnit 中通过。缺少任一必需用例、跳过执行或仅在其他报告中出现均阻断。
+S6 检查每项用例的直接所属套件时间，包括单独作为根节点的套件。时间须含时区且在有效窗口内。
+其他额外上传的 XML 仍由 Publication CI 逐份检查执行结果。
+
+| 官方 JUnit | 必须核对的内容 |
+| --- | --- |
+| `authority-lock-postgres.xml` | 并发读取、写入与后继版本互斥 |
+| `account-authority-generation-postgres.xml` | 22 张来源表的触发器、权限、事务代次变化与回滚 |
+| `account-authority-shadow-postgres.xml` | 账户签发、读取与撤销 |
+| `account-authority-final-revalidation-postgres.xml` | 快照后变更、完整授权图复核、事务内写入和失败回滚 |
+
+当前四组通过仍须另核生产组合、混合版本和实际写入边界。不可据此移除旧关系锁。
+
 抽样通过不能证明全市场覆盖率或完整 S6 已通过。正式候选仍需同 SHA 的五组 CI 和 official artifact，
 再使用新 checkout、新数据库、新 attempt 从 prepare 完整执行；不得拼接旧 SHA 或复用失败 attempt。
 在 Windows 上准备本地候选源快照时，使用较短的绝对 attempt 根目录。导出器会先按普通路径检查

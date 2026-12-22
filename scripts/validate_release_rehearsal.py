@@ -147,6 +147,24 @@ REQUIRED_POSTGRESQL_TESTS = (
     "tests.component.data_center.test_core_data_backfill_control_plane::test_postgresql_backfill_first_run_and_same_parameter_retry_are_idempotent",
     "tests.component.data_center.test_core_data_backfill_control_plane::test_postgresql_backfill_provider_domain_failure_persists_partial_outcome",
     "tests.component.data_center.test_current_publication_staging::test_valuation_sync_reference_stages_actual_source_and_rejects_route_binding_postgresql",
+    "tests.component.account.test_owner_tenant_authority_v3_repository::test_current_source_read_locks_are_concurrent_and_still_exclude_writers",
+    "tests.component.account.test_owner_tenant_authority_v3_repository::test_current_source_read_lock_allows_readers_and_blocks_simulated_successor",
+    "tests.component.account.test_account_authority_generation_postgres::test_coverage_verifier_requires_exactly_22_enabled_source_triggers",
+    "tests.component.account.test_account_authority_generation_postgres::test_runtime_lock_wrapper_enforces_minimum_generation_acl",
+    "tests.component.account.test_account_authority_generation_postgres::test_runtime_acl_rejects_reachable_writer_and_source_owner_drift",
+    "tests.component.account.test_account_authority_generation_postgres::test_statement_triggers_count_once_and_rollback_with_source_changes",
+    "tests.component.account.test_account_authority_generation_postgres::test_direct_sql_zero_row_update_is_covered_on_all_22_tables",
+    "tests.component.account.test_account_authority_generation_postgres::test_generation_fence_waits_for_source_writer_and_serializes_after_commit",
+    "tests.component.account.test_account_authority_generation_postgres::test_two_generation_fences_coexist_and_each_blocks_source_writer",
+    "tests.component.account.test_account_authority_generation_postgres::test_generation_context_rejects_same_transaction_source_write_and_rolls_back",
+    "tests.component.account.test_account_authority_generation_postgres::test_generation_context_rejects_raw_commit_and_new_xid_on_same_connection",
+    "tests.component.account.test_account_authority_final_revalidator_v3_postgres::test_postgres_targeted_repository_uses_only_selected_root_and_revocation_queries",
+    "tests.component.account.test_account_authority_final_revalidator_v3_postgres::test_postgres_rr_proof_rejects_a_committed_source_change_before_any_final_read",
+    "tests.component.account.test_account_authority_final_revalidator_v3_postgres::test_postgres_generation_fence_holds_source_writer_until_final_reads_finish",
+    "tests.component.account.test_account_authority_final_revalidator_v3_postgres::test_postgres_complete_fence_locks_generation_before_same_transaction_graph_reread",
+    "tests.component.account.test_account_authority_final_revalidator_v3_postgres::test_postgres_complete_graph_mismatch_fails_closed_and_consumes_proof",
+    "tests.component.account.test_account_authority_final_revalidator_v3_postgres::test_postgres_complete_caller_failure_rolls_back_same_transaction_write",
+    "tests.component.account.test_account_authority_final_revalidator_v3_postgres::test_postgres_complete_fence_holds_source_writer_until_scope_exits",
     "tests.component.account.test_account_authority_final_revalidator_v3_postgres::test_postgres_generation_fenced_graph_uow_reuses_outer_transaction",
     "tests.component.account.test_owner_tenant_authority_v3_composition::test_opt_in_postgres_facade_issues_reads_and_revokes",
     "tests.component.data_center.test_publication_read_snapshot_postgres::test_connected_database_identity_returns_real_postgres_address_without_cidr",
@@ -248,7 +266,15 @@ TENCENT_PROVIDER_FORMAT = "tencent_quote_batch.v1"
 QUOTE_FULL_DAY_SUSPENSION_REASON = "quote_full_day_suspension"
 REQUIRED_GITHUB_WORKFLOW = "Publication PostgreSQL contracts"
 REQUIRED_GITHUB_ARTIFACT = "publication-postgres-evidence"
+AUTHORITY_JUNIT_BY_CLASS = {
+    "tests.component.account.test_owner_tenant_authority_v3_repository": "authority-lock-postgres.xml",
+    "tests.component.account.test_account_authority_generation_postgres": "account-authority-generation-postgres.xml",
+    "tests.component.account.test_owner_tenant_authority_v3_composition": "account-authority-shadow-postgres.xml",
+    "tests.component.account.test_account_authority_final_revalidator_v3_postgres": "account-authority-final-revalidation-postgres.xml",
+}
 REQUIRED_JUNIT_FILES = {
+    "authority-lock-postgres.xml",
+    "account-authority-generation-postgres.xml",
     "account-authority-final-revalidation-postgres.xml",
     "account-authority-shadow-postgres.xml",
     "publication-postgres.xml",
@@ -2835,11 +2861,18 @@ def missing_required_postgresql_tests(junit_roots: dict[str, ET.Element]) -> set
     """Return required test identities absent from the JUnit files consumed by S6."""
     if not REQUIRED_JUNIT_FILES <= junit_roots.keys():
         _fail("REHEARSAL_JUNIT_INVALID")
-    observed = {
-        f"{case.get('classname', '')}::{case.get('name', '')}"
-        for name in REQUIRED_JUNIT_FILES
-        for case in junit_roots[name].iterfind(".//testcase")
-    }
+    # Each authority job uses a distinct PostgreSQL setup. A green case from
+    # another job cannot attest that the intended concurrency scenario ran.
+    observed: set[str] = set()
+    for name in REQUIRED_JUNIT_FILES:
+        for case in junit_roots[name].iterfind(".//testcase"):
+            classname = case.get("classname", "")
+            expected = AUTHORITY_JUNIT_BY_CLASS.get(classname)
+            if expected is not None and expected != name:
+                continue
+            if expected is None and name in AUTHORITY_JUNIT_BY_CLASS.values():
+                continue
+            observed.add(f"{classname}::{case.get('name', '')}")
     return set(REQUIRED_POSTGRESQL_TESTS) - observed
 
 
@@ -2920,13 +2953,13 @@ def _validate_regression(
         for root in roots.values()
     ):
         _fail("REHEARSAL_JUNIT_NOT_GREEN")
-    suite_timestamps = [
-        suite.get("timestamp") for root in roots.values() for suite in root.findall(".//testsuite")
-    ]
-    if any(value is None for value in suite_timestamps):
+    suites = [suite for root in roots.values() for suite in root.iter("testsuite")]
+    # Only a direct parent suite can attest when a case ran, including a root suite.
+    dated_cases = {case for suite in suites for case in suite.findall("testcase")}
+    if any(case not in dated_cases for root in roots.values() for case in root.iter("testcase")):
         _fail("REHEARSAL_JUNIT_TIME_INVALID")
-    for value in suite_timestamps:
-        observed_at = _parse_datetime(value, "REHEARSAL_JUNIT_TIME_INVALID")
+    for suite in suites:
+        observed_at = _parse_datetime(suite.get("timestamp"), "REHEARSAL_JUNIT_TIME_INVALID")
         if observed_at > now + timedelta(minutes=5) or now - observed_at > max_age:
             _fail("REHEARSAL_JUNIT_STALE")
         if validity_deadlines is not None:

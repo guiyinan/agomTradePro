@@ -137,6 +137,12 @@ class GithubStub:
             if "test_core_data_backfill_control_plane" in identity
             or "test_current_publication_staging" in identity
         ]
+        account_locks = [
+            case for case in required if "test_owner_tenant_authority_v3_repository" in case
+        ]
+        account_generation = [
+            case for case in required if "test_account_authority_generation_postgres" in case
+        ]
         account_final = [
             identity
             for identity in required
@@ -169,6 +175,8 @@ class GithubStub:
             identity
             for identity in required
             if identity not in backfill
+            and identity not in account_locks
+            and identity not in account_generation
             and identity not in account_final
             and identity not in account_shadow
             and identity not in financial_slice
@@ -181,6 +189,12 @@ class GithubStub:
             ),
             "backfill-control-plane-postgres.xml": _junit_bytes(
                 backfill, timestamp, self.skip_required_test
+            ),
+            "authority-lock-postgres.xml": _junit_bytes(
+                account_locks, timestamp, self.skip_required_test
+            ),
+            "account-authority-generation-postgres.xml": _junit_bytes(
+                account_generation, timestamp, self.skip_required_test
             ),
             "account-authority-final-revalidation-postgres.xml": _junit_bytes(
                 account_final, timestamp, self.skip_required_test
@@ -519,6 +533,13 @@ def test_collector_report_satisfies_bundle_identity_contract(
         ("expired", "REHEARSAL_GITHUB_ARTIFACT_MISSING"),
         ("digest", "REHEARSAL_GITHUB_ARTIFACT_DIGEST_MISMATCH"),
         ("missing_junit", "REHEARSAL_GITHUB_ARTIFACT_INCOMPLETE"),
+        ("missing_locks", "REHEARSAL_GITHUB_ARTIFACT_INCOMPLETE"),
+        ("missing_generation", "REHEARSAL_GITHUB_ARTIFACT_INCOMPLETE"),
+        ("missing_final_rollback", "REHEARSAL_REQUIRED_TEST_MISSING"),
+        ("skip_generation", "REHEARSAL_JUNIT_NOT_GREEN"),
+        ("stale_root_suite", "REHEARSAL_JUNIT_STALE"),
+        ("undated_root_suite", "REHEARSAL_JUNIT_TIME_INVALID"),
+        ("outside_suite", "REHEARSAL_JUNIT_TIME_INVALID"),
         ("missing_test", "REHEARSAL_REQUIRED_TEST_MISSING"),
         ("skipped", "REHEARSAL_JUNIT_NOT_GREEN"),
         ("stale_time", "REHEARSAL_JUNIT_STALE"),
@@ -548,6 +569,41 @@ def test_rejects_invalid_or_drifting_official_evidence(
     elif fault == "missing_junit":
         stub.omit_junit_file = "financial-capacity-postgres.xml"
         stub.__post_init__()
+    elif fault in {"missing_locks", "missing_generation"}:
+        stub.omit_junit_file = (
+            "authority-lock-postgres.xml"
+            if fault == "missing_locks"
+            else "account-authority-generation-postgres.xml"
+        )
+        stub.__post_init__()
+    elif fault == "missing_final_rollback":
+        stub.omit_required_test = (
+            "tests.component.account.test_account_authority_final_revalidator_v3_postgres"
+            "::test_postgres_complete_caller_failure_rolls_back_same_transaction_write"
+        )
+        stub.__post_init__()
+    elif fault == "skip_generation":
+        stub.skip_required_test = (
+            "tests.component.account.test_account_authority_generation_postgres"
+            "::test_two_generation_fences_coexist_and_each_blocks_source_writer"
+        )
+        stub.__post_init__()
+    elif fault in {"stale_root_suite", "undated_root_suite", "outside_suite"}:
+        name = "account-authority-final-revalidation-postgres.xml"
+        suites = ElementTree.fromstring(stub.junit_files[name])
+        suite = suites[0]
+        if fault == "outside_suite":
+            case = suite[0]
+            suite.remove(case)
+            suites.append(case)
+        else:
+            suites = suite
+            if fault == "undated_root_suite":
+                del suite.attrib["timestamp"]
+            else:
+                suite.set("timestamp", (datetime.now(UTC) - timedelta(days=2)).isoformat())
+        stub.junit_files[name] = ElementTree.tostring(suites, encoding="utf-8")
+        stub.archive = stub.current_archive = _zip_bytes(stub.junit_files)
     elif fault == "missing_test":
         stub.omit_required_test = collector_sandbox.validator.REQUIRED_POSTGRESQL_TESTS[-1]
         stub.__post_init__()

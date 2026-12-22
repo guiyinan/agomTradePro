@@ -821,6 +821,12 @@ def _build_evidence(
         if "test_core_data_backfill_control_plane" in test_id
         or "test_current_publication_staging" in test_id
     }
+    account_locks = {
+        case for case in required_tests if "test_owner_tenant_authority_v3_repository" in case
+    }
+    account_generation = {
+        case for case in required_tests if "test_account_authority_generation_postgres" in case
+    }
     account_final_tests = {
         test_id
         for test_id in required_tests
@@ -850,6 +856,8 @@ def _build_evidence(
     }
     publication_tests = required_tests.difference(
         backfill_tests,
+        account_locks,
+        account_generation,
         account_final_tests,
         account_shadow_tests,
         financial_capacity_tests,
@@ -859,6 +867,8 @@ def _build_evidence(
     junit_partitions = {
         "publication-postgres.xml": publication_tests,
         "backfill-control-plane-postgres.xml": backfill_tests,
+        "authority-lock-postgres.xml": account_locks,
+        "account-authority-generation-postgres.xml": account_generation,
         "account-authority-final-revalidation-postgres.xml": account_final_tests,
         "account-authority-shadow-postgres.xml": account_shadow_tests,
         "financial-capacity-postgres.xml": financial_capacity_tests,

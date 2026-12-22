@@ -4701,3 +4701,11 @@ R1.1、R4、S2、S5。Celery 的重试信号只携带 `request.id` 时原先漏�
 | base_sha | identity | change_kind | rationale | consumer_audit | compatibility_or_rollback |
 | --- | --- | --- | --- | --- | --- |
 | 2f2df7dd758cd7740e1227d171d3c537afb27574 | alpha.AlphaScoreCacheModel | model_change | 保留个人评分的上传者，防止用户硬删除把个人评分转成系统评分 | CacheAlphaProvider、QlibAlphaProvider 和系统回填按空用户查询。个人用户删除及混合批删由 Django PROTECT 拒绝，系统评分的空用户语义不变 | alpha.0007 保留可空字段及既有行。回退到 0006 和旧代码前暂停涉及个人评分的用户硬删除，避免重新清空归属 |
+
+### 2026-12-23 DATA-18 授权并发回归证据
+
+在 `75005ae43` 上复核 Publication PostgreSQL 运行 `51094331634` 的官方归档。原件属于 `6ade3781e`，只用于诊断。在内存中依次移除 20 项账户授权用例，旧校验仅拒绝 2 项缺失，移入其他已采纳的报告也会被计入。原归档 313 项均通过，缺口出在后续接纳条件。
+
+Publication CI 与 S6 现在共同要求[四组账户授权用例](../development/quick-reference.md#发布预检与-s6-策略快照)及对应的官方 JUnit。沿用候选回归报告，按用例身份核对，允许追加测试。复测逐一拒绝 20 项缺失和错放。原件见 `.tmp/coord-1223-0108/` 的 `origin.zip`、`inventory_red.json`、`inventory_green.json` 和 `green3.xml`。同次核对还发现，根节点为单一测试套件时，过期、缺失时间及游离于套件外的用例会被接纳。修复后逐个检查直接所属套件及其有时区的时间，三个失败样例和收集器复测分别见 `datesRed.xml`、`datesGreen.xml`。旧报告缺少指定原件时须按当前候选重新收集。回退需同步回退校验器与配套测试，保留失败证据，禁止用旧门禁代替本次复核。
+
+本次未变更事务锁协议、授权、部署或供应商请求。旧关系锁仍保留，混合版本矩阵、同候选真实供应商演练、完整 S6、独立复核和生产对账仍待完成。

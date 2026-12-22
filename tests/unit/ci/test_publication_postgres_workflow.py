@@ -366,24 +366,57 @@ def test_postgres_evidence_gate_uses_required_inventory_without_suite_counts() -
     assert all(filename in python_source for filename in artifact_junit_files)
 
 
+AUTHORITY_SUITES = {
+    "test_owner_tenant_authority_v3_repository": "authority-lock-postgres.xml",
+    "test_account_authority_generation_postgres": "account-authority-generation-postgres.xml",
+    "test_owner_tenant_authority_v3_composition": "account-authority-shadow-postgres.xml",
+    "test_account_authority_final_revalidator_v3_postgres": (
+        "account-authority-final-revalidation-postgres.xml"
+    ),
+}
+
+
 @pytest.mark.parametrize(
-    "suite", ["account-authority-shadow-postgres.xml", "authority-lock-postgres.xml"]
+    "module",
+    [
+        "test_account_authority_generation_postgres",
+        "test_account_authority_final_revalidator_v3_postgres",
+    ],
+)
+def test_entire_generation_and_final_fence_matrix_is_required(module: str) -> None:
+    """The workflow runs both whole modules. Dropping a case must not silently narrow S6."""
+    source = ROOT / "tests" / "component" / "account" / f"{module}.py"
+    identities = {
+        f"tests.component.account.{module}::{node.name}"
+        for node in ast.parse(source.read_text(encoding="utf-8")).body
+        if isinstance(node, ast.FunctionDef) and node.name.startswith("test_")
+    }
+    assert identities
+    assert identities <= set(_required_postgresql_tests())
+
+
+@pytest.mark.parametrize(
+    "moved_case",
+    [
+        None,
+        "test_current_source_read_locks_are_concurrent_and_still_exclude_writers",
+        "test_current_source_read_lock_allows_readers_and_blocks_simulated_successor",
+        "test_coverage_verifier_requires_exactly_22_enabled_source_triggers",
+        "test_opt_in_postgres_facade_issues_reads_and_revokes",
+        "test_postgres_complete_caller_failure_rolls_back_same_transaction_write",
+    ],
 )
 def test_postgres_evidence_gate_requires_cases_in_release_suites(
     tmp_path: Path,
-    monkeypatch,
-    suite: str,
+    monkeypatch: pytest.MonkeyPatch,
+    moved_case: str | None,
 ) -> None:
-    """A real shadow case counts only when its suite reaches the release collector."""
-
+    """Even an uploaded, green suite cannot substitute for the designated authority run."""
     python_source, artifact_junit_files = _evidence_gate_source()
     extra_case = "tests.extra.test_future_publication_case::test_added_case"
     required_postgresql_tests = _required_postgresql_tests()
-    (shadow_case,) = (
-        case
-        for case in required_postgresql_tests
-        if "test_owner_tenant_authority_v3_composition" in case
-    )
+    if moved_case is not None:
+        assert any(case.endswith(f"::{moved_case}") for case in required_postgresql_tests)
 
     def testcase(identity: str) -> str:
         classname, name = identity.rsplit("::", maxsplit=1)
@@ -391,10 +424,14 @@ def test_postgres_evidence_gate_requires_cases_in_release_suites(
 
     for filename in artifact_junit_files:
         identities = [extra_case]
-        if filename == "publication-postgres.xml":
-            identities.extend(case for case in required_postgresql_tests if case != shadow_case)
-        if filename == suite:
-            identities.append(shadow_case)
+        for identity in required_postgresql_tests:
+            classname, name = identity.rsplit("::", 1)
+            module = classname.rsplit(".", 1)[-1]
+            target = AUTHORITY_SUITES.get(module, "publication-postgres.xml")
+            if name == moved_case:
+                target = "publication-postgres.xml"
+            if filename == target:
+                identities.append(identity)
         case_elements = "".join(testcase(identity) for identity in identities)
         (tmp_path / filename).write_text(
             f"<testsuite>{case_elements}</testsuite>",
@@ -415,10 +452,8 @@ def test_postgres_evidence_gate_requires_cases_in_release_suites(
 
     monkeypatch.chdir(tmp_path)
     gate = compile(python_source, "publication-postgres-evidence-gate", "exec")
-    if suite == "authority-lock-postgres.xml":
-        with pytest.raises(
-            AssertionError, match="test_opt_in_postgres_facade_issues_reads_and_revokes"
-        ):
+    if moved_case is not None:
+        with pytest.raises(AssertionError, match=moved_case):
             exec(gate, {})
     else:
         exec(gate, {})
