@@ -66,6 +66,10 @@ receipt 不包含源码或秘密，记录 candidate SHA、快照 tree SHA-256、
 与导出无关的 PDF 解析器只在 Infrastructure 的实际解析入口加载；缺少必需的 `pypdf`
 必须抛出 `OfficialDisclosureCaptureError`，不能用空文本、UNKNOWN 或未核验来源事实代替。
 这只保证只读准备的启动边界，候选构建镜像仍须安装声明依赖并独立通过后续阶段。
+针对 [GHSA-vxwm-8m4v-3m2w](https://github.com/advisories/GHSA-vxwm-8m4v-3m2w)，构建前核对
+`pyproject.toml`、生成的运行依赖清单与 Linux 生产锁，依赖扫描须通过。更新解析器后，用候选环境实际读取
+中文 PDF，核对深交所公告首页证券代码、上交所基金年报持有人份额和仅有日期时的次日可用规则。
+旧镜像和在用取证环境的版本单独核实，不能从开发分支的依赖锁推断已更新。
 修改源码后使用新候选 CI 与 fresh attempt；失败 attempt、原候选证据及其预算绑定保留。
 导出 stdout/stderr 进入 attempt 私有日志文件，命令只向 wrapper 返回稳定错误码：
 `S6_CANDIDATE_EXPORT_PRODUCTION_FAILED`、`S6_CANDIDATE_EXPORT_UNIVERSE_FAILED` 或
