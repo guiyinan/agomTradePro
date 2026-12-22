@@ -8,11 +8,13 @@ from pathlib import Path
 
 import pytest
 
+from apps.audit.application import system_audit_archive as archive
 from apps.audit.application.data_provider_health_audit import (
     DataProviderHealthAuditObservation,
     build_data_provider_health_audit_event,
 )
 from apps.audit.application.system_audit_archive import (
+    AUDIT_ARCHIVE_MAX_MEMBERS,
     BuildSystemAuditArchiveCommand,
     BuildSystemAuditArchiveUseCase,
     RestoreSystemAuditArchiveCommand,
@@ -24,6 +26,7 @@ from apps.audit.application.system_audit_archive import (
 )
 from apps.audit.application.system_audit_query import SystemAuditReaderContext
 from apps.audit.domain.system_audit_event import AuditOutcome, AuditScopeRef, SystemAuditEvent
+from apps.audit.infrastructure import system_audit_archive_codec as archive_codec
 from apps.audit.infrastructure.system_audit_archive_codec import (
     AppendOnlySystemAuditArchiveStore,
     CanonicalSystemAuditArchiveCodec,
@@ -66,6 +69,7 @@ def _event(
     sequence_no: int,
     recorded_at: datetime,
     predecessor_hash: str | None,
+    idempotency_key: str | None = None,
     scope: AuditScopeRef = SCOPE,
 ) -> SystemAuditEvent:
     base = make_event(scope=scope)
@@ -99,7 +103,7 @@ def _event(
         stream_id=stream_id,
         sequence_no=sequence_no,
         predecessor_hash=predecessor_hash,
-        idempotency_key=f"archive:{stream_id}:{sequence_no}",
+        idempotency_key=idempotency_key or f"archive:{stream_id}:{sequence_no}",
         scope=scope,
     )
 
@@ -324,6 +328,96 @@ def test_archive_rejects_loss_fork_and_duplicate_members(
 ) -> None:
     with pytest.raises(SystemAuditArchiveCorruption, match=reason):
         _build(events)
+
+
+def test_archive_rejects_reused_ledger_idempotency_key() -> None:
+    root, other, next_event = _events()
+    successor = _event(
+        stream_id=root.stream_id,
+        sequence_no=next_event.sequence_no,
+        recorded_at=next_event.recorded_at,
+        predecessor_hash=root.content_hash,
+        idempotency_key=root.idempotency_key,
+    )
+    assert successor.event_id != root.event_id
+    successor.validate_hashes()
+    with pytest.raises(SystemAuditArchiveCorruption, match="archive_duplicate_idempotency"):
+        _build((root, other, successor))
+
+
+def test_archive_size_limit_applies_before_creating_artifact(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    bundle, _, _ = _build()
+    codec = CanonicalSystemAuditArchiveCodec()
+    payload = codec.encode(bundle)
+    monkeypatch.setattr(archive_codec, "AUDIT_ARCHIVE_MAX_PAYLOAD_BYTES", len(payload))
+    assert codec.decode(codec.encode(bundle)) == bundle
+    monkeypatch.setattr(archive_codec, "AUDIT_ARCHIVE_MAX_PAYLOAD_BYTES", len(payload) - 1)
+    root = tmp_path / "archive"
+    store = AppendOnlySystemAuditArchiveStore(root=root)
+    with pytest.raises(SystemAuditArchiveCorruption, match="archive_payload_size_invalid"):
+        codec.decode(payload)
+    with pytest.raises(SystemAuditArchiveCorruption, match="archive_payload_size_invalid"):
+        store.write(bundle)
+    assert not root.exists()
+
+
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        ({"archive_id": "audit-archive:" + "0" * 64}, "archive_id"),
+        ({"replay_member_count": 4}, "replay_count"),
+        ({"member_count": AUDIT_ARCHIVE_MAX_MEMBERS + 1}, "member_count"),
+        ({"production_claim": 0}, "claim_invalid"),
+        ({"production_ready": None}, "claim_invalid"),
+    ],
+)
+def test_archive_restore_result_rejects_inconsistent_evidence(
+    change: dict[str, object], reason: str
+) -> None:
+    bundle, _, _ = _build()
+    codec = CanonicalSystemAuditArchiveCodec()
+    result = RestoreSystemAuditArchiveUseCase(
+        codec=codec, candidate_provider=_CandidateProvider()
+    ).execute(
+        RestoreSystemAuditArchiveCommand(
+            payload=codec.encode(bundle),
+            expected_candidate=CANDIDATE,
+            reader=_reader(),
+            as_of=NOW + timedelta(minutes=3),
+            replay_stream_id="stream:beta",
+        )
+    )
+    assert result.replay_member_count == 1
+    assert result.replay_sha256 == bundle.manifest.streams[1].replay_sha256
+    with pytest.raises(SystemAuditArchiveCorruption, match=reason):
+        replace(result, **change)
+
+
+def test_restore_checks_selected_stream_against_its_anchor(monkeypatch: pytest.MonkeyPatch) -> None:
+    bundle, _, _ = _build()
+
+    class ReplayDriftCodec(CanonicalSystemAuditArchiveCodec):
+        def decode(self, payload: bytes) -> archive.SystemAuditArchiveBundle:
+            decoded = super().decode(payload)
+            # Inject a mismatch only in the replay, after all archive bytes are verified.
+            monkeypatch.setattr(archive, "_replay_digest", lambda events: "0" * 64)
+            return decoded
+
+    codec = ReplayDriftCodec()
+    command = RestoreSystemAuditArchiveCommand(
+        payload=codec.encode(bundle),
+        expected_candidate=CANDIDATE,
+        reader=_reader(),
+        as_of=NOW + timedelta(minutes=3),
+        replay_stream_id="stream:alpha",
+    )
+    use_case = RestoreSystemAuditArchiveUseCase(
+        codec=codec, candidate_provider=_CandidateProvider()
+    )
+    with pytest.raises(SystemAuditArchiveCorruption, match="archive_restore_replay_mismatch"):
+        use_case.execute(command)
 
 
 def test_codec_roundtrip_is_exact_and_rejects_unknown_or_tampered_bytes() -> None:

@@ -127,13 +127,16 @@ def encode_archive(bundle: SystemAuditArchiveBundle) -> bytes:
     """Encode one fully revalidated archive into canonical UTF-8 JSON bytes."""
 
     bundle.__post_init__()
-    return json.dumps(
+    payload = json.dumps(
         _normalized_json(bundle.to_payload()),
         ensure_ascii=False,
         sort_keys=True,
         separators=(",", ":"),
         allow_nan=False,
     ).encode("utf-8")
+    if len(payload) > AUDIT_ARCHIVE_MAX_PAYLOAD_BYTES:
+        raise SystemAuditArchiveCorruption("archive_payload_size_invalid")
+    return payload
 
 
 def decode_archive(payload: bytes) -> SystemAuditArchiveBundle:

@@ -455,18 +455,26 @@ class RestoreSystemAuditArchiveResult:
             ("replay_sha256", self.replay_sha256),
         ):
             _require_digest(value, f"archive_restore_{field}")
+        if self.archive_id != f"audit-archive:{self.manifest_sha256}":
+            raise SystemAuditArchiveCorruption("archive_restore_archive_id_mismatch")
         if self.source_sha256 != self.restored_sha256:
             raise SystemAuditArchiveCorruption("archive_restore_hash_mismatch")
-        if type(self.member_count) is not int or self.member_count < 1:
+        if (
+            type(self.member_count) is not int
+            or not 1 <= self.member_count <= AUDIT_ARCHIVE_MAX_MEMBERS
+        ):
             raise SystemAuditArchiveCorruption("archive_restore_member_count_invalid")
-        if type(self.replay_member_count) is not int or self.replay_member_count < 1:
+        if (
+            type(self.replay_member_count) is not int
+            or not 1 <= self.replay_member_count <= self.member_count
+        ):
             raise SystemAuditArchiveCorruption("archive_restore_replay_count_invalid")
         _require_stream_id(self.replay_stream_id, "archive_restore_result_stream_id")
         if (
             self.outcome != "success"
             or self.isolation_mode != "memory_only"
-            or self.production_claim
-            or self.production_ready
+            or self.production_claim is not False
+            or self.production_ready is not False
         ):
             raise SystemAuditArchiveCorruption("archive_restore_claim_invalid")
 
@@ -531,17 +539,23 @@ class RestoreSystemAuditArchiveUseCase:
         if bundle.manifest.created_at > command.as_of:
             raise SystemAuditArchiveUnavailable("archive_restore_future_archive")
 
-        namespace = {
-            anchor.stream_id: tuple(
-                event for event in bundle.events if event.stream_id == anchor.stream_id
-            )
-            for anchor in bundle.manifest.streams
-        }
-        replay = namespace.get(command.replay_stream_id)
-        if not replay:
+        # All members have already been validated. Select only the requested stream
+        # instead of rescanning the full archive for every other stream.
+        anchor = next(
+            (
+                item
+                for item in bundle.manifest.streams
+                if item.stream_id == command.replay_stream_id
+            ),
+            None,
+        )
+        if anchor is None:
             raise SystemAuditArchiveUnavailable("archive_replay_stream_unavailable")
+        replay = tuple(event for event in bundle.events if event.stream_id == anchor.stream_id)
         restored_sha256 = _events_digest(bundle.events)
         replay_sha256 = _replay_digest(replay)
+        if len(replay) != anchor.member_count or replay_sha256 != anchor.replay_sha256:
+            raise SystemAuditArchiveCorruption("archive_restore_replay_mismatch")
         return RestoreSystemAuditArchiveResult(
             archive_id=bundle.manifest.archive_id,
             artifact_sha256=hashlib.sha256(command.payload).hexdigest(),
@@ -592,6 +606,7 @@ def _validate_events(
 ) -> None:
     identities: set[tuple[str, str]] = set()
     content_hashes: set[str] = set()
+    stream_keys: set[tuple[str, str]] = set()
     ordering: list[tuple[datetime, str, int, str, str]] = []
     for event in events:
         if not isinstance(event, SystemAuditEvent):
@@ -614,6 +629,10 @@ def _validate_events(
         identity = (event.event_id, event.event_version)
         if identity in identities or event.content_hash in content_hashes:
             raise SystemAuditArchiveCorruption("archive_duplicate_event")
+        stream_key = (event.stream_id, event.idempotency_key)
+        if stream_key in stream_keys:
+            raise SystemAuditArchiveCorruption("archive_duplicate_idempotency")
+        stream_keys.add(stream_key)
         identities.add(identity)
         content_hashes.add(event.content_hash)
         ordering.append(_event_key(event))
@@ -644,8 +663,10 @@ def _stream_anchors(
     anchors: list[SystemAuditArchiveStreamAnchor] = []
     for stream_id in sorted(grouped):
         stream = tuple(sorted(grouped[stream_id], key=lambda event: event.sequence_no))
-        expected_sequences = tuple(range(stream[0].sequence_no, stream[-1].sequence_no + 1))
-        if tuple(event.sequence_no for event in stream) != expected_sequences:
+        if any(
+            event.sequence_no != expected
+            for expected, event in enumerate(stream, start=stream[0].sequence_no)
+        ):
             raise SystemAuditArchiveCorruption("archive_stream_sequence_gap")
         for previous, current in zip(stream, stream[1:], strict=False):
             if current.predecessor_hash != previous.content_hash:
