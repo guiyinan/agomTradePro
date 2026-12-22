@@ -36,7 +36,10 @@ from apps.audit.infrastructure.system_audit_delivery_receipt import (
 )
 from apps.audit.infrastructure.system_audit_models import SystemAuditEventModel
 from apps.audit.infrastructure.system_audit_outbox_models import SystemAuditOutboxModel as Box
-from apps.audit.infrastructure.system_audit_repository import DjangoSystemAuditEventRepository
+from apps.audit.infrastructure.system_audit_repository import (
+    DjangoSystemAuditEventRepository,
+    event_projection,
+)
 
 if TYPE_CHECKING:
     from apps.audit.infrastructure.system_audit_outbox_repository import SystemAuditOutboxRecord
@@ -94,6 +97,24 @@ def _receipts(
     if delivered.filter(IsNull(Subquery(receipt_id), True)).exists():
         raise _gap("delivery_receipt_missing")
     outstanding = {r.event.event_id for r in records if r.status != Box.STATUS_DELIVERED}
+    # Archive restore checks the projections too. Reuse the decoded Outbox snapshot
+    # and stream only those columns; the large canonical payload was compared in SQL.
+    completed = expected.keys() - outstanding
+    if completed:
+        history = ledger_rows.filter(event_id__in=delivered.values("event_id")).order_by()
+        for source_row in history.defer("canonical_payload").iterator(chunk_size=256):
+            if source_row.event_id in outstanding:
+                # Another worker finalized it after our snapshot. The full restore
+                # below still validates every row outstanding at snapshot time.
+                continue
+            if source_row.event_id not in completed:
+                raise _gap("delivery_ledger_mismatch")
+            columns = event_projection(expected[source_row.event_id])
+            if any(getattr(source_row, key) != value for key, value in columns.items()):
+                raise _gap("delivery_ledger_mismatch")
+            completed.remove(source_row.event_id)
+        if completed:
+            raise _gap("delivery_ledger_mismatch")
     seen: set[str] = set()
     for source in ledger_rows.filter(event_id__in=outstanding).iterator():
         event = ledger._restore(source)

@@ -871,6 +871,95 @@ def test_completed_history_requires_all_three_preservation_records(
     assert list(SystemAuditOutboxModel.objects.order_by("event_id").values()) == before
 
 
+@pytest.mark.parametrize(
+    ("column", "value"),
+    (
+        ("scope_owner_id", "owner:other"),
+        ("scope_tenant_id", "tenant:other"),
+        ("stream_id", "dataset:other"),
+        ("predecessor_hash", "b" * 64),
+        ("identity_hash", "e" * 64),
+        ("actor_id", "collector-2"),
+        ("persisted_at", NOW),
+        ("detail", "{}"),
+    ),
+)
+@pytest.mark.parametrize("delivered", [2, 3], ids=["pending_successor", "empty_queue"])
+def test_delivered_ledger_drift_blocks_archive_and_dispatch(
+    monkeypatch: pytest.MonkeyPatch, column: str, value: object, delivered: int
+) -> None:
+    """Do not report a clean queue or claim a successor with unreplayable history."""
+    from django.db import connection
+
+    from apps.audit.infrastructure.system_audit_repository import SystemAuditCorruption
+
+    _install_inputs(monkeypatch)
+    dispatcher = runtime.build_system_audit_outbox_dispatcher()
+    repo = dispatcher._repository
+    assert isinstance(repo, DjangoSystemAuditOutboxRepository)
+    _seed_batch(repo)
+    assert (
+        dispatcher.execute(DispatchSystemAuditOutboxCommand("first", NOW, delivered)).delivered
+        == delivered
+    )
+    scope = make_event().scope
+    assert scope is not None
+    ledger = DjangoSystemAuditEventRepository()
+
+    def archive() -> int:
+        return len(
+            ledger.list_archive_window(
+                window_started_at=NOW - timedelta(minutes=2),
+                window_ended_at=NOW,
+                as_of=NOW,
+                scope=scope,
+                limit=10,
+            )
+        )
+
+    assert archive() == 3
+    field = connection.ops.quote_name(SystemAuditEventModel._meta.get_field(column).column)
+    with connection.cursor() as cursor:
+        cursor.execute(
+            f"UPDATE audit_system_event SET {field}=%s WHERE event_id=%s",
+            [value, "batch-2"],
+        )
+    with pytest.raises(SystemAuditCorruption):
+        archive()
+    before = list(SystemAuditOutboxModel.objects.order_by("event_id").values())
+    with pytest.raises(SystemAuditOutboxDispatchUnavailable) as caught:
+        dispatcher.execute(DispatchSystemAuditOutboxCommand("next", NOW, 1))
+    assert caught.value.reason_code == "delivery_ledger_mismatch"
+    assert list(SystemAuditOutboxModel.objects.order_by("event_id").values()) == before
+    assert SystemAuditDeliveryReceiptModel.objects.count() == delivered
+
+
+def test_receipt_completed_after_snapshot_is_not_projection_drift(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A second worker may finalize an already receipted claim after our first read."""
+    _install_inputs(monkeypatch)
+    dispatcher = runtime.build_system_audit_outbox_dispatcher()
+    repo = dispatcher._repository
+    assert isinstance(repo, DjangoSystemAuditOutboxRepository)
+    _seed_batch(repo)
+    assert dispatcher.execute(DispatchSystemAuditOutboxCommand("first", NOW, 1)).delivered == 1
+    with repo.atomic():
+        claims = repo.claim_due(worker_id="concurrent", as_of=NOW, limit=2)
+    assert len(claims) == 2
+    for claim in claims:
+        dispatcher._publisher.publish(claim.event)
+    snapshot = repo._state()
+    with repo.atomic():
+        repo.mark_delivered_batch(claims=claims, delivered_at=NOW)
+    with monkeypatch.context() as earlier:
+        earlier.setattr(DjangoSystemAuditOutboxRepository, "_state", lambda self: snapshot)
+        result = dispatcher.execute(DispatchSystemAuditOutboxCommand("observer", NOW, 3))
+    assert result.outcome == "noop" and result.claimed == 0
+    assert SystemAuditDeliveryReceiptModel.objects.count() == 3
+    assert SystemAuditOutboxModel.objects.filter(status="delivered").count() == 3
+
+
 def test_completed_history_does_not_require_nontransactional_outbox(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

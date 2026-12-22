@@ -962,6 +962,12 @@ class DjangoSystemAuditEventRepository:
 def _model_values(event: SystemAuditEvent) -> dict[str, object]:
     """Project one Domain event into every persisted scalar/JSON column."""
 
+    return event_projection(event) | {"canonical_payload": dict(encode(event))}
+
+
+def event_projection(event: SystemAuditEvent) -> dict[str, object]:
+    """Project every ledger column other than the separately checked canonical payload."""
+
     resource = event.resource.to_payload() if event.resource is not None else None
     return {
         "event_id": event.event_id,
@@ -996,7 +1002,6 @@ def _model_values(event: SystemAuditEvent) -> dict[str, object]:
         "evidence_refs": [dict(ref.to_payload()) for ref in event.evidence_refs],
         "detail_schema": event.detail_schema,
         "detail": dict(event.detail),
-        "canonical_payload": dict(encode(event)),
         "stream_id": event.stream_id,
         "sequence_no": event.sequence_no,
         "predecessor_hash": event.predecessor_hash,
@@ -1094,4 +1099,5 @@ __all__ = [
     "SystemAuditConflict",
     "SystemAuditCorruption",
     "SystemAuditUnavailable",
+    "event_projection",
 ]
