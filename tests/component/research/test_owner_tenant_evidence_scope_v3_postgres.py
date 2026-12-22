@@ -569,7 +569,38 @@ def test_authenticated_admin_materializes_owner_scope_and_denies_substitution(
             )
             assert resp.status_code == code, resp.content[:350]
             assert resp["Content-Type"].startswith("application/json")
+            if code == 503:
+                assert b"private-source-diagnostic" not in resp.content
+                assert resp.json()["code"].endswith("integrity_failure")
             return resp.json().get("data")
+
+        def reject_late_corruption(action, body, *ledgers):
+            """Require a real uncommitted append and rollback on a failed final authority check."""
+            from apps.account.application.owner_tenant_authority_v3_contracts import (
+                OwnerTenantAuthorityV3Corruption,
+            )
+            from apps.account.owner_tenant_authority_v3_composition import (
+                OwnerTenantAuthorityV3Facade,
+            )
+
+            def counts():
+                return [model._default_manager.using(alias).count() for model in ledgers]
+
+            before = counts()
+            inspected = []
+            original = OwnerTenantAuthorityV3Facade.with_current
+
+            def fail_after_append(self, command, operation):
+                result = original(self, command, operation)
+                assert result is not None
+                inspected.append(counts())
+                raise OwnerTenantAuthorityV3Corruption("private-source-diagnostic")
+
+            with monkeypatch.context() as fault:
+                fault.setattr(OwnerTenantAuthorityV3Facade, "with_current", fail_after_append)
+                send(client, action, body, 503)
+            assert inspected == [[value + 1 for value in before]]
+            assert counts() == before
 
         with override_settings(ROOT_URLCONF="core.urls"):
             # A repository row or a valid audit selector alone cannot grant access.
@@ -607,10 +638,19 @@ def test_authenticated_admin_materializes_owner_scope_and_denies_substitution(
                 "as_of": timezone.now().isoformat(),
             }
             assert client.get(read_url, read_query).status_code == 404
+            reject_late_corruption(
+                "approve", subject | approval, EvidenceOperatorSpecApprovalRecordModel
+            )
             approved = send(client, "approve", subject | approval)
             assert approved["subject_hash"] == submission["subject_hash"]
             assert approved == send(client, "approve", subject | approval)
             send(author, "activate", identity | approval, 409)
+            reject_late_corruption(
+                "activate",
+                identity | approval,
+                EvidenceOperatorSpecApprovalReceiptModel,
+                ActivatedEvidenceOperatorSpecModel,
+            )
             activation = send(client, "activate", identity | approval)
             assert activation == send(client, "activate", identity | approval)
             send(client, "review", subject, 409)
@@ -628,6 +668,7 @@ def test_authenticated_admin_materializes_owner_scope_and_denies_substitution(
                 )
                 send(client, "grant", target, 409)
             assert not EvidenceScopeSourceV1Model.objects.using(alias).exists()
+            reject_late_corruption("grant", target, EvidenceScopeSourceV1Model)
             grant = send(client, "grant", target)
             assert grant == send(client, "grant", target)
             assert grant["status"] == "active" and grant["must_not_execute"]
@@ -673,6 +714,7 @@ def test_authenticated_admin_materializes_owner_scope_and_denies_substitution(
             # The append-only scope ledger requires a strictly later server
             # timestamp. Retain the old read cutoff to test PIT bypass attempts.
             stable_clock += timedelta(microseconds=1)
+            reject_late_corruption("revoke", request, EvidenceScopeSourceV1Model)
             revoked = send(client, "revoke", request)
             assert revoked["status"] == "revoked"
             assert revoked == send(client, "revoke", request)

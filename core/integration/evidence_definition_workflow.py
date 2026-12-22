@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from hashlib import sha256
@@ -11,6 +12,11 @@ from typing import TypeVar
 from django.db import transaction
 from django.utils import timezone
 
+from apps.account.application.account_owner_assignment_actor_authority_source_v3 import (
+    AccountOwnerAssignmentActorAuthoritySourceV3Conflict,
+    AccountOwnerAssignmentActorAuthoritySourceV3Corruption,
+    AccountOwnerAssignmentActorAuthoritySourceV3Unavailable,
+)
 from apps.account.application.owner_tenant_authority_v3_contracts import (
     CurrentOwnerTenantAuthorityV3,
     OwnerTenantAuthorityV3Conflict,
@@ -79,12 +85,44 @@ def _selector() -> SystemAuditAuthorityBundleSelector:
         raise EvidenceOperatorSpecUnavailable("No current server selector") from exc
 
 
+@contextmanager
+def _research_source_errors() -> Iterator[None]:
+    """Keep source integrity failures distinct from an unavailable current Owner."""
+    try:
+        yield
+    except (
+        AccountOwnerAssignmentActorAuthoritySourceV3Corruption,
+        OwnerTenantAuthorityV3Corruption,
+        EvidenceOperatorSpecApprovalCorruption,
+    ) as exc:
+        raise EvidenceOperatorSpecCorruption("Evidence source integrity failure") from exc
+    except (
+        AccountOwnerAssignmentActorAuthoritySourceV3Conflict,
+        AccountOwnerAssignmentActorAuthoritySourceV3Unavailable,
+        OwnerTenantAuthorityV3Conflict,
+        OwnerTenantAuthorityV3Unavailable,
+        EvidenceOperatorSpecApprovalUnavailable,
+    ) as exc:
+        raise EvidenceOperatorSpecUnavailable("Evidence source unavailable") from exc
+
+
+@contextmanager
+def _approval_source_errors() -> Iterator[None]:
+    """Retain the same failure category when Risk calls the Research workflow."""
+    try:
+        yield
+    except EvidenceOperatorSpecCorruption as exc:
+        raise EvidenceOperatorSpecApprovalCorruption("Approval source integrity failure") from exc
+    except EvidenceOperatorSpecUnavailable as exc:
+        raise EvidenceOperatorSpecApprovalUnavailable("Approval source unavailable") from exc
+
+
 def _owner(
     user: object, using: str, operation: Callable[[CurrentOwnerTenantAuthorityV3], _T]
 ) -> _T:
     # Keep an outer savepoint: with_current discards the result on late drift.
     # Such a discard must roll back *every* inner insert as well.
-    try:
+    with _research_source_errors():
         # Actor capture owns a top-level PostgreSQL snapshot. The facade then
         # locks and revalidates that exact graph around the transactional write.
         selector = _selector()
@@ -98,12 +136,6 @@ def _owner(
             if result is None or _selector() != selector:
                 raise EvidenceOperatorSpecUnavailable("Owner source changed")
             return result
-    except (
-        OwnerTenantAuthorityV3Unavailable,
-        OwnerTenantAuthorityV3Conflict,
-        OwnerTenantAuthorityV3Corruption,
-    ) as exc:
-        raise EvidenceOperatorSpecUnavailable("Owner unavailable") from exc
 
 
 def _subject_id(authority_hash: str, spec: EvidenceOperatorSpec) -> str:
@@ -128,12 +160,13 @@ def _author(user: object) -> None:
 
 def _submission_selector(user: object, using: str) -> SystemAuditAuthorityBundleSelector:
     selector = _selector()
-    owner = read_provisional_owner_tenant_authority_v3(
-        authority_id=selector.scope_source_id,
-        authority_version=selector.scope_source_version,
-        expected_content_hash=selector.scope_content_hash,
-        using=using,
-    )
+    with _research_source_errors():
+        owner = read_provisional_owner_tenant_authority_v3(
+            authority_id=selector.scope_source_id,
+            authority_version=selector.scope_source_version,
+            expected_content_hash=selector.scope_content_hash,
+            using=using,
+        )
     if (
         owner is None
         or not owner.is_current_at(timezone.now())
@@ -240,6 +273,7 @@ class _Register:
     user: object
     using: str
 
+    @_approval_source_errors()
     def execute(
         self, command: RegisterEvidenceOperatorSpecApprovalSubjectCommand
     ) -> EvidenceOperatorSpecApprovalSubject:
@@ -289,10 +323,8 @@ class _Approve:
                 raise EvidenceOperatorSpecApprovalUnavailable("Approval mismatch")
             return record
 
-        try:
+        with _approval_source_errors():
             return _owner(self.user, self.using, approve)
-        except EvidenceOperatorSpecUnavailable as exc:
-            raise EvidenceOperatorSpecApprovalUnavailable("Not eligible for approval") from exc
 
 
 @dataclass(frozen=True, slots=True)

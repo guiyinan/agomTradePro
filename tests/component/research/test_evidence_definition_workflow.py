@@ -129,3 +129,106 @@ def test_selector_drift_rolls_back_both_rows_and_cannot_rebind(
         == EvidenceOperatorSpecApprovalSubjectModel._default_manager.count()
         == 1
     )
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "action",
+    ["submit", "approval-subject-register", "review", "approve", "activate", "grant", "revoke"],
+)
+def test_definition_actions_deny_authority_failures_without_exposing_source(
+    monkeypatch: pytest.MonkeyPatch, action: str
+) -> None:
+    """A broken current authority must never leak source diagnostics or permit a write."""
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from django.contrib.auth.models import Permission
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    from apps.account.application.account_owner_assignment_actor_authority_source_v3 import (
+        AccountOwnerAssignmentActorAuthoritySourceV3Conflict,
+        AccountOwnerAssignmentActorAuthoritySourceV3Corruption,
+        AccountOwnerAssignmentActorAuthoritySourceV3Unavailable,
+    )
+    from apps.account.application.owner_tenant_authority_v3_contracts import (
+        OwnerTenantAuthorityV3Conflict,
+        OwnerTenantAuthorityV3Corruption,
+        OwnerTenantAuthorityV3Unavailable,
+    )
+    from core.integration import evidence_definition_workflow as workflow
+
+    client, user, csrf = _staff_client(username="definition-staff")
+    client.raise_request_exception = False
+    registration = action in {"submit", "approval-subject-register"}
+    risk = action in {"approval-subject-register", "approve"}
+    failures = [
+        (OwnerTenantAuthorityV3Corruption, 503),
+        (OwnerTenantAuthorityV3Unavailable, 409),
+        (OwnerTenantAuthorityV3Conflict, 409),
+    ]
+    if registration:
+        user.user_permissions.add(
+            Permission.objects.get(
+                content_type__app_label="research", codename="add_evidenceoperatorspecmodel"
+            )
+        )
+    else:
+        failures.extend(
+            [
+                (AccountOwnerAssignmentActorAuthoritySourceV3Corruption, 503),
+                (AccountOwnerAssignmentActorAuthoritySourceV3Unavailable, 409),
+                (AccountOwnerAssignmentActorAuthoritySourceV3Conflict, 409),
+            ]
+        )
+    monkeypatch.setattr(
+        workflow,
+        "_selector",
+        lambda: SimpleNamespace(
+            scope_source_id="owner", scope_source_version="1", scope_content_hash="b" * 64
+        ),
+    )
+    spec = {"operator_id": "sector-score", "operator_version": "2"}
+    subject = {"subject_id": "proposal", "subject_version": "2"}
+    approval = {"approval_id": "review", "approval_version": "1"}
+    target = spec | {"activation_hash": "a" * 64}
+    payloads = {
+        "submit": definition(),
+        "approval-subject-register": subject | spec,
+        "review": subject,
+        "approve": subject | approval,
+        "activate": spec | approval,
+        "grant": target,
+        "revoke": target | {"grant_hash": "c" * 64},
+    }
+    route = "api_risk_center:" if risk else "api_research:"
+    url = reverse(route + "evidence-operator-spec-" + action)
+    for error, status in failures:
+        source = Mock(side_effect=error("private-source-diagnostic"))
+        if registration:
+            monkeypatch.setattr(workflow, "read_provisional_owner_tenant_authority_v3", source)
+        else:
+            monkeypatch.setattr(workflow.reads, "_request_authority", source)
+        with CaptureQueriesContext(connection) as queries:
+            response = client.post(
+                url, payloads[action], content_type="application/json", HTTP_X_CSRFTOKEN=csrf
+            )
+        source.assert_called_once()
+        assert not any(
+            q["sql"].lstrip().upper().startswith(("INSERT ", "UPDATE ", "DELETE "))
+            and "evidence" in q["sql"].lower()
+            for q in queries
+        )
+        assert response.status_code == status, error.__name__
+        assert response["Content-Type"].startswith("application/json")
+        assert b"private-source-diagnostic" not in response.content
+        if risk:
+            expected = (
+                "approval_integrity_failure" if status == 503 else "approval_subject_unavailable"
+            )
+        elif action == "activate":
+            expected = "activation_integrity_failure" if status == 503 else "activation_unavailable"
+        else:
+            expected = "integrity_failure" if status == 503 else "action_unavailable"
+        assert response.json()["code"] == "operator_spec_" + expected
