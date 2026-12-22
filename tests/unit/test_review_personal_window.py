@@ -257,6 +257,10 @@ def test_different_requests_cannot_share_one_audit_in_a_session(compared):
     binding = replace(second.binding, raw_audit=reused, audit_reference=reused.exact_reference())
     compared[1] = replace(row, reads=((first, fund), (replace(second, binding=binding), other)))
     with pytest.raises(ValueError, match="l1_window_audit"):
+        daily.compare_research_pool(
+            SCOPE, compared[1].reads, session=row.session, cutoff=row.cutoff
+        )
+    with pytest.raises(ValueError, match="l1_window_audit"):
         _run(compared)
 
 
@@ -323,18 +327,29 @@ def test_quarterly_report_can_persist_but_daily_valuation_cannot(
     verifier.assert_not_called()
 
 
-@pytest.mark.parametrize("reuse", [None, "other_issuer", "prior_day", "other_pass", "missing"])
-def test_listing_requests_belong_to_one_issuer_and_day(compared, monkeypatch, evidence, reuse):
+@pytest.mark.parametrize(
+    ("sessions", "reuse"),
+    [(days, case) for days in (1, 5) for case in (None, "other_issuer", "other_pass", "missing")]
+    + [(5, "prior_day"), (1, "imbalanced")],
+)
+def test_listing_requests_belong_to_one_issuer_and_day(
+    compared, monkeypatch, evidence, reuse, sessions
+):
     """The quarterly filing persists, but the two daily queries must be distinct."""
     scope = replace(SCOPE, stocks=frozenset(CODES), funds=frozenset())
+    compared = compared[:sessions]
+    count = len(CODES) * sessions
     opened = []
 
     def compare_member(_, market, stock, *, session, cutoff):
-        if reuse == "missing" and len(opened) == 9:
+        if reuse == "missing" and len(opened) == count - 1:
             return daily.DataComparison(14, 1, "")
         e = stock.financial
-        review = e.reopen_amendments(e.filing, cutoff)
-        verify_amendment_review(e.filing, cutoff, review)
+        # Two pairs for the first issuer and none for the second still sum to four requests.
+        repeats = (0 if opened else 2) if reuse == "imbalanced" else 1
+        for _ in range(repeats):
+            review = e.reopen_amendments(e.filing, cutoff)
+            verify_amendment_review(e.filing, cutoff, review)
         return daily.DataComparison(14, 1, "")
 
     monkeypatch.setattr(daily, "compare_research_member", compare_member)
@@ -352,13 +367,13 @@ def test_listing_requests_belong_to_one_issuer_and_day(compared, monkeypatch, ev
             )
         n = len(opened) * 2
         first, second = n, n + 1
-        if len(opened) == 10:
+        if len(opened) == count:
             if reuse == "other_issuer":
                 first = n - 2
             elif reuse == "prior_day":
                 second = n - 3
             elif reuse == "other_pass":
-                first = n - 3
+                first = n - (1 if sessions == 1 else 3)
         return replace(
             review,
             first=replace(review.first, request_sha256=f"{first:064x}"),
@@ -390,6 +405,11 @@ def test_listing_requests_belong_to_one_issuer_and_day(compared, monkeypatch, ev
         compared[i] = replace(row, reads=tuple(pairs))
 
     def compare():
+        if sessions == 1:
+            (row,) = compared
+            return daily.compare_research_pool(
+                scope, row.reads, session=row.session, cutoff=row.cutoff
+            )
         return compare_five_sessions(
             scope, compared, candidate=SHA, scope_sha256=SCOPE_HASH, reviewed_at=NOW
         )
@@ -400,4 +420,7 @@ def test_listing_requests_belong_to_one_issuer_and_day(compared, monkeypatch, ev
     else:
         assert compare().days_credited == 0
     expected = [(code, day.cutoff) for day in compared for code in CODES]
-    assert opened == (expected[:-1] if reuse == "missing" else expected)
+    if reuse == "imbalanced":
+        assert opened == [expected[0]] * 2
+    else:
+        assert opened == (expected[:-1] if reuse == "missing" else expected)

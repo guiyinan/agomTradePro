@@ -9,24 +9,22 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Literal
-from uuid import UUID
 
-from apps.data_center.domain.financial_market_dates import MarketFiling
 from apps.data_center.domain.market_time import (
     cn_market_date_from_observation,
     cn_market_session_close_utc,
 )
 from scripts.review_personal_etf_close import _verify_session
-from scripts.review_personal_financial import FinancialAmendmentReview, IssuerListingPass
 from scripts.review_personal_l1 import (
     DailyMarketEvidence,
     FrozenResearchScope,
     FundEvidence,
     StockEvidence,
-    compare_research_pool,
+    _compare_research_pool,
+    _ReadIdentities,
 )
 
 
@@ -67,80 +65,13 @@ def _check_capture(row: SessionReadback, reviewed_at: datetime) -> None:
         raise ValueError("l1_window_clock")
 
 
-@dataclass(slots=True)
-class _WindowIdentities:
-    requests: set[UUID] = field(default_factory=set)
-    audits: set[str] = field(default_factory=set)
-    publications: dict[str, tuple[str, date]] = field(default_factory=dict)
-    listing_requests: set[str] = field(default_factory=set)
-
-    def bind_listings(self, evidence: FundEvidence | StockEvidence) -> FundEvidence | StockEvidence:
-        """Check the same audited pair consumed by the member verifier, without a second read."""
-        if not isinstance(evidence, StockEvidence):
-            return evidence
-        report = evidence.financial
-
-        def reopen(filing: MarketFiling, cutoff: datetime) -> FinancialAmendmentReview | None:
-            review = report.reopen_amendments(filing, cutoff)
-            if type(review) is FinancialAmendmentReview:
-                # The filing can persist. Each complete issuer query binds the asset and
-                # the end of its review window, even if both response bodies are unchanged.
-                for item in (review.first, review.second):
-                    if (
-                        type(item) is not IssuerListingPass
-                        or type(item.request_sha256) is not str
-                        or item.request_sha256 in self.listing_requests
-                    ):
-                        raise ValueError("l1_window_listing")
-                    self.listing_requests.add(item.request_sha256)
-            return review
-
-        return replace(evidence, financial=replace(report, reopen_amendments=reopen))
-
-    def check_member(
-        self,
-        market: DailyMarketEvidence,
-        evidence: FundEvidence | StockEvidence,
-        session: date,
-    ) -> None:
-        """Bind each quote audit once and each daily publication to one dataset and session."""
-        receipt = market.receipt
-        if receipt.session != session or receipt.request_id in self.requests:
-            raise ValueError("l1_window_receipt")
-        self.requests.add(receipt.request_id)
-        audit_id = market.binding.audit_reference.raw_audit_id
-        if audit_id in self.audits:
-            raise ValueError("l1_window_audit")
-        self.audits.add(audit_id)
-
-        # A quarterly filing can remain current across sessions. These daily reads
-        # all require publication at or after their own close, before that day's cutoff.
-        specific = (
-            ("nav", evidence.original.publication_id)
-            if isinstance(evidence, FundEvidence)
-            else ("valuation", evidence.valuation.publication_id)
-        )
-        for kind, identity in (
-            ("quote", market.binding.publication_id),
-            ("bar", market.bar.publication_id),
-            specific,
-        ):
-            try:
-                key = str(UUID(identity))
-            except ValueError:
-                key = identity
-            if self.publications.setdefault(key, (kind, session)) != (kind, session):
-                raise ValueError("l1_window_publication")
-
-
-def _check_continuity(row: SessionReadback, previous: date | None, seen: _WindowIdentities) -> None:
+def _check_continuity(row: SessionReadback, previous: date | None) -> None:
     predecessors: set[date] = set()
     venues: set[str] = set()
-    for market, evidence in row.reads:
-        seen.check_member(market, evidence, row.session)
+    for market, _ in row.reads:
         venue = market.receipt.asset_code[-2:]
         if venue in venues:
-            continue  # compare_research_pool has already required identical venue snapshots.
+            continue  # The pool comparison has already required identical venue snapshots.
         venues.add(venue)
         _verify_session(market.calendar, market.receipt.asset_code, row.session, row.cutoff)
         snapshot = market.calendar.record.seal.snapshot
@@ -170,7 +101,7 @@ def compare_five_sessions(
         raise ValueError("l1_window_binding")
     members = len(scope.stocks) + len(scope.funds)
     fields = (13 + len(scope.metrics)) * len(scope.stocks) + 12 * len(scope.funds)
-    seen = _WindowIdentities()
+    seen = _ReadIdentities()
     previous: date | None = None
     for row in rows:
         if (
@@ -181,12 +112,11 @@ def compare_five_sessions(
         ):
             raise ValueError("l1_window_binding")
         _check_capture(row, reviewed_at)
-        reads = tuple((m, seen.bind_listings(e)) for m, e in row.reads)
-        result = compare_research_pool(scope, reads, session=row.session, cutoff=row.cutoff)
+        result = _compare_research_pool(
+            scope, row.reads, session=row.session, cutoff=row.cutoff, seen=seen
+        )
         if result.members != members or result.compared_fields != fields:
             raise ValueError("l1_window_coverage")
-        _check_continuity(row, previous, seen)
+        _check_continuity(row, previous)
         previous = row.session
-    if len(seen.listing_requests) != 2 * len(scope.stocks) * len(rows):
-        raise ValueError("l1_window_listing")
     return WindowComparison(tuple(row.session for row in rows), fields)

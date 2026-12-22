@@ -303,6 +303,23 @@ def test_stock_uses_the_same_calendar_and_complete_filing(monkeypatch, evidence,
         values.verify_valuation_readback(snap, multiple, body=body, calendar=calendar, cutoff=t)
 
 
+@pytest.mark.parametrize("section", ["latest_quote", "price_history"])
+def test_daily_nav_cannot_reuse_another_dataset_publication(monkeypatch, section):
+    """Even individually matching research reads cannot share one publication across datasets."""
+    market, fund = _fixture(monkeypatch)
+    identity = "be326ae0-e0d2-46ce-aa98-2b020ad24786"
+    if section == "latest_quote":
+        market = replace(market, binding=replace(market.binding, publication_id=identity))
+    else:
+        market = replace(market, bar=replace(market.bar, publication_id=identity))
+    market.snapshot.sections[section].data["publication_id"] = identity
+    fund.payload["contract"]["publication_id"] = identity.upper()
+    fund = replace(fund, original=replace(fund.original, publication_id=identity.upper()))
+    assert _compare(market, fund).compared_fields == 12
+    with pytest.raises(ValueError, match="l1_window_publication"):
+        compare_research_pool(SCOPE, [(market, fund)], session=DAY, cutoff=END)
+
+
 def test_duplicate_physical_receipt_and_calendar_drift_are_held(monkeypatch):
     m, f = _fixture(monkeypatch)
     other = "111111.SH"

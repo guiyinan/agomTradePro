@@ -9,10 +9,11 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
+from uuid import UUID
 
 from apps.data_center.application.financial_v3_e1_verification import (
     FinancialV3FactEvidenceVerifier,
@@ -21,6 +22,7 @@ from apps.data_center.application.formal_exchange_calendar_publication import (
     CurrentPublishedExchangeCalendar,
 )
 from apps.data_center.domain.enums import AssetType
+from apps.data_center.domain.financial_market_dates import MarketFiling
 from apps.data_center.domain.provider_response import ProviderResponseCapture
 from apps.equity.application.research_snapshot import EquityResearchSnapshotResult
 from scripts.review_personal_etf_close import (
@@ -29,7 +31,12 @@ from scripts.review_personal_etf_close import (
     _compare_daily_bar_readback,
     verify_etf_nav_readback,
 )
-from scripts.review_personal_financial import FinancialReadbackEvidence, _compare_financial_readback
+from scripts.review_personal_financial import (
+    FinancialAmendmentReview,
+    FinancialReadbackEvidence,
+    IssuerListingPass,
+    _compare_financial_readback,
+)
 from scripts.review_personal_quote import (
     CloseQuoteReceipt,
     QuoteBinding,
@@ -294,6 +301,74 @@ def compare_research_member(
     return DataComparison(2 + 7 + 4 + len(scope.metrics), 1, reason)
 
 
+@dataclass(slots=True)
+class _ReadIdentities:
+    """Track the unique evidence consumed within a single pool or across consecutive pools."""
+
+    requests: set[UUID] = field(default_factory=set)
+    audits: set[str] = field(default_factory=set)
+    publications: dict[str, tuple[str, date]] = field(default_factory=dict)
+    listing_requests: set[str] = field(default_factory=set)
+
+    def bind_listings(self, evidence: FundEvidence | StockEvidence) -> FundEvidence | StockEvidence:
+        """Check the same audited pair consumed by the member verifier, without a second read."""
+        if not isinstance(evidence, StockEvidence):
+            return evidence
+        report = evidence.financial
+
+        def reopen(filing: MarketFiling, cutoff: datetime) -> FinancialAmendmentReview | None:
+            review = report.reopen_amendments(filing, cutoff)
+            if type(review) is FinancialAmendmentReview:
+                # The filing can persist. Each complete issuer query binds the asset and
+                # the end of its review window, even if both response bodies are unchanged.
+                for item in (review.first, review.second):
+                    if (
+                        type(item) is not IssuerListingPass
+                        or type(item.request_sha256) is not str
+                        or item.request_sha256 in self.listing_requests
+                    ):
+                        raise ValueError("l1_window_listing")
+                    self.listing_requests.add(item.request_sha256)
+            return review
+
+        return replace(evidence, financial=replace(report, reopen_amendments=reopen))
+
+    def check_member(
+        self,
+        market: DailyMarketEvidence,
+        evidence: FundEvidence | StockEvidence,
+        session: date,
+    ) -> None:
+        """Bind each quote audit once and each daily publication to one dataset and session."""
+        receipt = market.receipt
+        if receipt.session != session or receipt.request_id in self.requests:
+            raise ValueError("l1_window_receipt")
+        self.requests.add(receipt.request_id)
+        audit_id = market.binding.audit_reference.raw_audit_id
+        if audit_id in self.audits:
+            raise ValueError("l1_window_audit")
+        self.audits.add(audit_id)
+
+        # A quarterly filing can remain current across sessions. These daily reads
+        # all require publication at or after their own close, before that day's cutoff.
+        specific = (
+            ("nav", evidence.original.publication_id)
+            if isinstance(evidence, FundEvidence)
+            else ("valuation", evidence.valuation.publication_id)
+        )
+        for kind, identity in (
+            ("quote", market.binding.publication_id),
+            ("bar", market.bar.publication_id),
+            specific,
+        ):
+            try:
+                key = str(UUID(identity))
+            except ValueError:
+                key = identity
+            if self.publications.setdefault(key, (kind, session)) != (kind, session):
+                raise ValueError("l1_window_publication")
+
+
 def compare_research_pool(
     scope: FrozenResearchScope,
     reads: Sequence[tuple[DailyMarketEvidence, FundEvidence | StockEvidence]],
@@ -302,6 +377,19 @@ def compare_research_pool(
     cutoff: datetime,
 ) -> DataComparison:
     """Reject missing, duplicate and extra reads before comparing a whole frozen pool."""
+    return _compare_research_pool(
+        scope, reads, session=session, cutoff=cutoff, seen=_ReadIdentities()
+    )
+
+
+def _compare_research_pool(
+    scope: FrozenResearchScope,
+    reads: Sequence[tuple[DailyMarketEvidence, FundEvidence | StockEvidence]],
+    *,
+    session: date,
+    cutoff: datetime,
+    seen: _ReadIdentities,
+) -> DataComparison:
     expected = scope.stocks | scope.funds
     pairs = tuple(reads)
     _require(
@@ -317,9 +405,18 @@ def compare_research_pool(
         )
     runtime = pairs[0][0].snapshot.decision_readiness
     _require(all(m.snapshot.decision_readiness == runtime for m, _ in pairs), "l1_runtime_drift")
-    results = [
-        compare_research_member(scope, m, e, session=session, cutoff=cutoff) for m, e in pairs
-    ]
+    results = []
+    for market, evidence in pairs:
+        prior_listings = len(seen.listing_requests)
+        result = compare_research_member(
+            scope, market, seen.bind_listings(evidence), session=session, cutoff=cutoff
+        )
+        seen.check_member(market, evidence, session)
+        expected_queries = 2 if market.receipt.asset_code in scope.stocks else 0
+        _require(
+            len(seen.listing_requests) - prior_listings == expected_queries, "l1_window_listing"
+        )
+        results.append(result)
     reasons = {r.snapshot_block_reason for r in results}
     _require("decision_readiness_blocked" not in reasons or len(reasons) == 1, "l1_runtime_drift")
     return DataComparison(

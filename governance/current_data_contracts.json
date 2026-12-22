@@ -6039,6 +6039,21 @@
           "test_function": "test_stock_uses_the_same_calendar_and_complete_filing"
         },
         {
+          "case": "daily_pool_requires_distinct_dataset_publications",
+          "test_file": "tests/unit/test_review_personal_l1.py",
+          "test_function": "test_daily_nav_cannot_reuse_another_dataset_publication"
+        },
+        {
+          "case": "daily_pool_requires_distinct_quote_audits",
+          "test_file": "tests/unit/test_review_personal_window.py",
+          "test_function": "test_different_requests_cannot_share_one_audit_in_a_session"
+        },
+        {
+          "case": "daily_pool_requires_a_unique_listing_pair_per_issuer",
+          "test_file": "tests/unit/test_review_personal_window.py",
+          "test_function": "test_listing_requests_belong_to_one_issuer_and_day"
+        },
+        {
           "case": "daily_price_research_requires_bound_member",
           "test_file": "tests/unit/test_review_personal_etf_close.py",
           "test_function": "test_session_price_readback_rejects_mismatched_row"
