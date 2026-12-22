@@ -193,12 +193,12 @@ class AlphaScoreCacheModel(models.Model):
 
     metrics_snapshot = models.JSONField(null=True, blank=True, help_text="指标快照")
 
-    # 用户隔离（None = 系统级，全局可见；非 None = 用户个人，仅本人和 admin 可见）
+    # 空用户表示系统评分。删除上传者不得把个人评分转成系统评分。
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         null=True,
         blank=True,
-        on_delete=models.SET_NULL,
+        on_delete=models.PROTECT,
         related_name="alpha_score_caches",
         verbose_name="上传用户（None=系统级）",
     )

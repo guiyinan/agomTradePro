@@ -4693,3 +4693,11 @@ R1.1、R4、S2、S5。Celery 的重试信号只携带 `request.id` 时原先漏�
 隔离区 `5bbf` 的 `.tmp/data18/gaps-1cf61f850/retry-acceptance.json` 记录分次输入、命令、退出码及原件。SQLite 与进程内 Celery 覆盖重试接续、迟到回调和同编号异名投递。状态详情及列表区分等待重试与上次完成，管理员读取和普通用户拒绝均核查 SQL。该取证不覆盖 PostgreSQL 并发、真实队列重投或业务写入幂等。原任务恢复、同候选 CI、生产对账、S6 与 Luna max 独立复核保留，DATA-18 未关闭。
 
 整合前在 `ae0979770` 叠加上述补丁，使用独立 PostgreSQL 16.15 的两个独立连接，核实重复重试只推进一次、旧重试不能覆盖新执行、等待重试时拒绝旧完成信号、两次投递只保留一个执行标识，以及先持锁事务回滚后第二个回调可接续。五项均观察到数据库锁等待。记录见 `.tmp/coordinate-1222-0927/private-retry-pg-uzax9qy8.log`，SHA-256 为 `c4a6b9821a674d0d90e752ff345bbd483d91adf14bdcb44d38e5619a325e1151`。仅验证任务监控表和仓储，未在真实消息队列执行重投。
+
+### 2026-12-23 DATA-18 个人评分归属保护
+
+新用户的模拟账户可能阻止删除，导入用户未必有该关联。隔离库核实，原逻辑单删或批删导入用户均会清空上传者，个人评分因而进入系统范围。四个删除保护用例在改动前均失败，改动后缓存读取、对账和接口回归 84 项通过。原件见 `.tmp/coord-1223-0010/` 的 `imported.xml`、`red.xml`、`green.xml`。已有空归属行仍需来源核对，未对生产数据作推断或更改。
+
+| base_sha | identity | change_kind | rationale | consumer_audit | compatibility_or_rollback |
+| --- | --- | --- | --- | --- | --- |
+| 2f2df7dd758cd7740e1227d171d3c537afb27574 | alpha.AlphaScoreCacheModel | model_change | 保留个人评分的上传者，防止用户硬删除把个人评分转成系统评分 | CacheAlphaProvider、QlibAlphaProvider 和系统回填按空用户查询。个人用户删除及混合批删由 Django PROTECT 拒绝，系统评分的空用户语义不变 | alpha.0007 保留可空字段及既有行。回退到 0006 和旧代码前暂停涉及个人评分的用户硬删除，避免重新清空归属 |

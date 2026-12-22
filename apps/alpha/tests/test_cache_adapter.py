@@ -3,6 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 from django.db import connection
+from django.db.models.deletion import ProtectedError
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
@@ -96,6 +97,40 @@ def test_qlib_personal_upload_does_not_shadow_system_reads(
             AlphaProviderStatus.AVAILABLE if has_public else AlphaProviderStatus.DEGRADED
         )
     assert all(q["sql"].lstrip().upper().startswith("SELECT ") for q in queries)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("bulk", [False, True])
+@pytest.mark.parametrize("has_system_score", [False, True])
+def test_personal_scores_protect_owner_without_simulated_account(
+    django_user_model, qlib_reader, bulk, has_system_score
+):
+    """An imported user need not have any other records protecting ownership."""
+    today = timezone.localdate()
+    users = django_user_model.objects
+    users.bulk_create([django_user_model(username=name) for name in ("imported", "other")])
+    owner = users.get(username="imported")
+    other = users.get(username="other")
+    if has_system_score:
+        _sample(today)
+    _sample(today, user=owner, score=0.91)
+    private = AlphaScoreCacheModel.objects.get(user=owner)
+    before = list(AlphaScoreCacheModel.objects.order_by("pk").values())
+    target = users.filter(pk__in=(owner.pk, other.pk)) if bulk else owner
+    with pytest.raises(ProtectedError) as exc:
+        target.delete()
+    assert private in exc.value.protected_objects
+    assert users.filter(pk__in=(owner.pk, other.pk)).count() == 2
+    assert list(AlphaScoreCacheModel.objects.order_by("pk").values()) == before
+    cache = CacheAlphaProvider()
+    assert cache.get_stock_scores("csi300", today, user=owner).scores[0].score == 0.91
+    for provider in (cache, qlib_reader):
+        for reader in (None, other):
+            result = provider.get_stock_scores("csi300", today, user=reader)
+            assert [row.score for row in result.scores] == ([0.25] if has_system_score else [])
+    other.delete()
+    assert users.filter(username="imported").exists()
+    assert not users.filter(username="other").exists()
 
 
 def _inconsistent_scope(day, fault):

@@ -954,6 +954,11 @@
           "test_function": "test_qlib_score_get_isolates_personal_uploads"
         },
         {
+          "case": "personal_scores_protect_owner_on_deletion",
+          "test_file": "apps/alpha/tests/test_cache_adapter.py",
+          "test_function": "test_personal_scores_protect_owner_without_simulated_account"
+        },
+        {
           "case": "qlib_reuse_preserves_owner_model_and_source_date",
           "test_file": "apps/alpha/tests/test_cache_adapter.py",
           "test_function": "test_qlib_reuse_preserves_owner_model_and_source_date"

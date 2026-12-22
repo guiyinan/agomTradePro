@@ -17109,7 +17109,7 @@
               "kwargs": {
                 "blank": true,
                 "null": true,
-                "on_delete": "models.SET_NULL",
+                "on_delete": "models.PROTECT",
                 "related_name": "alpha_score_caches",
                 "verbose_name": "上传用户（None=系统级）"
               },
