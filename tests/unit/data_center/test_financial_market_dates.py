@@ -953,3 +953,28 @@ def test_market_readback_seals_original_szse_row():
         reopened = replace(read, filings=(replace(first, szse_listing=changed), other))
         with pytest.raises(ValueError, match="readback differs"):
             verify_market_date_readback(original, reopened)
+
+
+@pytest.mark.parametrize(
+    ("field", "case_variant"),
+    [("listing_id", False), ("listing_id", True), ("source_document_id", False)],
+)
+def test_market_rejects_reused_szse_identity_before_backend_read(field, case_variant):
+    """Distinct annIds and amounts cannot legitimize a shared listing or PDF UUID."""
+    read = _read()
+    first, second = read.filings
+    identity = "ec40d2d3-0cce-41ff-9f30-5d919e1c8e27"
+
+    def altered(filing, value):
+        changes = {field: value}
+        if field == "source_document_id":
+            changes["source_url"] = f"https://disc.static.szse.cn/{value}.pdf"
+        return replace(filing, szse_listing=replace(filing.szse_listing, **changes))
+
+    pair = (
+        altered(first, identity),
+        altered(second, identity.upper() if case_variant else identity),
+    )
+    with pytest.raises(ValueError, match="repeated SZSE"):
+        rehearse_market_dates(replace(read, filings=pair))
+    assert not read.reader.calls

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from dataclasses import replace
 from datetime import date, datetime
 from pathlib import Path
 from typing import cast
@@ -313,4 +314,67 @@ def test_rejects_report_correction_candidates_in_the_complete_listing(
         reopen.reopen_financial_market_filings(
             archive_root=archive_root,
             acceptance_path=acceptance_path,
+        )
+
+
+@pytest.mark.parametrize("field", ["listing_id", "source_document_id"])
+def test_listing_pass_blocks_uuid_alias_across_distinct_notices(tmp_path: Path, field: str) -> None:
+    """Compare UUID identities while preserving the original listing bytes."""
+    archive_root, acceptance_path, _ = _fixture(tmp_path)
+    archive = reopen.load_accepted_szse_archive(
+        archive_root=archive_root, acceptance_path=acceptance_path
+    )
+    other = "ec40d2d3-0cce-41ff-9f30-5d919e1c8e27"
+    document = _DOCUMENT_ID.upper() if field == "source_document_id" else other
+    second = _listing_row() | {
+        "annId": 1225572158,
+        "id": _LISTING_ID.upper() if field == "listing_id" else other,
+        "attachPath": f"/disc/disk01/finalpage/2026-10-28/{document}.PDF",
+    }
+    page = {"announceCount": 2, "data": [_listing_row(), second]}
+    body = json.dumps(page, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
+    digest = _sha256(body)
+    (archive_root / "issuers" / _ASSET / "listing-pages" / f"{digest}.json").write_bytes(body)
+    with pytest.raises(reopen.FinancialMarketFilingReopenError, match="duplicate"):
+        reopen._read_listing_pass(archive, asset_code=_ASSET, hashes=(digest,))
+
+
+def test_distinct_issuers_cannot_reuse_a_listing_row(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    archive_root, acceptance_path, _ = _fixture(tmp_path)
+    monkeypatch.setattr(
+        reopen, "_extract_first_page_text", lambda _body: "测试发行人 000504 2026年三季度报告"
+    )
+    monkeypatch.setattr(reopen, "_verify_szse_pdf_security_code", lambda **_kwargs: None)
+    (first,) = reopen.reopen_financial_market_filings(
+        archive_root=archive_root, acceptance_path=acceptance_path
+    )
+    other = "000505.SZ"
+    doc = "ec40d2d3-0cce-41ff-9f30-5d919e1c8e27"
+    entry = replace(
+        first.filing.szse_listing,
+        announcement_id=1225572158,
+        source_document_id=doc,
+        source_url=_URL.replace(_DOCUMENT_ID, doc),
+    )
+    second = replace(
+        first,
+        source_document_id=doc,
+        filing=replace(
+            first.filing,
+            asset_code=other,
+            announcement_id=str(entry.announcement_id),
+            document_sha256=_sha256(b"another issuer"),
+            szse_listing=entry,
+        ),
+    )
+    monkeypatch.setattr(
+        reopen,
+        "reopen_one_financial_market_filing",
+        lambda _archive, *, asset_code, **kwargs: {_ASSET: first, other: second}[asset_code],
+    )
+    with pytest.raises(reopen.FinancialMarketFilingReopenError, match="repeated source"):
+        reopen.reopen_financial_market_filings(
+            archive_root=archive_root, acceptance_path=acceptance_path, asset_codes=(_ASSET, other)
         )

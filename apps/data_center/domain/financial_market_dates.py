@@ -421,6 +421,11 @@ class MarketDateContract:
             captures.update((item.financial_capture_id, item.source_time_capture_id))
             audits.update((item.financial_raw_audit_id, item.source_time_raw_audit_id))
             by_asset[item.asset_code].validate(item, as_of)
+        listings = tuple(f.szse_listing for f in filings if f.szse_listing is not None)
+        if len({UUID(row.listing_id) for row in listings}) != len(listings) or len(
+            {UUID(row.source_document_id) for row in listings}
+        ) != len(listings):
+            raise ValueError("Incomplete or repeated SZSE listing or PDF identity")
         if len(captures) != 2 * len(active_codes) or len(audits) != len(captures):
             raise ValueError("Repeated discovery evidence")
         ordered = sorted(facts, key=lambda fact: fact.reference.natural_key)

@@ -458,7 +458,8 @@ def reopen_financial_market_filings(
         len({item.filing.asset_code for item in results}) != len(results)
         or len({(item.filing.exchange, item.filing.announcement_id) for item in results})
         != len(results)
-        or len({item.source_document_id for item in results}) != len(results)
+        or len({item.listing_id.lower() for item in results}) != len(results)
+        or len({item.source_document_id.lower() for item in results}) != len(results)
         or len({item.filing.document_sha256 for item in results}) != len(results)
     ):
         raise FinancialMarketFilingReopenError("issuer filings contain repeated source identities")
