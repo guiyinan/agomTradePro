@@ -22532,6 +22532,88 @@
       "data02_exit_met": false,
       "data03_started": false,
       "next_step": "Retain the partial and the remote archive. No repeat or reuse. Recheck capacity before the next session. Bind the revised local downloader separately from the serving candidate. Revalidate the date, authorization, clocks, scope and source files, then require one fresh verified backup, both calendars and the isolated pilot before starting five sessions."
+    },
+    "dec22_retired_diagnostics_capacity": {
+      "observed_at_utc": "2026-12-22T14:13:12.156496+00:00",
+      "scope": "Separate Owner-authorized retired diagnostics cleanup after the failed close. Original 63-entry inventory and cumulative 13 GiB logical ceiling only. No change to the daily job's permissions.",
+      "hard_link_groups": [
+        [
+          30,
+          32
+        ],
+        [
+          23,
+          27
+        ],
+        [
+          28,
+          39
+        ],
+        [
+          29,
+          38
+        ],
+        [
+          31,
+          37
+        ],
+        [
+          33,
+          41
+        ],
+        [
+          34,
+          35
+        ],
+        [
+          36,
+          40
+        ],
+        [
+          22,
+          24,
+          25
+        ]
+      ],
+      "previously_absent": 28,
+      "absent_after": 47,
+      "retained_ids": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        18,
+        21,
+        26,
+        45
+      ],
+      "checks": "Two verified local copies per group on the same volume. Rechecked full link counts, archive hashes, manifests, locks, references and live service identity before unlink. Separate readback confirmed retained entries, manifests, backup directory metadata and today's remote dump hash. Four services unchanged and healthy.",
+      "logical_bytes_total": 13544536093,
+      "logical_limit": 13958643712,
+      "physical_bytes_reclaimed": 2594963456,
+      "free_before": 13116186624,
+      "free_after": 15710601216,
+      "net_free_gain": 2594414592,
+      "transfer": "Local synthetic loopback only, Paramiko 5.0.0 and downloader 93253dbc8. Forced disconnect at 65011712 bytes, reconnected at the same persisted offset. Verified 296197593 bytes, digest and checksum file. The disconnected prefetch thread logged an error. Earlier harness failures retained, including sidecar and variable persisted offset assumptions. No live throughput or backup acceptance implied.",
+      "evidence": {
+        "relative_to_tmp": "coord-1222-2200/capacity-evidence.dpapi",
+        "files": 56,
+        "size_bytes": 5974,
+        "ciphertext_sha256": "c2005ab0dd4fe6c5e29bf4abfcced14ec61a5822c5b1a0015633c2b7c5200509"
+      },
+      "new_supplier_requests": 0,
+      "production_data_writes": 0,
+      "days_credited": 0,
+      "data02_exit_met": false,
+      "next_step": "Retain the failed transfer and official backup. The original job must recheck free space, permissions, signatures and clock on the next eligible date and obtain a new verified backup. Do not replay Dec 22."
     }
   }
 }
