@@ -18321,6 +18321,31 @@
       "market_current_changed": false,
       "data02_exit_met": false,
       "data03_started": false
+    },
+    "szse_identity_recheck": {
+      "checked_at_utc": "2026-12-22T15:20:16.464388+00:00",
+      "local_candidate": "b325ece6fba55c27e37c8b3e91bfd7175dddbaf9",
+      "change": "Reject reused SZSE listing and PDF UUIDs across issuers before building an isolated candidate and on independent readback. Preserve original listing bytes, notice dates and source clocks.",
+      "validation": "Four failing cases reproduced before the fix. Both affected suites passed (79 tests), plus Black, isort, Ruff, both mypy gates and 124 freshness contracts.",
+      "archive": {
+        "double_passed": true,
+        "exact_pdf_reopened": true,
+        "exchange": "SZSE",
+        "external_requests": 0,
+        "filing_count": 88,
+        "period_end": "2026-09-30",
+        "production_writes": 0,
+        "schema": "financial-market-filing-reopen.v1"
+      },
+      "limits": "Only the ordinary SZSE archive was reopened. Supplemental filings, provider conflicts, numeric qualification, full-market coverage and production eligibility were not accepted here. No L1 day credited.",
+      "evidence": {
+        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/isolated1091/issuer-checks.json",
+        "sha256": "09a1009b934465c0cacd7b6683cdc738b5cce98530beb35b1b950a243549b116"
+      },
+      "publication_authorized": false,
+      "market_current_changed": false,
+      "data02_exit_met": false,
+      "data03_started": false
     }
   },
   "current_personal_daily_research_l1": {
