@@ -6074,6 +6074,37 @@ paths:
               schema:
                 $ref: '#/components/schemas/ExecutionLinkList'
           description: ''
+  /api/audit/execution-links/{link_id}/confirm/:
+    post:
+      operationId: api_audit_execution_links_by_link_id_confirm_post
+      description: Validate input and invoke the account-scoped confirmation application
+        entry.
+      summary: 人工确认手工成交的推荐关联
+      parameters:
+      - in: path
+        name: link_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - audit
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExecutionLinkConfirmRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      - agomInternalSignature: []
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExecutionLinkConfirmResponse'
+          description: ''
   /api/audit/failure-counter/:
     get:
       operationId: api_audit_failure_counter_get
@@ -7263,8 +7294,8 @@ paths:
   /api/broker-execution/agent/v1/heartbeat/:
     post:
       operationId: api_broker_execution_agent_v1_heartbeat_post
-      description: Base for signed machine-only endpoints; no user auth or session
-        cookies.
+      description: Offer a scoped sampling challenge only after authenticating this
+        heartbeat.
       tags:
       - broker-execution
       requestBody:
@@ -7483,6 +7514,19 @@ paths:
       responses:
         '200':
           description: No response body
+    post:
+      operationId: api_broker_execution_orders_post
+      description: Materialize an order from its authenticated owner's previously
+        signed selectors.
+      tags:
+      - broker-execution
+      security:
+      - cookieAuth: []
+      - agomInternalSignature: []
+      - tokenAuth: []
+      responses:
+        '200':
+          description: No response body
   /api/broker-execution/orders/{client_order_id}/:
     get:
       operationId: api_broker_execution_orders_by_client_order_id_get
@@ -7525,6 +7569,63 @@ paths:
       - cookieAuth: []
       - agomInternalSignature: []
       - tokenAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/broker-execution/orders/{client_order_id}/execution-scope/preview/:
+    post:
+      operationId: api_broker_execution_orders_by_client_order_id_execution_scope_preview_post
+      description: Sign displayed order economics or withdraw a previously seen exact
+        mandate.
+      parameters:
+      - in: path
+        name: client_order_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - broker-execution
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/broker-execution/orders/{client_order_id}/execution-scope/revoke/:
+    post:
+      operationId: api_broker_execution_orders_by_client_order_id_execution_scope_revoke_post
+      description: Sign displayed order economics or withdraw a previously seen exact
+        mandate.
+      parameters:
+      - in: path
+        name: client_order_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - broker-execution
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/broker-execution/orders/{client_order_id}/execution-scope/sign/:
+    post:
+      operationId: api_broker_execution_orders_by_client_order_id_execution_scope_sign_post
+      description: Sign displayed order economics or withdraw a previously seen exact
+        mandate.
+      parameters:
+      - in: path
+        name: client_order_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - broker-execution
+      security:
+      - cookieAuth: []
       responses:
         '200':
           description: No response body
@@ -8613,6 +8714,35 @@ paths:
               schema:
                 $ref: '#/components/schemas/CalendarApiErrorResponse'
           description: The configured calendar source or exact evidence is unavailable.
+  /api/data-center/exchange-calendars/renewals/:
+    post:
+      operationId: api_data_center_exchange_calendars_renewals_post
+      description: Create a disabled schedule bound to the verified current head.
+      tags:
+      - data-center
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/data-center/exchange-calendars/renewals/{grant_id}/revoke/:
+    post:
+      operationId: api_data_center_exchange_calendars_renewals_by_grant_id_revoke_post
+      description: Block subsequent deliveries and disable the associated schedule.
+      parameters:
+      - in: path
+        name: grant_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - data-center
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
   /api/data-center/exchange-calendars/snapshots/capture/:
     post:
       operationId: captureExchangeCalendarSnapshot
@@ -14842,6 +14972,121 @@ paths:
               schema:
                 $ref: '#/components/schemas/WorkbenchSummary'
           description: ''
+  /api/portfolio/benchmark-approvals/:
+    post:
+      operationId: api_portfolio_benchmark_approvals_post
+      description: Accept only immutable selectors from a signed-in human operator.
+      tags:
+      - portfolio
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/portfolio/benchmark-approvals/{request_id}/:
+    get:
+      operationId: api_portfolio_benchmark_approvals_by_request_id_get
+      description: Display the exact source commitment needed for an informed second-person
+        approval.
+      parameters:
+      - in: path
+        name: request_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - portfolio
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/portfolio/benchmark-approvals/{request_id}/approve/:
+    post:
+      operationId: api_portfolio_benchmark_approvals_by_request_id_approve_post
+      description: Accept only immutable selectors from a signed-in human operator.
+      parameters:
+      - in: path
+        name: request_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - portfolio
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/portfolio/benchmark-approvals/{request_id}/revoke/:
+    post:
+      operationId: api_portfolio_benchmark_approvals_by_request_id_revoke_post
+      description: Accept only immutable selectors from a signed-in human operator.
+      parameters:
+      - in: path
+        name: request_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - portfolio
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/portfolio/benchmark-valuations/epochs/:
+    post:
+      operationId: api_portfolio_benchmark_valuations_epochs_post
+      description: Open a prospective epoch for the authenticated reconciliation owner.
+      tags:
+      - portfolio
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/portfolio/benchmark-valuations/epochs/{epoch_id}/close/:
+    post:
+      operationId: api_portfolio_benchmark_valuations_epochs_by_epoch_id_close_post
+      description: Certify the retained independent custody statement against the
+        exact signed QMT capture.
+      parameters:
+      - in: path
+        name: epoch_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - portfolio
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/portfolio/benchmark-valuations/epochs/{epoch_id}/statements/revoke/:
+    post:
+      operationId: api_portfolio_benchmark_valuations_epochs_by_epoch_id_statements_revoke_post
+      description: Withdraw the exact original custody statement and invalidate dependent
+        valuations.
+      parameters:
+      - in: path
+        name: epoch_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - portfolio
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
   /api/portfolio/transition-plans/:
     post:
       operationId: api_portfolio_transition_plans_post
@@ -16559,6 +16804,101 @@ paths:
       responses:
         '200':
           description: No response body
+  /api/research/evidence/operator-spec-activations/:
+    post:
+      operationId: api_research_evidence_operator_spec_activations_post
+      description: Validate IDs, invoke the cross-App use case, and format its receipt.
+      tags:
+      - research
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/research/evidence/operator-spec-grants/:
+    post:
+      operationId: api_research_evidence_operator_spec_grants_post
+      description: Grant exact read access to the current Owner.
+      tags:
+      - research
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OperatorGrantRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperatorGrant'
+          description: ''
+  /api/research/evidence/operator-spec-reviews/:
+    post:
+      operationId: api_research_evidence_operator_spec_reviews_post
+      description: Inspect a pending definition on the independent review boundary.
+      tags:
+      - research
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReviewDefinitionRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewDefinition'
+          description: ''
+  /api/research/evidence/operator-spec-revocations/:
+    post:
+      operationId: api_research_evidence_operator_spec_revocations_post
+      description: Revoke one exact currently held grant.
+      tags:
+      - research
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OperatorRevocationRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperatorRevocation'
+          description: ''
+  /api/research/evidence/operator-specs/:
+    post:
+      operationId: api_research_evidence_operator_specs_post
+      description: Require a CSRF-protected human session for every definition action.
+      tags:
+      - research
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubmitDefinitionRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubmitDefinition'
+          description: ''
   /api/research/evidence/operator-specs/{operator_id}/versions/{operator_version}/:
     get:
       operationId: api_research_evidence_operator_specs_by_operator_id_versions_by_operator_version_get
@@ -16755,6 +17095,75 @@ paths:
       - cookieAuth: []
       - agomInternalSignature: []
       - tokenAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/risk-center/broker-orders/{account_id}/{client_order_id}/risk-approval/:
+    post:
+      operationId: api_risk_center_broker_orders_by_account_id_by_client_order_id_risk_approval_post
+      description: Issue a bounded receipt for the immutable, server-resolved decision.
+      parameters:
+      - in: path
+        name: account_id
+        schema:
+          type: integer
+        required: true
+      - in: path
+        name: client_order_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - risk-center
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/risk-center/broker-orders/{account_id}/{client_order_id}/risk-policy/:
+    post:
+      operationId: api_risk_center_broker_orders_by_account_id_by_client_order_id_risk_policy_post
+      description: Issue a bounded receipt for the immutable, server-resolved decision.
+      parameters:
+      - in: path
+        name: account_id
+        schema:
+          type: integer
+        required: true
+      - in: path
+        name: client_order_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - risk-center
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/risk-center/broker-orders/{account_id}/{client_order_id}/risk-subject/:
+    post:
+      operationId: api_risk_center_broker_orders_by_account_id_by_client_order_id_risk_subject_post
+      description: Issue a bounded receipt for the immutable, server-resolved decision.
+      parameters:
+      - in: path
+        name: account_id
+        schema:
+          type: integer
+        required: true
+      - in: path
+        name: client_order_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - risk-center
+      security:
+      - cookieAuth: []
       responses:
         '200':
           description: No response body
@@ -26191,6 +26600,43 @@ components:
       - message
       - requested_count
       - success
+    AccountCashFlowClassification:
+      type: object
+      properties:
+        external_flows:
+          type: array
+          items:
+            type: array
+            items:
+              type: string
+            maxItems: 2
+            minItems: 2
+        external_total:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,18}(?:\.\d{0,2})?$
+        dividend_total:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,18}(?:\.\d{0,2})?$
+        interest_total:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,18}(?:\.\d{0,2})?$
+        unclassified_total:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,18}(?:\.\d{0,2})?$
+        unclassified_count:
+          type: integer
+          minimum: 0
+      required:
+      - dividend_total
+      - external_flows
+      - external_total
+      - interest_total
+      - unclassified_count
+      - unclassified_total
     AccountCreateResponse:
       type: object
       description: Describe both initial creation and an idempotent replay response.
@@ -26231,6 +26677,76 @@ components:
       - deleted_trades
       - message
       - success
+    AccountLedgerReconciliation:
+      type: object
+      properties:
+        status:
+          $ref: '#/components/schemas/AccountLedgerReconciliationStatusEnum'
+        opening_value:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,18}(?:\.\d{0,2})?$
+          nullable: true
+        closing_value:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,18}(?:\.\d{0,2})?$
+          nullable: true
+        net_account_change:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,18}(?:\.\d{0,2})?$
+          nullable: true
+        investment_result:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,18}(?:\.\d{0,2})?$
+          nullable: true
+        realized_pnl:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,18}(?:\.\d{0,2})?$
+          nullable: true
+        unrealized_pnl_change:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,18}(?:\.\d{0,2})?$
+          nullable: true
+        actual_fees:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,18}(?:\.\d{0,2})?$
+          nullable: true
+        residual:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,18}(?:\.\d{0,2})?$
+          nullable: true
+        reason_codes:
+          type: array
+          items:
+            type: string
+      required:
+      - actual_fees
+      - closing_value
+      - investment_result
+      - net_account_change
+      - opening_value
+      - realized_pnl
+      - reason_codes
+      - residual
+      - status
+      - unrealized_pnl_change
+    AccountLedgerReconciliationStatusEnum:
+      enum:
+      - reconciled
+      - limited
+      - unavailable
+      type: string
+      description: |-
+        * `reconciled` - reconciled
+        * `limited` - limited
+        * `unavailable` - unavailable
     AccountListResponse:
       type: object
       description: 账户列表响应序列化器
@@ -26742,6 +27258,9 @@ components:
         agent_version:
           type: string
           maxLength: 32
+        request_snapshot_challenge:
+          type: boolean
+          default: false
         execution_constraint_schemas:
           type: array
           items:
@@ -26784,6 +27303,9 @@ components:
           type: string
           minLength: 1
           maxLength: 32
+        request_snapshot_challenge:
+          type: boolean
+          default: false
         execution_constraint_schemas:
           type: array
           items:
@@ -29949,6 +30471,20 @@ components:
       required:
       - current_indicator_values
       - trigger_id
+    ClaimKindEnum:
+      enum:
+      - observation
+      - derived
+      - estimate
+      - forecast
+      - recommendation
+      type: string
+      description: |-
+        * `observation` - observation
+        * `derived` - derived
+        * `estimate` - estimate
+        * `forecast` - forecast
+        * `recommendation` - recommendation
     ClosePositionErrorResponse:
       type: object
       description: Describe a stable close rejection without exposing internal evidence.
@@ -30568,6 +31104,18 @@ components:
       - code
       - name
       - symbol
+    CurrentGearEnum:
+      enum:
+      - neutral
+      - tightening
+      - stimulus
+      - unclassified
+      type: string
+      description: |-
+        * `neutral` - neutral
+        * `tightening` - tightening
+        * `stimulus` - stimulus
+        * `unclassified` - unclassified
     CurrentPointerStatusEnum:
       enum:
       - not_scoped
@@ -31148,6 +31696,18 @@ components:
       - tools
       - user_id
       - username
+    DependencyFlagsEnum:
+      enum:
+      - estimated_input
+      - forecast_input
+      - simulated_input
+      - human_judgment_input
+      type: string
+      description: |-
+        * `estimated_input` - estimated_input
+        * `forecast_input` - forecast_input
+        * `simulated_input` - simulated_input
+        * `human_judgment_input` - human_judgment_input
     EnvironmentEnum:
       enum:
       - production
@@ -31419,6 +31979,18 @@ components:
         match_confidence:
           type: number
           format: double
+        match_status:
+          type: string
+        candidate_recommendation_ids:
+          type: array
+          items:
+            type: string
+        confirmed_by_id:
+          type: integer
+          nullable: true
+        confirmed_at:
+          type: string
+          nullable: true
         notes:
           type: string
         created_at:
@@ -31427,15 +31999,40 @@ components:
       required:
       - account_id
       - actual_action
+      - candidate_recommendation_ids
+      - confirmed_at
+      - confirmed_by_id
       - created_at
       - id
       - match_confidence
       - match_method
+      - match_status
       - notes
       - recommendation_id
       - security_code
       - transaction_id
       - transaction_source
+    ExecutionLinkConfirmRequest:
+      type: object
+      description: Validate one human-selected recommendation for an imported execution.
+      properties:
+        recommendation_id:
+          type: string
+          minLength: 1
+          maxLength: 64
+      required:
+      - recommendation_id
+    ExecutionLinkConfirmResponse:
+      type: object
+      description: Return the confirmed execution-link review state.
+      properties:
+        success:
+          type: boolean
+        link:
+          $ref: '#/components/schemas/ExecutionLink'
+      required:
+      - link
+      - success
     ExecutionLinkList:
       type: object
       description: 推荐执行关联列表响应序列化器
@@ -33698,6 +34295,20 @@ components:
       description: |-
         * `metadata_selected` - metadata_selected
         * `blocked` - blocked
+    MethodKindEnum:
+      enum:
+      - identity
+      - deterministic
+      - statistical
+      - simulation
+      - human_judgment
+      type: string
+      description: |-
+        * `identity` - identity
+        * `deterministic` - deterministic
+        * `statistical` - statistical
+        * `simulation` - simulation
+        * `human_judgment` - human_judgment
     ModeEnum:
       enum:
       - historical
@@ -34134,6 +34745,93 @@ components:
       - error_rate
       - period
       - total_count
+    OperatorGrant:
+      type: object
+      description: Require the activation receipt that the Owner intends to authorize.
+      properties:
+        operator_id:
+          type: string
+          maxLength: 192
+          minLength: 1
+        operator_version:
+          type: string
+          maxLength: 192
+          minLength: 1
+        activation_hash:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+      required:
+      - activation_hash
+      - operator_id
+      - operator_version
+    OperatorGrantRequest:
+      type: object
+      description: Require the activation receipt that the Owner intends to authorize.
+      properties:
+        operator_id:
+          type: string
+          minLength: 1
+          maxLength: 192
+        operator_version:
+          type: string
+          minLength: 1
+          maxLength: 192
+        activation_hash:
+          type: string
+          minLength: 1
+          pattern: ^[0-9a-f]{64}$
+      required:
+      - activation_hash
+      - operator_id
+      - operator_version
+    OperatorRevocation:
+      type: object
+      description: Require the exact grant being revoked.
+      properties:
+        operator_id:
+          type: string
+          maxLength: 192
+          minLength: 1
+        operator_version:
+          type: string
+          maxLength: 192
+          minLength: 1
+        activation_hash:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        grant_hash:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+      required:
+      - activation_hash
+      - grant_hash
+      - operator_id
+      - operator_version
+    OperatorRevocationRequest:
+      type: object
+      description: Require the exact grant being revoked.
+      properties:
+        operator_id:
+          type: string
+          minLength: 1
+          maxLength: 192
+        operator_version:
+          type: string
+          minLength: 1
+          maxLength: 192
+        activation_hash:
+          type: string
+          minLength: 1
+          pattern: ^[0-9a-f]{64}$
+        grant_hash:
+          type: string
+          minLength: 1
+          pattern: ^[0-9a-f]{64}$
+      required:
+      - activation_hash
+      - grant_hash
+      - operator_id
+      - operator_version
     OrderDecisionsResponse:
       type: object
       description: Publish fixed decision membership and the separate current posting-check
@@ -37261,6 +37959,10 @@ components:
           nullable: true
         trade_stats:
           $ref: '#/components/schemas/TradeStats'
+        cash_flows:
+          $ref: '#/components/schemas/AccountCashFlowClassification'
+        reconciliation:
+          $ref: '#/components/schemas/AccountLedgerReconciliation'
         coverage:
           $ref: '#/components/schemas/CoverageInfo'
         warnings:
@@ -37269,9 +37971,11 @@ components:
             type: string
       required:
       - benchmark
+      - cash_flows
       - coverage
       - period
       - ratios
+      - reconciliation
       - returns
       - risk
       - trade_stats
@@ -37701,6 +38405,8 @@ components:
       properties:
         current_level:
           type: string
+        current_gear:
+          $ref: '#/components/schemas/CurrentGearEnum'
         level_name:
           type: string
         is_intervention_active:
@@ -37717,6 +38423,7 @@ components:
         observed_at:
           type: string
           format: date
+          nullable: true
         freshness_status:
           type: string
         must_not_use_for_decision:
@@ -37744,6 +38451,7 @@ components:
       - as_of_date
       - blocked_reason
       - cash_adjustment
+      - current_gear
       - current_level
       - freshness_status
       - is_crisis_mode
@@ -40084,6 +40792,36 @@ components:
       - gross_unreinvested_record_date_holding
       type: string
       description: '* `gross_unreinvested_record_date_holding` - gross_unreinvested_record_date_holding'
+    ReviewDefinition:
+      type: object
+      description: Select the submitted Risk subject, never an asserted definition.
+      properties:
+        subject_id:
+          type: string
+          maxLength: 192
+          minLength: 1
+        subject_version:
+          type: string
+          maxLength: 192
+          minLength: 1
+      required:
+      - subject_id
+      - subject_version
+    ReviewDefinitionRequest:
+      type: object
+      description: Select the submitted Risk subject, never an asserted definition.
+      properties:
+        subject_id:
+          type: string
+          minLength: 1
+          maxLength: 192
+        subject_version:
+          type: string
+          minLength: 1
+          maxLength: 192
+      required:
+      - subject_id
+      - subject_version
     ReviewPolicyItemRequestRequest:
       type: object
       description: Validated single-item policy review input.
@@ -42156,6 +42894,112 @@ components:
       - asset_class
       - asset_code
       - direction
+    SubmitDefinition:
+      type: object
+      description: Accept research semantics only, never permission levels or identity
+        bindings.
+      properties:
+        operator_id:
+          type: string
+          maxLength: 192
+          minLength: 1
+        operator_version:
+          type: string
+          maxLength: 192
+          minLength: 1
+        research_family:
+          type: string
+          maxLength: 192
+          minLength: 1
+        output_artifact_type:
+          type: string
+          maxLength: 192
+          minLength: 1
+        claim_kind:
+          $ref: '#/components/schemas/ClaimKindEnum'
+        method_kind:
+          $ref: '#/components/schemas/MethodKindEnum'
+        required_input_roles:
+          type: array
+          items:
+            type: string
+            maxLength: 192
+            minLength: 1
+          maxItems: 192
+        dependency_flags:
+          type: array
+          items:
+            $ref: '#/components/schemas/DependencyFlagsEnum'
+          maxItems: 4
+        requires_track_record:
+          type: boolean
+        valid_until:
+          type: string
+          format: date-time
+      required:
+      - claim_kind
+      - dependency_flags
+      - method_kind
+      - operator_id
+      - operator_version
+      - output_artifact_type
+      - required_input_roles
+      - requires_track_record
+      - research_family
+      - valid_until
+    SubmitDefinitionRequest:
+      type: object
+      description: Accept research semantics only, never permission levels or identity
+        bindings.
+      properties:
+        operator_id:
+          type: string
+          minLength: 1
+          maxLength: 192
+        operator_version:
+          type: string
+          minLength: 1
+          maxLength: 192
+        research_family:
+          type: string
+          minLength: 1
+          maxLength: 192
+        output_artifact_type:
+          type: string
+          minLength: 1
+          maxLength: 192
+        claim_kind:
+          $ref: '#/components/schemas/ClaimKindEnum'
+        method_kind:
+          $ref: '#/components/schemas/MethodKindEnum'
+        required_input_roles:
+          type: array
+          items:
+            type: string
+            minLength: 1
+            maxLength: 192
+          maxItems: 192
+        dependency_flags:
+          type: array
+          items:
+            $ref: '#/components/schemas/DependencyFlagsEnum'
+          maxItems: 4
+        requires_track_record:
+          type: boolean
+        valid_until:
+          type: string
+          format: date-time
+      required:
+      - claim_kind
+      - dependency_flags
+      - method_kind
+      - operator_id
+      - operator_version
+      - output_artifact_type
+      - required_input_roles
+      - requires_track_record
+      - research_family
+      - valid_until
     SuccessOutcomeEnum:
       enum:
       - success
