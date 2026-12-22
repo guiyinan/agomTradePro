@@ -176,7 +176,7 @@ def plan_dispatch(
     heads: dict[str, SystemAuditOutboxRecord] = {}
     ready: set[str] = set()
     rows: list[Box] = []
-    blocked = ""
+    blocked: set[str] = set()
     # Keep a stream together even if two entries have identical availability times.
     first: dict[str, datetime] = {}
     for item in records:
@@ -206,7 +206,7 @@ def plan_dispatch(
             ready.add(e.content_hash)
             continue
         if not _authorized(e, scope):
-            blocked = "delivery_scope_mismatch"
+            blocked.add("delivery_scope_mismatch")
             continue
         if item.updated_at > as_of or item.available_at > as_of:
             continue
@@ -217,16 +217,16 @@ def plan_dispatch(
             continue
         if item.status == Box.STATUS_FAILED:
             if item.last_error_code == "retry_exhausted":
-                blocked = "delivery_retry_exhausted"
+                blocked.add("delivery_retry_exhausted")
                 continue
             if item.last_error_code not in {"publisher_error", "predecessor_unconfirmed"}:
-                blocked = "delivery_manual_review"
+                blocked.add("delivery_manual_review")
                 continue
             if not receipt and item.attempt_count >= MAX_ATTEMPTS:
-                blocked = "delivery_retry_exhausted"
+                blocked.add("delivery_retry_exhausted")
                 continue
             if item.last_error_at is None or as_of - item.last_error_at < RETRY_DELAY:
-                blocked = "delivery_retry_wait"
+                blocked.add("delivery_retry_wait")
                 continue
         locked = (
             Box.objects.using(using)
@@ -248,6 +248,15 @@ def plan_dispatch(
         ready.add(e.content_hash)
         if len(rows) >= limit:
             break
-    if not rows and blocked:
-        raise _gap(blocked)
+    if not rows:
+        # A later stream waiting for retry or outside the current scope
+        # must not downgrade a terminal failure to a non-alerting poll.
+        for reason in (
+            "delivery_manual_review",
+            "delivery_retry_exhausted",
+            "delivery_scope_mismatch",
+            "delivery_retry_wait",
+        ):
+            if reason in blocked:
+                raise _gap(reason)
     return rows, receipts

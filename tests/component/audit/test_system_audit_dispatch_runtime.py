@@ -702,6 +702,68 @@ def test_independent_stream_progress_does_not_hide_failed_rows(
     assert gap.value.reason_code == "delivery_manual_review"
 
 
+@pytest.mark.parametrize(
+    ("error_code", "expected_reason"),
+    [
+        ("publisher_contract_violation", "delivery_manual_review"),
+        ("retry_exhausted", "delivery_retry_exhausted"),
+    ],
+)
+@pytest.mark.parametrize("other_stream", ["a", "z"])
+@pytest.mark.parametrize("other_state", ["waiting", "foreign"])
+def test_no_claim_never_masks_a_terminal_failure(
+    monkeypatch: pytest.MonkeyPatch,
+    error_code: str,
+    expected_reason: str,
+    other_stream: str,
+    other_state: str,
+) -> None:
+    """A later stream cannot downgrade a terminal fault to a blocked task."""
+    from dataclasses import fields
+
+    from apps.audit.domain.system_audit_event import AuditScopeRef, SystemAuditEvent
+
+    _install_inputs(monkeypatch)
+    dispatcher = runtime.build_system_audit_outbox_dispatcher()
+    repo = dispatcher._repository
+    assert isinstance(repo, DjangoSystemAuditOutboxRepository)
+    first = make_event()
+    _ledger(first)
+    scope = first.scope
+    assert scope is not None
+    base = make_event(
+        event_id="other",
+        idempotency_key="other",
+        scope=scope if other_state == "waiting" else AuditScopeRef("tenant:other", scope.owner_id),
+    )
+    values = {
+        f.name: getattr(base, f.name)
+        for f in fields(base)
+        if f.name not in ("content_hash", "identity_hash", "stream_id")
+    }
+    event = SystemAuditEvent.create(**values, stream_id=other_stream)
+    _ledger(event)
+    with repo.atomic():
+        repo.enqueue(first, created_at=first.recorded_at, available_at=first.recorded_at)
+        repo.enqueue(event, created_at=event.recorded_at, available_at=event.recorded_at)
+        for claim in repo.claim_due(worker_id="seed", as_of=NOW, limit=2):
+            if claim.event.event_id == "other" and other_state == "foreign":
+                continue
+            repo.mark_failed(
+                outbox_id=claim.outbox_id,
+                worker_id="seed",
+                claim_token=claim.claim_token,
+                error_code="publisher_error" if claim.event.event_id == "other" else error_code,
+                failed_at=NOW,
+            )
+    before = list(SystemAuditOutboxModel.objects.order_by("event_id").values())
+    with pytest.raises(SystemAuditOutboxDispatchUnavailable) as caught:
+        dispatcher.execute(DispatchSystemAuditOutboxCommand("poll", NOW, 1))
+    assert caught.value.reason_code == expected_reason
+    assert list(SystemAuditOutboxModel.objects.order_by("event_id").values()) == before
+    assert not SystemAuditDeliveryReceiptModel.objects.exists()
+
+
 def test_recovery_denies_wrong_scope_and_sink_before_claim(monkeypatch: pytest.MonkeyPatch) -> None:
     """Access to the worker does not authorize another tenant or delivery sink."""
     from apps.audit.domain.system_audit_event import AuditScopeRef
