@@ -18346,6 +18346,34 @@
       "market_current_changed": false,
       "data02_exit_met": false,
       "data03_started": false
+    },
+    "combined_szse_identity_recheck": {
+      "checked_at_utc": "2026-12-22T16:32:14.486570+00:00",
+      "local_candidate": "c9585d72ae66962cf11a98af52ce66b944ebe7f0",
+      "change": "Check listing and PDF UUIDs independently within the twelve supplemental filings and again across all 100 issuers. Two cross-group collisions were admitted before the fix.",
+      "validation": "93 tests passed. Both mypy gates, Black, isort, Ruff and the freshness contract check passed. The first PDF test used an mismatched uppercase PDF identifier fixture. After correction both collisions reproduced before the fix.",
+      "archive": {
+        "ordinary": 88,
+        "supplemental": 12,
+        "matched_dates": 91,
+        "missing_balance": 8,
+        "main_date_conflicts": 1,
+        "source_published_at_proven": 0,
+        "identical_prior_reports": 5,
+        "report_sha256": "fa8b26d8ff03e399a2e59f42723b4aa45af1321f61344312e030c7dc2f0dc191"
+      },
+      "evidence": {
+        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/followup1103/evidence.json",
+        "sha256": "e16c5095f329e80ce557516e758687fca307262c6250b99eec17af0ff9c97700"
+      },
+      "limits": "Archived SZSE originals only. Longyuan Main remains two days early. No change to provider eligibility, market coverage or the personal research window.",
+      "new_provider_requests": 0,
+      "production_writes": 0,
+      "publication_authorized": false,
+      "market_current_changed": false,
+      "days_credited": 0,
+      "data02_exit_met": false,
+      "data03_started": false
     }
   },
   "current_personal_daily_research_l1": {
