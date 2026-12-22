@@ -198,6 +198,50 @@ def test_qlib_score_get_isolates_personal_uploads(client, auth_user, monkeypatch
 
 
 @pytest.mark.django_db
+def test_scope_conflict_is_read_only_and_redacted_on_score_api(client, auth_user, monkeypatch):
+    """A general query must not expose portfolio data stranded on a legacy row."""
+    day = timezone.localdate()
+    provider = QlibAlphaProvider(provider_uri=".", model_path=".")
+    monkeypatch.setattr(provider, "health_check", lambda: AlphaProviderStatus.AVAILABLE)
+    monkeypatch.setattr(provider, "_get_active_model", lambda: {"artifact_hash": "active"})
+    registry = AlphaProviderRegistry()
+    registry.register(provider)
+    service = object.__new__(AlphaService)
+    service._registry = registry
+    monkeypatch.setattr("apps.alpha.interface.views.AlphaService", lambda: service)
+    AlphaScoreCacheModel.objects.create(
+        universe_id="csi300",
+        provider_source="qlib",
+        model_artifact_hash="active",
+        intended_trade_date=day,
+        asof_date=day,
+        scope_metadata={"portfolio_name": "foreign-name", "portfolio_id": 23},
+        scores=[{"code": "600547.SH", "score": 0.8, "rank": 1, "confidence": 0.9, "factors": {}}],
+    )
+    client.force_login(auth_user)
+    with CaptureQueriesContext(connection) as queries:
+        for _ in range(2):
+            response = client.get(
+                "/api/alpha/scores/",
+                {
+                    "universe": "csi300",
+                    "provider": "qlib",
+                    "trade_date": day.isoformat(),
+                },
+            )
+            assert response.status_code == 200
+            assert response["Content-Type"].startswith("application/json")
+            body = response.json()
+            assert body["status"] == "unavailable" and body["stocks"] == []
+            assert body["metadata"]["blocked_reason"] == "alpha_cache_scope_mismatch"
+            assert body["metadata"]["must_not_use_for_decision"] is True
+            assert b"foreign-name" not in response.content and b"600547.SH" not in response.content
+    assert all(
+        q["sql"].lstrip().upper().startswith(("SELECT ", "SAVEPOINT ", "RELEASE ")) for q in queries
+    )
+
+
+@pytest.mark.django_db
 def test_alpha_cache_reads_preserve_user_and_age_without_writes(client, auth_user):
     """A fresh private score cannot replace another user's stale or missing observation."""
     other = get_user_model().objects.create_user(username="alpha_fresh")

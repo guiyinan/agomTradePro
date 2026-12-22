@@ -7,10 +7,13 @@ from collections.abc import Iterable
 from datetime import date, datetime, timedelta
 from typing import Any, cast
 
-from apps.alpha.domain.entities import normalize_stock_code
+from apps.alpha.domain.entities import AlphaPoolScope, normalize_stock_code
 from apps.alpha.infrastructure.cache_validation import (
     READABLE_CACHE_STATUSES,
+    cache_scope_matches,
     cache_source_date_error,
+    scope_metrics_match,
+    scores_in_pool,
 )
 from apps.data_center.application.public import (
     list_active_stock_codes,
@@ -239,6 +242,39 @@ class AlphaScoreCacheRepository:
 
         return normalize_cached_stock_code(raw_code)
 
+    @staticmethod
+    def _check_personal_scope(
+        *,
+        user: object | None,
+        universe_id: str,
+        trade_date: date,
+        model_artifact_hash: str | None,
+        scope_hash: str | None,
+    ) -> None:
+        """Keep preview and upsert consistent with the personal cache unique key."""
+        if user is None:
+            return
+        from .models import AlphaScoreCacheModel
+
+        user_id = getattr(user, "pk", None)
+        if isinstance(user_id, bool) or not isinstance(user_id, int) or user_id <= 0:
+            raise ValueError("a persisted user is required")
+
+        # The database key includes the owner but not the scope. Never retag a
+        # personal row as another scope, or preview an impossible insert.
+        if (
+            AlphaScoreCacheModel._default_manager.filter(
+                user_id=user_id,
+                universe_id=universe_id,
+                intended_trade_date=trade_date,
+                provider_source=AlphaScoreCacheModel.PROVIDER_QLIB,
+                model_artifact_hash=model_artifact_hash,
+            )
+            .exclude(scope_hash=scope_hash)
+            .exists()
+        ):
+            raise ValueError("alpha_cache_scope_mismatch")
+
     def get_upload_target(
         self,
         *,
@@ -251,8 +287,16 @@ class AlphaScoreCacheRepository:
 
         from .models import AlphaScoreCacheModel
 
+        self._check_personal_scope(
+            user=user,
+            universe_id=universe_id,
+            trade_date=intended_trade_date,
+            model_artifact_hash=model_artifact_hash,
+            scope_hash=None,
+        )
         row = AlphaScoreCacheModel._default_manager.filter(
             user=user,
+            scope_hash=None,
             universe_id=universe_id,
             intended_trade_date=intended_trade_date,
             provider_source=AlphaScoreCacheModel.PROVIDER_QLIB,
@@ -504,7 +548,7 @@ class AlphaScoreCacheRepository:
         scores: list[dict[str, Any]] | None = None,
         status: str = "available",
         metrics_snapshot: dict[str, Any] | None = None,
-        pool_scope: Any | None = None,
+        pool_scope: AlphaPoolScope | None = None,
         user: Any | None = None,
     ) -> tuple[Any, bool]:
         """Create or update one qlib cache row."""
@@ -522,9 +566,33 @@ class AlphaScoreCacheRepository:
         resolved_scores = scores_data if scores_data is not None else scores
         if resolved_scores is None:
             resolved_scores = []
+        if pool_scope is not None and (
+            pool_scope.trade_date != resolved_trade_date
+            or pool_scope.universe_id != universe_id
+            or not scores_in_pool(resolved_scores, pool_scope)
+        ):
+            raise ValueError("alpha_cache_scope_mismatch")
 
+        scope_hash = pool_scope.scope_hash if pool_scope else None
+        scope_label = pool_scope.display_label if pool_scope else None
+        scope_metadata = pool_scope.to_dict() if pool_scope else None
+        if not scope_metrics_match(
+            metrics_snapshot,
+            scope_hash=scope_hash,
+            scope_label=scope_label,
+            scope_metadata=scope_metadata,
+        ):
+            raise ValueError("alpha_cache_scope_mismatch")
+        self._check_personal_scope(
+            user=user,
+            universe_id=universe_id,
+            trade_date=resolved_trade_date,
+            model_artifact_hash=resolved_artifact_hash,
+            scope_hash=scope_hash,
+        )
         return AlphaScoreCacheModel._default_manager.update_or_create(
             user=user,
+            scope_hash=scope_hash,
             universe_id=universe_id,
             intended_trade_date=resolved_trade_date,
             provider_source=AlphaScoreCacheModel.PROVIDER_QLIB,
@@ -540,9 +608,8 @@ class AlphaScoreCacheRepository:
                 "status": status,
                 "metrics_snapshot": metrics_snapshot,
                 "user": user,
-                "scope_hash": getattr(pool_scope, "scope_hash", None),
-                "scope_label": getattr(pool_scope, "display_label", None),
-                "scope_metadata": pool_scope.to_dict() if pool_scope else None,
+                "scope_label": scope_label,
+                "scope_metadata": scope_metadata,
             },
         )
 
@@ -578,9 +645,14 @@ class AlphaScoreCacheRepository:
     @staticmethod
     def _can_reuse_qlib_scores(row: Any, trade_date: date) -> bool:
         """Reject a corrupt source even when its invalid rows would be trimmed."""
-        return cache_source_date_error(
-            row.scores, row.asof_date, row.intended_trade_date, trade_date
-        ) is None and all(isinstance(item, dict) for item in row.scores)
+        return (
+            cache_scope_matches(row)
+            and cache_source_date_error(
+                row.scores, row.asof_date, row.intended_trade_date, trade_date
+            )
+            is None
+            and all(isinstance(item, dict) for item in row.scores)
+        )
 
     def get_qlib_cache_for_trade_date(
         self,

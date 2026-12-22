@@ -196,6 +196,31 @@ def test_historical_fallback_never_claims_verified_origin_from_matching_dates():
     }
 
 
+def test_reconciliation_distinguishes_scopes_but_finds_duplicates_across_pages():
+    scope = AlphaPoolScope(
+        pool_type="portfolio_market",
+        market="CN",
+        pool_mode="price_covered",
+        instrument_codes=("000001.SZ",),
+        selection_reason="test",
+        trade_date=DAY,
+        portfolio_id=12,
+    )
+    fields = {
+        "universe_id": scope.universe_id,
+        "scope_hash": scope.scope_hash,
+        "scope_metadata": scope.to_dict(),
+    }
+    public = _row(universe_id=scope.universe_id)
+    first = _row(**fields)
+    assert _report()["outcome"] == "no_findings"
+    second = _row(**fields)
+    assert _report(limit=1)["outcome"] == "no_findings"
+    for cursor, target in [(public, first), (first, second)]:
+        report = _report(limit=1, after_id=cursor.pk)
+        assert report["findings"] == [{"id": target.pk, "reasons": ["duplicate_system_target"]}]
+
+
 def test_scope_integrity_and_invalid_historical_payloads():
     scope = AlphaPoolScope(
         pool_type="portfolio_market",

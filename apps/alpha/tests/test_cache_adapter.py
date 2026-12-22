@@ -6,7 +6,10 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
-from apps.alpha.application.interface_services import upload_alpha_scores
+from apps.alpha.application.interface_services import (
+    preview_alpha_score_upload,
+    upload_alpha_scores,
+)
 from apps.alpha.domain.entities import AlphaPoolScope
 from apps.alpha.domain.interfaces import AlphaProviderStatus
 from apps.alpha.infrastructure.adapters.cache_adapter import CacheAlphaProvider
@@ -93,6 +96,211 @@ def test_qlib_personal_upload_does_not_shadow_system_reads(
             AlphaProviderStatus.AVAILABLE if has_public else AlphaProviderStatus.DEGRADED
         )
     assert all(q["sql"].lstrip().upper().startswith("SELECT ") for q in queries)
+
+
+def _inconsistent_scope(day, fault):
+    scope = _pool(day, 7)
+    row = _sample(day, scope=scope)
+    if fault == "owner":
+        row.scope_metadata.update(portfolio_id=8, portfolio_name="foreign-name")
+    elif fault == "membership":
+        row.scores.append({**row.scores[0], "code": "600519.SH", "rank": 2})
+    elif fault == "day":
+        row.scope_metadata["trade_date"] = (day - timedelta(days=1)).isoformat()
+    elif fault == "missing":
+        row.scope_metadata = None
+    elif fault == "snapshot":
+        row.metrics_snapshot = {"scope_metadata": _pool(day, 8).to_dict()}
+    elif fault == "label":
+        row.scope_label = "account-8"
+    row.save()
+    return scope, row
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("fault", ["owner", "membership", "day", "missing", "snapshot", "label"])
+@pytest.mark.parametrize("reader", ["cache", "qlib"])
+def test_scope_conflict_blocks_whole_batch_before_top_n(qlib_reader, fault, reader):
+    day = timezone.localdate()
+    scope, _ = _inconsistent_scope(day, fault)
+    provider = qlib_reader if reader == "qlib" else CacheAlphaProvider()
+    with CaptureQueriesContext(connection) as queries:
+        result = provider.get_stock_scores(scope.universe_id, day, top_n=1, pool_scope=scope)
+    assert not result.success and not result.scores
+    assert result.status == "unavailable"
+    assert result.metadata["must_not_use_for_decision"] is True
+    assert result.metadata["blocked_reason"] == "alpha_cache_scope_mismatch"
+    assert not {"scope_metadata", "scope_label", "metrics_snapshot"} & result.metadata.keys()
+    assert "foreign-name" not in str(result) and "account-8" not in str(result)
+    assert all(q["sql"].lstrip().upper().startswith("SELECT ") for q in queries)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("fault", ["owner", "membership", "day", "missing", "snapshot", "label"])
+def test_scope_conflict_cannot_suppress_inference_or_seed_forward_fill(fault):
+    day = timezone.localdate()
+    scope, row = _inconsistent_scope(day, fault)
+    before = row.updated_at
+    repo = AlphaScoreCacheRepository()
+    with CaptureQueriesContext(connection) as queries:
+        existing = repo.get_qlib_cache_for_trade_date(
+            universe_id=scope.universe_id,
+            trade_date=day,
+            model_artifact_hash=row.model_artifact_hash,
+            scope_hash=scope.scope_hash,
+        )
+        fallback = _reuse_latest_qlib_cache(
+            active_model=SimpleNamespace(artifact_hash="model-a", model_name="model-a"),
+            universe_id=scope.universe_id,
+            trade_date=day,
+            top_n=1,
+            failure_reason="offline",
+            pool_scope=scope,
+        )
+    row.refresh_from_db()
+    assert existing is None and fallback is None
+    assert row.updated_at == before
+    assert all(q["sql"].lstrip().upper().startswith("SELECT ") for q in queries)
+
+
+@pytest.mark.django_db
+def test_broader_cache_skips_residual_account_metadata_and_keeps_valid_source(qlib_reader):
+    day = timezone.localdate()
+    scope = _pool(day, 7)
+    _sample(day - timedelta(days=1))
+    orphan = _sample(day, score=0.99)
+    orphan.scope_metadata = _pool(day, 8).to_dict()
+    orphan.save()
+    for provider in (qlib_reader, CacheAlphaProvider()):
+        result = provider.get_stock_scores("csi300", day, top_n=1)
+        assert not result.success and not result.scores
+        assert "account-8" not in str(result)
+    result = CacheAlphaProvider().get_stock_scores(
+        scope.universe_id, day, top_n=1, pool_scope=scope
+    )
+    assert [item.score for item in result.scores] == [0.25]
+    assert result.metadata["asof_date"] == (day - timedelta(days=1)).isoformat()
+    source, scores = AlphaScoreCacheRepository().find_broader_qlib_cache_for_scope(
+        trade_date=day,
+        model_artifact_hash="model-a",
+        scope_hash=scope.scope_hash,
+        allowed_codes=set(scope.instrument_codes),
+    )
+    assert source.asof_date == day - timedelta(days=1)
+    assert [item["score"] for item in scores] == [0.25]
+
+
+@pytest.mark.django_db
+def test_unscoped_system_upload_keeps_existing_account_cache():
+    day = timezone.localdate()
+    scope = _pool(day, 7)
+    original = _sample(day, scope=scope)
+    payload = {
+        "write_user": None,
+        "universe_id": scope.universe_id,
+        "asof_date": day,
+        "intended_trade_date": day,
+        "model_id": "model-a",
+        "model_artifact_hash": "model-a",
+        "scores": [{**original.scores[0], "score": 0.76}],
+    }
+    preview = preview_alpha_score_upload(**payload)
+    saved, created = upload_alpha_scores(**payload)
+    assert preview["operation"] == "create" and preview["existing"] is None
+    assert created and saved.pk != original.pk
+    original.refresh_from_db()
+    assert original.scope_hash == scope.scope_hash and original.scores[0]["score"] == 0.25
+    assert preview_alpha_score_upload(**payload)["existing"]["id"] == saved.pk
+    assert upload_alpha_scores(**payload)[1] is False
+    assert _sample(day, scope=scope).pk == original.pk
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("operation", [preview_alpha_score_upload, upload_alpha_scores])
+def test_personal_upload_reports_conflict_before_unique_key_collision(django_user_model, operation):
+    day = timezone.localdate()
+    scope = _pool(day, 7)
+    user = django_user_model.objects.create_user(username="personal")
+    original = _sample(day, user=user, scope=scope)
+    with (
+        CaptureQueriesContext(connection) as queries,
+        pytest.raises(ValueError, match="alpha_cache_scope_mismatch"),
+    ):
+        operation(
+            write_user=user,
+            universe_id=scope.universe_id,
+            asof_date=day,
+            intended_trade_date=day,
+            model_id="model-a",
+            model_artifact_hash="model-a",
+            scores=[{**original.scores[0], "score": 0.76}],
+        )
+    assert all(q["sql"].lstrip().upper().startswith("SELECT ") for q in queries)
+    original.refresh_from_db()
+    assert original.scope_hash == scope.scope_hash and original.scores[0]["score"] == 0.25
+
+
+@pytest.mark.django_db
+def test_scoped_write_rejects_conflicting_metrics_before_upsert():
+    day = timezone.localdate()
+    scope = _pool(day, 7)
+    row = _sample(day, scope=scope)
+    with (
+        CaptureQueriesContext(connection) as queries,
+        pytest.raises(ValueError, match="alpha_cache_scope_mismatch"),
+    ):
+        AlphaScoreCacheRepository().upsert_qlib_cache(
+            universe_id=scope.universe_id,
+            trade_date=day,
+            asof_date=day,
+            pool_scope=scope,
+            model_artifact_hash="model-a",
+            model_id="model-a",
+            scores=row.scores,
+            metrics_snapshot={"scope_label": "account-8"},
+        )
+    assert not queries
+
+
+@pytest.mark.django_db
+def test_broader_fallback_does_not_copy_empty_source_identity(qlib_reader):
+    day = timezone.localdate()
+    scope = _pool(day, 7)
+    source = _sample(day)
+    source.metrics_snapshot = {"scope_label": None, "scope_hash": None, "scope_metadata": None}
+    source.save()
+    outcome = _reuse_latest_qlib_cache(
+        active_model=SimpleNamespace(artifact_hash="model-a", model_name="model-a"),
+        universe_id=scope.universe_id,
+        trade_date=day,
+        top_n=1,
+        failure_reason="offline",
+        pool_scope=scope,
+    )
+    assert outcome and outcome["fallback_used"]
+    result = qlib_reader.get_stock_scores(scope.universe_id, day, pool_scope=scope)
+    assert [item.score for item in result.scores] == [0.25]
+    assert result.metadata["scope_hash"] == scope.scope_hash
+    assert result.metadata["scope_fallback_universe_id"] == "csi300"
+    assert result.metadata["asof_date"] == day.isoformat()
+
+
+@pytest.mark.django_db
+def test_scoped_write_rejects_cross_pool_rows_before_upsert():
+    day = timezone.localdate()
+    scope = _pool(day, 7)
+    row = _sample(day, scope=scope)
+    with CaptureQueriesContext(connection) as queries, pytest.raises(ValueError):
+        AlphaScoreCacheRepository().upsert_qlib_cache(
+            universe_id=scope.universe_id,
+            trade_date=day,
+            asof_date=day,
+            pool_scope=scope,
+            model_artifact_hash="model-a",
+            model_id="model-a",
+            scores=[*row.scores, {**row.scores[0], "code": "600519.SH"}],
+        )
+    assert not queries
 
 
 @pytest.mark.django_db

@@ -42,6 +42,8 @@
 
 ## 结果契约
 
+账户池每日推理启用数据刷新时，派发前要求有效交易日与目标日相同。已刷新股票数加去重前后数量一致、属于目标范围的已核实停牌代码数，必须等于待推理账户池的去重股票总数。缺少数量、日期冲突、部分失败或明确禁止决策时停止整批派发。父任务以 `queued_count` 记录已入队数，`stored=0`。评分写入仅按子任务实际缓存回执对账。
+
 审计 outbox 投递的 `requested` 是批次上限，`claimed` 是实际领取行数；正常返回时 `succeeded/stored/delivered` 都按已确认完成投递的事件行计数。空批返回 `no_due_rows`，全失败返回 `dispatch_failed`，混合成功返回 `dispatch_partially_failed`。本任务保留混合成功时 `success=false` 的既有兼容语义，监控读取 `outcome=partial`。执行过程意外中断且未拿到批次结果时，`counts_unavailable=true`，已领取和已完成数为 null；恢复前按 outbox 状态和持久回执对账。
 
 系统审计沿用原调度和 Celery `max_retries=0`。每轮先核 authority、作用域、账本及本地持久 sink。仅认可已注册且通过专用校验的无作用域日历与涨跌停事件。历史和新增的 `publisher_error` 及 `predecessor_unconfirmed` 等待至少 5 分钟并在下一次合格调度重查。每行最多 3 次尝试（含首次，失联领取保守计入）。前驱未确认时同流后继不得发布，已领取但被前驱阻挡的行退还本次预算。精确回执可直接补记完成，回执冲突、未知错误和发布契约异常停止自动处置。禁止手工改状态、清计数或仅凭队列为空解除故障。

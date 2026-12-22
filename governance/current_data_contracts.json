@@ -875,11 +875,13 @@
         ],
         "apps/alpha/infrastructure/adapters/base.py": [
           "cache_source_date_error(",
+          "alpha_cache_scope_mismatch",
           "must_not_use_for_decision"
         ],
         "apps/alpha/infrastructure/cache_validation.py": [
           "alpha_cache_source_date_invalid",
           "alpha_cache_source_date_conflict",
+          "cache_scope_matches(",
           "READABLE_CACHE_STATUSES"
         ],
         "apps/alpha/infrastructure/repositories.py": [
@@ -970,6 +972,41 @@
           "case": "qlib_history_read_only_across_pages",
           "test_file": "apps/alpha/tests/test_cache_reconciliation.py",
           "test_function": "test_reconciliation_is_bounded_private_and_read_only"
+        },
+        {
+          "case": "qlib_scope_checked_before_score_limit",
+          "test_file": "apps/alpha/tests/test_cache_adapter.py",
+          "test_function": "test_scope_conflict_blocks_whole_batch_before_top_n"
+        },
+        {
+          "case": "qlib_scope_blocks_unsafe_reuse",
+          "test_file": "apps/alpha/tests/test_cache_adapter.py",
+          "test_function": "test_scope_conflict_cannot_suppress_inference_or_seed_forward_fill"
+        },
+        {
+          "case": "qlib_scope_conflict_is_redacted",
+          "test_file": "tests/api/test_alpha_api_edges.py",
+          "test_function": "test_scope_conflict_is_read_only_and_redacted_on_score_api"
+        },
+        {
+          "case": "qlib_system_upload_respects_account_scope",
+          "test_file": "apps/alpha/tests/test_cache_adapter.py",
+          "test_function": "test_unscoped_system_upload_keeps_existing_account_cache"
+        },
+        {
+          "case": "qlib_reconciliation_uses_complete_scope_key",
+          "test_file": "apps/alpha/tests/test_cache_reconciliation.py",
+          "test_function": "test_reconciliation_distinguishes_scopes_but_finds_duplicates_across_pages"
+        },
+        {
+          "case": "qlib_broader_source_preserves_target_identity",
+          "test_file": "apps/alpha/tests/test_cache_adapter.py",
+          "test_function": "test_broader_fallback_does_not_copy_empty_source_identity"
+        },
+        {
+          "case": "qlib_scoped_refresh_requires_complete_coverage",
+          "test_file": "apps/alpha/tests/test_tasks_cache_fallback.py",
+          "test_function": "test_incomplete_scope_coverage_blocks_all_children"
         }
       ]
     },

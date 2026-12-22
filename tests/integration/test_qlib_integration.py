@@ -684,7 +684,7 @@ class TestQlibCeleryTasks:
             feature_set_id="v1",
             label_id="return_5d",
             data_version="2026-05-06",
-            scores=self._sample_scores(3),
+            scores=[{**self._sample_scores(1)[0], "code": fresh_scope.instrument_codes[0]}],
             status=AlphaScoreCacheModel.STATUS_AVAILABLE,
             scope_hash=fresh_scope.scope_hash,
             scope_label=fresh_scope.display_label,
@@ -714,6 +714,7 @@ class TestQlibCeleryTasks:
         assert result["status"] == "queued"
         assert result["queued_count"] == 1
         assert result["fresh_cache_count"] == 1
+        assert result["stored"] == 0
         assert _FakeTask.calls[0]["universe_id"] == missing_scope.universe_id
         assert _FakeTask.calls[0]["intended_trade_date"] == trade_date.isoformat()
         assert _FakeTask.calls[0]["scope_payload"]["scope_hash"] == missing_scope.scope_hash

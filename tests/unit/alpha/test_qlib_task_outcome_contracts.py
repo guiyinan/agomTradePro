@@ -312,7 +312,8 @@ def test_qlib_daily_scoped_inference_reports_blocked_and_success(monkeypatch) ->
         refresh_data=False,
     )
     assert result["outcome"] == "success"
-    assert result["requested"] == result["succeeded"] == result["stored"] == 1
+    assert result["requested"] == result["succeeded"] == result["queued_count"] == 1
+    assert result["stored"] == 0
 
 
 def test_qlib_refresh_runtime_data_task_normalizes_summary(monkeypatch) -> None:

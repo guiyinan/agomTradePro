@@ -3,12 +3,11 @@
 from collections import Counter
 from datetime import date
 
-from django.db.models import Exists, OuterRef
+from django.db.models import Case, Exists, OuterRef, When
 
-from apps.alpha.domain.entities import AlphaPoolScope, normalize_stock_code
 from shared.numeric import safe_float
 
-from .cache_validation import READABLE_CACHE_STATUSES, cache_source_date_error
+from .cache_validation import READABLE_CACHE_STATUSES, cache_scope_matches, cache_source_date_error
 from .models import AlphaScoreCacheModel
 
 
@@ -20,30 +19,6 @@ def _date(value: object) -> date | None:
     except ValueError:
         return None
     return parsed if parsed.isoformat() == value else None
-
-
-def _scope_matches(row: AlphaScoreCacheModel) -> bool:
-    data = row.scope_metadata
-    if row.scope_hash is None:
-        return data in (None, {}) and not row.scope_label
-    if not isinstance(data, dict) or _date(data.get("trade_date")) != row.intended_trade_date:
-        return False
-    codes = data.get("instrument_codes")
-    if not isinstance(codes, list) or not all(isinstance(code, str) for code in codes):
-        return False
-    scope = AlphaPoolScope.from_dict(data)
-    if (
-        scope.scope_hash != row.scope_hash
-        or scope.universe_id != row.universe_id
-        or data.get("scope_hash") != row.scope_hash
-        or data.get("universe_id") != row.universe_id
-    ):
-        return False
-    allowed = set(scope.instrument_codes)
-    return isinstance(row.scores, list) and all(
-        isinstance(item, dict) and normalize_stock_code(item.get("code")) in allowed
-        for item in row.scores
-    )
 
 
 def _reasons(row: AlphaScoreCacheModel) -> list[str]:
@@ -72,7 +47,7 @@ def _reasons(row: AlphaScoreCacheModel) -> list[str]:
     )
     if error:
         reasons.append(error)
-    if not _scope_matches(row):
+    if not cache_scope_matches(row):
         reasons.append("scope_mismatch")
 
     metadata = row.metrics_snapshot if row.metrics_snapshot is not None else {}
@@ -117,8 +92,8 @@ def reconcile_score_cache(*, trade_date: date, after_id: int, limit: int) -> dic
         provider_source=AlphaScoreCacheModel.PROVIDER_QLIB,
         intended_trade_date=trade_date,
     )
-    # Scope is not in the cache upsert key. Check all matching system rows,
-    # including those before the current cursor and beyond the page boundary.
+    # Compare the full system upsert target across page boundaries. SQL equality
+    # cannot match two NULLs, so general caches need their own predicate.
     duplicates = daily.filter(
         user=None,
         universe_id=OuterRef("universe_id"),
@@ -126,7 +101,12 @@ def reconcile_score_cache(*, trade_date: date, after_id: int, limit: int) -> dic
     ).exclude(pk=OuterRef("pk"))
     page = (
         daily.filter(pk__gt=after_id)
-        .annotate(duplicate_target=Exists(duplicates))
+        .annotate(
+            duplicate_target=Case(
+                When(scope_hash__isnull=True, then=Exists(duplicates.filter(scope_hash=None))),
+                default=Exists(duplicates.filter(scope_hash=OuterRef("scope_hash"))),
+            )
+        )
         .order_by("pk")[: limit + 1]
     )
     findings: list[dict[str, object]] = []

@@ -1686,6 +1686,10 @@
           "test_file": "tests/unit/alpha/test_qlib_task_outcome_contracts.py",
           "test_function": "test_qlib_daily_scoped_inference_reports_blocked_and_success"
         },
+        "partial_failure": {
+          "test_file": "apps/alpha/tests/test_tasks_cache_fallback.py",
+          "test_function": "test_verified_suspensions_keep_partial_dispatch_separate_from_storage"
+        },
         "blocked": {
           "test_file": "tests/unit/alpha/test_daily_inference_refresh_blocking.py",
           "test_function": "test_daily_refresh_block_does_not_queue_predictions"

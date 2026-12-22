@@ -353,7 +353,7 @@ def test_scoped_inference_isolates_empty_duplicate_resolution_and_queue_failures
         lambda **kwargs: {
             "status": "success",
             "effective_target_date": TRADE_DATE.isoformat(),
-            "stock_count": 2,
+            "stock_count": len(kwargs["stock_codes"]),
         },
     )
     monkeypatch.setattr(

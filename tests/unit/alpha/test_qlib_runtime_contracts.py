@@ -736,6 +736,12 @@ def test_qlib_adapter_cache_trigger_and_model_loading_contract(monkeypatch, tmp_
         "AlphaScoreCacheModel",
         SimpleNamespace(_default_manager=SimpleNamespace(filter=lambda **kwargs: _CacheQuery())),
     )
+    blocked = provider._get_from_cache("csi300", date(2026, 7, 24), 10)
+    assert blocked is not None and not blocked.scores
+    assert blocked.metadata["blocked_reason"] == "alpha_cache_scope_mismatch"
+
+    # A general csi300 query normally selects only rows with no portfolio scope.
+    cached.scope_hash = cached.scope_label = cached.scope_metadata = None
     result = provider._get_from_cache("csi300", date(2026, 7, 24), 10)
     assert result is not None
     assert result.status == "degraded"

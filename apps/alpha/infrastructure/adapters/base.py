@@ -13,7 +13,8 @@ from typing import Any, ParamSpec, TypeVar, cast
 
 from ...domain.entities import AlphaPoolScope, AlphaResult, StockScore
 from ...domain.interfaces import AlphaProvider
-from ..cache_validation import cache_source_date_error
+from ..cache_validation import cache_scope_matches, cache_source_date_error
+from ..models import AlphaScoreCacheModel
 
 logger = logging.getLogger(__name__)
 
@@ -224,6 +225,25 @@ class BaseAlphaProvider(AlphaProvider):
             timestamp=date.today().isoformat(),
             status=status,
             error_message=error_message,
+        )
+
+    def _cache_scope_block(self, row: AlphaScoreCacheModel) -> AlphaResult | None:
+        """Reject conflicting evidence without disclosing the other pool or its metrics."""
+        if cache_scope_matches(row):
+            return None
+        reason = "alpha_cache_scope_mismatch"
+        return AlphaResult(
+            success=False,
+            scores=[],
+            source=self.name,
+            timestamp="unknown",
+            status="unavailable",
+            error_message=reason,
+            metadata={
+                "must_not_use_for_decision": True,
+                "freshness_status": "unknown",
+                "blocked_reason": reason,
+            },
         )
 
     def _cache_source_date_block(

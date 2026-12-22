@@ -52,19 +52,28 @@ def _scoped_refresh_block_reason(refresh_result: dict[str, Any]) -> str:
 def _scoped_refresh_is_usable(
     refresh_result: dict[str, Any],
     target_trade_date: date,
+    scoped_codes: set[str],
 ) -> bool:
-    """Require a successful scoped refresh whose evidence reaches the target date."""
+    """Require exact-day coverage of the union, including verified suspensions."""
 
     if str(refresh_result.get("status") or "").strip().lower() != "success":
         return False
-    raw_effective_target_date = refresh_result.get("effective_target_date")
-    if raw_effective_target_date is None:
+    day = target_trade_date.isoformat()
+    if (
+        refresh_result.get("effective_target_date") != day
+        or refresh_result.get("requested_target_date", day) != day
+        or refresh_result.get("must_not_use_for_decision", False) is not False
+        or refresh_result.get("outcome", "success") != "success"
+        or refresh_result.get("success", True) is not True
+    ):
         return False
-    try:
-        effective_target_date = date.fromisoformat(str(raw_effective_target_date)[:10])
-    except ValueError:
+    count = refresh_result.get("stock_count")
+    suspended = refresh_result.get("suspended_codes", [])
+    if type(count) is not int or count < 0 or not isinstance(suspended, list):
         return False
-    return effective_target_date >= target_trade_date
+    if not all(isinstance(code, str) and code in scoped_codes for code in suspended):
+        return False
+    return len(set(suspended)) == len(suspended) and count + len(suspended) == len(scoped_codes)
 
 
 def _normalize_scoped_refresh_block(refresh_result: dict[str, Any]) -> dict[str, Any]:
@@ -287,6 +296,7 @@ def run_scoped_inference(
     if refresh_requested and not _scoped_refresh_is_usable(
         refresh_result,
         target_trade_date,
+        scoped_codes,
     ):
         refresh_result = _normalize_scoped_refresh_block(refresh_result)
 
@@ -362,7 +372,8 @@ def run_scoped_inference(
         **_outcomes.scoped_work_outcome(
             requested=requested_count,
             failed=failed_count,
-            stored=len(queued),
+            # Only child prediction receipts confirm score-cache writes.
+            stored=0,
             no_work=not queued,
         ),
     }

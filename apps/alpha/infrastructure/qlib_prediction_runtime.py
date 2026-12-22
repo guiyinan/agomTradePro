@@ -152,6 +152,10 @@ def _reuse_latest_qlib_cache(
         }
     )
     if reused_scores_data is not None:
+        # A validated general source can explicitly store null scope fields.
+        # The clipped cache gets its identity from the target pool instead.
+        for field in ("scope_hash", "scope_label", "scope_metadata"):
+            metrics_snapshot.pop(field, None)
         metrics_snapshot.update(
             {
                 "scope_fallback": True,

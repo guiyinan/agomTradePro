@@ -3,12 +3,66 @@
 from collections.abc import Mapping
 from datetime import date
 
+from apps.alpha.domain.entities import AlphaPoolScope, normalize_stock_code
+
 from .models import AlphaScoreCacheModel
 
 READABLE_CACHE_STATUSES = (
     AlphaScoreCacheModel.STATUS_AVAILABLE,
     AlphaScoreCacheModel.STATUS_DEGRADED,
 )
+
+
+def scores_in_pool(scores: object, scope: AlphaPoolScope) -> bool:
+    """Check every stored instrument before any ranking or truncation."""
+    allowed = set(scope.instrument_codes)
+    return isinstance(scores, list) and all(
+        isinstance(item, Mapping) and normalize_stock_code(item.get("code")) in allowed
+        for item in scores
+    )
+
+
+def scope_metrics_match(
+    metrics: object, *, scope_hash: str | None, scope_label: str | None, scope_metadata: object
+) -> bool:
+    """Check optional copies of scope fields against the authoritative cache header."""
+    return not isinstance(metrics, Mapping) or (
+        metrics.get("scope_hash", scope_hash) == scope_hash
+        and metrics.get("scope_label", scope_label) == scope_label
+        and metrics.get("scope_metadata", scope_metadata) == scope_metadata
+    )
+
+
+def cache_scope_matches(row: AlphaScoreCacheModel) -> bool:
+    """Require consistent account identity across the cache header, metrics and scores."""
+    data = row.scope_metadata
+    if not scope_metrics_match(
+        row.metrics_snapshot,
+        scope_hash=row.scope_hash,
+        scope_label=row.scope_label,
+        scope_metadata=data,
+    ):
+        return False
+    if row.scope_hash is None:
+        return data in (None, {}) and not row.scope_label
+    if (
+        not isinstance(data, dict)
+        or type(row.intended_trade_date) is not date
+        or data.get("trade_date") != row.intended_trade_date.isoformat()
+    ):
+        return False
+    codes = data.get("instrument_codes")
+    if not isinstance(codes, list) or not all(isinstance(code, str) for code in codes):
+        return False
+    scope = AlphaPoolScope.from_dict(data)
+    return (
+        scope.scope_hash == row.scope_hash
+        and scope.display_label == (row.scope_label or "")
+        and scope.universe_id == row.universe_id
+        and data.get("scope_hash") == row.scope_hash
+        and data.get("universe_id") == row.universe_id
+        and scores_in_pool(row.scores, scope)
+    )
 
 
 def cache_source_date_error(

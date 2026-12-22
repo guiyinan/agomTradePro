@@ -1,9 +1,10 @@
 from datetime import date
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 
+from apps.alpha.application.daily_inference_orchestration import run_scoped_inference
 from apps.alpha.application.tasks import (
     _reuse_latest_qlib_cache,
     qlib_daily_inference_alias,
@@ -200,6 +201,7 @@ def test_qlib_daily_scoped_inference_queues_active_portfolio_scopes():
     assert result["refresh_result"]["status"] == "success"
     assert result["scoped_stock_count"] == 2
     assert result["queued_count"] == 1
+    assert result["stored"] == 0
     assert result["queued"][0]["scope_hash"] == scope.scope_hash
     list_refs_mock.assert_called_once_with(limit=10)
     resolve_mock.assert_called_once()
@@ -211,3 +213,86 @@ def test_qlib_daily_scoped_inference_queues_active_portfolio_scopes():
         12,
         scope_payload=scope.to_dict(),
     )
+
+
+def _dispatch_two_scopes(monkeypatch, evidence, queue):
+    day = date(2026, 9, 22)
+    codes = ("000001.SZ", "600000.SH")
+
+    def resolve(*, portfolio_id, **kwargs):
+        scope = AlphaPoolScope(
+            pool_type="portfolio_market",
+            market="CN",
+            pool_mode="price_covered",
+            selection_reason="test",
+            trade_date=day,
+            portfolio_id=portfolio_id,
+            instrument_codes=codes[:portfolio_id],
+        )
+        return SimpleNamespace(scope=scope)
+
+    monkeypatch.setattr(
+        "apps.alpha.application.pool_resolver.PortfolioAlphaPoolResolver",
+        lambda: SimpleNamespace(resolve=resolve),
+    )
+    refresh = Mock(
+        return_value={"status": "success", "effective_target_date": day.isoformat(), **evidence}
+    )
+    refs = [{"portfolio_id": idx, "user_id": idx} for idx in (1, 2)]
+    result = run_scoped_inference(
+        top_n=30,
+        portfolio_limit=10,
+        pool_mode="price_covered",
+        refresh_data=True,
+        lookback_days=120,
+        trade_date=day.isoformat(),
+        only_missing=False,
+        resolve_trade_date=lambda: day,
+        get_active_model=lambda: SimpleNamespace(artifact_hash="model"),
+        get_score_cache_repository=Mock,
+        get_pool_repository=lambda: SimpleNamespace(list_active_portfolio_refs=lambda **kw: refs),
+        cache_is_fresh=lambda *_: False,
+        refresh_runtime_for_codes=refresh,
+        queue_prediction=queue,
+    )
+    assert refresh.call_args.kwargs["stock_codes"] == set(codes)
+    return result
+
+
+@pytest.mark.parametrize(
+    "evidence",
+    [
+        {},
+        {"stock_count": 1},
+        {"stock_count": 3},
+        {"stock_count": 2, "effective_target_date": "2026-09-23"},
+        {"stock_count": 2, "effective_target_date": "2026-09-22x"},
+        {"stock_count": 2, "requested_target_date": "2026-09-21"},
+        {"stock_count": 2, "must_not_use_for_decision": True},
+        {"stock_count": 2, "outcome": "partial"},
+        {"stock_count": 1, "suspended_codes": ["600519.SH"]},
+        {"stock_count": 1, "suspended_codes": ["600000.SH", "600000.SH"]},
+        {"stock_count": 1, "suspended_codes": "600000.SH"},
+        {"stock_count": True, "suspended_codes": ["600000.SH"]},
+    ],
+)
+def test_incomplete_scope_coverage_blocks_all_children(monkeypatch, evidence):
+    queue = Mock(return_value=SimpleNamespace(id="unexpected"))
+    result = _dispatch_two_scopes(monkeypatch, evidence, queue)
+    queue.assert_not_called()
+    assert result["outcome"] == "blocked"
+    assert result["blocked_reason"] == "model_market_scope_incomplete"
+    assert result["requested"] == result["failed"] == 3
+    assert result["succeeded"] == result["stored"] == result["queued_count"] == 0
+
+
+def test_verified_suspensions_keep_partial_dispatch_separate_from_storage(monkeypatch):
+    queue = Mock(side_effect=[SimpleNamespace(id="first"), RuntimeError("queue unavailable")])
+    result = _dispatch_two_scopes(
+        monkeypatch, {"stock_count": 1, "suspended_codes": ["600000.SH"]}, queue
+    )
+    assert queue.call_count == 2
+    assert result["outcome"] == "partial"
+    assert (result["requested"], result["succeeded"], result["failed"]) == (3, 2, 1)
+    assert result["queued_count"] == 1
+    assert result["stored"] == 0
