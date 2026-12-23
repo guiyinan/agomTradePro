@@ -15,6 +15,7 @@ from django.test.utils import CaptureQueriesContext
 from apps.alpha.domain.entities import AlphaPoolScope
 from apps.alpha.infrastructure.models import AlphaScoreCacheModel
 from apps.alpha.management.commands import bootstrap_alpha_cold_start as bootstrap
+from tests.support.alpha_cache_queries import select_only
 
 DAY = date(2026, 7, 24)
 SCORE = {"code": "000001.SZ", "score": 0.7, "rank": 1}
@@ -101,22 +102,20 @@ def test_bootstrap_default_day_uses_django_local_date(monkeypatch, predict):
 def test_bootstrap_rejects_conflicting_dates_before_overwrite(predict):
     original = _row()
     predict.return_value.append({"code": "600519.SH", "asof_date": "2026-07-25"})
-    with CaptureQueriesContext(connection) as sql:
+    with select_only():
         message = _bootstrap(True)
     assert "applied=0" in message and "skipped=1" in message
     assert "alpha_cache_source_date_conflict" in message
-    assert all(q["sql"].lstrip().upper().startswith("SELECT ") for q in sql)
     original.refresh_from_db()
     assert original.scores == [SCORE]
 
 
 def _report(**options):
     out = StringIO()
-    with CaptureQueriesContext(connection) as sql:
+    with select_only(expected_count=1):
         call_command(
             "reconcile_alpha_score_cache", trade_date=DAY.isoformat(), stdout=out, **options
         )
-    assert len(sql) == 1 and sql[0]["sql"].lstrip().upper().startswith("SELECT ")
     return json.loads(out.getvalue())
 
 

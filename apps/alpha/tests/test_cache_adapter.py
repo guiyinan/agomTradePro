@@ -1,4 +1,4 @@
-from contextlib import contextmanager, nullcontext
+from contextlib import nullcontext
 from datetime import date, timedelta
 from types import SimpleNamespace
 
@@ -19,21 +19,7 @@ from apps.alpha.infrastructure.adapters.qlib_adapter import QlibAlphaProvider
 from apps.alpha.infrastructure.models import AlphaScoreCacheModel
 from apps.alpha.infrastructure.qlib_prediction_runtime import _reuse_latest_qlib_cache
 from apps.alpha.infrastructure.repositories import AlphaScoreCacheRepository
-
-
-@contextmanager
-def _select_only():
-    """Inspect SQL before the PostgreSQL driver wraps SELECT in DECLARE CURSOR."""
-    statements = []
-
-    def capture(execute, sql, params, many, context):
-        statements.append(sql)
-        return execute(sql, params, many, context)
-
-    with connection.execute_wrapper(capture):
-        yield
-    assert statements
-    assert all(sql.lstrip().upper().startswith("SELECT ") for sql in statements)
+from tests.support.alpha_cache_queries import select_only
 
 
 def _pool(day, portfolio_id):
@@ -99,7 +85,7 @@ def test_qlib_personal_upload_does_not_shadow_system_reads(
         _sample(today)
     _sample(today, user=owner, score=0.91)
     cache = CacheAlphaProvider()
-    with _select_only():
+    with select_only():
         own = cache.get_stock_scores("csi300", today, user=owner)
         assert own.scores[0].score == 0.91
         for provider in (qlib_reader, cache):
@@ -174,7 +160,7 @@ def test_scope_conflict_blocks_whole_batch_before_top_n(qlib_reader, fault, read
     day = timezone.localdate()
     scope, _ = _inconsistent_scope(day, fault)
     provider = qlib_reader if reader == "qlib" else CacheAlphaProvider()
-    with _select_only():
+    with select_only():
         result = provider.get_stock_scores(scope.universe_id, day, top_n=1, pool_scope=scope)
     assert not result.success and not result.scores
     assert result.status == "unavailable"
@@ -191,7 +177,7 @@ def test_scope_conflict_cannot_suppress_inference_or_seed_forward_fill(fault):
     scope, row = _inconsistent_scope(day, fault)
     before = row.updated_at
     repo = AlphaScoreCacheRepository()
-    with _select_only():
+    with select_only():
         existing = repo.get_qlib_cache_for_trade_date(
             universe_id=scope.universe_id,
             trade_date=day,
@@ -271,7 +257,7 @@ def test_personal_upload_reports_conflict_before_unique_key_collision(django_use
     user = django_user_model.objects.create_user(username="personal")
     original = _sample(day, user=user, scope=scope)
     with (
-        _select_only(),
+        select_only(),
         pytest.raises(ValueError, match="alpha_cache_scope_mismatch"),
     ):
         operation(
@@ -403,7 +389,7 @@ def test_qlib_reuse_preserves_owner_model_and_source_date(
         original.status = "unavailable"
         original.save(update_fields=["status"])
     target = scope.universe_id if scoped else "csi300"
-    with nullcontext() if source == "valid" else _select_only():
+    with nullcontext() if source == "valid" else select_only():
         result = _reuse_latest_qlib_cache(
             active_model=SimpleNamespace(artifact_hash="model-a", model_name="model-a"),
             universe_id=target,
