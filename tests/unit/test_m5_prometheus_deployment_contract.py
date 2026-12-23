@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import yaml
@@ -85,6 +86,59 @@ def test_vps_scrape_config_contains_only_the_deployed_django_target() -> None:
     assert "PrometheusStorageBudgetNearLimit" in rule_names
     assert "DatabaseConnectionPoolExhausted" in rule_names
     assert "DatabaseConnectionObservationUnavailable" in rule_names
+
+
+def test_audit_receiver_needs_explicit_discovery_and_stays_on_loopback() -> None:
+    """The unconfigured VPS must not send alerts to an implicit or external target."""
+    alerting = _yaml(PROMETHEUS_PATH)["alerting"]
+    assert isinstance(alerting, dict)
+    assert set(alerting) == {"alertmanagers"}
+    (manager,) = alerting["alertmanagers"]
+    assert set(manager) == {
+        "api_version",
+        "scheme",
+        "follow_redirects",
+        "file_sd_configs",
+        "relabel_configs",
+        "alert_relabel_configs",
+    }
+    assert manager["api_version"] == "v2"
+    assert manager["scheme"] == "http"
+    assert manager["follow_redirects"] is False
+    assert manager["file_sd_configs"] == [
+        {"files": ["/etc/prometheus/audit-receiver-*.json"], "refresh_interval": "30s"}
+    ]
+    assert manager["relabel_configs"] == [
+        {"source_labels": ["__address__"], "regex": r"127\.0\.0\.1:9093", "action": "keep"},
+        {"action": "labelkeep", "regex": "__address__"},
+        {"target_label": "__scheme__", "replacement": "http"},
+        {"target_label": "__alerts_path__", "replacement": "/api/v2/alerts"},
+    ]
+
+
+def test_audit_notification_filter_covers_only_reviewed_rules() -> None:
+    """Require a routing review when the audit rules change."""
+    alerting = _yaml(PROMETHEUS_PATH)["alerting"]
+    assert isinstance(alerting, dict)
+    (manager,) = alerting["alertmanagers"]
+    (route,) = manager["alert_relabel_configs"]
+    assert set(route) == {"action", "source_labels", "regex"}
+    assert route["action"] == "keep"
+    assert route["source_labels"] == ["alertname"]
+    groups = _yaml(ALERTS_PATH)["groups"]
+    assert isinstance(groups, list)
+    names = {rule["alert"] for group in groups for rule in group["rules"] if "alert" in rule}
+    assert {name for name in names if name.startswith("Audit")} == {
+        "AuditWriteFailure",
+        "AuditOutboxProjectionFailure",
+        "AuditOutboxDeliveryFailure",
+        "AuditOutboxClaimExpired",
+        "AuditOutboxDispatchStalled",
+    }
+    candidates = names | {"AuditUnapproved", "OtherAuditWriteFailure", "AuditWriteFailureExtra"}
+    assert {name for name in candidates if re.fullmatch(route["regex"], name)} == {
+        name for name in names if name.startswith("Audit")
+    }
 
 
 def test_database_connection_alerts_use_real_capacity_and_all_django_5xx() -> None:

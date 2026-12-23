@@ -71,6 +71,47 @@ closing the incident. Neither alert authorizes a replay.
 Run `promtool check rules monitoring/alerts.yml` and
 `promtool test rules monitoring/audit.rules.test.yml` from the repository root.
 
+### Optional audit notifications on the VPS
+
+The VPS configuration starts with no notification target. Prometheus can show
+a firing alert even when no one can receive it. The standalone
+`monitoring/prometheus.yml` uses different settings. Check the running VPS
+instance before relying on notifications.
+
+1. Verify the deployed exporter, the five audit rules and the matching
+   projection flag. Obtain approval for the actual recipient and test window.
+   Provision an Alertmanager v2 listener or a trusted local relay in the
+   Prometheus network namespace. Bind it to `127.0.0.1:9093`. A sibling
+   container on the same bridge has a different loopback interface.
+   Keep the listener private and keep delivery credentials at the receiver.
+2. Mount a host-controlled, read-only discovery file at
+   `/etc/prometheus/audit-receiver-local.json` in the Prometheus container.
+   Include the mount when recreating that container. The minimal file is
+   `[{"targets":["127.0.0.1:9093"]}]`. The route accepts only this address,
+   resets the scheme and path to `http` and `/api/v2/alerts`, and rejects
+   redirects. Its filter applies only to this receiver. The stock Compose
+   setup supplies neither the listener nor the file.
+3. Check the active target from inside the container through
+   `/api/v1/alertmanagers`. Expect exactly one matching URL when enabled.
+   With no matching file, `promtool check config` warns about the discovery
+   pattern and no notifications are sent. A missing target during an
+   intended activation is a failed check.
+4. Verify an approved fault and recovery against the same release. Match the
+   firing and resolved fingerprints with a durable receiving record and
+   a human acknowledgement. Check for retries, gaps and duplicate
+   notifications. Record the relevant event and receipt identities separately.
+   If the projection fails, delivery, expired-claim and stall alerts can
+   resolve before the one-minute projection warning fires. Keep the incident
+   open through that gap. Require a fresh successful projection on the same
+   target and a new outbox and receipt reconciliation before closing it.
+   The Task Monitor channel and Prometheus evaluate different signals.
+   An HTTP success or a console log alone cannot establish receipt.
+5. Before rollback, reconcile open incidents and keep the receiver available
+   for outstanding resolutions. With a read-only file mount, set the host
+   file contents to `[]` in place or remove the mount on recreation. Check
+   for zero active and dropped targets after refresh. Restore matching rules
+   before reverting the exporter. Removing a target does not resolve an incident.
+
 ## Quick Start
 
 ### 1. Install Prometheus

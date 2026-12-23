@@ -8,6 +8,30 @@ global:
 rule_files:
   - /etc/prometheus/alerts.yml
 
+# Opt in by mounting a read-only discovery file beside this configuration.
+alerting:
+  alertmanagers:
+    - api_version: v2
+      scheme: http
+      follow_redirects: false
+      file_sd_configs:
+        - files: ['/etc/prometheus/audit-receiver-*.json']
+          refresh_interval: 30s
+      relabel_configs:
+        - source_labels: [__address__]
+          regex: '127\.0\.0\.1:9093'
+          action: keep
+        - action: labelkeep
+          regex: '__address__'
+        - target_label: __scheme__
+          replacement: http
+        - target_label: __alerts_path__
+          replacement: /api/v2/alerts
+      alert_relabel_configs:
+        - source_labels: [alertname]
+          regex: 'AuditWriteFailure|AuditOutbox(ProjectionFailure|DeliveryFailure|ClaimExpired|DispatchStalled)'
+          action: keep
+
 scrape_configs:
   - job_name: agomtradepro
     metrics_path: /metrics/
