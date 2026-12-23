@@ -714,6 +714,7 @@ def test_qlib_adapter_cache_trigger_and_model_loading_contract(monkeypatch, tmp_
         feature_set_id="v1",
         label_id="return_5d",
         data_version="2026-07-23",
+        status="available",
         metrics_snapshot={"rank_ic": 0.18},
         scope_hash="scope",
         scope_label="portfolio",
@@ -747,6 +748,17 @@ def test_qlib_adapter_cache_trigger_and_model_loading_contract(monkeypatch, tmp_
     assert result.status == "degraded"
     assert result.scores[0].model_artifact_hash == "hash"
     assert result.metadata["rank_ic"] == 0.18
+
+    cached.status = "degraded"
+    cached.metrics_snapshot = {
+        "fallback_mode": "forward_fill_latest_qlib_cache",
+        "fallback_source_trade_date": "2026-07-25",
+        "fallback_source_asof_date": "2026-07-23",
+    }
+    invalid = provider._get_from_cache("csi300", date(2026, 7, 24), 10)
+    assert invalid is not None and not invalid.scores
+    assert invalid.metadata["blocked_reason"] == "alpha_cache_fallback_date_invalid"
+    assert invalid.metadata["must_not_use_for_decision"] is True
 
     from apps.alpha.application import tasks as alpha_tasks
 

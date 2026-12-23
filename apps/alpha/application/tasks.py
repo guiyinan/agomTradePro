@@ -10,6 +10,7 @@ Alpha 信号相关的异步任务。
 import logging
 from collections.abc import Callable
 from datetime import date, timedelta
+from functools import partial
 from typing import Any, Protocol, cast
 
 from django.utils import timezone
@@ -327,18 +328,21 @@ def qlib_predict_scores(
         asof_date = trade_date  # 信号日期等于交易日期（实际中可能需要调整）
         refresh_metadata: dict[str, Any] = {}
 
+        reuse_cache = partial(
+            _reuse_latest_qlib_cache,
+            active_model=active_model,
+            universe_id=pool_scope.universe_id if pool_scope else universe_id,
+            trade_date=trade_date,
+            top_n=top_n,
+            pool_scope=pool_scope,
+        )
         latest_qlib_data_date = None
         try:
             latest_qlib_data_date = _get_qlib_data_latest_date()
         except Exception as exc:
             runtime_failure_reason = _build_qlib_runtime_failure_reason(exc)
-            fallback_result = _reuse_latest_qlib_cache(
-                active_model=active_model,
-                universe_id=pool_scope.universe_id if pool_scope else universe_id,
-                trade_date=trade_date,
-                top_n=top_n,
+            fallback_result = reuse_cache(
                 failure_reason=runtime_failure_reason,
-                pool_scope=pool_scope,
                 extra_metadata={
                     "qlib_data_latest_date": None,
                     "qlib_runtime_error": str(exc),
@@ -389,13 +393,8 @@ def qlib_predict_scores(
                 f"早于请求交易日 {trade_date.isoformat()}，请先同步 Qlib 数据"
             )
         if outdated_reason:
-            fallback_result = _reuse_latest_qlib_cache(
-                active_model=active_model,
-                universe_id=pool_scope.universe_id if pool_scope else universe_id,
-                trade_date=trade_date,
-                top_n=top_n,
+            fallback_result = reuse_cache(
                 failure_reason=outdated_reason,
-                pool_scope=pool_scope,
                 extra_metadata={
                     **refresh_metadata,
                     "qlib_data_latest_date": (
@@ -428,6 +427,12 @@ def qlib_predict_scores(
             )
             execution_metadata.update(resolved_metadata)
         asof_date = execution_trade_date
+        fallback_metadata = {
+            "qlib_data_latest_date": (
+                latest_qlib_data_date.isoformat() if latest_qlib_data_date else None
+            ),
+            **execution_metadata,
+        }
 
         # 3. 执行预测（使用 Qlib）
         try:
@@ -443,20 +448,7 @@ def qlib_predict_scores(
                 return _outcomes.blocked_prediction_result(
                     reason=exc.code.lower(), trade_date=intended_trade_date, universe_id=universe_id
                 )
-            fallback_result = _reuse_latest_qlib_cache(
-                active_model=active_model,
-                universe_id=pool_scope.universe_id if pool_scope else universe_id,
-                trade_date=trade_date,
-                top_n=top_n,
-                failure_reason=str(exc),
-                pool_scope=pool_scope,
-                extra_metadata={
-                    "qlib_data_latest_date": (
-                        latest_qlib_data_date.isoformat() if latest_qlib_data_date else None
-                    ),
-                    **execution_metadata,
-                },
-            )
+            fallback_result = reuse_cache(failure_reason=str(exc), extra_metadata=fallback_metadata)
             if fallback_result is not None:
                 logger.warning(
                     "Qlib 实时推理失败，已前推历史缓存: universe=%s, date=%s, error=%s",
@@ -468,19 +460,9 @@ def qlib_predict_scores(
             raise
 
         if not scores_data:
-            fallback_result = _reuse_latest_qlib_cache(
-                active_model=active_model,
-                universe_id=pool_scope.universe_id if pool_scope else universe_id,
-                trade_date=trade_date,
-                top_n=top_n,
+            fallback_result = reuse_cache(
                 failure_reason="Qlib 预测未返回任何评分",
-                pool_scope=pool_scope,
-                extra_metadata={
-                    "qlib_data_latest_date": (
-                        latest_qlib_data_date.isoformat() if latest_qlib_data_date else None
-                    ),
-                    **execution_metadata,
-                },
+                extra_metadata=fallback_metadata,
             )
             if fallback_result is not None:
                 logger.warning(
