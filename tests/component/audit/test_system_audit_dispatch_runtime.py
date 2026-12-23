@@ -1057,3 +1057,58 @@ def test_failed_suffix_rejects_stale_claim_and_rolls_back_partial_writes(
     with pytest.raises(RuntimeError, match="interrupted"), repo.atomic():
         repo.mark_failed_stream(claims=claims, error_code="publisher_error", failed_at=NOW)
     assert list(SystemAuditOutboxModel.objects.order_by("event_id").values()) == before
+
+
+@pytest.mark.parametrize("failed", [False, True], ids=["claimed", "failed"])
+def test_second_worker_cannot_pass_an_unconfirmed_stream_head(
+    monkeypatch: pytest.MonkeyPatch, failed: bool
+) -> None:
+    """A committed claim still protects a later arrival after row locks are released."""
+    _install_inputs(monkeypatch)
+    first = runtime.build_system_audit_outbox_dispatcher()
+    repo = first._repository
+    assert isinstance(repo, DjangoSystemAuditOutboxRepository)
+    head = make_event()
+    tail = make_event(
+        sequence_no=2,
+        predecessor_hash=head.content_hash,
+        event_id="evt-2",
+        idempotency_key="fetch:run-2",
+    )
+    _ledger(head)
+    with repo.atomic():
+        repo.enqueue(head, created_at=head.recorded_at, available_at=head.recorded_at)
+        (claim,) = repo.claim_due(worker_id="first", as_of=NOW, limit=1)
+    if failed:
+        with repo.atomic():
+            repo.mark_failed(
+                outbox_id=claim.outbox_id,
+                worker_id=claim.worker_id,
+                claim_token=claim.claim_token,
+                error_code="publisher_error",
+                failed_at=NOW,
+            )
+    _ledger(tail)
+    with repo.atomic():
+        repo.enqueue(tail, created_at=NOW, available_at=NOW)
+
+    second = runtime.build_system_audit_outbox_dispatcher()
+    before = list(SystemAuditOutboxModel.objects.order_by("event_id").values())
+    poll = DispatchSystemAuditOutboxCommand("second", NOW + timedelta(seconds=299), 2)
+    if failed:
+        with pytest.raises(SystemAuditOutboxDispatchUnavailable) as exc:
+            second.execute(poll)
+        assert exc.value.reason_code == "delivery_retry_wait"
+    else:
+        assert second.execute(poll).outcome == "noop"
+    assert not SystemAuditDeliveryReceiptModel.objects.exists()
+    assert list(SystemAuditOutboxModel.objects.order_by("event_id").values()) == before
+
+    due = NOW + timedelta(minutes=5)
+    for expected in (head, tail):
+        result = second.execute(DispatchSystemAuditOutboxCommand("second", due, 1))
+        assert (result.claimed, result.delivered, result.failed) == (1, 1, 0)
+        assert SystemAuditDeliveryReceiptModel.objects.count() == expected.sequence_no
+        receipt = SystemAuditDeliveryReceiptModel.objects.get(event_id=expected.event_id)
+        assert receipt.canonical_payload == expected.to_payload()
+    assert second.execute(DispatchSystemAuditOutboxCommand("second", due, 2)).outcome == "noop"
