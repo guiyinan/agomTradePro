@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import pytest
+from celery.exceptions import Retry
 from django.test import override_settings
 from django.utils import timezone
 
@@ -390,9 +391,22 @@ class TestQlibCeleryTasks:
         assert "universe_id" in outcome
         assert "trade_date" in outcome
 
+    @staticmethod
+    def _assert_stale_fallback(outcome, cache):
+        assert outcome["outcome"] == "partial"
+        assert [outcome[k] for k in ("requested", "succeeded", "failed", "stored")] == [2, 1, 1, 1]
+        assert cache.metrics_snapshot["must_not_use_for_decision"] is True
+        assert cache.metrics_snapshot["blocked_reason"] == "qlib_source_data_stale"
+        assert cache.metrics_snapshot["freshness"] == "stale"
+        assert cache.metrics_snapshot["reliability"] == "degraded"
+
+    @pytest.mark.parametrize("source_hash", [None, "", "another-model"])
+    @patch("apps.alpha.application.tasks._get_qlib_data_latest_date", return_value=date(2026, 2, 6))
     @patch("apps.alpha.application.tasks._execute_qlib_prediction")
-    def test_qlib_predict_scores_reuses_latest_cache_when_prediction_fails(self, mock_predict):
-        """测试 Qlib 推理失败时会前推最近一次可用缓存。"""
+    def test_qlib_predict_scores_reuses_latest_cache_when_prediction_fails(
+        self, mock_predict, mock_latest_date, source_hash
+    ):
+        """Only a verified score from the active model may seed the degraded result."""
         mock_predict.side_effect = RuntimeError("qlib runtime broken")
 
         active_model = QlibModelRegistryModel.objects.create(
@@ -413,17 +427,29 @@ class TestQlibCeleryTasks:
             intended_trade_date=date(2026, 2, 4),
             provider_source="qlib",
             asof_date=date(2026, 2, 3),
-            model_id="legacy_qlib_model",
-            model_artifact_hash="",
-            feature_set_id="legacy",
+            model_id=active_model.model_name,
+            model_artifact_hash=active_model.artifact_hash if source_hash is None else source_hash,
+            feature_set_id=active_model.feature_set_id,
             label_id="return_5d",
             data_version="2026-02-03",
             scores=self._sample_scores(5),
             status=AlphaScoreCacheModel.STATUS_AVAILABLE,
         )
 
+        if source_hash is not None:
+            with pytest.raises(Retry) as retry:
+                qlib_predict_scores.apply(args=("csi300", "2026-02-06", 3), throw=True)
+            assert str(retry.value.exc) == "qlib runtime broken"
+            mock_predict.assert_called_once()
+            assert not AlphaScoreCacheModel.objects.filter(
+                universe_id="csi300", intended_trade_date=date(2026, 2, 6)
+            ).exists()
+            return
+
         result = qlib_predict_scores.apply(args=("csi300", "2026-02-06", 3))
         outcome = result.get(timeout=60)
+        mock_predict.assert_called_once()
+        mock_latest_date.assert_called_once()
 
         assert outcome["status"] == "success"
         assert outcome["cache_status"] == AlphaScoreCacheModel.STATUS_DEGRADED
@@ -441,13 +467,18 @@ class TestQlibCeleryTasks:
         assert len(cache.scores) == 3
         assert cache.metrics_snapshot["fallback_mode"] == "forward_fill_latest_qlib_cache"
         assert cache.metrics_snapshot["fallback_source_trade_date"] == "2026-02-04"
+        self._assert_stale_fallback(outcome, cache)
 
+    @patch(
+        "apps.alpha.application.tasks._refresh_qlib_runtime_data", return_value={"status": "noop"}
+    )
     @patch("apps.alpha.application.tasks._get_qlib_data_latest_date")
     @patch("apps.alpha.application.tasks._execute_qlib_prediction")
     def test_qlib_predict_scores_short_circuits_when_local_data_is_outdated(
         self,
         mock_predict,
         mock_latest_date,
+        mock_refresh,
     ):
         """测试本地 qlib 数据过旧时直接前推缓存并给出清晰原因。"""
         mock_latest_date.return_value = date(2020, 9, 25)
@@ -470,9 +501,9 @@ class TestQlibCeleryTasks:
             intended_trade_date=date(2026, 3, 10),
             provider_source="qlib",
             asof_date=date(2026, 3, 8),
-            model_id="legacy_qlib_model",
-            model_artifact_hash="",
-            feature_set_id="legacy",
+            model_id=active_model.model_name,
+            model_artifact_hash=active_model.artifact_hash,
+            feature_set_id=active_model.feature_set_id,
             label_id="return_5d",
             data_version="2026-03-08",
             scores=self._sample_scores(2),
@@ -485,6 +516,7 @@ class TestQlibCeleryTasks:
         assert outcome["status"] == "success"
         assert outcome["fallback_used"] is True
         assert outcome["qlib_data_latest_date"] == "2020-09-25"
+        mock_refresh.assert_called_once()
         mock_predict.assert_not_called()
 
         cache = AlphaScoreCacheModel.objects.get(
@@ -496,6 +528,7 @@ class TestQlibCeleryTasks:
         assert cache.status == AlphaScoreCacheModel.STATUS_DEGRADED
         assert cache.metrics_snapshot["qlib_data_latest_date"] == "2020-09-25"
         assert "2020-09-25" in cache.metrics_snapshot["fallback_reason"]
+        self._assert_stale_fallback(outcome, cache)
 
     @patch("apps.alpha.application.tasks._execute_qlib_prediction")
     @patch(
@@ -526,9 +559,9 @@ class TestQlibCeleryTasks:
             intended_trade_date=date(2026, 2, 4),
             provider_source="qlib",
             asof_date=date(2026, 2, 3),
-            model_id="legacy_qlib_model",
-            model_artifact_hash="",
-            feature_set_id="legacy",
+            model_id=active_model.model_name,
+            model_artifact_hash=active_model.artifact_hash,
+            feature_set_id=active_model.feature_set_id,
             label_id="return_5d",
             data_version="2026-02-03",
             scores=self._sample_scores(4),
@@ -557,6 +590,7 @@ class TestQlibCeleryTasks:
         assert cache.metrics_snapshot["fallback_mode"] == "forward_fill_latest_qlib_cache"
         assert cache.metrics_snapshot["qlib_data_latest_date"] is None
         assert "No module named 'qlib'" in cache.metrics_snapshot["qlib_runtime_error"]
+        self._assert_stale_fallback(outcome, cache)
 
     def test_refresh_runtime_data_resets_one_process_qlib_state(self, monkeypatch):
         """测试刷新本地 qlib 数据后会清空进程内初始化标记。"""

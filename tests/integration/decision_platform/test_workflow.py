@@ -32,6 +32,8 @@ from apps.decision_rhythm.domain.entities import (
     DecisionStatus,
     QuotaPeriod,
 )
+from apps.decision_rhythm.infrastructure.models import DecisionQuotaModel
+from apps.simulated_trading.infrastructure.models import SimulatedAccountModel
 
 
 def _response_text(response) -> str:
@@ -89,19 +91,21 @@ def _assert_beta_gate_config_contract(response) -> str:
     )
 
 
-def _assert_decision_quota_contract(response) -> str:
-    return _assert_html_contract(
+def _assert_decision_quota_contract(response, *, staff: bool) -> str:
+    content = _assert_html_contract(
         response,
         "决策配额管理 - AgomTradePro",
         "决策频率约束与配额监控",
-        "配额配置",
         "剩余配额",
         "已使用",
         "总配额",
         "使用率",
         "近期决策请求",
-        "quota-progress-bar",
+        'class="quota-progress-bar"',
     )
+    assert ('class="btn-config"' in content) is staff
+    assert ("配额配置" in content) is staff
+    return content
 
 
 def _assert_alpha_trigger_performance_contract(response) -> str:
@@ -303,10 +307,50 @@ class TestDecisionPlatformPages:
         response = db_client.get("/beta-gate/config/")
         _assert_beta_gate_config_contract(response)
 
-    def test_decision_rhythm_quota_page_loads(self, db_client):
-        """测试 Decision Rhythm 配额页面"""
+    @pytest.mark.parametrize("staff", [False, True])
+    def test_decision_rhythm_quota_page_loads(self, db_client, staff):
+        """Both roles see the owned quota, only staff see configuration."""
+        user = User.objects.get(username="test_user")
+        if staff:
+            user.is_staff = True
+            user.save(update_fields=["is_staff"])
+            db_client.force_login(user)
+        account = SimulatedAccountModel.objects.create(
+            user=user,
+            account_name="quota-owner",
+            initial_capital="10000",
+            current_cash="10000",
+            total_value="10000",
+        )
+        DecisionQuotaModel.objects.create(
+            quota_id="owned-daily",
+            account_id=str(account.pk),
+            period=QuotaPeriod.DAILY.value,
+            max_decisions=12,
+            used_decisions=3,
+        )
+        response = db_client.get("/decision-rhythm/quota/", {"account_id": account.pk})
+        _assert_decision_quota_contract(response, staff=staff)
+        assert response.context["quota_remaining"] == 9
+        assert response.context["quota_usage_percent"] == 25
+
+    def test_decision_quota_without_an_owned_account(self, db_client):
+        """No account must not render a default quota or a configuration action."""
+        user = User.objects.get(username="test_user")
+        other = User.objects.create_user(username="other_quota_owner")
+        SimulatedAccountModel.objects.filter(user=user).update(user=other)
+        DecisionQuotaModel.objects.create(
+            quota_id="default-daily",
+            account_id="default",
+            period=QuotaPeriod.DAILY.value,
+            max_decisions=88,
+        )
         response = db_client.get("/decision-rhythm/quota/")
-        _assert_decision_quota_contract(response)
+        content = _assert_html_contract(response, "暂无可用账户，无法显示决策配额。")
+        assert not response.context["accounts"]
+        assert response.context["quota_remaining"] is None
+        assert 'class="quota-progress-bar"' not in content
+        assert 'class="btn-config"' not in content
 
     def test_alpha_trigger_performance_page_loads(self, db_client):
         """测试 Alpha Trigger 性能页面"""

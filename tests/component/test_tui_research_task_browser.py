@@ -342,8 +342,29 @@ def test_workspace_candidate_opens_owned_research_without_creating_config(
                 link.click()
             expect(page).to_have_url(live_server.url + target)
             expect(page.locator("#stockCode")).to_have_text("600547.SH")
-            assert quote.value.status == 404
-            assert quote.value.json() == {"detail": "No quote found."}
+            assert parse_qs(urlsplit(quote.value.url).query) == {
+                "asset_code": ["600547.SH"],
+                "mode": ["published"],
+            }
+            assert quote.value.status == 200
+            assert quote.value.headers["content-type"].split(";")[0] == "application/json"
+            assert quote.value.json() == {
+                "asset_code": "600547.SH",
+                "total": 0,
+                "data": [],
+                "status": "blocked",
+                "publication_id": None,
+                "must_not_use_for_decision": True,
+                "blocked_reason": "canonical_publication_missing",
+                "contract": {
+                    "mode": "published",
+                    "publication_key": "current",
+                    "must_not_use_for_decision": True,
+                    "blocked_reason": "canonical_publication_missing",
+                },
+            }
+            expect(page.locator("#detailPriceTimestamp")).to_contain_text("行情快照尚未发布")
+            expect(page.locator("#detailPrice")).to_have_text("暂无")
         finally:
             browser.close()
     assert not MarketThermometerConfigModel.objects.exists()
