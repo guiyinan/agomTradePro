@@ -634,6 +634,16 @@ DEFAULT_RUNTIME_DEFINITIONS: tuple[RuntimeConfigDefinition, ...] = (
         user_impact="Missing or changed contracts block digest-bound submissions and replays.",
     ),
     RuntimeConfigDefinition(
+        key="research.evidence.owner_registrations",
+        namespace="research",
+        owner_app="research",
+        value_type=RuntimeValueType.TYPED_JSON,
+        criticality=RuntimeConfigCriticality.NORMAL,
+        reload_mode=RuntimeConfigReloadMode.NEXT_TASK,
+        description="Time-limited Owner registration exceptions keyed by display contract digest.",
+        user_impact="Removal blocks registration and replay. No approval or access is granted.",
+    ),
+    RuntimeConfigDefinition(
         key="audit.system_event.authority_selector",
         namespace="audit",
         owner_app="audit",

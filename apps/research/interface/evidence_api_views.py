@@ -86,6 +86,7 @@ class EvidenceDefinitionAction(APIView):
             if self.action == "submit":
                 result = submit_definition(
                     authenticated_user=request.user,
+                    owner_registration_only=v.get("owner_registration_only") is True,
                     command=SubmitDefinition(
                         operator_id=cast(str, v["operator_id"]),
                         operator_version=cast(str, v["operator_version"]),

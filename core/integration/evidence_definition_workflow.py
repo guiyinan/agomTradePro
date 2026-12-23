@@ -80,6 +80,7 @@ from core.integration.system_audit_runtime_config import SystemAuditRuntimeConfi
 
 _T = TypeVar("_T")
 _CONTRACTS = "research.evidence.definition_contracts"
+_REGISTRATIONS = "research.evidence.owner_registrations"
 
 
 def _selector() -> SystemAuditAuthorityBundleSelector:
@@ -122,7 +123,11 @@ def _approval_source_errors() -> Iterator[None]:
 
 
 def _owner(
-    user: object, using: str, operation: Callable[[CurrentOwnerTenantAuthorityV3], _T]
+    user: object,
+    using: str,
+    operation: Callable[[CurrentOwnerTenantAuthorityV3], _T],
+    *,
+    before_commit: Callable[[_T], None] | None = None,
 ) -> _T:
     # Keep an outer savepoint: with_current discards the result on late drift.
     # Such a discard must roll back *every* inner insert as well.
@@ -139,6 +144,8 @@ def _owner(
             result = authority.facade.with_current(authority.command, operation)
             if result is None or _selector() != selector:
                 raise EvidenceOperatorSpecUnavailable("Owner source changed")
+            if before_commit is not None:
+                before_commit(result)
             return result
 
 
@@ -162,15 +169,28 @@ def _catalog_lifetime(
     # Config Center's public snapshot reader is bound to the default database.
     if using != "default":
         raise EvidenceOperatorSpecUnavailable("Cross-database contract unavailable")
+    source = _catalog_snapshot((_CONTRACTS,))
+    catalog = source.snapshot.resolved_values.get(_CONTRACTS) if source else None
+    return _display_lifetime(definition, catalog)
+
+
+def _catalog_snapshot(
+    keys: tuple[str, ...],
+) -> config_center_runtime.ActiveRuntimeSnapshotEvidence | None:
     try:
-        source = config_center_runtime.get_active_runtime_snapshot_evidence(
+        return config_center_runtime.get_active_runtime_snapshot_evidence(
             environment=reads._environment(None),
-            definition_keys=(_CONTRACTS,),
+            definition_keys=keys,
             as_of=timezone.now(),
         )
     except (DatabaseError, RuntimeError, ValueError) as exc:
         raise EvidenceOperatorSpecCorruption("Definition catalog unavailable") from exc
-    catalog = source.snapshot.resolved_values.get(_CONTRACTS) if source else None
+
+
+def _display_lifetime(
+    definition: SubmitDefinition | EvidenceOperatorSpec, catalog: object
+) -> timedelta:
+    version = definition.operator_version
     entry = catalog.get(version) if isinstance(catalog, dict) else None
     contract = entry.get("contract") if isinstance(entry, dict) else None
     if not isinstance(contract, dict):
@@ -271,17 +291,131 @@ def _register_bound_subject(
 
 @dataclass(frozen=True, slots=True)
 class Submission:
-    """Immutable submitted business definition and independently approvable subject."""
+    """Immutable business definition and registration receipt. Approval is separate."""
 
     spec: EvidenceOperatorSpec
     subject: EvidenceOperatorSpecApprovalSubject
 
 
+def _owner_registration_binding(
+    definition: SubmitDefinition | EvidenceOperatorSpec,
+    current: CurrentOwnerTenantAuthorityV3,
+    user: object,
+    using: str,
+) -> tuple[timedelta, str]:
+    """Bind registration to one current actor, scope, policy and public configuration."""
+    version = definition.operator_version
+    if using != "default" or not is_catalog_version(version):
+        raise EvidenceOperatorSpecUnavailable("Owner registration requires a local catalog")
+    source = _catalog_snapshot((_CONTRACTS, _REGISTRATIONS))
+    if source is None:
+        raise EvidenceOperatorSpecUnavailable("Owner registration not configured")
+    values = source.snapshot.resolved_values
+    lifetime = _display_lifetime(definition, values.get(_CONTRACTS))
+    grants = values.get(_REGISTRATIONS)
+    grant = grants.get(version) if isinstance(grants, dict) else None
+    raw = grant.get("valid_until") if isinstance(grant, dict) else None
+    if not isinstance(raw, str):
+        raise EvidenceOperatorSpecUnavailable("Missing registration exception")
+    try:
+        deadline = datetime.fromisoformat(raw)
+    except ValueError as exc:
+        raise EvidenceOperatorSpecUnavailable("Invalid registration deadline") from exc
+    selector = _selector()
+    policy = current.authority.policy
+    expected = {
+        "purpose": "owner_display_registration_only_v1",
+        "scope_content_hash": current.authority.content_hash,
+        "actor_content_hash": selector.actor_content_hash,
+        "policy_content_hash": policy.content_hash,
+        "valid_until": raw,
+    }
+    now = timezone.now()
+    if (
+        grant != expected
+        or selector.scope_content_hash != current.authority.content_hash
+        or current.authentication.user_id != getattr(user, "pk", None)
+        or current.authentication.user_id != policy.owner_user_id
+        or timezone.is_naive(deadline)
+        or now >= min(deadline, current.valid_until)
+    ):
+        raise EvidenceOperatorSpecUnavailable("Owner registration unavailable")
+    binding = {
+        "version": version,
+        "exception": expected,
+        "profile": source.profile.profile_id,
+        "profile_hash": source.profile.content_hash,
+        "snapshot": source.snapshot.snapshot_id,
+        "snapshot_hash": source.snapshot.snapshot_hash,
+    }
+    return lifetime, sha256(_canonical(binding)).hexdigest()
+
+
+def _owner_subject_id(binding: str, spec: EvidenceOperatorSpec) -> str:
+    # Disjoint from _subject_id even if an independent Owner is appointed later.
+    return "owner-display:" + sha256((binding + ":" + spec.content_hash).encode()).hexdigest()
+
+
+def _register_owner_only(user: object, command: SubmitDefinition, using: str) -> Submission:
+    """Seal a registration receipt only, inaccessible to independent approval and activation."""
+
+    def register(
+        current: CurrentOwnerTenantAuthorityV3,
+    ) -> tuple[Submission, CurrentOwnerTenantAuthorityV3]:
+        lifetime, binding = _owner_registration_binding(command, current, user, using)
+        spec, created = append_research_definition(command, using=using, catalog_lifetime=lifetime)
+        registration = RegisterEvidenceOperatorSpecApprovalSubjectCommand(
+            subject_id=_owner_subject_id(binding, spec),
+            subject_version=spec.operator_version,
+            operator_id=spec.operator_id,
+            operator_version=spec.operator_version,
+            as_of=timezone.now(),
+        )
+        if not created:
+            # Never attach a new receipt to an independent submission or a withdrawn grant.
+            winner = build_evidence_operator_spec_approval_repository(
+                using=using
+            ).get_subject_winner(
+                subject_id=registration.subject_id,
+                subject_version=registration.subject_version,
+                as_of=registration.as_of,
+            )
+            if winner is None or winner.requested_by.user_id != current.authentication.user_id:
+                raise EvidenceOperatorSpecConflict("Registration cannot be rebound")
+        subject = _risk(authenticated_user=user, using=using).register_subject.execute(registration)
+        return Submission(spec, subject), current
+
+    def verify(pair: tuple[Submission, CurrentOwnerTenantAuthorityV3]) -> None:
+        submission, current = pair
+        spec, subject = submission.spec, submission.subject
+        _, binding = _owner_registration_binding(spec, current, user, using)
+        if (
+            subject.subject_id != _owner_subject_id(binding, spec)
+            or subject.subject_version != spec.operator_version
+            or subject.requested_by.user_id != current.authentication.user_id
+            or not subject.is_valid_at(timezone.now())
+        ):
+            raise EvidenceOperatorSpecUnavailable("Registration no longer current")
+
+    try:
+        return _owner(user, using, register, before_commit=verify)[0]
+    except EvidenceOperatorSpecApprovalConflict as exc:
+        raise EvidenceOperatorSpecConflict("Invalid registration") from exc
+
+
 def submit_definition(
-    *, authenticated_user: object, command: SubmitDefinition, using: str = "default"
+    *,
+    authenticated_user: object,
+    command: SubmitDefinition,
+    using: str = "default",
+    owner_registration_only: bool = False,
 ) -> Submission:
     """Create and register in one transaction. No approval, activation or access is implied."""
     _author(authenticated_user)
+    if type(owner_registration_only) is not bool:
+        raise EvidenceOperatorSpecUnavailable("Invalid registration mode")
+    if owner_registration_only:
+        return _register_owner_only(authenticated_user, command, using)
     with transaction.atomic(using=using):
         selector = _submission_selector(authenticated_user, using)
         spec, created = append_research_definition(

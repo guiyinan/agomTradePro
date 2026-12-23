@@ -251,6 +251,22 @@ and independent reviewer controls. Removing an entry blocks new submissions and 
 Revoke any existing access separately. Before reverting to a release that accepts a client
 deadline for these versions, suspend the affected submission and approval paths.
 
+For an explicitly authorized registration-only exception, put
+`research.evidence.owner_registrations` in the same governed snapshot as the catalog.
+The public JSON object maps the exact catalog version to five fields. Set `purpose`
+to `owner_display_registration_only_v1`. Copy `actor_content_hash` and
+`scope_content_hash` from the verified active V3 selector and `policy_content_hash`
+from its current single-owner policy. Set `valid_until` to the authorized, timezone-aware
+registration deadline. This cutoff controls submission and replay. The separate definition
+clock starts at first submission. Never put credentials or personal data in this projection.
+
+Confirm that the intended version is for registration only before submitting. A successful
+registration consumes this version and leaves a permanent receipt. To withdraw the exception,
+activate a successor snapshot without the entry and verify the original request returns 409
+with no new rows. Keep the old snapshot retired on rollback. Even an equivalent successor
+cannot rebind an existing receipt. An independently approvable definition requires its own
+governed version and an independent registrar.
+
 ### Environment settings
 
 Main env template:

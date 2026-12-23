@@ -1334,7 +1334,14 @@ author permission. For a version matching `v1-[0-9a-f]{64}`, send the eight busi
 the [governed definition](../plans/evidence-governance-and-decision-hard-gate-remediation-plan-2026-08-12.md)
 plus `operator_version`. Omit `contract` and `valid_until`. The server checks the active
 `research.evidence.definition_contracts` entry and computes the deadline once. Other versions
-still require a future timestamp with timezone. A 201 response supplies a pending subject only.
+still require a future timestamp with timezone. Ordinary submissions return a pending subject.
+
+An Owner who only needs a registration record can explicitly send the JSON boolean
+`owner_registration_only: true` for a catalog version with an active
+`research.evidence.owner_registrations` entry. This consumes the immutable version.
+An `owner-display:` receipt cannot enter review or activation. Omit this field when
+an independently approvable submission is required. See the
+[deployment procedure](../deployment/VPS_BUNDLE_DEPLOYMENT.md) for withdrawal.
 
 The canonical Research Evidence detail endpoints use Django Session authentication and require
 an active staff admin. The server loads its exact Account Authority V3 actor/scope selector from

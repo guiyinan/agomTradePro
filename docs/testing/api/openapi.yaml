@@ -42933,6 +42933,10 @@ components:
           maxItems: 4
         requires_track_record:
           type: boolean
+        owner_registration_only:
+          type: boolean
+          description: Explicitly request registration only under a current server
+            exception. Never approvable.
         valid_until:
           type: string
           format: date-time
@@ -42987,6 +42991,10 @@ components:
           maxItems: 4
         requires_track_record:
           type: boolean
+        owner_registration_only:
+          type: boolean
+          description: Explicitly request registration only under a current server
+            exception. Never approvable.
         valid_until:
           type: string
           format: date-time

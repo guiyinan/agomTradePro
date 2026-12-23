@@ -45,6 +45,10 @@ class SubmitDefinitionSerializer(StrictFieldsSerializer):
         max_length=len(DependencyFlag),
     )
     requires_track_record = serializers.BooleanField()
+    owner_registration_only = serializers.BooleanField(
+        required=False,
+        help_text="Explicitly request registration only under a current server exception. Never approvable.",
+    )
     valid_until = serializers.DateTimeField(
         required=False,
         help_text="Omit for v1- followed by 64 lowercase hex digits. Required for other versions.",
@@ -60,14 +64,17 @@ class SubmitDefinitionSerializer(StrictFieldsSerializer):
             values = attrs[key]
             if not isinstance(values, list) or len(values) != len(set(values)):
                 raise serializers.ValidationError({key: "Duplicate entries are not allowed."})
-        if type(self.initial_data.get("requires_track_record")) is not bool:
-            raise serializers.ValidationError(
-                {"requires_track_record": "A JSON boolean is required."}
-            )
+        for field in ("requires_track_record", "owner_registration_only"):
+            if field in self.initial_data and type(self.initial_data[field]) is not bool:
+                raise serializers.ValidationError({field: "A JSON boolean is required."})
         if is_catalog_version(str(attrs["operator_version"])):
             if "valid_until" in self.initial_data:
                 raise serializers.ValidationError({"valid_until": "Expiry is server-managed."})
             return attrs
+        if attrs.get("owner_registration_only"):
+            raise serializers.ValidationError(
+                {"owner_registration_only": "A catalog version is required."}
+            )
         raw = self.initial_data.get("valid_until")
         expiry = parse_datetime(raw) if isinstance(raw, str) else None
         if expiry is None or timezone.is_naive(expiry) or expiry <= timezone.now():

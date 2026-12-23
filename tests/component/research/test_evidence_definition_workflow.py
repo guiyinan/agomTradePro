@@ -198,7 +198,7 @@ def test_catalog_does_not_replace_independent_owner(catalog_submission):
     assert c.rows() == ([], [])
 
 
-def _persist_catalog(catalog, *, valid=True):
+def _persist_catalog(catalog, *, valid=True, grants=None):
     """Install one typed Config Center snapshot in the isolated test database."""
     from uuid import uuid4
 
@@ -221,10 +221,13 @@ def _persist_catalog(catalog, *, valid=True):
     )
 
     key = "research.evidence.definition_contracts"
-    registered = next(d for d in DEFAULT_RUNTIME_DEFINITIONS if d.key == key)
-    registered.validate(catalog)
-    RuntimeConfigDefinitionRepository().save(registered)
     values = {key: catalog}
+    if grants is not None:
+        values["research.evidence.owner_registrations"] = grants
+    for name, value in values.items():
+        registered = next(d for d in DEFAULT_RUNTIME_DEFINITIONS if d.key == name)
+        registered.validate(value)
+        RuntimeConfigDefinitionRepository().save(registered)
     now = timezone.now()
     profile = RuntimeConfigProfile(
         profile_id=str(uuid4()),
@@ -237,9 +240,10 @@ def _persist_catalog(catalog, *, valid=True):
         content_hash=hash_runtime_profile_values(values),
     )
     RuntimeConfigProfileRepository().save(profile)
-    RuntimeConfigValueRepository().save(
-        RuntimeConfigValue(profile_id=profile.profile_id, definition_key=key, value_json=catalog)
-    )
+    for name, value in values.items():
+        RuntimeConfigValueRepository().save(
+            RuntimeConfigValue(profile_id=profile.profile_id, definition_key=name, value_json=value)
+        )
     RuntimeConfigSnapshotRepository().save(
         RuntimeConfigSnapshot(
             snapshot_id=str(uuid4()),
@@ -252,6 +256,163 @@ def _persist_catalog(catalog, *, valid=True):
             snapshot_hash=hash_public_runtime_projection(values) if valid else "0" * 64,
         )
     )
+
+
+@pytest.fixture
+def owner_request(catalog_submission, monkeypatch):
+    from core.integration import config_center_runtime
+    from core.integration import evidence_definition_workflow as workflow
+
+    c = catalog_submission
+    c.owner.actor_user_id = c.user.pk
+    c.selector = workflow._selector()
+    c.selector.actor_content_hash = "b" * 64
+    c.current = SimpleNamespace(
+        authentication=SimpleNamespace(user_id=c.user.pk),
+        authority=SimpleNamespace(
+            content_hash=c.selector.scope_content_hash,
+            policy=SimpleNamespace(content_hash="c" * 64, owner_user_id=c.user.pk),
+        ),
+        valid_until=timezone.now() + timedelta(hours=1),
+    )
+    c.facade = SimpleNamespace(with_current=lambda command, operation: operation(c.current))
+    monkeypatch.setattr(
+        workflow.reads,
+        "_request_authority",
+        lambda **kwargs: SimpleNamespace(command=object(), facade=c.facade),
+    )
+    c.entry = {
+        "purpose": "owner_display_registration_only_v1",
+        "scope_content_hash": c.selector.scope_content_hash,
+        "actor_content_hash": c.selector.actor_content_hash,
+        "policy_content_hash": c.current.authority.policy.content_hash,
+        "valid_until": (timezone.now() + timedelta(minutes=30)).isoformat(),
+    }
+    c.enrollment = {**c.body, "owner_registration_only": True}
+    c.grants = {c.body["operator_version"]: c.entry}
+    monkeypatch.setattr(
+        config_center_runtime, "get_active_runtime_snapshot_evidence", c.read_snapshot
+    )
+    return c
+
+
+def test_owner_registration_is_explicit_immutable_and_disjoint(owner_request):
+    from apps.config_center.infrastructure.models import RuntimeConfigProfileModel
+
+    c = owner_request
+    assert c.post(c.enrollment).status_code == 409
+    _persist_catalog(c.catalog, grants=c.grants)
+    assert c.post(c.body).status_code == 409
+    for bad in (1, "true", None):
+        assert c.post({**c.enrollment, "owner_registration_only": bad}).status_code == 400
+    assert c.post({**definition(), "owner_registration_only": True}).status_code == 400
+    assert c.post({**c.enrollment, "research_family": "other"}).status_code == 409
+    assert c.post({**c.enrollment, "valid_until": c.entry["valid_until"]}).status_code == 400
+    assert c.post({**c.enrollment, **c.entry}).status_code == 400
+    assert c.rows() == ([], [])
+    first = c.post(c.enrollment)
+    assert first.status_code == 201
+    data = first.json()["data"]
+    assert data["subject_id"].startswith("owner-display:")
+    assert data["definition"]["maximum_permission"] == "display_only"
+    before = c.rows()
+    assert list(map(len, before)) == [1, 1]
+    assert c.post(c.enrollment).json() == first.json()
+    assert c.post(c.body).status_code == 409
+    c.owner.actor_user_id += 1
+    assert c.post(c.body).status_code == 409
+    assert (
+        RuntimeConfigProfileModel._default_manager.filter(status="active").update(status="retired")
+        == 1
+    )
+    assert c.post(c.enrollment).status_code == 409
+    assert c.rows() == before
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "absent",
+        "actor_content_hash",
+        "scope_content_hash",
+        "policy_content_hash",
+        "purpose",
+        "expired",
+        "naive",
+        "read",
+        "other_version",
+        "tampered",
+        "identity",
+        "authority_ended",
+    ],
+)
+def test_owner_requires_exact_live_exception(owner_request, change):
+    c = owner_request
+    if change == "absent":
+        c.grants.clear()
+    elif change == "other_version":
+        c.grants = {"v1-" + "f" * 64: c.entry}
+    elif change == "expired":
+        c.entry["valid_until"] = timezone.now().isoformat()
+    elif change == "naive":
+        c.entry["valid_until"] = "2099-01-01T00:00:00"
+    elif change == "identity":
+        c.current.authentication.user_id += 1
+    elif change == "authority_ended":
+        c.current.valid_until = timezone.now()
+    elif change != "tampered":
+        c.entry[change] = "d" * 64
+    _persist_catalog(c.catalog, grants=c.grants, valid=change != "tampered")
+    assert c.post(c.enrollment).status_code == 409
+    assert c.rows() == ([], [])
+
+
+@pytest.mark.parametrize("retry", [False, True])
+def test_owner_rechecks_withdrawal_after_authority_returns(owner_request, retry):
+    from apps.config_center.infrastructure.models import RuntimeConfigProfileModel
+
+    c = owner_request
+    _persist_catalog(c.catalog, grants=c.grants)
+    if retry:
+        assert c.post(c.enrollment).status_code == 201
+    before = c.rows()
+    checked = []
+
+    def withdraw(command, operation):
+        result = operation(c.current)
+        checked.append(list(map(len, c.rows())))
+        assert (
+            RuntimeConfigProfileModel._default_manager.filter(status="active").update(
+                status="retired"
+            )
+            == 1
+        )
+        return result
+
+    c.facade.with_current = withdraw
+    assert c.post(c.enrollment).status_code == 409
+    assert checked == [[1, 1]] and c.rows() == before
+
+
+@pytest.mark.parametrize("ordinary_first", [True, False])
+def test_owner_never_rebinds_independent_or_republished_version(owner_request, ordinary_first):
+    from uuid import uuid4
+
+    from apps.config_center.infrastructure.models import RuntimeConfigSnapshotModel
+
+    c = owner_request
+    _persist_catalog(c.catalog, grants=c.grants)
+    if ordinary_first:
+        c.owner.actor_user_id += 1
+        assert c.post(c.body).status_code == 201
+        c.owner.actor_user_id = c.user.pk
+    else:
+        assert c.post(c.enrollment).status_code == 201
+        # Same public projection and hash under another snapshot identity.
+        assert RuntimeConfigSnapshotModel._default_manager.update(snapshot_id=uuid4()) == 1
+    before = c.rows()
+    assert c.post(c.enrollment).status_code == 409
+    assert c.rows() == before
 
 
 @pytest.mark.parametrize("valid", [True, False])
