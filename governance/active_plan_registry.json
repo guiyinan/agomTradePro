@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-23.v735",
+  "version": "2026-12-23.v736",
   "updated_at": "2026-12-23",
   "execution_focus": {
     "unit_id": "DATA-18",
@@ -418,7 +418,7 @@
   ],
   "review_queue": [],
   "closure_backlog": {
-    "version": "2026-12-14.v99",
+    "version": "2026-12-23.v100",
     "legacy_unchecked_count": 142,
     "legacy_unchecked_by_workstream": {
       "evidence-hard-gate": 0,
@@ -2151,6 +2151,21 @@
           "GOV-03"
         ],
         "exit_gate": "Use separate bounded commits to prove encrypted-key roundtrip, idempotent conversion, no secret logging and recovery before dropping plaintext fallback/column; reuse isolated no-skip PostgreSQL trigger/concurrency/ACL tests; verify disabled/missing binding, permission/revocation, stale input, direct entrypoint and reconnect denial across execution paths. TradingControl absence is not authority. Keep manual fact import and default-off automation; optional-app changes require migration/import/route compatibility. No production configuration state is inferred from code defaults. Implementation scope: docs/plans/data-boundary-convergence-plan-2026-10-26.md."
+      },
+      {
+        "id": "REF-07",
+        "workstream_id": "repository-maintenance-governance",
+        "wave": 3,
+        "priority": "P1",
+        "execution_mode": "repository",
+        "status": "planned",
+        "title": "Separate portfolio reads from writes and consolidate duplicated rules across Account, Simulated Trading, Data Center and Research",
+        "depends_on": [
+          "REF-01",
+          "REF-03",
+          "REF-04"
+        ],
+        "exit_gate": "Follow docs/plans/data-boundary-convergence-plan-2026-10-26.md §9 after repository focus handoff. Verify zero implicit business writes on first and repeated position reads for owners and observers, including unmapped legacy rows, with explicit authorized idempotent adoption. Reuse matching DATA-18 evidence without counting the fix twice. Complete steps 1-5 with publication and financial-source parity, typed research codec compatibility, unchanged authorization, lock order and corporate-action balances, one writer per ledger fact, no new cross-app ORM access or cycles, and rollback evidence. Require no-skip isolated PostgreSQL concurrency and user-flow checks where applicable. Deliver the step 6 version inventory and handoff to REF-02. Legacy retirement, production acceptance and DATA-18 closure remain separate."
       },
       {
         "id": "CAL-01",

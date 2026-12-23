@@ -2,10 +2,10 @@
 
 > 日期：2026-10-26（Asia/Shanghai）。依据：[逐项评审回复](../reviews/refactor-review-response-2026-10-26.md)。
 > 用户本轮授权：评审重构意见、制定计划、调整 ASH/TUX/其他待落地计划，并 steer 当前开发会话。
-> 唯一执行状态：[active_plan_registry.json](../../governance/active_plan_registry.json)。本计划登记在现有 `repository-maintenance-governance`，使用 `REF-01`～`REF-06`，不新增工作流、审批系统或模型台账。
+> 唯一执行状态：[active_plan_registry.json](../../governance/active_plan_registry.json)。本计划登记在现有 `repository-maintenance-governance`，使用 `REF-01`～`REF-07`，不新增工作流、审批系统或模型台账。
 > 本批交付为评审、规划、文档纠偏与调度调整；不代表重构代码、数据库迁移、M1 用户验收或发布已经完成。
 
-**四模块整改入口**　[第 9 节　账户、模拟交易、数据中心与研究中心的整改顺序、实施方案和验收标准](#9-四模块整改计划)（2026-12-23）。
+**REF-07 四模块整改入口**　[第 9 节　账户、模拟交易、数据中心与研究中心的整改顺序、实施方案和验收标准](#9-四模块整改计划)（2026-12-23）。
 
 ## 1. 产品范围与不可改变的条件
 
@@ -285,6 +285,10 @@ registry v320 将 REF-06 置 completed、清空 repository focus，并引用 A �
 
 核对执行模式、binding 的主动开启、can_trade/approve、账户范围、freshness、撤销、lease/reconnect 与 kill switch。缺 TradingControl 行不等于禁用；所有取单/提交/重试/直接端点必须由正向资格链拒绝未启用账户。可选 app/feature flag 只有在迁移、导入和路由依赖清楚后实施，先降低入口暴露并保留手工事实导入。
 
+### REF-07：四模块职责与重复实现整改
+
+以 REF-01 的职责盘点、REF-03 的合格读取边界和 REF-04 的研究重放契约为基础。由 Account 牵头首批持仓查询整改，各批按[第 9 节](#9-四模块整改计划)交接。只登记一个仓库工作块，各批共用一个验收索引。取得共享整合窗口后，先复核 DATA-18 已覆盖的读路径，再补缺口。
+
 ## 4. 既有计划处置（本轮优先级约束）
 
 本节调整后续实施方法与领取顺序，不抹去旧验收、不把未完成登记为完成。所有历史 status/depends_on、原有整单元 exit gate 保留；机器 next_gate 与焦点策略同步本节。REF 是后续重构待办，planned 不表示可抢占当前集成窗口。
@@ -345,7 +349,9 @@ registry v320 将 REF-06 置 completed、清空 repository focus，并引用 A �
 
 **适用范围**　2026-12-23 对 `account`、`simulated_trading`、`data_center`、`research` 的审查。先消除持仓查询对账本的隐式写入，再逐项消除重复规则，最后按证据决定旧接口和历史版本的去留。每步都有独立的验证和回退办法。
 
-本节补充 §3、§6 的实施设计。序号只表示本节的先后关系。执行资格、依赖和退出门仍读[注册表](../../governance/active_plan_registry.json)的 `execution_focus`、`parallel_preparation` 和 `closure_backlog.units`。持仓查询缺口交由 DATA-18 对照[生产恢复计划 §R3.2](production-recovery-and-regression-remediation-2026-09-24.md#r32--p1-消除隐式写入用户-8)核定范围。其余结构改动按原事项范围及后续整合窗口安排。已完成的 REF-03/04、EVID-07、ASH-03/05 只提供既有契约和回归依据，不重新打开。REF-02 的外部前置未满足时不得停写、切读或删表。本节不改变生产资格和其他事项的排期。
+**REF-07 的交付边界。** 第 0～5 步作为同一工作块内的实施批次。第 6 步由 REF-07 交付版本清单、引用关系、证据缺口和移交建议，实际退役由 REF-02 依其原退出门执行。各批不能独立领取整单元焦点。执行前读取[注册表](../../governance/active_plan_registry.json)的 `execution_focus`、`parallel_preparation` 和 `closure_backlog.units`。
+
+持仓查询与 DATA-18 的[消除隐式写入要求](production-recovery-and-regression-remediation-2026-09-24.md#r32--p1-消除隐式写入用户-8)重叠。由当时持有该范围整合窗口的一方修复，同一候选与输入下只验证一次，另一方引用原件并补齐未覆盖场景。两个单元各自判断退出，不互相代签，也不要求 DATA-18 的生产预演全部完成后才能移交仓库窗口。第 6 步的外部证据由 REF-02 跟进，不提前停写、切读或删表。
 
 ### 9.1 问题基线与顺序
 
@@ -454,4 +460,5 @@ registry v320 将 REF-06 置 completed、清空 repository focus，并引用 A �
 - **每批代码**　按 §6 执行适用检查。生产 Python 使用 Black、isort、Ruff、`python scripts/check_mypy_regression.py <变更生产文件>`、`python scripts/check_mypy_debt_ceiling.py`。架构、入口及投影按 [AGENTS.md](../../AGENTS.md) 第 6～7 节同步。涉及 Data Center 引用或入口时，在源码与测试齐备后运行 `python scripts/check_data_center_governance_projections.py`。不通过提高基线或放宽比较精度消除失败。
 - **数据与用户面**　所改合同的正反例全部通过。数据库事务、权限、锁和历史恢复用隔离的完整迁移 PostgreSQL 验证，必需用例跳过数为 0。接口验证状态码、Content-Type、错误码、权限及所有实际调用方。真实用户路径提供可复核的输入、动作和结果，不能用单测代替。生产预演和正式发布继续执行各自的退出门。
 - **每批结论**　在已有事项索引记录牵头方、精确候选与输入、受影响消费者、改前失败或对照、改后结果、实际减少的重复定义或转发、保留理由、回退验证、未验证项及下一个可执行动作。原件和失败记录按工作流保留，跨候选不得拼接。出现权限扩大、隐式业务写入、金额差异、证据不可回放、过期数据被放行或审计缺失，立即停止该项切换。
-- **整体完成**　第 1～5 步的适用行为、结构与回退验收全部通过，第 6 步逐族具备可验证的保留、只读或退役结论。存在未知依赖、未验证迁移或待补生产证据时，明确对应事项和阻塞条件，仅报告已通过的范围。计划入库不计为实施、退役或发布验收。
+- **REF-07 仓库验收**　第 1～5 步的适用行为、结构与回退验收全部通过。第 6 步逐族登记保留、只读、可退役或证据不足的建议及依据，并将外部缺口、责任方和恢复条件移交 REF-02。不得将证据不足计为已退役。
+- **完整整改验收**　REF-07 仓库验收后，仍按 REF-02 逐族核验实际处置。存在未知依赖、未验证迁移或待补生产证据时，仅报告已通过的范围。计划入库不计为实施、退役或发布验收。

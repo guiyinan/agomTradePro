@@ -4,7 +4,8 @@
 
 > 创建日期：2026-10-14
 > 范围：文档导航与状态去重、脚本可靠性与复用审计、legacy MCP 分批收敛。
-> 执行状态、依赖和退出门唯一真源：[active_plan_registry.json](../../governance/active_plan_registry.json) 中的 `repository-maintenance-governance` 工作流与 `GOV-03`～`GOV-07`。
+> [REF-07 四模块职责与重复实现整改](data-boundary-convergence-plan-2026-10-26.md#9-四模块整改计划)沿用本工作流，实施与验收见支撑计划第 9 节。
+> 执行状态、依赖和退出门唯一真源：[active_plan_registry.json](../../governance/active_plan_registry.json) 中的 `repository-maintenance-governance` 工作流及对应 GOV、REF 单元。
 > 本文定义工作内容和验收方法；实际进展由机器登记及对应证据表达。
 
 ## 1. 问题与目标

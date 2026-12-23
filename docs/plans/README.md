@@ -143,7 +143,7 @@
 | 角色 | 文档 |
 | --- | --- |
 | 主计划 | [Scripts、文档与 MCP 存量治理计划](scripts-docs-mcp-governance-plan-2026-10-14.md) |
-| 支撑 | [数据边界收敛与交付衔接计划](data-boundary-convergence-plan-2026-10-26.md)（REF-01～06） |
+| 支撑 | [数据边界收敛与交付衔接计划](data-boundary-convergence-plan-2026-10-26.md)（REF-01～07），含 [REF-07 四模块整改](data-boundary-convergence-plan-2026-10-26.md#9-四模块整改计划) |
 
 ### manager-holdings-plan-review
 
