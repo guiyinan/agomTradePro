@@ -236,6 +236,23 @@ Operational advice:
 
 ## 8. Runtime Configuration
 
+### Research definition contracts
+
+Before accepting a version matching `v1-[0-9a-f]{64}`, reconcile Config Center definitions
+with `initialize_runtime_definitions` and use its governed profile and snapshot activation
+workflow. The public typed JSON key `research.evidence.definition_contracts` maps each
+exact version to its full declaration, including the display contract. Keep secrets out of
+this public projection. The [Evidence plan](../plans/evidence-governance-and-decision-hard-gate-remediation-plan-2026-08-12.md)
+contains the first declaration and canonical encoding. Reconciliation supplies metadata only.
+
+Missing configuration blocks these submissions. Verify a matching snapshot in the target
+environment, then check the server deadline and replay identity. Keep the existing staff
+and independent reviewer controls. Removing an entry blocks new submissions and replays.
+Revoke any existing access separately. Before reverting to a release that accepts a client
+deadline for these versions, suspend the affected submission and approval paths.
+
+### Environment settings
+
 Main env template:
 
 - `deploy/.env.vps.example`

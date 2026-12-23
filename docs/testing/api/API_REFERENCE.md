@@ -34,8 +34,17 @@ AgomTradePro 提供完整的 RESTful API，支持个人投研平台的全部功�
 12. [筛选器 (Filter)](#12-筛选器-filter)
 13. [市场数据 (Market Data)](#13-市场数据-market-data)
 14. [自动模拟交易](#14-自动模拟交易)
+15. [研究定义登记](#研究定义登记)
 
 ---
+
+## 研究定义登记
+
+`POST /api/research/evidence/operator-specs/` 使用员工会话、CSRF 和登记权限。请求为 JSON，包含 `operator_id`、`operator_version`、`research_family`、`output_artifact_type`、`claim_kind`、`method_kind`、`required_input_roles`、`dependency_flags` 和布尔值 `requires_track_record`。
+
+版本为 `v1-` 后接 64 位小写十六进制字符时，省略 `valid_until`。服务端从已激活的完整定义计算首提期限，重复提交保留原期限。其他版本还须传带时区的未来截止时间。请求不得夹带 `contract` 或权限。
+
+201 返回定义与待审对象。400 表示字段不符合契约，403 表示登录、权限或 CSRF 校验失败，409 表示当前来源不可用、版本不匹配或登记冲突，503 表示来源完整性等服务异常。登记后仍需独立审批。
 
 ## 1. 宏观与数据中台 (Macro & Data Center)
 

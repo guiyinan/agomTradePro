@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timedelta
 from functools import wraps
 from typing import ParamSpec, Protocol, TypeAlias, TypeVar
 
@@ -225,7 +225,7 @@ def make_authorized_evidence_read_facade(
 
 
 def append_research_definition(
-    command: SubmitDefinition, *, using: str
+    command: SubmitDefinition, *, using: str, catalog_lifetime: timedelta | None = None
 ) -> tuple[EvidenceOperatorSpec, bool]:
     """Persist a display-only submission using the canonical private write unit."""
     from django.utils import timezone
@@ -247,7 +247,9 @@ def append_research_definition(
                 as_of=now,
             )
             spec = command.materialize(
-                now=now, existing=existing.operator_spec if existing else None
+                now=now,
+                existing=existing.operator_spec if existing else None,
+                catalog_lifetime=catalog_lifetime,
             )
             return store.append_operator_spec(spec, recorded_at=now), existing is None
     except EvidenceRepositoryConflict as exc:

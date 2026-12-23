@@ -1329,6 +1329,13 @@ production publication, approval and acceptance remain EVID-01/02 production wor
 
 ## Owner-scoped Evidence reads and operator activation
 
+For `POST /api/research/evidence/operator-specs/`, use a staff session, CSRF and the Research
+author permission. For a version matching `v1-[0-9a-f]{64}`, send the eight business fields in
+the [governed definition](../plans/evidence-governance-and-decision-hard-gate-remediation-plan-2026-08-12.md)
+plus `operator_version`. Omit `contract` and `valid_until`. The server checks the active
+`research.evidence.definition_contracts` entry and computes the deadline once. Other versions
+still require a future timestamp with timezone. A 201 response supplies a pending subject only.
+
 The canonical Research Evidence detail endpoints use Django Session authentication and require
 an active staff admin. The server loads its exact Account Authority V3 actor/scope selector from
 the active audited runtime configuration, verifies that its user matches the logged-in user, and

@@ -624,6 +624,16 @@ DEFAULT_RUNTIME_DEFINITIONS: tuple[RuntimeConfigDefinition, ...] = (
         user_impact="Controls durable audit delivery.",
     ),
     RuntimeConfigDefinition(
+        key="research.evidence.definition_contracts",
+        namespace="research",
+        owner_app="research",
+        value_type=RuntimeValueType.TYPED_JSON,
+        criticality=RuntimeConfigCriticality.NORMAL,
+        reload_mode=RuntimeConfigReloadMode.NEXT_TASK,
+        description="Display-only Research declarations indexed by canonical v1 content digest.",
+        user_impact="Missing or changed contracts block digest-bound submissions and replays.",
+    ),
+    RuntimeConfigDefinition(
         key="audit.system_event.authority_selector",
         namespace="audit",
         owner_app="audit",

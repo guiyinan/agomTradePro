@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from hashlib import sha256
 
 from apps.research.application.evidence_operator_spec_lifecycle import (
@@ -27,6 +28,11 @@ from apps.research.domain.evidence_contracts import (
 from apps.research.domain.evidence_scope_source_v1 import EvidenceScopeSourceV1
 
 
+def is_catalog_version(version: str) -> bool:
+    """Identify the reserved content-addressed submission format."""
+    return re.fullmatch(r"v1-[0-9a-f]{64}", version) is not None
+
+
 @dataclass(frozen=True, slots=True)
 class SubmitDefinition:
     """Business inputs only. Server owns identity, timestamps and permission ceiling."""
@@ -40,13 +46,26 @@ class SubmitDefinition:
     required_input_roles: tuple[str, ...]
     dependency_flags: frozenset[DependencyFlag]
     requires_track_record: bool
-    valid_until: datetime
+    valid_until: datetime | None
 
     def materialize(
-        self, *, now: datetime, existing: EvidenceOperatorSpec | None
+        self,
+        *,
+        now: datetime,
+        existing: EvidenceOperatorSpec | None,
+        catalog_lifetime: timedelta | None = None,
     ) -> EvidenceOperatorSpec:
         """Reconstruct an immutable retry using only the winner's original clock."""
-        if type(self.requires_track_record) is not bool or self.valid_until <= now:
+        start = existing.activated_at if existing else now
+        expiry = self.valid_until
+        if is_catalog_version(self.operator_version):
+            if expiry is not None or catalog_lifetime is None:
+                raise EvidenceOperatorSpecConflict("Server lifetime required")
+            try:
+                expiry = start + catalog_lifetime
+            except OverflowError as exc:
+                raise EvidenceOperatorSpecConflict("Invalid definition lifetime") from exc
+        if type(self.requires_track_record) is not bool or expiry is None or expiry <= now:
             raise EvidenceOperatorSpecConflict("Invalid declaration or expiration")
         spec = EvidenceOperatorSpec.create(
             operator_id=self.operator_id,
@@ -59,8 +78,8 @@ class SubmitDefinition:
             dependency_flags=self.dependency_flags,
             maximum_permission=DecisionPermission.DISPLAY_ONLY,
             requires_track_record=self.requires_track_record,
-            activated_at=existing.activated_at if existing else now,
-            valid_until=self.valid_until,
+            activated_at=start,
+            valid_until=expiry,
         )
         if existing is not None and existing != spec:
             raise EvidenceOperatorSpecConflict(

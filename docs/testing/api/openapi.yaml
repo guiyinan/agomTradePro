@@ -42936,6 +42936,8 @@ components:
         valid_until:
           type: string
           format: date-time
+          description: Omit for v1- followed by 64 lowercase hex digits. Required
+            for other versions.
       required:
       - claim_kind
       - dependency_flags
@@ -42946,7 +42948,6 @@ components:
       - required_input_roles
       - requires_track_record
       - research_family
-      - valid_until
     SubmitDefinitionRequest:
       type: object
       description: Accept research semantics only, never permission levels or identity
@@ -42989,6 +42990,8 @@ components:
         valid_until:
           type: string
           format: date-time
+          description: Omit for v1- followed by 64 lowercase hex digits. Required
+            for other versions.
       required:
       - claim_kind
       - dependency_flags
@@ -42999,7 +43002,6 @@ components:
       - required_input_roles
       - requires_track_record
       - research_family
-      - valid_until
     SuccessOutcomeEnum:
       enum:
       - success

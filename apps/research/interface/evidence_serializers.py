@@ -8,6 +8,7 @@ from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from rest_framework import serializers
 
+from apps.research.application.evidence_definition_workflow import is_catalog_version
 from apps.research.domain.evidence_contracts import ClaimKind, DependencyFlag, MethodKind
 from apps.research.interface.serializers import StrictFieldsSerializer
 
@@ -44,7 +45,10 @@ class SubmitDefinitionSerializer(StrictFieldsSerializer):
         max_length=len(DependencyFlag),
     )
     requires_track_record = serializers.BooleanField()
-    valid_until = serializers.DateTimeField()
+    valid_until = serializers.DateTimeField(
+        required=False,
+        help_text="Omit for v1- followed by 64 lowercase hex digits. Required for other versions.",
+    )
 
     def validate(self, attrs: dict[str, object]) -> dict[str, object]:
         """Reject path confusion, duplicates, naive cutoffs and boolean coercion."""
@@ -60,6 +64,10 @@ class SubmitDefinitionSerializer(StrictFieldsSerializer):
             raise serializers.ValidationError(
                 {"requires_track_record": "A JSON boolean is required."}
             )
+        if is_catalog_version(str(attrs["operator_version"])):
+            if "valid_until" in self.initial_data:
+                raise serializers.ValidationError({"valid_until": "Expiry is server-managed."})
+            return attrs
         raw = self.initial_data.get("valid_until")
         expiry = parse_datetime(raw) if isinstance(raw, str) else None
         if expiry is None or timezone.is_naive(expiry) or expiry <= timezone.now():

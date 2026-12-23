@@ -100,7 +100,7 @@ class EvidenceDefinitionAction(APIView):
                             DependencyFlag(item) for item in cast(list[str], v["dependency_flags"])
                         ),
                         requires_track_record=cast(bool, v["requires_track_record"]),
-                        valid_until=cast(datetime, v["valid_until"]),
+                        valid_until=cast(datetime | None, v.get("valid_until")),
                     ),
                 )
                 return Response(

@@ -6355,7 +6355,7 @@ S6 已完成前 11 个阶段，包括回放、全市场容量、生产策略一�
 
 | 操作 | 入口 | 输入和核对事项 |
 | --- | --- | --- |
-| 登记人提交 | POST `operator-specs/` | 输入 `operator_id`、`operator_version`、`research_family`、`output_artifact_type`、`claim_kind`、`method_kind`、`required_input_roles`、`dependency_flags`、布尔值 `requires_track_record` 和带时区的 `valid_until`。枚举见 Research 的 `evidence_contracts.py`。定义与待审记录同事务写入，权限上限为 `display_only`。旧 Risk 登记入口仅允许原登记人精确重放。 |
+| 登记人提交 | POST `operator-specs/` | 输入 `operator_id`、`operator_version`、`research_family`、`output_artifact_type`、`claim_kind`、`method_kind`、`required_input_roles`、`dependency_flags` 和布尔值 `requires_track_record`。摘要版本按下文由服务端计算期限，其他版本另传带时区的 `valid_until`。枚举见 Research 的 `evidence_contracts.py`。定义与待审记录同事务写入，权限上限为 `display_only`。旧 Risk 登记入口仅允许原登记人精确重放。 |
 | Owner 查看待审定义 | POST `operator-spec-reviews/` | 输入 `subject_id`、`subject_version`。逐项核对登记人、用途、输入、有效期、`definition_hash` 和 `subject_hash`。激活后此入口关闭。 |
 | Owner 本人审批 | POST `/api/risk-center/evidence/operator-spec-approvals/` | 使用同一待审标识、版本与真实 `approval_id`、`approval_version`。核对回执中的待审哈希。未经本人批准时停在上一步。 |
 | Owner 激活 | POST `operator-spec-activations/` | 传入算子标识、版本与审批标识、版本。核对定义哈希，保存激活回执的 `content_hash`。此时详情仍应拒绝读取。 |
@@ -6399,7 +6399,7 @@ Owner 另行批准独立 S6 和按清单回收已结束演练的可再生资源�
 
 Owner 批准以「个股估值历史分位」作为首个真实研究展示对象，限单人登记例外。正式提交起 30 天，到期停用，不自动续期。算法沿用[现有历史图](../../apps/terminal/infrastructure/tui_metadata_runtime_injection_equity_analytics.py)与[分位算法](../../apps/equity/domain/services_valuation_repair.py)，参数来自现有实现。Owner 的批准范围不包括决策、自动执行、交易或代签独立复核。
 
-**登记输入**　下方 JSON 按 UTF-8、键排序、无空白分隔符和原始字符串规范化。首版 `operator_version` 取 `v1-` 加规范化 JSON 的 SHA-256，得到 `v1-00f91206c20f98adb4f393b49d1dee842d10956429dfbd3382768345ba0aa73f`。保留 `contract` 用于核对算法和权限，向提交入口只传其余顶层字段、版本和带时区的 `valid_until`。有效期从首个正式提交时点计算 720 小时，重试沿用原截止时间。改变语义须重新定版。正式定义摘要由服务端绑定实际时间生成，不能用版本摘要替代。
+**登记输入**　下方 JSON 按 UTF-8、键排序、无空白分隔符和原始字符串规范化。首版 `operator_version` 取 `v1-` 加规范化 JSON 的 SHA-256，得到 `v1-00f91206c20f98adb4f393b49d1dee842d10956429dfbd3382768345ba0aa73f`。配置中心的 `research.evidence.definition_contracts` 以此版本为键，值为下方完整对象。请求只传除 `contract` 外的八个顶层字段和版本，禁止传入 `valid_until`。有效期从首个正式提交时点计算 720 小时，重试沿用原截止时间。改变语义须重新定版。正式定义摘要由服务端绑定实际时间生成，不能用版本摘要替代。
 
 ```json
 {
@@ -6495,3 +6495,11 @@ Owner 批准以「个股估值历史分位」作为首个真实研究展示对�
 隔离 SQLite 复现 9 个错误成功响应，修复后 108 项回归均通过，包含上述 9 项。独立 PostgreSQL 16.15 测试在同一事务读到新增的两行后注入来源损坏，确认两行均回滚，再完成正常登记、审批、激活、授权与撤销。原件索引 `.tmp/coord-1224-0204/index.json`，SHA-256 为 `907425c77e20623077d593ce33f8972430a446ff82b6c4722ba7c9d0b93edd3f`。一次迁移耗时跨越改码的运行未计入。
 
 预选 Owner 仅用于识别登记对象，不证明完整授权图当前有效。未开放同人审批或自助授权。首份定义及 720 小时期限的服务端绑定、可撤销的单人登记例外、同源历史覆盖和生产验收仍待完成。
+
+#### 2026-12-24 首份定义与服务器期限绑定
+
+基线 `599d46bab` 对摘要版本接受客户端自定期限，返回 201。开发版将 `v1-` 后接 64 位小写十六进制字符的版本留给完整定义。登记时通过配置中心读取已激活、摘要一致且时钟有效的快照，比对所有业务字段、算法及展示限制，以首次写入时间计算期限。登记重放、待审检查和审批均复核合同内容。配置变化导致内容失配时拒绝，撤下配置不能替代存量授权撤销。使用其他版本号不取得该版本的任何资格。回退前暂停相关登记与审批，避免旧版本重新接受客户端期限。
+
+隔离 PostgreSQL 16.15 使用 604 项迁移的本地样本，按上文首版写入测试配置，验证 720 小时、重试、到期、配置撤下与事务回滚。登记人及预选 Owner 使用测试身份。另一项独立数据库测试覆盖既有双人审批、激活、授权、撤销和历史时点拒读。合计 140 个不同测试通过，无跳过，保留一条 pytest 断言重写警告。索引 `.tmp/coord-1224-0354/index.json`，SHA-256 为 `6f1e8e57d77ee5a6cb5b428a035feae5676f38b6c0f0d1cdd99ac204c293fdfe`。
+
+快照读取限定默认数据库。生产尚未配置、登记或授权。可撤销的单人例外、同源历史覆盖、当前身份与权限链的现场验证、独立复核及签收仍待完成。

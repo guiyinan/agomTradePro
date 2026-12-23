@@ -9234,7 +9234,8 @@
         "application/evidence_definition_workflow.py": [
           "ReadBinding",
           "SubmitDefinition",
-          "change_read_scope"
+          "change_read_scope",
+          "is_catalog_version"
         ],
         "application/evidence_operator_spec_approval_adapter.py": [
           "ExternalOperatorSpecApprovalProjection",

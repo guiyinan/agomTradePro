@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from hashlib import sha256
 from typing import TypeVar
 
-from django.db import transaction
+from django.db import DatabaseError, transaction
 from django.utils import timezone
 
 from apps.account.application.account_owner_assignment_actor_authority_source_v3 import (
@@ -31,6 +32,7 @@ from apps.audit.application.system_audit_authority_provider import (
 )
 from apps.research.application.evidence_definition_workflow import (
     SubmitDefinition,
+    is_catalog_version,
 )
 from apps.research.application.evidence_operator_spec_lifecycle import (
     EvidenceOperatorSpecConflict,
@@ -42,7 +44,7 @@ from apps.research.application.evidence_scope_source_v1 import EvidenceScopeSour
 from apps.research.application.evidence_scope_source_v1_lifecycle import (
     EvidenceScopeSourceV1LifecycleConflict,
 )
-from apps.research.domain.evidence_contracts import EvidenceOperatorSpec
+from apps.research.domain.evidence_contracts import DecisionPermission, EvidenceOperatorSpec
 from apps.research.domain.evidence_operator_spec_lifecycle import ActivatedEvidenceOperatorSpec
 from apps.research.domain.evidence_scope_source_v1 import EvidenceScopeSourceV1
 from apps.research.evidence_composition import (
@@ -68,6 +70,7 @@ from apps.risk_center.domain.evidence_operator_spec_approval import (
 from apps.risk_center.evidence_operator_spec_approval_composition import (
     build_evidence_operator_spec_approval_repository,
 )
+from core.integration import config_center_runtime
 from core.integration import evidence_read_runtime as reads
 from core.integration.evidence_operator_spec_governance import activate_operator_spec as _activate
 from core.integration.evidence_operator_spec_governance import (
@@ -76,6 +79,7 @@ from core.integration.evidence_operator_spec_governance import (
 from core.integration.system_audit_runtime_config import SystemAuditRuntimeConfigurationUnavailable
 
 _T = TypeVar("_T")
+_CONTRACTS = "research.evidence.definition_contracts"
 
 
 def _selector() -> SystemAuditAuthorityBundleSelector:
@@ -142,6 +146,74 @@ def _subject_id(authority_hash: str, spec: EvidenceOperatorSpec) -> str:
     return "research:" + sha256((authority_hash + ":" + spec.content_hash).encode()).hexdigest()
 
 
+def _canonical(value: object) -> bytes:
+    return json.dumps(
+        value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
+    ).encode("utf-8")
+
+
+def _catalog_lifetime(
+    definition: SubmitDefinition | EvidenceOperatorSpec, using: str
+) -> timedelta | None:
+    """Bind the whole display contract to the version, without conferring authority."""
+    version = definition.operator_version
+    if not is_catalog_version(version):
+        return None
+    # Config Center's public snapshot reader is bound to the default database.
+    if using != "default":
+        raise EvidenceOperatorSpecUnavailable("Cross-database contract unavailable")
+    try:
+        source = config_center_runtime.get_active_runtime_snapshot_evidence(
+            environment=reads._environment(None),
+            definition_keys=(_CONTRACTS,),
+            as_of=timezone.now(),
+        )
+    except (DatabaseError, RuntimeError, ValueError) as exc:
+        raise EvidenceOperatorSpecCorruption("Definition catalog unavailable") from exc
+    catalog = source.snapshot.resolved_values.get(_CONTRACTS) if source else None
+    entry = catalog.get(version) if isinstance(catalog, dict) else None
+    contract = entry.get("contract") if isinstance(entry, dict) else None
+    if not isinstance(contract, dict):
+        raise EvidenceOperatorSpecUnavailable("Missing definition contract")
+    days = contract.get("validity_days_from_submission")
+    if (
+        type(days) is not int
+        or days <= 0
+        or type(contract.get("version")) is not int
+        or contract["version"] != 1
+        or contract.get("maximum_permission") != DecisionPermission.DISPLAY_ONLY.value
+        or contract.get("decision") is not False
+        or contract.get("execution") is not False
+        or contract.get("auto_renew") is not False
+    ):
+        raise EvidenceOperatorSpecUnavailable("Invalid display contract")
+    requested = {
+        "operator_id": definition.operator_id,
+        "research_family": definition.research_family,
+        "output_artifact_type": definition.output_artifact_type,
+        "claim_kind": definition.claim_kind.value,
+        "method_kind": definition.method_kind.value,
+        "required_input_roles": list(definition.required_input_roles),
+        "dependency_flags": sorted(item.value for item in definition.dependency_flags),
+        "requires_track_record": definition.requires_track_record,
+        "contract": contract,
+    }
+    try:
+        payload = _canonical(entry)
+        expected = _canonical(requested)
+        lifetime = timedelta(days=days)
+    except (OverflowError, TypeError, ValueError, RecursionError) as exc:
+        raise EvidenceOperatorSpecUnavailable("Invalid catalog entry") from exc
+    if payload != expected or version != "v1-" + sha256(payload).hexdigest():
+        raise EvidenceOperatorSpecUnavailable("Definition does not match catalog")
+    if isinstance(definition, EvidenceOperatorSpec) and (
+        definition.maximum_permission is not DecisionPermission.DISPLAY_ONLY
+        or definition.valid_until - definition.activated_at != lifetime
+    ):
+        raise EvidenceOperatorSpecUnavailable("Stored definition exceeds contract")
+    return lifetime
+
+
 class ResearchAuthorRequired(EvidenceOperatorSpecUnavailable):
     """The session lacks permission to submit a research definition."""
 
@@ -181,8 +253,10 @@ def _register_bound_subject(
     using: str,
     selector: SystemAuditAuthorityBundleSelector,
     command: RegisterEvidenceOperatorSpecApprovalSubjectCommand,
+    spec: EvidenceOperatorSpec,
 ) -> EvidenceOperatorSpecApprovalSubject:
     subject = _risk(authenticated_user=user, using=using).register_subject.execute(command)
+    _catalog_lifetime(spec, using)
     # Risk validates the request clock. Check the actual return time and the
     # provisional Owner again before letting a new write or replay succeed.
     if (
@@ -210,7 +284,9 @@ def submit_definition(
     _author(authenticated_user)
     with transaction.atomic(using=using):
         selector = _submission_selector(authenticated_user, using)
-        spec, created = append_research_definition(command, using=using)
+        spec, created = append_research_definition(
+            command, using=using, catalog_lifetime=_catalog_lifetime(command, using)
+        )
         registration = RegisterEvidenceOperatorSpecApprovalSubjectCommand(
             subject_id=_subject_id(selector.scope_content_hash, spec),
             subject_version=spec.operator_version,
@@ -220,7 +296,9 @@ def submit_definition(
         )
         try:
             if created:
-                subject = _register_bound_subject(authenticated_user, using, selector, registration)
+                subject = _register_bound_subject(
+                    authenticated_user, using, selector, registration, spec
+                )
             else:
                 subject = _Register(authenticated_user, using).execute(registration)
         except EvidenceOperatorSpecApprovalCorruption as exc:
@@ -258,6 +336,7 @@ def _checked(
         or subject_version != subject.operator_version
     ):
         raise EvidenceOperatorSpecUnavailable("Definition unavailable")
+    _catalog_lifetime(definition.operator_spec, using)
     return Submission(definition.operator_spec, subject)
 
 
@@ -313,7 +392,10 @@ class _Register:
             selector.scope_content_hash, definition.operator_spec
         ):
             raise EvidenceOperatorSpecApprovalUnavailable("Owner changed")
-        return _register_bound_subject(self.user, self.using, selector, command)
+        _catalog_lifetime(definition.operator_spec, self.using)
+        return _register_bound_subject(
+            self.user, self.using, selector, command, definition.operator_spec
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -329,6 +411,7 @@ class _Approve:
         def approve(current: CurrentOwnerTenantAuthorityV3) -> EvidenceOperatorSpecApprovalRecord:
             submission = _checked(current, command.subject_id, command.subject_version, self.using)
             record = _risk(authenticated_user=self.user, using=self.using).approve.execute(command)
+            _catalog_lifetime(submission.spec, self.using)
             if (
                 record.subject != submission.subject
                 or record.approved_by.user_id != current.authentication.user_id

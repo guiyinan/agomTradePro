@@ -1,6 +1,10 @@
 """Session, input and fail-closed contracts for governed Evidence creation."""
 
-from datetime import timedelta
+import hashlib
+import json
+from datetime import datetime, timedelta
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 from django.test import Client
@@ -8,6 +12,293 @@ from django.urls import reverse
 from django.utils import timezone
 
 from tests.component.risk_center.test_evidence_operator_spec_approval_http import _staff_client
+
+
+def _catalog_entry(**overrides):
+    fields = definition()
+    del fields["operator_version"], fields["valid_until"]
+    contract = {
+        "version": 1,
+        "maximum_permission": "display_only",
+        "validity_days_from_submission": 30,
+        "auto_renew": False,
+        "decision": False,
+        "execution": False,
+        "algorithm": {"days": 252},
+        **overrides,
+    }
+    entry = {**fields, "contract": contract}
+    encoded = json.dumps(entry, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    version = "v1-" + hashlib.sha256(encoded.encode()).hexdigest()
+    return {**fields, "operator_version": version}, {version: entry}
+
+
+@pytest.fixture
+def catalog_submission(db, monkeypatch):
+    from django.contrib.auth.models import Permission
+
+    from apps.research.infrastructure.evidence_models import EvidenceOperatorSpecModel
+    from apps.risk_center.infrastructure.evidence_operator_spec_approval_models import (
+        EvidenceOperatorSpecApprovalSubjectModel,
+    )
+    from core.integration import config_center_runtime
+    from core.integration import evidence_definition_workflow as workflow
+
+    client, author, csrf = _staff_client(username="catalog-author")
+    author.user_permissions.add(
+        Permission.objects.get(
+            content_type__app_label="research", codename="add_evidenceoperatorspecmodel"
+        )
+    )
+    selector = SimpleNamespace(
+        scope_source_id="owner", scope_source_version="1", scope_content_hash="a" * 64
+    )
+    owner = SimpleNamespace(actor_user_id=author.pk + 1, is_current_at=lambda t: True)
+    monkeypatch.setattr(workflow, "_selector", lambda: selector)
+    monkeypatch.setattr(workflow, "read_provisional_owner_tenant_authority_v3", lambda **kw: owner)
+    body, catalog = _catalog_entry()
+    loader = Mock(return_value=catalog)
+    read_snapshot = config_center_runtime.get_active_runtime_snapshot_evidence
+
+    def snapshot(**kwargs):
+        value = loader(**kwargs)
+        if value is None:
+            return None
+        projected = {"research.evidence.definition_contracts": value}
+        return SimpleNamespace(snapshot=SimpleNamespace(resolved_values=projected))
+
+    monkeypatch.setattr(config_center_runtime, "get_active_runtime_snapshot_evidence", snapshot)
+
+    def post(payload, *, risk=False):
+        url = reverse(
+            "api_risk_center:evidence-operator-spec-approval-subject-register"
+            if risk
+            else "api_research:evidence-operator-spec-submit"
+        )
+        response = client.post(url, payload, content_type="application/json", HTTP_X_CSRFTOKEN=csrf)
+        assert response["Content-Type"].startswith("application/json")
+        return response
+
+    def rows():
+        return (
+            list(EvidenceOperatorSpecModel._default_manager.values()),
+            list(EvidenceOperatorSpecApprovalSubjectModel._default_manager.values()),
+        )
+
+    return SimpleNamespace(
+        post=post,
+        body=body,
+        loader=loader,
+        rows=rows,
+        catalog=catalog,
+        owner=owner,
+        user=author,
+        read_snapshot=read_snapshot,
+    )
+
+
+def test_catalog_blocks_explicit_expiry_and_prevents_unbound_first_write(catalog_submission):
+    c = catalog_submission
+    for change in ({}, {"research_family": "other"}):
+        response = c.post({**c.body, **change, "valid_until": definition()["valid_until"]})
+        assert response.status_code == 400
+    legacy = definition()
+    del legacy["valid_until"]
+    assert c.post(legacy).status_code == 400
+    assert c.rows() == ([], [])
+
+
+def test_catalog_binds_first_submission_clock_and_immutable_retry(catalog_submission):
+    c = catalog_submission
+    start = timezone.now()
+    response = c.post(c.body)
+    assert response.status_code == 201
+    spec = response.json()["data"]["definition"]
+    submitted = datetime.fromisoformat(spec["activated_at"])
+    assert start <= submitted <= timezone.now()
+    assert datetime.fromisoformat(spec["valid_until"]) - submitted == timedelta(hours=720)
+    assert spec["maximum_permission"] == "display_only"
+    before = c.rows()
+    assert [len(items) for items in before] == [1, 1]
+    retry = c.post(c.body)
+    assert retry.status_code == 201 and retry.json() == response.json()
+    assert c.rows() == before
+    for call in c.loader.call_args_list:
+        assert call.kwargs["definition_keys"] == ("research.evidence.definition_contracts",)
+        assert call.kwargs["environment"] == "development"
+        assert timezone.is_aware(call.kwargs["as_of"])
+    assert c.loader.call_count >= 4
+
+
+def test_catalog_retry_at_exact_expiry_cannot_create_a_new_window(catalog_submission, monkeypatch):
+    c = catalog_submission
+    body, c.loader.return_value = _catalog_entry(validity_days_from_submission=1)
+    first = c.post(body)
+    assert first.status_code == 201
+    spec = first.json()["data"]["definition"]
+    deadline = datetime.fromisoformat(spec["valid_until"])
+    assert deadline - datetime.fromisoformat(spec["activated_at"]) == timedelta(hours=24)
+    before = c.rows()
+    monkeypatch.setattr(timezone, "now", lambda: deadline)
+    assert c.post(body).status_code == 409
+    assert c.rows() == before
+
+
+def test_catalog_source_error_does_not_leak_or_persist(catalog_submission):
+    from django.db import DatabaseError
+
+    c = catalog_submission
+    c.loader.side_effect = DatabaseError("private-config-diagnostic")
+    response = c.post(c.body)
+    assert response.status_code == 503
+    assert b"private-config-diagnostic" not in response.content
+    assert c.rows() == ([], [])
+
+
+def test_catalog_forbids_semantic_and_policy_substitution(catalog_submission):
+    c = catalog_submission
+    for change in (
+        {"operator_id": "substitute"},
+        {"research_family": "other"},
+        {"output_artifact_type": "other"},
+        {"claim_kind": "estimate"},
+        {"method_kind": "simulation"},
+        {"required_input_roles": ["foreign_input"]},
+        {"dependency_flags": []},
+        {"requires_track_record": True},
+        {"operator_version": "v1-" + "f" * 64},
+    ):
+        assert c.post(c.body | change).status_code == 409
+    for invalid in (
+        {"decision": True},
+        {"execution": True},
+        {"maximum_permission": "advisory"},
+        {"auto_renew": True},
+        {"version": True},
+        {"validity_days_from_submission": True},
+        {"validity_days_from_submission": 0},
+        {"validity_days_from_submission": 10**12},
+    ):
+        body, c.loader.return_value = _catalog_entry(**invalid)
+        assert c.post(body).status_code == 409
+    version = c.body["operator_version"]
+    for bad in (None, {}, [], {version: None}, {version: {"contract": []}}):
+        c.loader.return_value = bad
+        assert c.post(c.body).status_code == 409
+    c.loader.return_value = c.catalog
+    c.catalog[version]["contract"]["algorithm"]["days"] = 251
+    assert c.post(c.body).status_code == 409
+    assert c.rows() == ([], [])
+
+
+def test_catalog_does_not_replace_independent_owner(catalog_submission):
+    c = catalog_submission
+    c.owner.actor_user_id = c.user.pk
+    assert c.post(c.body).status_code == 409
+    assert c.rows() == ([], [])
+
+
+def _persist_catalog(catalog, *, valid=True):
+    """Install one typed Config Center snapshot in the isolated test database."""
+    from uuid import uuid4
+
+    from apps.config_center.application.runtime_definition_reconcile import (
+        DEFAULT_RUNTIME_DEFINITIONS,
+    )
+    from apps.config_center.domain.runtime_config import (
+        RuntimeConfigProfile,
+        RuntimeConfigSnapshot,
+        RuntimeConfigValue,
+        RuntimeProfileStatus,
+        hash_public_runtime_projection,
+        hash_runtime_profile_values,
+    )
+    from apps.config_center.infrastructure.runtime_config_repositories import (
+        RuntimeConfigDefinitionRepository,
+        RuntimeConfigProfileRepository,
+        RuntimeConfigSnapshotRepository,
+        RuntimeConfigValueRepository,
+    )
+
+    key = "research.evidence.definition_contracts"
+    registered = next(d for d in DEFAULT_RUNTIME_DEFINITIONS if d.key == key)
+    registered.validate(catalog)
+    RuntimeConfigDefinitionRepository().save(registered)
+    values = {key: catalog}
+    now = timezone.now()
+    profile = RuntimeConfigProfile(
+        profile_id=str(uuid4()),
+        profile_key="isolated-evidence",
+        environment="development",
+        version=1,
+        status=RuntimeProfileStatus.ACTIVE,
+        created_at=now,
+        activated_at=now,
+        content_hash=hash_runtime_profile_values(values),
+    )
+    RuntimeConfigProfileRepository().save(profile)
+    RuntimeConfigValueRepository().save(
+        RuntimeConfigValue(profile_id=profile.profile_id, definition_key=key, value_json=catalog)
+    )
+    RuntimeConfigSnapshotRepository().save(
+        RuntimeConfigSnapshot(
+            snapshot_id=str(uuid4()),
+            profile_id=profile.profile_id,
+            profile_key=profile.profile_key,
+            profile_version=profile.version,
+            generated_at=now,
+            effective_from=now,
+            resolved_values=values,
+            snapshot_hash=hash_public_runtime_projection(values) if valid else "0" * 64,
+        )
+    )
+
+
+@pytest.mark.parametrize("valid", [True, False])
+def test_catalog_requires_real_matching_runtime_snapshot(catalog_submission, monkeypatch, valid):
+    from core.integration import config_center_runtime
+
+    c = catalog_submission
+    monkeypatch.setattr(
+        config_center_runtime, "get_active_runtime_snapshot_evidence", c.read_snapshot
+    )
+    assert c.post(c.body).status_code == 409
+    _persist_catalog(c.catalog, valid=valid)
+    assert c.post(c.body).status_code == (201 if valid else 409)
+    assert [len(items) for items in c.rows()] == ([1, 1] if valid else [0, 0])
+
+
+@pytest.mark.parametrize("path", ["first", "retry", "risk"])
+def test_catalog_disappearing_after_registration_fails_closed(
+    catalog_submission, monkeypatch, path
+):
+    from apps.risk_center.application.evidence_operator_spec_approval import (
+        RegisterEvidenceOperatorSpecApprovalSubject,
+    )
+
+    c = catalog_submission
+    body = c.body
+    if path != "first":
+        first = c.post(body)
+        assert first.status_code == 201
+        if path == "risk":
+            data = first.json()["data"]
+            body = {k: body[k] for k in ("operator_id", "operator_version")}
+            body.update({k: data[k] for k in ("subject_id", "subject_version")})
+    before = c.rows()
+    register = RegisterEvidenceOperatorSpecApprovalSubject.execute
+    calls = []
+
+    def invalidate(self, command):
+        result = register(self, command)
+        assert [len(items) for items in c.rows()] == [1, 1]
+        calls.append(result)
+        c.loader.return_value = None
+        return result
+
+    monkeypatch.setattr(RegisterEvidenceOperatorSpecApprovalSubject, "execute", invalidate)
+    assert c.post(body, risk=path == "risk").status_code == 409
+    assert len(calls) == 1 and c.rows() == before
 
 
 def definition() -> dict[str, object]:
