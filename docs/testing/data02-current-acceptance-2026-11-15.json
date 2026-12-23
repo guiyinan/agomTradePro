@@ -22836,6 +22836,66 @@
       "execution_authorized_by_record": false,
       "data02_exit_met": false,
       "data03_started": false
+    },
+    "dec23_close_preflight_and_calendar_stop": {
+      "session_date": "2026-12-23",
+      "outcome": "blocked_before_calendar_capture",
+      "observed_at_utc": "2026-12-23T10:22:01.764820+00:00",
+      "production_candidate": "1989146cb66491e62695b59a48a83e7f6f94c2f0",
+      "release": "20261221182126",
+      "image": "sha256:e1b90b32381c42331c2621ff61003dd96d472b006f52e69e7c092f276fefe296",
+      "scope": "14 equities and 10 ETFs, 442 required fields. Metadata only. All 24 held.",
+      "production_readback": "Four services unchanged. Production read-only OID 43995. Isolated OID 648584 matched the retained 33 identity checks with two independent backend reads. Direct route, one candidate and no prior pilot requests. Before and after audit observations agreed.",
+      "lease_until_utc": "2026-12-26T10:16:36.904049+00:00",
+      "lease_renewed": false,
+      "stored_members": {
+        "financial": 14,
+        "nav": 0,
+        "price": 17,
+        "quote": 15,
+        "valuation": 14
+      },
+      "published_members": {
+        "financial": 0,
+        "nav": 0,
+        "price": 14,
+        "quote": 14,
+        "valuation": 14
+      },
+      "coverage": "The 14 price, quote and valuation publications date to Sep 30. One Dec 23 quote fact did not prove membership. Financial facts ended Jun 30. No published financial or NAV members. No qualification or decision use.",
+      "timing": "Windows VM time sync running. Independent NTP indicated local time about 5.8 then 6.6 seconds ahead. Some public clock probes timed out. Preserved raw clocks, monotonic bounds and synchronized server observations. No manual adjustment.",
+      "backup": {
+        "name": "postgres-20261223T122809Z.dump",
+        "sha256": "70b6e2d5ca3cf02e82dfb9ef522ca3d59756456736a7a48b56a7c67915886e7d",
+        "size_bytes": 296664922,
+        "manifest_lines": 8323,
+        "free_before": 26834665472,
+        "free_after": 26536067072,
+        "remote_start_utc": "2026-12-23T12:28:01.031647+00:00",
+        "downloaded_utc": "2026-12-23T12:42:49.980193+00:00",
+        "verified": true,
+        "pruned": false
+      },
+      "stop": "Inner calendar preflight completed. The outer verifier parsed an aware datetime twice and raised TypeError before its final time bracket. No outer stage receipt granted. Do not replay the attempt.",
+      "reconciliation": "Nine unique read-only backend PIDs. Six historical bodies matched retained originals. No calendar egress events or new snapshots through 12:51:24Z. Five pointers unchanged. No capture intent, approval for publication, market reservation, or retry.",
+      "timing_risk": "The backup took about 15 minutes. One eight-read history review took 331 s. Through the egress observation 1403 s elapsed. With two more such reviews, that pace exceeds 1800 s before counting new operations. Reassess measured time before every action. Preserve the 30-minute gate.",
+      "next_session": "Dec 24 offline only. The cutoff now requires an aware datetime without reparsing. Original failure reproduced, real receipt replay and 23 negative cases passed. Dated dual1173 inputs verified across 14 entry checks, 61 denials and a missing plan. Revalidate deployment, authority, clock, routes, disk, budget and timing before any live action. The Dec 26 lease cannot cover the entire planned period.",
+      "evidence": {
+        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit1176.dpapi",
+        "ciphertext_sha256": "3d1dcc42d471b609f3d4a849fec2d6c5c8831d876f6e3f94850e9053284c2114",
+        "files": 167
+      },
+      "next_operator_sha256": "31af6b6d3165cb2fab0d4278258431b6360c69e8078abc378725a9d27e3f55c0",
+      "execution_authorized_by_record": false,
+      "new_supplier_requests": 0,
+      "market_charged": 27,
+      "market_remaining": 405,
+      "calendar_requests": 0,
+      "production_data_writes": 0,
+      "market_current_changed": false,
+      "days_credited": 0,
+      "data02_exit_met": false,
+      "data03_started": false
     }
   }
 }
