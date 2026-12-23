@@ -186,6 +186,11 @@ REQUIRED_POSTGRESQL_TESTS = (
     "tests.component.data_center.test_publication_read_snapshot_postgres::test_isolated_write_publication_clock_rejects_future_current_publication",
     "tests.component.data_center.test_publication_read_snapshot_postgres::test_activation_5001_members_has_fixed_queries_locks_and_retry",
     "tests.component.data_center.test_publication_read_snapshot_postgres::test_production_authority_capture_through_publication_group_commit",
+    "tests.component.data_center.test_publication_read_snapshot_postgres::test_production_authority_group_rejection_is_atomic[alias]",
+    "tests.component.data_center.test_publication_read_snapshot_postgres::test_production_authority_group_rejection_is_atomic[early_drift]",
+    "tests.component.data_center.test_publication_read_snapshot_postgres::test_production_authority_group_rejection_is_atomic[receipt]",
+    "tests.component.data_center.test_publication_read_snapshot_postgres::test_production_authority_group_rejection_is_atomic[late_drift]",
+    "tests.component.data_center.test_publication_read_snapshot_postgres::test_production_authority_group_rejection_is_atomic[expiry]",
     "tests.component.data_center.test_publication_read_snapshot_postgres::test_concurrent_group_activations_have_one_cas_winner",
     "tests.component.data_center.test_publication_read_snapshot_postgres::test_financial_capacity_stage_commit_unknown_recovers_exact_candidate_postgresql",
     "tests.component.data_center.test_publication_read_snapshot_postgres::test_financial_capacity_activation_commit_unknown_replays_only_same_plan_postgresql",
@@ -2867,12 +2872,19 @@ def missing_required_postgresql_tests(junit_roots: dict[str, ET.Element]) -> set
     for name in REQUIRED_JUNIT_FILES:
         for case in junit_roots[name].iterfind(".//testcase"):
             classname = case.get("classname", "")
+            case_name = case.get("name", "")
             expected = AUTHORITY_JUNIT_BY_CLASS.get(classname)
+            # Financial capacity runs the same module in a separate database job.
+            if (
+                classname == "tests.component.data_center.test_publication_read_snapshot_postgres"
+                and case_name.startswith("test_production_authority_")
+            ):
+                expected = "publication-postgres.xml"
             if expected is not None and expected != name:
                 continue
             if expected is None and name in AUTHORITY_JUNIT_BY_CLASS.values():
                 continue
-            observed.add(f"{classname}::{case.get('name', '')}")
+            observed.add(f"{classname}::{case_name}")
     return set(REQUIRED_POSTGRESQL_TESTS) - observed
 
 

@@ -404,6 +404,12 @@ def test_entire_generation_and_final_fence_matrix_is_required(module: str) -> No
         "test_coverage_verifier_requires_exactly_22_enabled_source_triggers",
         "test_opt_in_postgres_facade_issues_reads_and_revokes",
         "test_postgres_complete_caller_failure_rolls_back_same_transaction_write",
+        "test_production_authority_capture_through_publication_group_commit",
+        "test_production_authority_group_rejection_is_atomic[alias]",
+        "test_production_authority_group_rejection_is_atomic[early_drift]",
+        "test_production_authority_group_rejection_is_atomic[receipt]",
+        "test_production_authority_group_rejection_is_atomic[late_drift]",
+        "test_production_authority_group_rejection_is_atomic[expiry]",
     ],
 )
 def test_postgres_evidence_gate_requires_cases_in_release_suites(
@@ -429,7 +435,11 @@ def test_postgres_evidence_gate_requires_cases_in_release_suites(
             module = classname.rsplit(".", 1)[-1]
             target = AUTHORITY_SUITES.get(module, "publication-postgres.xml")
             if name == moved_case:
-                target = "publication-postgres.xml"
+                target = (
+                    "financial-capacity-postgres.xml"
+                    if target == "publication-postgres.xml"
+                    else "publication-postgres.xml"
+                )
             if filename == target:
                 identities.append(identity)
         case_elements = "".join(testcase(identity) for identity in identities)
@@ -453,7 +463,7 @@ def test_postgres_evidence_gate_requires_cases_in_release_suites(
     monkeypatch.chdir(tmp_path)
     gate = compile(python_source, "publication-postgres-evidence-gate", "exec")
     if moved_case is not None:
-        with pytest.raises(AssertionError, match=moved_case):
+        with pytest.raises(AssertionError, match=re.escape(moved_case)):
             exec(gate, {})
     else:
         exec(gate, {})

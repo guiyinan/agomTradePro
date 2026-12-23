@@ -45,6 +45,12 @@ from apps.account.infrastructure.account_authority_final_revalidator_v3 import (
     AccountAuthorityFinalRevalidationUnavailable,
     AccountAuthorityFinalRevalidatorV3,
 )
+from apps.account.infrastructure.account_authority_generation import (
+    require_active_account_authority_generation_fence,
+)
+from apps.account.infrastructure.account_authority_generation_errors import (
+    AccountAuthorityGenerationChanged,
+)
 from apps.account.infrastructure.account_authority_generation_models import (
     AccountAuthorityGenerationModel,
 )
@@ -88,6 +94,7 @@ from apps.data_center.application.publication_activation import (
     PublicationActivationError,
     PublicationActivationGroupCandidate,
     PublicationActivationGroupRequest,
+    PublicationActivationManifestAuditWrite,
 )
 from apps.data_center.application.publication_utils import (
     member_reference,
@@ -1145,11 +1152,170 @@ def _build_activation_soak_snapshot(
     )
 
 
+@dataclass(frozen=True)
+class _GroupVisibility:
+    publications: tuple[str, ...]
+    pointers: tuple[str, ...]
+    events: tuple[str, ...]
+    outbox: tuple[str, ...]
+    generation: int
+    source_ids: tuple[str, ...]
+
+
+def _group_visibility(db: BaseDatabaseWrapper) -> _GroupVisibility:
+    """Read the four activation tables and the source epoch in one PostgreSQL snapshot."""
+
+    with db.cursor() as cursor:
+        cursor.execute("""
+            SELECT
+                ARRAY(SELECT to_jsonb(p)::text FROM data_center_canonical_publication p
+                      ORDER BY publication_id),
+                ARRAY(SELECT to_jsonb(p)::text FROM data_center_canonical_publication_pointer p
+                      ORDER BY dataset_key, publication_key),
+                ARRAY(SELECT to_jsonb(e)::text FROM audit_system_event e ORDER BY event_id),
+                ARRAY(SELECT to_jsonb(o)::text FROM audit_system_outbox o ORDER BY event_id),
+                (SELECT generation FROM account_authority_generation),
+                ARRAY(SELECT source_id FROM account_user_authority_source_v3_anchor
+                      ORDER BY source_id)
+            """)
+        publications, pointers, events, outbox, generation, sources = cursor.fetchone()
+        return _GroupVisibility(
+            tuple(publications),
+            tuple(pointers),
+            tuple(events),
+            tuple(outbox),
+            generation,
+            tuple(sources),
+        )
+
+
+def _advance_group_authority(db: BaseDatabaseWrapper) -> None:
+    """Insert an unmatched source anchor to invalidate this isolated fixture's proof."""
+
+    with db.cursor() as cursor:
+        cursor.execute(
+            """
+            INSERT INTO account_user_authority_source_v3_anchor
+                (source_id, root_claim_hash, created_at)
+            VALUES (%s, %s, CURRENT_TIMESTAMP)
+            """,
+            ["group-probe-" + uuid4().hex, hashlib.sha256(uuid4().bytes).hexdigest()],
+        )
+
+
+def _stage_group_replacement(
+    previous: tuple[CanonicalPublication, ...],
+) -> tuple[PublicationActivationGroupRequest, dict[str, str]]:
+    """Use the prior committed identities for all three compare-and-swap checks."""
+
+    current = {publication.dataset_key: publication for publication in previous}
+    request, ids, _ = _build_activation_soak_snapshot(
+        valuation_member_count=2, activation_id="replacement-group"
+    )
+    replacements = []
+    for candidate in request.candidates:
+        prior = current[candidate.dataset_key]
+        replacements.append(
+            replace(
+                candidate,
+                expected_current_publication_id=prior.publication_id,
+                expected_current_publication_hash=prior.publication_hash,
+            )
+        )
+    return replace(request, candidates=tuple(replacements)), ids
+
+
+class _ObservedActivationWriter(_PostgresActivationAuditWriter):
+    """Inspect real audit/outbox writes before control returns to the Account fence."""
+
+    def __init__(self, observer: BaseDatabaseWrapper, fault: str | None) -> None:
+        super().__init__()
+        self.observer = observer
+        self.fault = fault
+        self.before: _GroupVisibility
+        self.pending: _GroupVisibility | None = None
+
+    @property
+    def database_alias(self) -> str:
+        return "foreign" if self.fault == "alias" else super().database_alias
+
+    def append_manifest_group_required(
+        self,
+        *,
+        request: PublicationActivationGroupRequest,
+        writes: tuple[PublicationActivationManifestAuditWrite, ...],
+    ) -> tuple[SystemAuditEventOutboxCommit, ...]:
+        commits = super().append_manifest_group_required(request=request, writes=writes)
+        db = connections["default"]
+        require_active_account_authority_generation_fence(using="default", connection=db)
+        pending = self.pending = _group_visibility(db)
+        assert _group_visibility(self.observer) == self.before
+        candidates = {c.dataset_key: c.candidate_publication_id for c in request.candidates}
+        pointers = [json.loads(row) for row in pending.pointers]
+        assert len(pointers) == 3
+        assert {row["dataset_key"]: row["publication_id"] for row in pointers} == candidates
+        assert all(row["activation_id"] == request.activation_id for row in pointers)
+        assert len(pending.publications) == len(self.before.publications)
+        for publication in map(json.loads, pending.publications):
+            expected = (
+                PublicationState.PUBLISHED
+                if publication["publication_id"] in candidates.values()
+                else PublicationState.SUPERSEDED
+            )
+            assert publication["state"] == expected.value
+        event_keys = {(commit.event_id, commit.idempotency_key) for commit in commits}
+        assert len(commits) == len(event_keys) == 3
+        for prior, rows in (
+            (self.before.events, pending.events),
+            (self.before.outbox, pending.outbox),
+        ):
+            assert len(rows) == len(prior) + 3 and set(prior) <= set(rows)
+            added = map(json.loads, set(rows) - set(prior))
+            assert {(row["event_id"], row["idempotency_key"]) for row in added} == event_keys
+        if self.fault == "late_drift":
+            _advance_group_authority(db)
+            assert _group_visibility(db).generation == self.before.generation + 1
+        elif self.fault is None:
+            with self.observer.cursor() as cursor:
+                cursor.execute("SET lock_timeout = '150ms'")
+            with pytest.raises(OperationalError) as blocked:
+                _advance_group_authority(self.observer)
+            assert getattr(blocked.value.__cause__, "sqlstate", None) == "55P03"
+        return commits[:-1] if self.fault == "receipt" else commits
+
+
+_GROUP_REJECTIONS = {
+    "alias": (PublicationActivationError, "group audit writer database alias differs"),
+    "early_drift": (AccountAuthorityGenerationChanged, "changed before final fence"),
+    "receipt": (PublicationActivationError, "writer returned an invalid commit"),
+    "late_drift": (AccountAuthorityGenerationChanged, "changed inside the caller fence"),
+    "expiry": (AccountAuthorityFinalRevalidationUnavailable, "expired during final revalidation"),
+}
+
+
 def test_production_authority_capture_through_publication_group_commit(
     activation_runtime_pg,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Use the physical runtime role and the complete Account graph from preflight through commit."""
+    """Commit all three datasets under the production Account fence, visible only at exit."""
+
+    _exercise_publication_group(activation_runtime_pg, monkeypatch, fault=None)
+
+
+@pytest.mark.parametrize("fault", tuple(_GROUP_REJECTIONS))
+def test_production_authority_group_rejection_is_atomic(
+    activation_runtime_pg: _PGProbeFactory, monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    """Reject before activation or roll back even after all audit and outbox inserts."""
+
+    _exercise_publication_group(activation_runtime_pg, monkeypatch, fault=fault)
+
+
+def _exercise_publication_group(
+    activation_runtime_pg: _PGProbeFactory, monkeypatch: pytest.MonkeyPatch, *, fault: str | None
+) -> None:
+    """Seed a fresh complete authority graph and candidate group for each fault."""
+
     from apps.account.infrastructure.owner_tenant_authority_v3_repository import (
         DjangoOwnerTenantAuthorityV3Repository,
     )
@@ -1229,26 +1395,80 @@ def test_production_authority_capture_through_publication_group_commit(
     )
     connection = connections["default"]
     statements = []
+    observer = activation_runtime_pg.runtime_wrapper()
+    writer = _ObservedActivationWriter(observer, fault)
 
     def observe(execute, sql, params, many, context):
         statements.append(sql.lower())
         if sql.strip().lower() == "select clock_timestamp()":
-            return execute("SELECT %s::timestamptz", (now,), many, context)
+            clock = issue.valid_until if fault == "expiry" and writer.pending is not None else now
+            return execute("SELECT %s::timestamptz", (clock,), many, context)
         return execute(sql, params, many, context)
 
-    with connection.execute_wrapper(observe):
-        context = get_system_audit_reader_context(provider, as_of=now)
-        capture = production.capture_production_account_authority(
-            using="default", as_of=now, preflight_context=context
-        )
-        activated = ActivateCanonicalPublicationGroupUseCase(
-            DjangoPublicationActivationRepository()
-        ).execute(
-            request,
-            audit_writer=_PostgresActivationAuditWriter(),
-            authority_fence=capture.authority_fence,
-            authority_proof=capture.authority_proof,
-        )
+    try:
+        with connection.cursor() as writer_cursor, observer.cursor() as reader_cursor:
+            for cursor in (writer_cursor, reader_cursor):
+                cursor.execute("SELECT current_database(), current_user, pg_backend_pid()")
+            writer_db, writer_role, writer_pid = writer_cursor.fetchone()
+            reader_db, reader_role, reader_pid = reader_cursor.fetchone()
+            assert (
+                writer_db == reader_db and writer_role == reader_role and writer_pid != reader_pid
+            )
+        assert observer.get_autocommit()
+        use_case = ActivateCanonicalPublicationGroupUseCase(DjangoPublicationActivationRepository())
+        with connection.execute_wrapper(observe):
+
+            def capture_authority() -> production.ProductionAccountAuthorityCapture:
+                context = get_system_audit_reader_context(provider, as_of=now)
+                return production.capture_production_account_authority(
+                    using="default", as_of=now, preflight_context=context
+                )
+
+            if fault == "late_drift":
+                # Replace an already committed group, including all previous pointers and audit rows.
+                first = capture_authority()
+                previous = use_case.execute(
+                    request,
+                    audit_writer=_PostgresActivationAuditWriter(),
+                    authority_fence=first.authority_fence,
+                    authority_proof=first.authority_proof,
+                )
+                now += timedelta(seconds=1)
+                request, candidate_ids = _stage_group_replacement(previous)
+            capture = capture_authority()
+            if fault == "early_drift":
+                _advance_group_authority(observer)
+            before = writer.before = _group_visibility(observer)
+            baseline = 3 if fault == "late_drift" else 0
+            assert len(before.events) == len(before.outbox) == baseline
+            assert len(before.publications) == baseline + 3
+            assert {
+                item["publication_id"]
+                for item in map(json.loads, before.publications)
+                if item["state"] == PublicationState.CANDIDATE.value
+            } == set(candidate_ids.values())
+
+            def activate() -> tuple[CanonicalPublication, ...]:
+                return use_case.execute(
+                    request,
+                    audit_writer=writer,
+                    authority_fence=capture.authority_fence,
+                    authority_proof=capture.authority_proof,
+                )
+
+            if fault is not None:
+                error, message = _GROUP_REJECTIONS[fault]
+                with pytest.raises(error, match=message):
+                    activate()
+                assert (writer.pending is None) == (fault in ("alias", "early_drift"))
+                assert connection.get_autocommit() and _group_visibility(observer) == before
+                return
+            activated = activate()
+            assert writer.pending is not None and _group_visibility(observer) == writer.pending
+            _advance_group_authority(observer)
+            assert _group_visibility(observer).generation == before.generation + 1
+    finally:
+        observer.close()
     assert {publication.publication_id for publication in activated} == set(candidate_ids.values())
     assert set(
         map(str, CanonicalPublicationPointerModel.objects.values_list("publication_id", flat=True))
