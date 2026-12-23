@@ -6394,3 +6394,80 @@ Owner 另行批准独立 S6 和按清单回收已结束演练的可再生资源�
 **12 月 23 日 17:31（北京时间）统筹交接**　拟主版 `aa93b5ba0`、备版 `d533ee462` 各自通过 Linux 浅检出、只读快照和 12,081 个文件逐项回读。两版业务代码相同，不能证明共同缺陷可回退。Windows 路径及权限失败原件保留。VPS 同卷复测可用 26,858,274,816 字节，预留一份近期最大备份和单版工作区、快照后，预计距准备门仍差 39,841,792 字节。按上次备版退役后的净占用及主版准备至打包期间的同卷变化估算，距 DATA-02 保留线约差 1.59 GB，实跑须重新测量。生产只读查得 5,580 只。按上次隔离刷新后 5,583 只，两版财务发现、切片、图谱和行情各阶段上限合计 45,172 次，供应商持续额度未证实。
 
 原收盘任务独占 18:15 预检与 20:30 目标窗口。统筹待实际交还、额度对账后再评估。若 23:00 起按上次含中断的 14 小时 53 分推算，会超过备版 PostgreSQL 证据的次日 13:35 时限，尚未预留失败回退。须先解决空间、独立额度和时间余量，过期证据按原 SHA 重取，再分别实跑 S6。只展示算子仍待真实定义。原件索引 `.tmp/coord-1223-1656/index.json`，SHA-256 为 `9aef5f0cd5cb89d4650b6f3c2b1cb87fdcc56153f3a9685ef8b55cccfb3765f2`。
+
+#### 2026-12-23 EVID-01 个股估值历史分位首版
+
+Owner 批准以「个股估值历史分位」作为首个真实研究展示对象，限单人登记例外。正式提交起 30 天，到期停用，不自动续期。算法沿用[现有历史图](../../apps/terminal/infrastructure/tui_metadata_runtime_injection_equity_analytics.py)与[分位算法](../../apps/equity/domain/services_valuation_repair.py)，参数来自现有实现。Owner 的批准范围不包括决策、自动执行、交易或代签独立复核。
+
+**登记输入**　下方 JSON 按 UTF-8、键排序、无空白分隔符和原始字符串规范化。首版 `operator_version` 取 `v1-` 加规范化 JSON 的 SHA-256，得到 `v1-00f91206c20f98adb4f393b49d1dee842d10956429dfbd3382768345ba0aa73f`。保留 `contract` 用于核对算法和权限，向提交入口只传其余顶层字段、版本和带时区的 `valid_until`。有效期从首个正式提交时点计算 720 小时，重试沿用原截止时间。改变语义须重新定版。正式定义摘要由服务端绑定实际时间生成，不能用版本摘要替代。
+
+```json
+{
+  "operator_id": "equity.valuation_percentile_history",
+  "research_family": "equity_valuation",
+  "output_artifact_type": "valuation_percentile_history",
+  "claim_kind": "derived",
+  "method_kind": "deterministic",
+  "required_input_roles": [
+    "valuation_config",
+    "valuation_history"
+  ],
+  "dependency_flags": [],
+  "requires_track_record": false,
+  "contract": {
+    "version": 1,
+    "scope": "single_equity",
+    "maximum_permission": "display_only",
+    "validity_days_from_submission": 30,
+    "auto_renew": false,
+    "timezone": "Asia/Shanghai",
+    "history": {
+      "dataset": "data_center_valuation_fact",
+      "calendar_lookback_days": 504,
+      "maximum_points": 252,
+      "minimum_points": 120,
+      "revision": "available_at_and_observed_at_lte_cutoff_latest_known",
+      "provider": "single_pinned",
+      "quality": "accepted",
+      "required": [
+        "asset_code",
+        "source",
+        "val_date",
+        "revision_number",
+        "observed_at",
+        "available_at",
+        "raw_payload_hash",
+        "market_cap",
+        "pb"
+      ],
+      "pe_priority": [
+        "pe_ttm",
+        "pe_static"
+      ]
+    },
+    "percentile": {
+      "window": "expanding_including_current",
+      "ties": "midrank_less_plus_half_equal_over_n",
+      "pe_sample": "positive_only",
+      "pb_sample": "positive_required",
+      "invalid_pb_or_duplicate_date": "reject",
+      "weights": {
+        "pe": "0.60",
+        "pb": "0.40"
+      },
+      "nonpositive_pe": "pe_null_composite_pb_only",
+      "display_unit": "percent"
+    },
+    "decision": false,
+    "execution": false
+  }
+}
+```
+
+**取数与输出**　绑定一只股票、单一来源和明确的查询时点 T。读取 Data Center 估值事实，保留股票代码、交易日、来源、原件摘要、修订号、观察时间及可用时间。以北京时间日期 D 为准，在 [D−504 天, D] 内只选 T 时已观测、已可用且质量合格的版本，按日取该来源当时可见的最高修订。日期重复、版本冲突或来源不可核对时停止，禁止跨来源拼凑。按日升序保留最后 252 条有效记录，少于 120 条不出图。历史图仅反映 T 时可见的历史，不声明逐日当时已知，不得作为回测信号。未经时点核验的现有图表不能直接作为合格证据。
+
+市盈率优先取滚动十二个月值，仅在缺失时改用静态值并标明口径。两者都缺失或缺总市值时剔除该行。市净率缺失、非正、数值非有限或日期异常时阻断。每个点仅用保留序列开头至该点（含当日），分位为（严格更小的个数 + 相等个数的一半）除以样本数，首个有效值为 50%。市盈率仅统计正值，当日非正时该项留空，综合分位只取市净率分位。其余情况综合分位为 60% 市盈率分位加 40% 市净率分位。以百分数展示三列及合成方法，标明数据截至日、来源和过期状态。配置、来源和有效期须与登记版本核对，缺值不补零。
+
+**撤销与回退**　仅登记不会产生审批、激活或读取权限。若已授予读取范围，按原算子、版本、激活摘要和授权摘要撤销，再核对当前和历史时点读取均被拒绝。未激活时不发授权。失败时回滚当次新增，保留既有定义和审计链。单人操作记录真实身份，仍不得伪造独立 Risk 审批。
+
+在服版 `1989146cb` 只读核验未见激活的估值修复配置，定义、审批、激活均为零。抽查 `600519.SH` 在窗口内四个来源标签分别有 3、7、5、79 条，按已有时间戳、摘要及指标字段初筛后分别剩 0、6、4、0 条，均不满足样本门。现场版本缺少新提交入口，开发版现有提交入口拒绝同一 Owner。已离线核对正式序列化、仅展示上限、重试、到期、拒绝改期和 252 个分位点，未登记、激活或放行。原件见 `.tmp/coord-1223-2152/operator.json`、`definition.json` 和 `specCheck.log`。
