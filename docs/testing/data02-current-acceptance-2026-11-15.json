@@ -22896,6 +22896,31 @@
       "days_credited": 0,
       "data02_exit_met": false,
       "data03_started": false
+    },
+    "dec24_backup_window": {
+      "status": "offline_only_no_claim",
+      "session_date": "2026-12-24",
+      "checked_at_utc": "2026-12-23T13:35:38.966453+00:00",
+      "owner_scope": "Owner permitted extending the backup time limit after the Dec 23 stop. Selected 60 minutes for the Dec 24 DATA-02 calendar run only. No retroactive credit or reuse of earlier archives.",
+      "rationale": "The previous run took 1403 seconds through the first calendar egress check. Two more history reviews at 331 seconds each would reach 2065 seconds before other required work. Reassess actual time before writing.",
+      "backup_age_seconds_exclusive": 3600,
+      "previous_seconds_exclusive": 1800,
+      "clocks": "Keep server backup start, local mtime, monotonic elapsed, actual write timestamps and both independent clock windows. Reject at 3600 seconds. No resetting the server start after download.",
+      "preserved": "Five-minute space receipt, 1100-second download timeout, source calendar lifetime of one hour, lease, 23:00 Shanghai cutoff, original claim identifiers, 442 checks and request ceilings unchanged. No supplier retries.",
+      "checks": "Original 1800-second rejection reproduced. Six valid and 21 rejected boundary cases, 12 valid and 30 rejected synthetic calendar post cases. All 14 offline entries passed. 61 denied variants and missing-plan refusal verified.",
+      "operator": "dual1180.py",
+      "operator_sha256": "e15dd6daa909d95c18f40ae3cea53110c198618eae133b80b5afc30a96373b4b",
+      "evidence": {
+        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit1184.dpapi",
+        "ciphertext_sha256": "82e7b93ef364a5d5c1974992db8d2fd60a9edef9a0cbf91eec7253bad3097f26",
+        "files": 57
+      },
+      "new_supplier_requests": 0,
+      "production_data_writes": 0,
+      "days_credited": 0,
+      "execution_authorized_by_record": false,
+      "data02_exit_met": false,
+      "data03_started": false
     }
   }
 }
