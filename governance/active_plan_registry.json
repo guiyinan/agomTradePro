@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-23.v734",
+  "version": "2026-12-23.v735",
   "updated_at": "2026-12-23",
   "execution_focus": {
     "unit_id": "DATA-18",
@@ -970,7 +970,8 @@
             "See current_personal_daily_research_l1.five_session_identity_recheck in docs/testing/data02-current-acceptance-2026-11-15.json. The offline comparison rejects reused quote audit rows and cross-session daily publications. Synthetic joins grant no coverage, authority or day credit. Real pilot and five sessions remain pending.",
             "See current_financial_market_date_rehearsal.combined_szse_identity_recheck in docs/testing/data02-current-acceptance-2026-11-15.json. Verified all 100 archived SZSE issuer identities together. Eight missing Balance responses and one Main date conflict remain isolated. No L1 credit or release authority.",
             "See current_personal_daily_research_l1.five_session_listing_request_recheck in docs/testing/data02-current-acceptance-2026-11-15.json. The offline comparison requires unique issuer listing requests across both passes and all five sessions. No new authorization or day credit.",
-            "See current_personal_daily_research_l1.dec23_disclosure_supplement in docs/testing/data02-current-acceptance-2026-11-15.json. Reopened 36 supplemental public responses. The interim currency policies and issuer NAV rows are corroboration only. Assurance still pending. No new market calls, publication or day credit."
+            "See current_personal_daily_research_l1.dec23_disclosure_supplement in docs/testing/data02-current-acceptance-2026-11-15.json. Reopened 36 supplemental public responses. The interim currency policies and issuer NAV rows are corroboration only. Assurance still pending. No new market calls, publication or day credit.",
+            "See current_personal_daily_research_l1.dec23_controller_recheck in docs/testing/data02-current-acceptance-2026-11-15.json. The original seven deployment blobs and both strengthened local comparators were verified independently. All 14 offline entries passed. No live claim or day credit."
           ],
           "authorization_required": [
             "Start, retry or alter a production backfill, delete/correct production rows or change governed tolerances."

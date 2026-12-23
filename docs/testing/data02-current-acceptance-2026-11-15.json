@@ -22806,6 +22806,36 @@
       "data02_exit_met": false,
       "data03_started": false,
       "next_step": "Existing 18:15 task only. Check live bindings, audit authority, space, clocks, backup and calendars before fresh isolation. Do not replay these supplemental requests or infer qualification. Require authenticated row release times, governed currency evidence and a completed assurance review before admitting affected values."
+    },
+    "dec23_controller_recheck": {
+      "checked_at_utc": "2026-12-23T01:54:04.602589+00:00",
+      "status": "offline_only_no_claim",
+      "production_reference": "1989146cb66491e62695b59a48a83e7f6f94c2f0",
+      "comparison_reference": "c09096ee0fd73cfe249aceec7d6575338aadb915",
+      "finding": "The new single-session identity checks changed one of seven local files. The original preflight failed at launch739 line 20. The first adapter failed on JSON serialization, then four compiler checks stopped at prepare1002 line 43. All failed logs retained.",
+      "binding": "The Dec 23 operator envelope verifies the original seven Git blobs against lock740, then checks all seven working files and the five-session comparator against the reviewed commit. The daily comparator is the only change among the seven. The deployed release and existing authorization remain separate. Do not revert the comparator or change the prior lock.",
+      "operator": "dual1137.py",
+      "operator_sha256": "ee5a3cdfaf929e931fecf85849270421f606d7af30a6e9519550b77699103ba4",
+      "templates": [
+        "daily1077",
+        "launch739",
+        "phase1081",
+        "prepare1002"
+      ],
+      "checks": "59 pool and window tests passed with one cache_dir warning. All 14 offline entry checks passed in separate processes. 54 negative cases rejected, and the generated controller refused the absent pilot plan.",
+      "evidence": {
+        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit1139.dpapi",
+        "sha256": "a35a5db2e4a10e698f66321219392269e74f5c7c5c25273c20eb0f3f05ec5fca",
+        "files": 56
+      },
+      "next_step": "Only the original Dec 23 task. Verify this manifest before launching each named wrapper through the envelope. Preserve original arguments and claim rules. Verify actual deployment, time, lease, route, capacity, backup and approvals before any live action. Unverified fields remain on hold.",
+      "market_requests": 0,
+      "calendar_requests": 0,
+      "production_writes": 0,
+      "days_credited": 0,
+      "execution_authorized_by_record": false,
+      "data02_exit_met": false,
+      "data03_started": false
     }
   }
 }
