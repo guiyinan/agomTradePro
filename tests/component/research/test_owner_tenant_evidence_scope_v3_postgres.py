@@ -617,6 +617,35 @@ def test_authenticated_admin_materializes_owner_scope_and_denies_substitution(
                 defaults={"name": "Can add Evidence operator spec"},
             )
             other_user.user_permissions.add(permission)
+            from apps.account.application.owner_tenant_authority_v3_contracts import (
+                OwnerTenantAuthorityV3Corruption,
+            )
+            from core.integration import evidence_definition_workflow as workflow
+
+            specs = EvidenceOperatorSpecModel._default_manager.using(alias)
+            subjects = EvidenceOperatorSpecApprovalSubjectModel._default_manager.using(alias)
+            before = (specs.count(), subjects.count())
+            owner_source = workflow.read_provisional_owner_tenant_authority_v3
+            observed = []
+
+            def corrupt_after_registration(**kwargs):
+                owner = owner_source(**kwargs)
+                assert owner is not None
+                rows = (specs.count(), subjects.count())
+                if rows != before:
+                    observed.append(rows)
+                    raise OwnerTenantAuthorityV3Corruption("private-source-diagnostic")
+                return owner
+
+            with monkeypatch.context() as fault:
+                fault.setattr(
+                    workflow,
+                    "read_provisional_owner_tenant_authority_v3",
+                    corrupt_after_registration,
+                )
+                send(author, "submit", proposal, 503)
+            assert observed == [(before[0] + 1, before[1] + 1)]
+            assert (specs.count(), subjects.count()) == before
             submission = send(author, "submit", proposal)
             assert submission == send(author, "submit", proposal)
             send(author, "submit", proposal | {"research_family": "other"}, 409)

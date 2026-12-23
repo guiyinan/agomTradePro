@@ -176,6 +176,25 @@ def _submission_selector(user: object, using: str) -> SystemAuditAuthorityBundle
     return selector
 
 
+def _register_bound_subject(
+    user: object,
+    using: str,
+    selector: SystemAuditAuthorityBundleSelector,
+    command: RegisterEvidenceOperatorSpecApprovalSubjectCommand,
+) -> EvidenceOperatorSpecApprovalSubject:
+    subject = _risk(authenticated_user=user, using=using).register_subject.execute(command)
+    # Risk validates the request clock. Check the actual return time and the
+    # provisional Owner again before letting a new write or replay succeed.
+    if (
+        _submission_selector(user, using) != selector
+        or _selector() != selector
+        or subject.requested_by.user_id != getattr(user, "pk", None)
+        or not subject.is_valid_at(timezone.now())
+    ):
+        raise EvidenceOperatorSpecUnavailable("Registration no longer current")
+    return subject
+
+
 @dataclass(frozen=True, slots=True)
 class Submission:
     """Immutable submitted business definition and independently approvable subject."""
@@ -201,9 +220,7 @@ def submit_definition(
         )
         try:
             if created:
-                subject = _risk(
-                    authenticated_user=authenticated_user, using=using
-                ).register_subject.execute(registration)
+                subject = _register_bound_subject(authenticated_user, using, selector, registration)
             else:
                 subject = _Register(authenticated_user, using).execute(registration)
         except EvidenceOperatorSpecApprovalCorruption as exc:
@@ -213,9 +230,7 @@ def submit_definition(
             EvidenceOperatorSpecApprovalUnavailable,
         ) as exc:
             raise EvidenceOperatorSpecConflict("Invalid registration") from exc
-        if _selector() != selector or subject.requested_by.user_id != getattr(
-            authenticated_user, "pk", None
-        ):
+        if not created and _selector() != selector:
             raise EvidenceOperatorSpecConflict("Submission changed")
         return Submission(spec, subject)
 
@@ -298,9 +313,7 @@ class _Register:
             selector.scope_content_hash, definition.operator_spec
         ):
             raise EvidenceOperatorSpecApprovalUnavailable("Owner changed")
-        return _risk(authenticated_user=self.user, using=self.using).register_subject.execute(
-            command
-        )
+        return _register_bound_subject(self.user, self.using, selector, command)
 
 
 @dataclass(frozen=True, slots=True)

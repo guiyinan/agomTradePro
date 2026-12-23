@@ -132,6 +132,96 @@ def test_selector_drift_rolls_back_both_rows_and_cannot_rebind(
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize("path", ["first", "retry", "risk"])
+@pytest.mark.parametrize("change", ["expired", "owner_gone", "owner_corrupt"])
+def test_registration_rechecks_after_risk_returns(
+    monkeypatch: pytest.MonkeyPatch, path: str, change: str
+) -> None:
+    """Late failures roll back new rows and leave the original submission intact on replay."""
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from django.contrib.auth.models import Permission
+
+    from apps.research.infrastructure.evidence_models import EvidenceOperatorSpecModel
+    from apps.risk_center.application.evidence_operator_spec_approval import (
+        RegisterEvidenceOperatorSpecApprovalSubject,
+        RegisterEvidenceOperatorSpecApprovalSubjectCommand,
+    )
+    from apps.risk_center.domain.evidence_operator_spec_approval import (
+        EvidenceOperatorSpecApprovalSubject,
+    )
+    from apps.risk_center.infrastructure.evidence_operator_spec_approval_models import (
+        EvidenceOperatorSpecApprovalSubjectModel,
+    )
+    from core.integration import evidence_definition_workflow as workflow
+
+    client, author, csrf = _staff_client(username="submitter")
+    author.user_permissions.add(
+        Permission.objects.get(
+            content_type__app_label="research", codename="add_evidenceoperatorspecmodel"
+        )
+    )
+    selector = SimpleNamespace(
+        scope_source_id="owner", scope_source_version="1", scope_content_hash="a" * 64
+    )
+    source = Mock(
+        return_value=SimpleNamespace(actor_user_id=author.pk + 1, is_current_at=lambda t: True)
+    )
+    monkeypatch.setattr(workflow, "_selector", lambda: selector)
+    monkeypatch.setattr(workflow, "read_provisional_owner_tenant_authority_v3", source)
+    url = reverse("api_research:evidence-operator-spec-submit")
+    body = definition()
+    if path != "first":
+        initial = client.post(url, body, content_type="application/json", HTTP_X_CSRFTOKEN=csrf)
+        assert initial.status_code == 201
+        if path == "risk":
+            url = reverse("api_risk_center:evidence-operator-spec-approval-subject-register")
+            data = initial.json()["data"]
+            body = {
+                "operator_id": body["operator_id"],
+                "operator_version": body["operator_version"],
+                "subject_id": data["subject_id"],
+                "subject_version": data["subject_version"],
+            }
+    specs = EvidenceOperatorSpecModel._default_manager
+    subjects = EvidenceOperatorSpecApprovalSubjectModel._default_manager
+    before = list(specs.values()), list(subjects.values())
+    register = RegisterEvidenceOperatorSpecApprovalSubject.execute
+    returned = []
+
+    def delayed(
+        self: RegisterEvidenceOperatorSpecApprovalSubject,
+        command: RegisterEvidenceOperatorSpecApprovalSubjectCommand,
+    ) -> EvidenceOperatorSpecApprovalSubject:
+        subject = register(self, command)
+        assert specs.count() == subjects.count() == 1
+        returned.append(subject)
+        if change == "expired":
+            monkeypatch.setattr(
+                workflow, "timezone", SimpleNamespace(now=lambda: subject.valid_until)
+            )
+        elif change == "owner_gone":
+            source.return_value = None
+        else:
+            source.side_effect = workflow.OwnerTenantAuthorityV3Corruption("private-diagnostic")
+        return subject
+
+    monkeypatch.setattr(RegisterEvidenceOperatorSpecApprovalSubject, "execute", delayed)
+    response = client.post(url, body, content_type="application/json", HTTP_X_CSRFTOKEN=csrf)
+    assert len(returned) == 1
+    assert response.status_code == (503 if change == "owner_corrupt" else 409)
+    assert response["Content-Type"].startswith("application/json")
+    assert b"private-diagnostic" not in response.content
+    prefix = "operator_spec_approval_" if path == "risk" else "operator_spec_"
+    reason = "subject_unavailable" if path == "risk" else "action_unavailable"
+    if change == "owner_corrupt":
+        reason = "integrity_failure"
+    assert response.json()["code"] == prefix + reason
+    assert (list(specs.values()), list(subjects.values())) == before
+
+
+@pytest.mark.django_db
 @pytest.mark.parametrize(
     "action",
     ["submit", "approval-subject-register", "review", "approve", "activate", "grant", "revoke"],
