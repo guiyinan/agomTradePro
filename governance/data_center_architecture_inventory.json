@@ -39,7 +39,7 @@
   "counts": {
     "approved_non_data_http_imports": 5,
     "cross_app_orm_imports": 47,
-    "current_surface_references": 7995,
+    "current_surface_references": 8005,
     "data_write_task_decorators": 66,
     "direct_data_center_imports_outside_data_center": 0,
     "external_http_imports_for_review": 0,
@@ -11180,6 +11180,14 @@
     },
     {
       "path": "apps/data_center/application/publication_sync.py",
+      "text": "and current.policy_version == policy.identity"
+    },
+    {
+      "path": "apps/data_center/application/publication_sync.py",
+      "text": "and current.publication_hash == publication_hash"
+    },
+    {
+      "path": "apps/data_center/application/publication_sync.py",
       "text": "and returns the existing current publication without creating another"
     },
     {
@@ -11200,7 +11208,7 @@
     },
     {
       "path": "apps/data_center/application/publication_sync.py",
-      "text": "current,"
+      "text": "current is not None"
     },
     {
       "path": "apps/data_center/application/publication_sync.py",
@@ -11213,6 +11221,14 @@
     {
       "path": "apps/data_center/application/publication_sync.py",
       "text": "current,"
+    },
+    {
+      "path": "apps/data_center/application/publication_sync.py",
+      "text": "current,"
+    },
+    {
+      "path": "apps/data_center/application/publication_sync.py",
+      "text": "current.publication_key != normalized_key"
     },
     {
       "path": "apps/data_center/application/publication_sync.py",
@@ -11233,6 +11249,30 @@
     {
       "path": "apps/data_center/application/publication_sync.py",
       "text": "if normalized_key == \"current\":"
+    },
+    {
+      "path": "apps/data_center/application/publication_sync.py",
+      "text": "or current.conflict_count"
+    },
+    {
+      "path": "apps/data_center/application/publication_sync.py",
+      "text": "or current.coverage.conflict_count"
+    },
+    {
+      "path": "apps/data_center/application/publication_sync.py",
+      "text": "or current.coverage.eligible_count != len(references)"
+    },
+    {
+      "path": "apps/data_center/application/publication_sync.py",
+      "text": "or current.coverage.missing_count != requested_count - len(references)"
+    },
+    {
+      "path": "apps/data_center/application/publication_sync.py",
+      "text": "or current.coverage.requested_count != requested_count"
+    },
+    {
+      "path": "apps/data_center/application/publication_sync.py",
+      "text": "or current.scope_blocks"
     },
     {
       "path": "apps/data_center/application/publication_sync.py",

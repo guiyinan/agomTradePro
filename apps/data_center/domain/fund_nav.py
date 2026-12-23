@@ -3,9 +3,24 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from datetime import date, datetime
+from typing import TYPE_CHECKING
 
 from apps.data_center.domain.market_time import cn_market_date_from_observation
+
+if TYPE_CHECKING:
+    from apps.data_center.domain.entities import FundNavFact
+
+
+def unique_fund_nav_facts(facts: Sequence[FundNavFact]) -> list[FundNavFact]:
+    """Coalesce exact duplicates only, before storage or publication selection."""
+    unique: dict[tuple[str, date, str], FundNavFact] = {}
+    for fact in facts:
+        key = (fact.fund_code, fact.nav_date, fact.source)
+        if unique.setdefault(key, fact) != fact:
+            raise ValueError("fund_nav_conflicting_input")
+    return list(unique.values())
 
 
 def validate_nav_values(

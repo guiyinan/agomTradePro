@@ -12,6 +12,7 @@ from django.db.models import Max
 
 from apps.data_center.domain.control_plane import PublicationFactReference
 from apps.data_center.domain.entities import FundNavFact
+from apps.data_center.domain.fund_nav import unique_fund_nav_facts
 from apps.data_center.infrastructure.models import FundNavFactModel
 from core.exceptions import DataFetchError
 from shared.numeric import safe_float
@@ -90,6 +91,7 @@ class FundNavRepository:
 
     def bulk_upsert(self, facts: list[FundNavFact]) -> int:
         """Persist verified clocks only on new rows and protect existing evidence."""
+        unique = unique_fund_nav_facts(facts)
         for fact in facts:
             if fact.available_at is not None:
                 if (
@@ -100,7 +102,7 @@ class FundNavRepository:
             elif fact.source_record_id or fact.raw_payload_hash:
                 raise ValueError("fund_nav_source_time_missing")
         with transaction.atomic():
-            for fact in facts:
+            for fact in unique:
                 row, created = FundNavFactModel.objects.select_for_update().get_or_create(
                     fund_code=fact.fund_code,
                     nav_date=fact.nav_date,
@@ -145,8 +147,7 @@ class FundNavRepository:
         """Resolve persisted NAV rows to exact publication member references."""
 
         references: list[PublicationFactReference] = []
-        seen_fact_pks: set[str] = set()
-        for fact in facts:
+        for fact in unique_fund_nav_facts(facts):
             row = (
                 FundNavFactModel._default_manager.filter(
                     fund_code=fact.fund_code,
@@ -156,16 +157,19 @@ class FundNavRepository:
                 .order_by("id")
                 .first()
             )
-            if row is None or str(row.pk) in seen_fact_pks:
+            if row is None:
                 continue
-            fact_pk = str(row.pk)
-            seen_fact_pks.add(fact_pk)
-            references.append(
-                publication_fact_evidence.publication_fact_reference_for_dataset(
-                    row,
-                    dataset_key="fund.nav",
-                )
+            reference = publication_fact_evidence.publication_fact_reference_for_dataset(
+                row, dataset_key="fund.nav"
             )
+            # Legacy lookups may omit provenance but must still identify the exact amounts.
+            if fact.available_at is not None or fact.source_record_id or fact.raw_payload_hash:
+                matches = publication_fact_evidence.nav_row_matches(row, fact)
+            else:
+                matches = publication_fact_evidence.nav_values_match(row, fact)
+            if not matches:
+                raise ValueError("fund_nav_candidate_mismatch")
+            references.append(reference)
         return references
 
 

@@ -6824,6 +6824,36 @@
           "test_function": "test_fund_nav_publication_fails_closed_below_coverage_policy"
         },
         {
+          "case": "fund_nav_replay_requested_coverage",
+          "test_file": "tests/unit/data_center/test_fund_nav_publication_sync.py",
+          "test_function": "test_fund_nav_replay_checks_new_requested_coverage"
+        },
+        {
+          "case": "fund_nav_replay_frozen_counts",
+          "test_file": "tests/unit/data_center/test_fund_nav_publication_sync.py",
+          "test_function": "test_fund_nav_replay_rejects_inconsistent_coverage"
+        },
+        {
+          "case": "fund_nav_candidate_identity",
+          "test_file": "tests/unit/data_center/test_fund_nav_publication_sync.py",
+          "test_function": "test_fund_nav_rejects_unbound_publication_candidates"
+        },
+        {
+          "case": "fund_nav_input_conflict_before_mutation",
+          "test_file": "tests/unit/data_center/test_fund_nav_publication_sync.py",
+          "test_function": "test_fund_nav_conflict_cannot_write_even_before_publication"
+        },
+        {
+          "case": "fund_nav_candidate_amount",
+          "test_file": "tests/unit/data_center/test_fund_nav_publication_sync.py",
+          "test_function": "test_fund_nav_candidate_cannot_replace_fetched_amount"
+        },
+        {
+          "case": "fund_nav_candidate_source_proof",
+          "test_file": "tests/unit/data_center/test_fund_nav_publication_sync.py",
+          "test_function": "test_fund_nav_timed_input_rejects_candidate_evidence_drift"
+        },
+        {
           "case": "fund_nav_candidate_observation_boundary",
           "test_file": "tests/unit/data_center/test_fund_nav_publication_sync.py",
           "test_function": "test_fund_nav_repository_candidate_preserves_nav_date_observation"

@@ -24,6 +24,8 @@ from apps.data_center.domain.entities import (
     QuoteSnapshot,
     SectorMembershipFact,
 )
+from apps.data_center.domain.fund_nav import unique_fund_nav_facts
+from apps.data_center.domain.market_time import cn_market_date_from_observation
 from apps.data_center.domain.protocols import (
     DatasetContractRepositoryProtocol,
     PublicationPolicyRepositoryProtocol,
@@ -423,11 +425,11 @@ class PublishFundNavBatchUseCase:
         provider = provider_name.strip()
         if not provider:
             raise ValueError("provider_name cannot be empty")
-        unique_facts = _unique_fund_nav_facts(facts)
+        unique_facts = unique_fund_nav_facts(facts)
         if not unique_facts:
             return None
         references = self._deduplicate_references(
-            self._facts.list_publication_candidates(unique_facts)
+            self._facts.list_publication_candidates(unique_facts), unique_facts
         )
         if not references:
             return None
@@ -447,13 +449,31 @@ class PublishFundNavBatchUseCase:
         publication_hash = _publication_hash(
             references, policy_identity=policy.identity if policy.uses_versioned_evidence else None
         )
+        requested_count = len(unique_facts)
         current = self._publications.get_current(self.dataset_key, normalized_key)
+        # The deterministic publication ID binds selected members, not missing requests.
+        if (
+            current is not None
+            and current.policy_version == policy.identity
+            and current.publication_hash == publication_hash
+            and (
+                current.publication_key != normalized_key
+                or current.scope_blocks
+                or current.coverage.requested_count != requested_count
+                or current.coverage.eligible_count != len(references)
+                or current.coverage.missing_count != requested_count - len(references)
+                or current.coverage.conflict_count
+                or current.conflict_count
+            )
+        ):
+            raise ValueError("fund_nav_replay_coverage_mismatch")
         if current is not None and publication_replay_matches(
             policy,
             current,
             references,
             self._publications.list_members(current.publication_id),
             knowledge_cutoff=publish_time,
+            scope_blocks=(),
         ):
             return current
 
@@ -472,7 +492,6 @@ class PublishFundNavBatchUseCase:
             )
             for reference in references
         )
-        requested_count = len(unique_facts)
         publication = CanonicalPublication(
             publication_id=publication_id,
             dataset_key=self.dataset_key,
@@ -508,17 +527,37 @@ class PublishFundNavBatchUseCase:
     def _deduplicate_references(
         cls,
         references: Sequence[PublicationFactReference],
+        facts: Sequence[FundNavFact],
     ) -> list[PublicationFactReference]:
+        requested = {f"{f.fund_code}:{f.nav_date.isoformat()}:{f.source}": f for f in facts}
+        if len(requested) != len(facts):
+            raise ValueError("fund_nav_candidate_ambiguous_key")
         by_natural_key: dict[str, PublicationFactReference] = {}
         by_fact_pk: set[str] = set()
         for reference in references:
             if reference.fact_table != cls.fact_table:
                 raise ValueError("Fund NAV publication candidate fact table mismatch")
+            fact = requested.get(reference.natural_key)
+            if (
+                fact is None
+                or reference.source != fact.source
+                or cn_market_date_from_observation(reference.observed_at) != fact.nav_date
+            ):
+                raise ValueError("fund_nav_candidate_scope_mismatch")
+            if (
+                fact.available_at is not None or fact.source_record_id or fact.raw_payload_hash
+            ) and (
+                reference.available_at != fact.available_at
+                or reference.fetched_at != fact.fetched_at
+                or reference.source_record_id != fact.source_record_id
+                or reference.raw_payload_hash != fact.raw_payload_hash
+            ):
+                raise ValueError("fund_nav_candidate_evidence_mismatch")
             previous = by_natural_key.get(reference.natural_key)
-            if previous is not None and previous.fact_pk != reference.fact_pk:
-                raise ValueError("Fund NAV natural key resolves to multiple facts")
-            if reference.fact_pk in by_fact_pk:
+            if previous == reference:
                 continue
+            if previous is not None or reference.fact_pk in by_fact_pk:
+                raise ValueError("fund_nav_candidate_identity_conflict")
             by_natural_key[reference.natural_key] = reference
             by_fact_pk.add(reference.fact_pk)
         return sorted(by_natural_key.values(), key=lambda item: item.natural_key)
@@ -686,15 +725,6 @@ def _unique_capital_flow_facts(facts: Sequence[CapitalFlowFact]) -> list[Capital
     unique: dict[tuple[str, object, str], CapitalFlowFact] = {}
     for fact in facts:
         unique.setdefault((fact.asset_code, fact.flow_date, fact.source), fact)
-    return list(unique.values())
-
-
-def _unique_fund_nav_facts(facts: Sequence[FundNavFact]) -> list[FundNavFact]:
-    """Deduplicate provider NAV rows by their canonical natural key."""
-
-    unique: dict[tuple[str, object, str], FundNavFact] = {}
-    for fact in facts:
-        unique.setdefault((fact.fund_code, fact.nav_date, fact.source), fact)
     return list(unique.values())
 
 

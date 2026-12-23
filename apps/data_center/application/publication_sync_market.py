@@ -18,7 +18,6 @@ from apps.data_center.domain.control_plane import (
 from apps.data_center.domain.entities import (
     CapitalFlowFact,
     FinancialFact,
-    FundNavFact,
     NewsFact,
     PriceBar,
     QuoteSnapshot,
@@ -486,15 +485,6 @@ def _unique_capital_flow_facts(facts: Sequence[CapitalFlowFact]) -> list[Capital
     unique: dict[tuple[str, object, str], CapitalFlowFact] = {}
     for fact in facts:
         unique.setdefault((fact.asset_code, fact.flow_date, fact.source), fact)
-    return list(unique.values())
-
-
-def _unique_fund_nav_facts(facts: Sequence[FundNavFact]) -> list[FundNavFact]:
-    """Deduplicate provider NAV rows by their canonical natural key."""
-
-    unique: dict[tuple[str, object, str], FundNavFact] = {}
-    for fact in facts:
-        unique.setdefault((fact.fund_code, fact.nav_date, fact.source), fact)
     return list(unique.values())
 
 
