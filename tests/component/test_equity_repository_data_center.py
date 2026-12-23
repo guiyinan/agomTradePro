@@ -561,7 +561,12 @@ def test_legacy_equity_financial_write_fails_closed_without_decision_evidence():
 
 
 @pytest.mark.django_db
-def test_save_valuation_mirrors_equity_data_to_data_center():
+@pytest.mark.parametrize(
+    "available_at",
+    [None, datetime(2026, 3, 20, 7, 0, 30, tzinfo=UTC)],
+    ids=["unknown", "disclosed"],
+)
+def test_save_valuation_mirrors_equity_data_to_data_center(available_at: datetime | None) -> None:
     repo = DjangoStockRepository()
     metric = ValuationMetrics(
         stock_code="600519.SH",
@@ -575,6 +580,7 @@ def test_save_valuation_mirrors_equity_data_to_data_center():
         dividend_yield=1.2,
         source_provider="legacy-test",
         source_updated_at=datetime(2026, 3, 20, 7, tzinfo=UTC),
+        source_available_at=available_at,
         fetched_at=datetime(2026, 3, 20, 7, 1, tzinfo=UTC),
     )
     assert repo.save_valuation(metric) == 1
@@ -587,7 +593,18 @@ def test_save_valuation_mirrors_equity_data_to_data_center():
     assert stored_valuation.pe_ttm == 25.5
     assert stored_valuation.pe_static is None
     assert stored_valuation.observed_at == datetime(2026, 3, 20, 7, tzinfo=UTC)
+    assert stored_valuation.available_at == available_at
     assert stored_valuation.fetched_at == datetime(2026, 3, 20, 7, 1, tzinfo=UTC)
+    (projected,) = repo.get_valuation_history(
+        metric.stock_code, metric.trade_date, metric.trade_date
+    )
+    assert projected.source_updated_at == metric.source_updated_at
+    assert projected.source_available_at == available_at
+    assert projected.fetched_at == metric.fetched_at
+    assert repo.save_valuation(projected) == 1
+    stored_valuation.refresh_from_db()
+    assert stored_valuation.available_at == available_at
+    assert ValuationFactModel.objects.filter(asset_code=metric.stock_code).count() == 1
 
 
 @pytest.mark.django_db
@@ -664,6 +681,7 @@ def test_save_valuation_preserves_static_without_filling_ttm(
     stored = ValuationFactModel.objects.get(asset_code=metric.stock_code)
     assert stored.pe_ttm == trailing
     assert stored.pe_static == static
+    assert stored.available_at is None
 
 
 @pytest.mark.django_db

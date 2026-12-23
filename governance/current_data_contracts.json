@@ -2379,7 +2379,8 @@
           "require_unchanged=True",
           "pe_ttm=valuation.pe if valuation.pe_type == \"ttm\" else None",
           "pe_static=valuation.pe if valuation.pe_type == \"static\" else valuation.pe_static",
-          "observed_at=_parse_fact_datetime(valuation.source_updated_at)"
+          "observed_at=_parse_fact_datetime(valuation.source_updated_at)",
+          "available_at=_parse_fact_datetime(valuation.source_available_at)"
         ],
         "apps/equity/application/query_services.py": [
           "_valuation_source_observation_reason",

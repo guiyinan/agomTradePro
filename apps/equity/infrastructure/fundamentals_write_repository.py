@@ -261,9 +261,7 @@ class StockFundamentalsWriteRepositoryMixin:
             dv_ratio=valuation.dividend_yield,
             source=source,
             observed_at=_parse_fact_datetime(valuation.source_updated_at),
-            available_at=_parse_fact_datetime(
-                valuation.source_available_at or valuation.source_updated_at
-            ),
+            available_at=_parse_fact_datetime(valuation.source_available_at),
             fetched_at=fetched_at,
             extra=lineage_extra,
         )
