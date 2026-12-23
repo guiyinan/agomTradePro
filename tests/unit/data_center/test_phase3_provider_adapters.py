@@ -1317,6 +1317,19 @@ def test_akshare_unified_provider_adapter_fetches_new_investor_accounts(monkeypa
         lambda: _FakeAkshare(),
     )
 
+    # Keep the fallback offline and prove it cannot replace a covered month.
+    class _OverlappingSseResponse:
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict[str, list[dict[str, str]]]:
+            return {"result": [{"TERM": "2026.04", "TOTAL": "99.99"}]}
+
+    monkeypatch.setattr(
+        "apps.data_center.infrastructure.sse_investor_accounts.requests.get",
+        lambda *_args, **_kwargs: _OverlappingSseResponse(),
+    )
+
     adapter = AkshareUnifiedProviderAdapter(_config("akshare", "AKShare Public"))
     facts = adapter.fetch_macro_series(
         "CN_A_NEW_INVESTOR_ACCOUNTS",
@@ -1330,6 +1343,7 @@ def test_akshare_unified_provider_adapter_fetches_new_investor_accounts(monkeypa
     assert facts[0].unit == "户"
     assert facts[1].reporting_period == date(2026, 4, 30)
     assert facts[1].value == 234_500.0
+    assert facts[1].extra["proxy"] == "stock_account_statistics_em"
     assert facts[0].source == "akshare"
     assert facts[0].extra["proxy"] == "stock_account_statistics_em"
     assert facts[0].extra["original_unit"] == "万户"
