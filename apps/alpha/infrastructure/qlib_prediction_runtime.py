@@ -30,7 +30,7 @@ from apps.alpha.infrastructure.qlib_runtime_init import (
 from apps.alpha.infrastructure.qlib_runtime_lock import qlib_runtime_lock
 from apps.alpha.infrastructure.qlib_scope_evidence import read_scope_suspensions
 from apps.alpha.infrastructure.scientific_runtime import get_pandas
-from core.exceptions import DataFetchError
+from core.exceptions import DataFetchError, DataValidationError
 
 logger = logging.getLogger(__name__)
 
@@ -126,6 +126,9 @@ def _reuse_latest_qlib_cache(
         scope_hash=getattr(pool_scope, "scope_hash", None),
     )
     reused_scores_data: list[dict[str, Any]] | None = None
+    if latest_cache is not None and latest_cache.intended_trade_date == trade_date:
+        # This is the target itself. Only a different, general pool can seed a same-day copy.
+        raise DataValidationError(code="QLIB_FALLBACK_TARGET_EXISTS")
     if latest_cache is None and pool_scope is not None:
         broader_cache_result = _find_broader_qlib_cache_for_scope(
             active_model=active_model,
@@ -143,6 +146,8 @@ def _reuse_latest_qlib_cache(
         return None
 
     metrics_snapshot = dict(latest_cache.metrics_snapshot or {})
+    if extra_metadata:
+        metrics_snapshot.update(extra_metadata)
     metrics_snapshot.update(
         {
             "fallback_mode": "forward_fill_latest_qlib_cache",
@@ -166,8 +171,6 @@ def _reuse_latest_qlib_cache(
                 ),
             }
         )
-    if extra_metadata:
-        metrics_snapshot.update(extra_metadata)
     if latest_cache.asof_date < trade_date:
         metrics_snapshot.update(stale_prediction_metadata())
 
@@ -181,8 +184,11 @@ def _reuse_latest_qlib_cache(
         metrics_snapshot=metrics_snapshot,
         pool_scope=pool_scope,
     )
+    if not created:
+        raise DataValidationError(code="QLIB_FALLBACK_TARGET_EXISTS")
 
     return {
+        **(extra_metadata or {}),
         "status": "success",
         "cache_status": "degraded",
         "fallback_used": True,
@@ -196,7 +202,6 @@ def _reuse_latest_qlib_cache(
         "scope_fallback_universe_id": (
             latest_cache.universe_id if reused_scores_data is not None else None
         ),
-        **(extra_metadata or {}),
     }
 
 

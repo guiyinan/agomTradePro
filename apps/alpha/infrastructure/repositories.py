@@ -12,6 +12,8 @@ from apps.alpha.infrastructure.cache_validation import (
     READABLE_CACHE_STATUSES,
     cache_scope_matches,
     cache_source_date_error,
+    fallback_dates_match,
+    is_qlib_fallback,
     scope_metrics_match,
     scores_in_pool,
 )
@@ -590,7 +592,18 @@ class AlphaScoreCacheRepository:
             model_artifact_hash=resolved_artifact_hash,
             scope_hash=scope_hash,
         )
-        return AlphaScoreCacheModel._default_manager.update_or_create(
+        fallback = is_qlib_fallback(metrics_snapshot)
+        if fallback and not fallback_dates_match(
+            metrics_snapshot,
+            asof=asof_date,
+            target=resolved_trade_date,
+            scope_hash=scope_hash,
+        ):
+            raise ValueError("alpha_cache_fallback_date_invalid")
+        # A failed inference may fill a gap, never replace an existing observation.
+        manager = AlphaScoreCacheModel._default_manager
+        persist = manager.get_or_create if fallback else manager.update_or_create
+        return persist(
             user=user,
             scope_hash=scope_hash,
             universe_id=universe_id,
@@ -646,7 +659,8 @@ class AlphaScoreCacheRepository:
     def _can_reuse_qlib_scores(row: Any, trade_date: date) -> bool:
         """Reject a corrupt source even when its invalid rows would be trimmed."""
         return (
-            cache_scope_matches(row)
+            not is_qlib_fallback(row.metrics_snapshot)
+            and cache_scope_matches(row)
             and cache_source_date_error(
                 row.scores, row.asof_date, row.intended_trade_date, trade_date
             )

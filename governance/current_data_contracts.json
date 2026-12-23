@@ -882,11 +882,15 @@
         "apps/alpha/infrastructure/cache_validation.py": [
           "alpha_cache_source_date_invalid",
           "alpha_cache_source_date_conflict",
+          "fallback_dates_match(",
+          "is_qlib_fallback(",
           "cache_scope_matches(",
           "READABLE_CACHE_STATUSES"
         ],
         "apps/alpha/infrastructure/repositories.py": [
           "_can_reuse_qlib_scores(",
+          "is_qlib_fallback(",
+          "fallback_dates_match(",
           "cache_source_date_error("
         ],
         "apps/alpha/infrastructure/qlib_prediction_runtime.py": [
@@ -962,6 +966,26 @@
           "case": "qlib_reuse_preserves_owner_model_and_source_date",
           "test_file": "apps/alpha/tests/test_cache_adapter.py",
           "test_function": "test_qlib_reuse_preserves_owner_model_and_source_date"
+        },
+        {
+          "case": "qlib_fallback_dates_checked_before_clipping",
+          "test_file": "apps/alpha/tests/test_cache_adapter.py",
+          "test_function": "test_fallback_dates_block_read_and_reuse_before_clipping"
+        },
+        {
+          "case": "qlib_fallback_cannot_replace_source",
+          "test_file": "apps/alpha/tests/test_cache_adapter.py",
+          "test_function": "test_failed_inference_cannot_rewrite_its_own_target"
+        },
+        {
+          "case": "qlib_forward_fill_requires_original",
+          "test_file": "apps/alpha/tests/test_cache_adapter.py",
+          "test_function": "test_fallback_uses_original_source_without_chaining_copied_scores"
+        },
+        {
+          "case": "qlib_reconciliation_detects_self_reference",
+          "test_file": "apps/alpha/tests/test_cache_reconciliation.py",
+          "test_function": "test_reconciliation_flags_same_target_as_its_own_predecessor"
         },
         {
           "case": "qlib_broader_cache_filtered_before_limit",

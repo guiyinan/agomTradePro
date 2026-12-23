@@ -195,6 +195,21 @@ def test_historical_fallback_never_claims_verified_origin_from_matching_dates():
     }
 
 
+def test_reconciliation_flags_same_target_as_its_own_predecessor():
+    _row(
+        status="degraded",
+        metrics_snapshot={
+            "fallback_mode": "forward_fill_latest_qlib_cache",
+            "fallback_source_trade_date": DAY.isoformat(),
+            "fallback_source_asof_date": DAY.isoformat(),
+        },
+    )
+    assert _report()["reason_counts"] == {
+        "fallback_origin_unverified": 1,
+        "fallback_date_invalid": 1,
+    }
+
+
 def test_reconciliation_distinguishes_scopes_but_finds_duplicates_across_pages():
     scope = AlphaPoolScope(
         pool_type="portfolio_market",

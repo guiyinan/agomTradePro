@@ -65,6 +65,49 @@ def cache_scope_matches(row: AlphaScoreCacheModel) -> bool:
     )
 
 
+def is_qlib_fallback(metrics: object) -> bool:
+    """Identify copied rows even if an older writer omitted the mode."""
+    return isinstance(metrics, Mapping) and (
+        metrics.get("fallback_mode") == "forward_fill_latest_qlib_cache"
+        or "fallback_source_trade_date" in metrics
+        or "fallback_source_asof_date" in metrics
+    )
+
+
+def fallback_dates_match(
+    metrics: object,
+    *,
+    asof: date,
+    target: date,
+    scope_hash: str | None,
+    allow_undated_display: bool = False,
+) -> bool:
+    """Require a coherent predecessor, allowing same-day general-to-pool clipping."""
+    if not isinstance(metrics, Mapping) or not is_qlib_fallback(metrics):
+        return True
+    if allow_undated_display and not (
+        "fallback_source_trade_date" in metrics or "fallback_source_asof_date" in metrics
+    ):
+        return True
+    raw = metrics.get("fallback_source_trade_date")
+    if type(asof) is not date or type(target) is not date or not isinstance(raw, str):
+        return False
+    try:
+        source = date.fromisoformat(raw)
+    except ValueError:
+        return False
+    if source.isoformat() != raw or metrics.get("fallback_source_asof_date") != asof.isoformat():
+        return False
+    origin = metrics.get("scope_fallback_universe_id")
+    from_general = (
+        bool(scope_hash)
+        and metrics.get("scope_fallback") is True
+        and isinstance(origin, str)
+        and bool(origin.strip())
+    )
+    return asof <= source <= target and (source < target or from_general)
+
+
 def cache_source_date_error(
     raw_scores: object, header_asof: date, header_trade: date, requested: date
 ) -> str | None:

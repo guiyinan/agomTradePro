@@ -7,18 +7,14 @@ from django.db.models import Case, Exists, OuterRef, When
 
 from shared.numeric import safe_float
 
-from .cache_validation import READABLE_CACHE_STATUSES, cache_scope_matches, cache_source_date_error
+from .cache_validation import (
+    READABLE_CACHE_STATUSES,
+    cache_scope_matches,
+    cache_source_date_error,
+    fallback_dates_match,
+    is_qlib_fallback,
+)
 from .models import AlphaScoreCacheModel
-
-
-def _date(value: object) -> date | None:
-    if not isinstance(value, str):
-        return None
-    try:
-        parsed = date.fromisoformat(value)
-    except ValueError:
-        return None
-    return parsed if parsed.isoformat() == value else None
 
 
 def _reasons(row: AlphaScoreCacheModel) -> list[str]:
@@ -58,19 +54,14 @@ def _reasons(row: AlphaScoreCacheModel) -> list[str]:
         row.user_id is not None or row.scope_hash is not None
     ):
         reasons.append("bootstrap_target_mismatch")
-    if (
-        metadata.get("fallback_mode") == "forward_fill_latest_qlib_cache"
-        or "fallback_source_trade_date" in metadata
-        or "fallback_source_asof_date" in metadata
-    ):
+    if is_qlib_fallback(metadata):
         # Dates alone cannot establish the original uploader or model identity.
         reasons.append("fallback_origin_unverified")
-        source_day = _date(metadata.get("fallback_source_trade_date"))
-        source_asof = _date(metadata.get("fallback_source_asof_date"))
-        if (
-            source_asof != row.asof_date
-            or source_day is None
-            or not row.asof_date <= source_day <= row.intended_trade_date
+        if not fallback_dates_match(
+            metadata,
+            asof=row.asof_date,
+            target=row.intended_trade_date,
+            scope_hash=row.scope_hash,
         ):
             reasons.append("fallback_date_invalid")
         if row.status != "degraded" or (

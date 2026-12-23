@@ -378,9 +378,9 @@ class QlibAlphaProvider(BaseAlphaProvider):
             if not cache:
                 return None
 
-            scope_block = self._cache_scope_block(cache)
-            if scope_block is not None:
-                return scope_block
+            row_block = self._cache_row_block(cache)
+            if row_block is not None:
+                return row_block
             metrics_snapshot = cache.metrics_snapshot or {}
             cache_metadata = {
                 "cache_date": (

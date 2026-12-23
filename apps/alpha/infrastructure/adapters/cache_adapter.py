@@ -181,9 +181,9 @@ class CacheAlphaProvider(BaseAlphaProvider):
             )
 
         if cache is not None:
-            scope_block = self._cache_scope_block(cache)
-            if scope_block is not None:
-                return scope_block
+            row_block = self._cache_row_block(cache)
+            if row_block is not None:
+                return row_block
             date_block = self._cache_source_date_block(
                 raw_scores=cache.scores,
                 header_asof_date=cache.asof_date,
@@ -435,10 +435,10 @@ class CacheAlphaProvider(BaseAlphaProvider):
 
         blocked_result: AlphaResult | None = None
         for broader_cache in broader_caches:
-            scope_block = self._cache_scope_block(broader_cache)
-            if scope_block is not None:
+            row_block = self._cache_row_block(broader_cache)
+            if row_block is not None:
                 if blocked_result is None:
-                    blocked_result = scope_block
+                    blocked_result = row_block
                 continue
             date_block = self._cache_source_date_block(
                 raw_scores=broader_cache.scores,

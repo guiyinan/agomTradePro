@@ -1601,6 +1601,11 @@
       "source_file": "apps/alpha/application/tasks.py",
       "criticality": "freshness_critical",
       "required_cases": {
+        "zero_output": {
+          "test_file": "apps/alpha/tests/test_cache_adapter.py",
+          "test_function": "test_fallback_task_preserves_existing_scores_without_retry",
+          "coverage_note": "A failed prediction cannot forward-fill over an existing target or report storage."
+        },
         "blocked": {
           "test_file": "apps/alpha/tests/test_tasks_prediction.py",
           "test_function": "test_qlib_quota_exhaustion_blocks_without_prediction_or_write",

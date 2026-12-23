@@ -19,6 +19,7 @@ from apps.alpha.infrastructure.adapters.qlib_adapter import QlibAlphaProvider
 from apps.alpha.infrastructure.models import AlphaScoreCacheModel
 from apps.alpha.infrastructure.qlib_prediction_runtime import _reuse_latest_qlib_cache
 from apps.alpha.infrastructure.repositories import AlphaScoreCacheRepository
+from core.exceptions import DataValidationError
 from tests.support.alpha_cache_queries import select_only
 
 
@@ -443,6 +444,135 @@ def test_unavailable_scores_cannot_be_promoted_by_exact_or_broader_lookup(qlib_r
     for provider in (qlib_reader, CacheAlphaProvider()):
         assert not provider.get_stock_scores("csi300", today).scores
         assert not provider.get_stock_scores(scope.universe_id, today, pool_scope=scope).scores
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "fault", ["future", "same", "before_asof", "conflict", "partial", "compact"]
+)
+def test_fallback_dates_block_read_and_reuse_before_clipping(qlib_reader, fault):
+    day = timezone.localdate()
+    asof = day - timedelta(days=2)
+    origin = day - timedelta(days=1)
+    row = _sample(day)
+    row.status = "degraded"
+    row.asof_date = asof
+    row.metrics_snapshot = {
+        "fallback_mode": "forward_fill_latest_qlib_cache",
+        "fallback_source_asof_date": asof.isoformat(),
+        "fallback_source_trade_date": origin.isoformat(),
+        "must_not_use_for_decision": True,
+    }
+    if fault == "partial":
+        del row.metrics_snapshot["fallback_source_trade_date"]
+    elif fault == "conflict":
+        row.metrics_snapshot["fallback_source_asof_date"] = origin.isoformat()
+    else:
+        row.metrics_snapshot["fallback_source_trade_date"] = {
+            "future": (day + timedelta(days=1)).isoformat(),
+            "same": day.isoformat(),
+            "before_asof": (asof - timedelta(days=1)).isoformat(),
+            "compact": origin.strftime("%Y%m%d"),
+        }[fault]
+    row.save()
+    target = day + timedelta(days=3)
+    scope = _pool(target, 7)
+    repo = AlphaScoreCacheRepository()
+    with select_only():
+        for provider in (CacheAlphaProvider(), qlib_reader):
+            result = provider.get_stock_scores("csi300", day, top_n=1)
+            assert not result.success and not result.scores
+            assert result.metadata["must_not_use_for_decision"] is True
+            assert result.metadata["blocked_reason"] == "alpha_cache_fallback_date_invalid"
+        assert (
+            not CacheAlphaProvider()
+            .get_stock_scores(scope.universe_id, target, pool_scope=scope)
+            .scores
+        )
+        assert (
+            repo.get_qlib_cache_for_trade_date(
+                universe_id="csi300", trade_date=day, model_artifact_hash="model-a"
+            )
+            is None
+        )
+        for pool in (None, scope):
+            assert (
+                _reuse_latest_qlib_cache(
+                    active_model=SimpleNamespace(artifact_hash="model-a", model_name="model-a"),
+                    universe_id=pool.universe_id if pool else "csi300",
+                    trade_date=target,
+                    top_n=1,
+                    failure_reason="offline",
+                    pool_scope=pool,
+                )
+                is None
+            )
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("scoped", [False, True])
+def test_failed_inference_cannot_rewrite_its_own_target(scoped):
+    day = timezone.localdate()
+    scope = _pool(day, 7) if scoped else None
+    row = _sample(day, scope=scope)
+    before = row.updated_at
+    with select_only(), pytest.raises(DataValidationError) as raised:
+        _reuse_latest_qlib_cache(
+            active_model=SimpleNamespace(artifact_hash="model-a", model_name="model-a"),
+            universe_id=row.universe_id,
+            trade_date=day,
+            top_n=1,
+            failure_reason="offline",
+            pool_scope=scope,
+        )
+    assert raised.value.code == "QLIB_FALLBACK_TARGET_EXISTS"
+    row.refresh_from_db()
+    assert row.status == "available" and row.updated_at == before
+
+
+@pytest.mark.django_db
+def test_fallback_task_preserves_existing_scores_without_retry(monkeypatch):
+    from apps.alpha.application import tasks
+
+    day = timezone.localdate()
+    row = _sample(day)
+    before = row.updated_at
+    model = SimpleNamespace(artifact_hash="model-a", model_name="model-a")
+    monkeypatch.setattr(tasks, "_get_runtime_qlib_config", lambda: {"enabled": True})
+    monkeypatch.setattr(tasks, "_require_usable_qlib_runtime", lambda config: None)
+    monkeypatch.setattr(
+        tasks,
+        "get_qlib_model_registry_repository",
+        lambda: SimpleNamespace(get_active_model=lambda: model),
+    )
+    monkeypatch.setattr(tasks, "_get_qlib_data_latest_date", lambda: day)
+    monkeypatch.setattr(tasks, "_execute_qlib_prediction", lambda **kwargs: [])
+    monkeypatch.setattr(tasks.qlib_predict_scores, "retry", lambda **kw: pytest.fail("retry"))
+    with select_only():
+        result = tasks.qlib_predict_scores.run("csi300", day.isoformat(), 1)
+    assert result["outcome"] == "blocked" and result["stored"] == 0
+    assert result["blocked_reason"] == "qlib_fallback_target_exists"
+    assert result["must_not_use_for_decision"] is True
+    row.refresh_from_db()
+    assert row.updated_at == before and row.status == "available"
+
+
+@pytest.mark.django_db
+def test_fallback_uses_original_source_without_chaining_copied_scores():
+    day = timezone.localdate()
+    original = _sample(day - timedelta(days=2))
+    for target in (day - timedelta(days=1), day):
+        result = _reuse_latest_qlib_cache(
+            active_model=SimpleNamespace(artifact_hash="model-a", model_name="model-a"),
+            universe_id="csi300",
+            trade_date=target,
+            top_n=1,
+            failure_reason="offline",
+        )
+        assert result["fallback_source_trade_date"] == original.intended_trade_date.isoformat()
+        saved = AlphaScoreCacheModel.objects.get(intended_trade_date=target)
+        assert saved.metrics_snapshot["must_not_use_for_decision"] is True
+        assert saved.asof_date == original.asof_date
 
 
 @pytest.mark.django_db

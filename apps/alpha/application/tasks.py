@@ -120,7 +120,7 @@ from apps.alpha.application.workspace_sync import sync_default_workspace_after_a
 from apps.alpha.domain.entities import AlphaPoolScope
 from apps.config_center.application.repository_provider import get_qlib_training_run_repository
 from apps.data_center.application.market_calendar import load_open_cn_market_sessions
-from core.exceptions import DataFetchError
+from core.exceptions import DataFetchError, DataValidationError
 from shared.infrastructure.celery_typing import BoundTask, typed_shared_task
 
 __all__ = [
@@ -532,6 +532,10 @@ def qlib_predict_scores(
         )
 
     except Exception as exc:
+        if isinstance(exc, DataValidationError) and exc.code == "QLIB_FALLBACK_TARGET_EXISTS":
+            return _outcomes.blocked_prediction_result(
+                reason=exc.code.lower(), trade_date=intended_trade_date, universe_id=universe_id
+            )
         logger.error(f"Qlib 推理失败: {exc}", exc_info=True)
         raise self.retry(exc=exc, countdown=60) from exc
 
