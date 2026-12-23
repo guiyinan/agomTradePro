@@ -26,17 +26,17 @@
       "script": 37,
       "sdk": 57,
       "terminal_tui": 32,
-      "test_evidence": 175,
+      "test_evidence": 176,
       "workflow_step": 18
     },
     "by_status": {
       "active_public": 979,
       "adjacent_operational": 351,
-      "candidate-review": 108,
+      "candidate-review": 109,
       "compatibility": 140,
       "retired_blocked": 0
     },
-    "total": 1578
+    "total": 1579
   },
   "entries": [
     {
@@ -14177,6 +14177,16 @@
       "path": "tests/component/account/test_transaction_fee_availability_migration.py",
       "status": "candidate-review",
       "symbol": "test_transaction_fee_availability_migration",
+      "target": ""
+    },
+    {
+      "category": "test_evidence",
+      "evidence": "executable operational test/migration evidence; governance review required",
+      "id": "test_evidence:tests/component/alpha/test_score_cache_postgres.py:test_score_cache_postgres:",
+      "locator": "",
+      "path": "tests/component/alpha/test_score_cache_postgres.py",
+      "status": "candidate-review",
+      "symbol": "test_score_cache_postgres",
       "target": ""
     },
     {
