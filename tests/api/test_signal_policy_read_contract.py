@@ -100,14 +100,29 @@ def test_other_reader_and_staff_have_distinct_scopes(reader, signals, auth_user)
 
 
 def test_classic_management_uses_reader_scope(reader, signals, monkeypatch):
+    from apps.asset_analysis.infrastructure import asset_name_resolver
     from apps.signal.application import query_services
 
-    monkeypatch.setattr(query_services, "resolve_asset_names", lambda codes: {})
+    lookups = []
+
+    def names(source, codes):
+        lookups.append((source, codes))
+        return {"510300.SH": "Local ETF"}
+
+    monkeypatch.setattr(asset_name_resolver, "_resolve_names", names)
     monkeypatch.setattr(query_services, "get_current_regime_payload", lambda: {})
     monkeypatch.setattr(query_services, "get_recommended_assets_payload", lambda regime: {})
     monkeypatch.setattr(query_services, "get_available_indicators_for_frontend", lambda: [])
     response = reader.get("/signal/manage/")
     assert response.status_code == 200
+    assert response["Content-Type"].startswith("text/html")
+    assert lookups == [("canonical_asset", {"510300.SH", "600000.SH"})]
+    assert [row.asset_name for row in response.context["signals"]] == [
+        "Local ETF",
+        "600000.SH",
+        "Local ETF",
+        "Local ETF",
+    ]
     assert [row.pk for row in response.context["signals"]] == [
         row.pk for row in reversed(signals[:-1])
     ]

@@ -8,7 +8,7 @@ from datetime import date
 from math import isfinite
 from typing import Any, cast
 
-from apps.asset_analysis.application.asset_name_service import resolve_asset_names
+from apps.asset_analysis.application.asset_name_service import resolve_asset_names_read_only
 from apps.data_center.application.public import (
     list_published_macro_indicator_summaries as get_available_indicators_for_frontend,
 )
@@ -246,7 +246,8 @@ def build_signal_management_context(
     )
 
     asset_codes = [signal.asset_code for signal in signals if signal.asset_code]
-    asset_name_map = resolve_asset_names(asset_codes)
+    # Rendering a signal must not start a remote asset-master backfill on a miss.
+    asset_name_map = resolve_asset_names_read_only(asset_codes)
     for signal in signals:
         cast(Any, signal).asset_name = asset_name_map.get(
             signal.asset_code,

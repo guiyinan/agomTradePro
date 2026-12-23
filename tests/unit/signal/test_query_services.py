@@ -48,7 +48,7 @@ def test_build_signal_management_context_uses_asset_analysis_name_service(monkey
         lambda: StubSignalRepository(),
     )
     monkeypatch.setattr(
-        "apps.signal.application.query_services.resolve_asset_names",
+        "apps.signal.application.query_services.resolve_asset_names_read_only",
         lambda asset_codes: {code: f"name:{code}" for code in asset_codes},
     )
     monkeypatch.setattr(
