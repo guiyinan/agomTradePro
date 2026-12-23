@@ -1112,3 +1112,55 @@ def test_second_worker_cannot_pass_an_unconfirmed_stream_head(
         receipt = SystemAuditDeliveryReceiptModel.objects.get(event_id=expected.event_id)
         assert receipt.canonical_payload == expected.to_payload()
     assert second.execute(DispatchSystemAuditOutboxCommand("second", due, 2)).outcome == "noop"
+
+
+def test_committed_receipt_cannot_release_a_still_claimed_stream_head(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A worker timeout after publishing must not let the next tick skip finalization."""
+    _install_inputs(monkeypatch)
+    first = runtime.build_system_audit_outbox_dispatcher()
+    repo = first._repository
+    assert isinstance(repo, DjangoSystemAuditOutboxRepository)
+    event = make_event()
+    _ledger(event)
+    with repo.atomic():
+        repo.enqueue(event, created_at=event.recorded_at, available_at=event.recorded_at)
+        (head,) = repo.claim_due(worker_id="interrupted", as_of=NOW, limit=1)
+    assert head.event.sequence_no == 1
+    first._publisher.publish(head.event)
+    receipt = SystemAuditDeliveryReceiptModel.objects.get()
+    assert receipt.event_id == head.event.event_id
+    tail = make_event(
+        sequence_no=2,
+        predecessor_hash=event.content_hash,
+        event_id="evt-2",
+        idempotency_key="fetch:run-2",
+    )
+    _ledger(tail)
+    with repo.atomic():
+        repo.enqueue(tail, created_at=NOW, available_at=NOW)
+    before = list(SystemAuditOutboxModel.objects.order_by("event_id").values())
+
+    second = runtime.build_system_audit_outbox_dispatcher()
+    poll = DispatchSystemAuditOutboxCommand("second", NOW + timedelta(seconds=276), 1)
+    assert second.execute(poll).outcome == "noop"
+    assert list(SystemAuditOutboxModel.objects.order_by("event_id").values()) == before
+    assert SystemAuditDeliveryReceiptModel.objects.get().pk == receipt.pk
+
+    due = NOW + timedelta(minutes=5)
+    recovered = second.execute(DispatchSystemAuditOutboxCommand("second", due, 1))
+    assert (recovered.claimed, recovered.delivered, recovered.failed) == (1, 1, 0)
+    retained = SystemAuditDeliveryReceiptModel.objects.get()
+    assert retained.pk == receipt.pk and retained.published_at == receipt.published_at
+    assert retained.canonical_payload == head.event.to_payload()
+    rows = {row.event_id: row for row in SystemAuditOutboxModel.objects.all()}
+    assert (rows[event.event_id].status, rows[event.event_id].attempt_count) == ("delivered", 2)
+    assert (rows[tail.event_id].status, rows[tail.event_id].attempt_count) == ("pending", 0)
+    later = second.execute(
+        DispatchSystemAuditOutboxCommand("second", due + timedelta(minutes=5), 1)
+    )
+    assert (later.claimed, later.delivered, later.failed) == (1, 1, 0)
+    assert SystemAuditDeliveryReceiptModel.objects.count() == 2
+    successor = SystemAuditDeliveryReceiptModel.objects.get(event_id=tail.event_id)
+    assert successor.predecessor_hash == retained.content_hash
