@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -91,13 +92,25 @@ def test_unknown_valuation_dto_writes_canonical_lineage_and_aware_time() -> None
         fetched_at=datetime(2026, 8, 7, 1, 6),
     )
 
-    fact = StockFundamentalsRepositoryMixin()._valuation_entity_to_dc_fact(valuation)
+    repository = StockFundamentalsRepositoryMixin()
+    fact = repository._valuation_entity_to_dc_fact(valuation)
 
     assert fact.source == "equity_application_port"
     assert fact.extra == {"upstream_source": "unknown"}
-    assert fact.available_at == source_updated_at
+    assert fact.observed_at == source_updated_at
+    assert fact.available_at is None
     assert fact.fetched_at.tzinfo is not None
     assert fact.fetched_at.utcoffset() is not None
+
+    disclosed = datetime(2026, 8, 7, 1, 5, 30, tzinfo=UTC)
+    fetched = datetime(2026, 8, 7, 1, 6, tzinfo=UTC)
+    timed = repository._valuation_entity_to_dc_fact(
+        replace(valuation, source_available_at=disclosed, fetched_at=fetched)
+    )
+    assert timed.source == fact.source and timed.extra == fact.extra
+    assert timed.observed_at == source_updated_at
+    assert timed.available_at == disclosed
+    assert timed.fetched_at == fetched
 
 
 def test_all_dataset_ownership_states_match_completed_consumer_cutover() -> None:
