@@ -31,6 +31,7 @@ from apps.account.application.owner_tenant_authority_v3 import (
 )
 from apps.account.application.owner_tenant_authority_v3_contracts import (
     OwnerTenantAuthorityV3Unavailable,
+    PersistedOwnerTenantAuthorityV3,
 )
 from apps.account.application.single_owner_actor_authority import SingleOwnerPolicyBinding
 from apps.account.domain.physical_account_row_observation_v2 import (
@@ -959,6 +960,31 @@ def test_opt_in_postgres_facade_issues_reads_and_revokes(
             using=owner_alias,
         )
         shadow_statements: list[str] = []
+        actor_scans: list[int] = []
+        original_winner = DjangoOwnerTenantAuthorityV3Repository.get_winner
+
+        def count_winner_scans(
+            repository: DjangoOwnerTenantAuthorityV3Repository,
+            *,
+            authority_id: str,
+            authority_version: str,
+            as_of: datetime,
+        ) -> PersistedOwnerTenantAuthorityV3 | None:
+            start = len(shadow_statements)
+            result = original_winner(
+                repository,
+                authority_id=authority_id,
+                authority_version=authority_version,
+                as_of=as_of,
+            )
+            actor_scans.append(
+                sum(
+                    'from "account_actor_authority_source_v3_root_lock"' in sql.lower()
+                    for sql in shadow_statements[start:]
+                )
+            )
+            return result
+
         relation_share_locks: list[int] = []
         with connection.cursor() as cursor:
             cursor.execute("SELECT pg_backend_pid()")
@@ -997,9 +1023,14 @@ def test_opt_in_postgres_facade_issues_reads_and_revokes(
                     "UPDATE public.simulated_account_row_source_v2_ledger "
                     "SET id = id WHERE FALSE"
                 )
-            with connection.execute_wrapper(capture_shadow_sql):
+            with monkeypatch.context() as probe, connection.execute_wrapper(capture_shadow_sql):
+                probe.setattr(
+                    DjangoOwnerTenantAuthorityV3Repository, "get_winner", count_winner_scans
+                )
                 preflight = audit_reader.execute(selector)
             assert preflight == observed
+            # Selector discovery and final verification each need their own fresh ledger.
+            assert actor_scans == [1, 1]
             assert relation_share_locks == [0, 0]
             assert not any("lock table" in sql.lower() for sql in shadow_statements)
             assert sum("clock_timestamp()" in sql.lower() for sql in shadow_statements) == 2

@@ -42,6 +42,9 @@ from apps.account.infrastructure.account_authority_shadow_scanner import (
 from apps.account.infrastructure.generation_fenced_owner_tenant_authority_v3_repository import (
     GenerationFencedOwnerTenantAuthorityV3Repository,
 )
+from apps.account.infrastructure.owner_tenant_authority_v3_read_context import (
+    AuthorityReadConnectionError,
+)
 from tests.unit.audit.test_system_audit_authority_v3_reader import (
     _authority,
     _authority_source,
@@ -277,12 +280,17 @@ def test_generation_fenced_graph_composes_caller_owned_authority_repository(
         current.authority.content_hash,
     )
     observed_generations: list[int] = []
+    switch_connection = False
+    connection = _Connection(isolation="read committed", read_only="off")
+    monkeypatch.setattr(shadow_module, "connections", {"default": connection})
 
     def no_winner(
         repository: GenerationFencedOwnerTenantAuthorityV3Repository,
         **_kwargs: object,
     ) -> None:
         observed_generations.append(repository._expected_generation)
+        if switch_connection:
+            connection.connection = object()
         return None
 
     monkeypatch.setattr(
@@ -313,6 +321,16 @@ def test_generation_fenced_graph_composes_caller_owned_authority_repository(
         is None
     )
     assert observed_generations == [41]
+
+    # Even an absent provisional winner must not escape a connection change.
+    switch_connection = True
+    with pytest.raises(AuthorityReadConnectionError, match="connection changed"):
+        reader._read_application_graph(
+            command,
+            clock=shadow_module._AuthorityGraphFrozenClock(current.observed_at),
+            generation=41,
+        )
+    assert observed_generations == [41, 41]
 
 
 def test_generation_fence_uses_share_row_lock_for_compatible_final_readers(

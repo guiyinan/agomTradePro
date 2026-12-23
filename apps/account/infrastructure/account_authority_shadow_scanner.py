@@ -502,11 +502,15 @@ class AccountAuthorityCurrentGraphReaderV3:
                 policies=policies,
                 actors=actor_repository,
             )
-        provisional = authority_repository.get_winner(
-            authority_id=command.authority_id,
-            authority_version=command.authority_version,
-            as_of=authority_repository.now(),
-        )
+        # The caller already holds a read-only snapshot or a generation fence.
+        # Share parent reads only while restoring the selector. The current
+        # authority service must revalidate in its own fresh phase.
+        with read_context.phase():
+            provisional = authority_repository.get_winner(
+                authority_id=command.authority_id,
+                authority_version=command.authority_version,
+                as_of=authority_repository.now(),
+            )
         if provisional is None:
             return None
 
