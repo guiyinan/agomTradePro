@@ -5,6 +5,8 @@
 > 唯一执行状态：[active_plan_registry.json](../../governance/active_plan_registry.json)。本计划登记在现有 `repository-maintenance-governance`，使用 `REF-01`～`REF-06`，不新增工作流、审批系统或模型台账。
 > 本批交付为评审、规划、文档纠偏与调度调整；不代表重构代码、数据库迁移、M1 用户验收或发布已经完成。
 
+**四模块整改入口**　[第 9 节　账户、模拟交易、数据中心与研究中心的整改顺序、实施方案和验收标准](#9-四模块整改计划)（2026-12-23）。
+
 ## 1. 产品范围与不可改变的条件
 
 近期目标仍为 A 股研究、可读模拟调仓计划、手工辅助下单及事实对账。真实自动下单的后续产品许可按 [Owner approval-log 第 8 项后续澄清](../reviews/owner-scope-freeze-2026-10-18/approval-log.md) 保留：默认关闭、用户主动开启、真实账户/来源/风险/审计资格齐备。QMT/ASH-09/12 等仍 deferred，不作为 M1 前置，也不因本计划恢复。
@@ -338,3 +340,118 @@ registry v320 将 REF-06 置 completed、清空 repository focus，并引用 A �
 - 明文列与读取回退保留：其移除以现网数据迁移核验为前置，不在本窗口；`TradingControl` 缺行语义与取单/提交/事件/快照端点的正向资格链本次只做静态复验（authenticate/lease/submit/report/snapshot/command 链均有凭证范围、active binding、主动开启、freshness、撤销与 kill switch 检查），未发现需本批修复的缺口。
 - 验证：先留 RED（3 项单元失败针对缺失的往返验证，4 项组件失败针对空壳入口）；最终单元 16 通过、组件 11 通过（真实 SQLite 全迁移库，422.52 秒）；2 个生产文件增量 mypy 0 问题、架构增量 0 违规、Black/isort/Ruff 通过；全库债务上限结果记入索引。未运行 PostgreSQL 重 QA（无新模型/迁移，复用既有账本与权限测试留后续窗口），不部署、不写生产。
 - 本机原件索引：`artifacts/refactor-maintenance/ref06-encrypt-roundtrip-2026-10-29/verification-index.json`（Git 忽略目录，仅声明本机可用）；提交仅含本事项 5 个代码/测试文件与本节，外来在途改动逐路径隔离。
+
+## 9. 四模块整改计划
+
+**适用范围**　2026-12-23 对 `account`、`simulated_trading`、`data_center`、`research` 的审查。先消除持仓查询对账本的隐式写入，再逐项消除重复规则，最后按证据决定旧接口和历史版本的去留。每步都有独立的验证和回退办法。
+
+本节补充 §3、§6 的实施设计。序号只表示本节的先后关系。执行资格、依赖和退出门仍读[注册表](../../governance/active_plan_registry.json)的 `execution_focus`、`parallel_preparation` 和 `closure_backlog.units`。持仓查询缺口交由 DATA-18 对照[生产恢复计划 §R3.2](production-recovery-and-regression-remediation-2026-09-24.md#r32--p1-消除隐式写入用户-8)核定范围。其余结构改动按原事项范围及后续整合窗口安排。已完成的 REF-03/04、EVID-07、ASH-03/05 只提供既有契约和回归依据，不重新打开。REF-02 的外部前置未满足时不得停写、切读或删表。本节不改变生产资格和其他事项的排期。
+
+### 9.1 问题基线与顺序
+
+审查基线为 `aa93b5ba01e3419788fe2be32ba0bc2efe5fbad3`。四个 App 共 1,922 个 Python 源码及类型声明文件、662,904 个物理行，排除测试和迁移。跨文件比对剔除函数文档字符串后的函数体 AST，保留标识符与常量，正文跨度至少 10 行，得到 55 组候选。签名、所处事务和模块常量可能不同，短函数和相似实现也可能漏计。验收逐项核对行为和实际删除的副本，不设总代码行数降幅。
+
+| 顺序 | 唯一牵头方 | 交付范围 | 前置与放行条件 |
+| --- | --- | --- | --- |
+| 0 | 各批牵头方 | 固定调用方、输入、失败样例和现有行为 | 每批实施前重核候选，若上游已修复，只补缺失的验证 |
+| 1 | Account | 清除普通持仓 GET 的隐式写入，保留已有只读入口 | 先锁定两类 ID、权限、响应和显式写入契约，再切调用方 |
+| 2 | Data Center | 删除发布去重副本，再统一财务来源比对规则 | 两项分开验收，财务变动须证明历史字节与判定等价 |
+| 3 | Research | 先比较 R1/R4 编解码，再覆盖其余三处和 R7 | 首对通过后才扩展，相同业务语义需单独证明 |
+| 4 | Account、Simulated Trading 各负责本模块的独立提交 | 统一 V4 参与者校验、订单锁和公司行为数量计算 | 分别验证错误分类、锁顺序、分录及修订历史 |
+| 5 | Portfolio | 明确组合、持仓、流水的业务归属，缩减兼容层 | 依赖第 1 步及第 4 步相关账本验证，一次接管一个用例 |
+| 6 | Account | 按 REF-02 逐族处置历史权属版本 | 仅在真实调用、归档、恢复和回滚证据齐备后退役 |
+
+上表是建议整合顺序。第 1 步涉及已复现的用户行为，优先级最高。第 2～4 步无相互依赖，某一步缺少环境时可先做下一项已获准的独立工作。共享源码、投影和 Git 按[工作流](../GIT_WORKFLOW.md#复杂度收敛的后续顺序)串行整合。第 6 步受阻不妨碍先交付前面可独立验收的改动。
+
+**每批起点。** 在原事项验收索引记录候选 SHA、输入与配置、模块入口、直接及动态调用方、读写表、事务边界、返回字段和错误码。对缺陷先写能复现的失败测试，对等价重构先固定旧版输入与预期输出。至少保留一个能识别错误实现的反例。对照运行只读或使用隔离库，禁止对真实账本做双写实验。
+
+### 9.2 第一步　持仓查询与账本初始化分离
+
+**复现依据。** 使用[观察员集成测试夹具](../../tests/integration/test_portfolio_observer_access.py)，每个场景独立创建一名所有者、一名获 `portfolio_read` 授权的观察员、一条未映射旧持仓。在隔离 SQLite 上用观察员身份连续 GET 两次。审查时未执行迁移，结果只说明这组输入下的行为。
+
+| 入口（均在 `/api/account/` 下） | 首次查询的实测增量 | 再次查询 | 整改后要求 |
+| --- | --- | --- | --- |
+| `positions/read-only/` | 无 | 无 | 保持零业务写入，保留旧投影语义 |
+| `positions/` | 统一账户 +1、统一持仓 +1、映射 +2、交易 +0 | 无新增 | 首次及重复均零业务写入 |
+| `portfolios/{id}/positions/` | 同上 | 无新增 | 首次及重复均零业务写入 |
+| `positions/{id}/` | 静态发现旧 ID 回退分支可触发同步，待实测 | 待测 | 详情与列表身份一致，无隐式接管 |
+
+1. 在 [portfolio_api_services.py](../../apps/account/application/portfolio_api_services.py) 追踪 `get_portfolio_positions_payload`、`list_positions_payload`、`get_position_payload`。将详情解析中的读分支与写分支分离。查询不得进入 `_ensure_portfolio_ledger_synced`、`ensure_real_account`、`adopt_legacy_position` 或写映射逻辑。保留显式变更命令的锁与事务。
+2. 复用现有 Application 查询接口。已有唯一有效映射时按既有统一持仓契约返回，核对所有者、账户类型、组合、资产、正反向映射。只有旧记录时读取已保存的投影，保留来源标识和未知估值、未知可卖量。禁止伪造统一 ID 或把未知值当零。先确认旧 ID 与统一 ID 冲突时的既有约定，不能唯一定位时拒绝关联，不能按数字相同合并两条记录。
+3. 逐项比对旧投影与统一持仓的 ID、已平仓状态、数量、成本、币种、估值标志、排序、分页及筛选。若旧记录无法满足现有响应契约，先在授权窗口完成显式接管或兼容适配，再切换该入口。禁止以空列表掩盖真实持仓。核对 Web、TUI、SDK、MCP 和内部调用方，已有只读消费者继续走只读入口。
+4. 由模拟交易现有写入服务负责账本接管，通过明确的授权命令触发。校验用户、所有者、组合和来源行，沿用单事务、锁后复核和唯一映射。观察员无权触发。保留审计与幂等性，禁止把期初持仓生成买卖成交。无需为此默认新增公开路由。
+
+**验收矩阵。** 将临时复现固化到正式集成测试。以下四组都通过后才放行。
+
+| 场景 | 验收标准 |
+| --- | --- |
+| 所有者、有效观察员、已撤销、过期、未授权、跨账户 | 四个入口分别验证状态码、Content-Type、数据范围、审计与连续两次读取。授权读能看到应有非空记录，拒绝读无数据泄露，所有路径零隐式业务写入 |
+| 无映射、已映射、旧/新 ID 冲突、重复或失效映射、闭仓、无报价 | 核对响应与持久化事实，禁止串户、重复计数、闭仓复活和可用性升级。仅从旧记录读取时也不建账 |
+| 真实写入检测 | 对账户、持仓、映射、交易、资金流水及业务任务比对前后内容与行数，并断言无相关 INSERT/UPDATE/DELETE、无延迟写入或排队。允许既有访问审计，单列核对。第二次幂等不能抵消第一次写入 |
+| 显式接管、并发与失败 | 全迁移 PostgreSQL 双连接并发接管同一来源，最终仅一套有效映射和持仓，新增成交 0。模拟中途失败全部回滚，重试可恢复。观察员及错误账户请求零变更 |
+
+**回退。** 暂停有问题的接管命令，读请求保留经验证的无写入路径。无法保持身份或金额一致时明确阻断受影响记录。不得恢复 GET 隐式建账，也不自动删除已存在的映射或账本。
+
+### 9.3 第二步　数据中心的发布去重与财务来源规则
+
+**先删除无调用的副本。** [publication_sync.py](../../apps/data_center/application/publication_sync.py) 和 [publication_sync_market.py](../../apps/data_center/application/publication_sync_market.py) 各有同一组八个函数。先复核导入、公开导出、动态引用和测试替换点。前者保留新闻、资金流、基金净值、财务事实去重和新闻内容标识，后者保留 K 线、行情快照和板块成员去重。删除对侧未使用的三处和五处定义及多余导入。没有共同调用方时不增加工具层。
+
+- **验收**　八项职责各保留一份实现。运行 `tests/unit/data_center/` 下 news、capital_flow、fund_nav、financial、price_bar、quote_snapshot、sector_membership 的 `test_*_publication_sync.py`。覆盖空批、同键重复、同键不同值、不同来源、乱序及新闻外部 ID 缺失。新旧自然键、首条保留顺序、覆盖率分母、候选集合、发布引用与阻断原因逐项一致。
+- **回退**　若出现遗漏调用方，恢复该调用的原导入路径并委托唯一实现。不得更改去重键来迁就调用方。
+
+**再统一财务来源规则。** 对照 [Domain 快照](../../apps/data_center/domain/financial_numeric_origin_snapshot.py)、[Application 核验](../../apps/data_center/application/financial_v3_e1_verification.py) 和 [Infrastructure 来源核验](../../apps/data_center/infrastructure/financial_v3_official_source_qualifier.py)。由 Domain 定义现有 12 个配置字段的纯转换规则，复用已有类型。将法定来源与采集记录的逐字段匹配规则同 [financial_statutory_capture_binding.py](../../apps/data_center/domain/financial_statutory_capture_binding.py) 对齐。各阶段仍独立取得原始事实、核验时间与资格，禁止直接信任上游传来的成功标志。
+
+- **验收**　先存旧版固定输入和预期字节，覆盖中文、时区、精度、空值及非法数据。逐一变更 12 个字段及来源身份、正文引用、观测时间，断言原有拒绝语义。历史合法样本的序列化字节、摘要和资格判定差异均为 0。不得用新公共函数生成自己的测试预期。运行 `test_financial_numeric_origin_snapshot.py`、`test_financial_statutory_capture_binding.py`、`test_financial_v3_e1_verifier.py` 及相应 PostgreSQL 存取回放。
+- **回退**　只回退计算或匹配函数，保留原始采集记录和历史摘要。任何字节差异、过期数据被放行或来源时钟变化都阻止切换。不得重算历史记录来使测试通过。
+
+### 9.4 第三步　研究中心的编解码与生命周期
+
+1. 以 [R1 预测晋级](../../apps/research/infrastructure/r1_forecast_promotion_codec.py) 和 [R4 风险配置晋级](../../apps/research/infrastructure/r4_promotion_codec.py) 为首对。先列出各自 schema、类型白名单、字段约束、异常和历史样本。只在 Research 的 Infrastructure 内提取相同的类型匹配、固定字段、Decimal、时间与容器处理。沿用原公开函数及各自的错误类型。禁止动态加载输入指定的类型。
+2. 首对等价后，逐个接入 `r2_market_structure_trial_monitoring_codec.py`、`r4_promotion_monitoring_codec.py`、`r5_relative_value_monitoring_codec.py`。五处相同的 `_matches_type` 收为一份。不同的 envelope、领域构造、证据来源与晋级政策保留在各入口。若公共代码需要按研究编号不断分支，停止扩展并缩小抽取范围。
+3. 单独比对 R7 的结果及结果族两套生命周期仓储，核对授权头、事件头及各自模型映射的四对函数。验证它们是否承担独立交叉复核。仅合并同源同义的字段投影，独立校验必须保留。R7 不随编解码批次合表或改变状态机。
+
+**验收。** 首批以 `tests/unit/research/test_r1_forecast_promotion_codec.py` 和 `test_r4_promotion_codec.py` 为入口，为其余三个入口补同样的契约用例。每套至少验证旧存档可读、新写入可由旧读端读取、往返字节一致、跨族错投拒绝、未知类型、缺失或多余字段、布尔值冒充整数、非有限小数和非法时间。R7 补授权错配、事件乱序、重放与撤销，复跑 `test_data17_r7_lifecycle_boundaries.py`。原领域门禁、错误分类及审计结果不变。五个入口各保留独立白名单，新增表 0。四对 R7 函数逐对记录合并证据或必须独立的理由。
+
+**回退。** 逐个恢复原入口的内部实现，验证已写入样本仍可读。若需新 schema 或存量数据转换，停止本批并另按兼容迁移评估，不把转换夹在去重提交中。
+
+### 9.5 第四步　授权、订单锁与公司行为
+
+| 牵头方与改动点 | 实施与验收 | 失败回退 |
+| --- | --- | --- |
+| Account · V4 参与者 | [证据校验](../../apps/account/application/account_owner_assignment_evidence_v4.py) 与 [来源回执校验](../../apps/account/application/account_owner_assignment_provenance_receipt_v4.py) 有 66 行相同函数体。在本 App 的 Application 内复用同一版本的纯校验，两处分别读取当次参与者。复跑对应 `*_v4_application.py` 测试，覆盖角色替换、非活跃用户、时钟错位、有效期恰好届满、凭证撤销、策略与来源不符。两条通路结果一致，仍区分不可用和数据损坏，不扩大授权 | 恢复两处原调用并保留失败样例。不得跳过验证，也不借此合并 V3/V5 |
+| Simulated Trading · 订单所有权 | [订单历史](../../apps/simulated_trading/infrastructure/order_history_repository.py) 与 [操作目标](../../apps/simulated_trading/infrastructure/owner_order_operation_targets.py) 的 `_lock_owner` 统一到本模块 Infrastructure。调用方保有外层事务，显式传数据库别名，按账户再用户的原顺序取锁并复核。全迁移 PostgreSQL 测试用两连接验证持锁期间换主、停用、错误账户类型、跨用户和失败回滚。两入口拒绝结果一致，无 staff 绕行、跨库访问、提前释放或重复写入 | 回退共享实现，保留原锁顺序与事务范围。锁等待异常、死锁或越权即停止 |
+| Simulated Trading · 公司行为 | 从 [事件处理辅助代码](../../apps/simulated_trading/corporate_action_owner_event_support.py) 提取纯余额计算。先做交付量减已解锁量，再按证据扩展到应收现金、应收股份。持久化行与当前修订链各自校验，转换成明确的领域输入，Domain 不接收 ORM。覆盖未交付、部分解锁、全部解锁、负余额、零碎股、撤销、冲正和重复事件。同一经济事实的金额、精度、可卖数量、拒绝码一致，失效修订不重复入账 | 按计算项目回退，保留已记账分录。出现余额差异立即停止切换，不用补记或冲销掩盖代码差异 |
+
+订单验证从 `test_order_history_api.py`、`test_owner_order_operation_targets.py` 补齐锁竞争场景。公司行为从 `test_corporate_action_owner_event_composition.py`、`test_corporate_action_owner_balance_consumers_postgres.py` 和 `test_corporate_action_owner_workflow_http_postgres.py` 进入，保留既有审计、Outbox、结算及交易限制。三项独立提交，禁止合并成统一权限或财务框架。
+
+### 9.6 第五步　组合与账本的职责归属
+
+**先固定业务边界。** Account 负责用户、所有权与观察员授权。Portfolio 负责组合、持仓、流水的业务契约。Simulated Trading 负责模拟执行、结算及现有账本写入适配。Risk Center 负责风险规则。保留当前物理表、迁移身份、FK 和真实与模拟账户隔离。第一批不移动 Django 模型。
+
+1. 从 [PortfolioApiRepository 协议](../../apps/account/application/portfolio_api_contracts.py) 与[实际实现](../../apps/simulated_trading/infrastructure/account_portfolio_repository.py) 起步。对每个方法列出消费者、权限、读取或写入、表、事务及返回类型。先拆一个持仓列表查询，随后处理详情和统计，最后处理创建、修改、平仓和显式接管。按使用方所需的最小能力划分，不按方法数量创建接口。
+2. 从原 App 内部抽出纯查询和写入职责。由组装入口注入公开 Application 能力，旧 Facade 在兼容期只转发。新查询不经兼容构造器和写仓储绕回旧表。接入 Portfolio 前检查依赖方向，若形成循环则由上层组装现有端口，禁止跨 App 引入对方 ORM。对每条资金、持仓或交易事实标明唯一写入方和只读投影的同步方向。
+3. 单独清点 Account 中止盈止损、仓位和成本规则的实际使用方，区分偏好、风险判定与成交成本。仅在相同输入和约束下存在重复判定时交给对应业务方。对 `bootstrap_cold_start.py` 中跨 App 的初始化探测，保留现有命令名和参数，由所属 App 提供就绪查询，跨模块调度留给现有系统组装入口。
+
+**验收。** 每次切换提供一条旧链和新链对照，明确移除的转发节点或跨模块引用。列表和详情不能持有账本写能力。逐笔核对数量、成本、币种、现金、估值状态、交易来源及闭仓结果，未解释差异 0。每种事实仅一个权威写入口，新增 App 环 0，新增跨 App ORM 直连 0。冷启动分别验证空库、部分初始化、重复执行及依赖不可用，不重复创建记录或误启交易任务。核对现有 SDK/MCP、TUI、观察员及普通用户流程，完成查看组合、筛选持仓、打开详情、授权操作及拒绝越权的真实旅程。
+
+**回退。** 旧 Facade 仅可转回已验证的安全实现，不能重启双写或隐式接管。切换前后使用同一账本快照核对。无法确认写入归属时停用该写入口，保留审计和可用只读查询。
+
+### 9.7 第六步　历史版本去留
+
+沿用 §3 REF-02 已选 V1 来源回执族和现有归档恢复材料。先核对其有效期与候选，再逐族评估其他 V1～V5 证据、主体和授权链。不得根据文件名、表为空或一次搜索无引用推断可删除。
+
+| 决策 | 必需证据 | 处理 |
+| --- | --- | --- |
+| 继续维护 | 存在有效写入、当前授权依赖或尚无等价替代 | 保留读写契约，注明维护方和下次复核触发条件 |
+| 仅保留历史读取 | 已证明旧写入停止，仍有历史查询、审计或回放需求 | 保留原 ID、版本、摘要、原始时钟和历史解码。旧证据不能直接变成现行授权 |
+| 可退役 | 已覆盖注册、动态导入、任务、外部调用、SQL、FK、触发器、权限及真实使用窗口，替代方已迁移，恢复演练通过 | 先停写，再只读比对与切读，随后移除旧入口。删表另走迁移验收，禁止修改历史迁移 |
+| 证据不足 | 缺调用记录、生产行核对、消费者确认或可恢复归档 | 记为未知并指出缺失输入与恢复条件，保留原入口及保护，不宣称退役完成 |
+
+**放行与回滚。** 真实存量逐族核对行数、主外键关联、业务 ID、版本、摘要、时间和适用金额。隔离 PostgreSQL 证明历史回放、归档恢复、撤销、并发写冲突、回滚和旧版读取均正确。先验证恢复演练再考虑破坏性操作。出现差异立即停止，按原兼容路径恢复读取，防止已撤销权限复活。开发验收、外部证据齐备和实际退役分别记录。
+
+### 9.8 提交、验收与交接
+
+- **每批代码**　按 §6 执行适用检查。生产 Python 使用 Black、isort、Ruff、`python scripts/check_mypy_regression.py <变更生产文件>`、`python scripts/check_mypy_debt_ceiling.py`。架构、入口及投影按 [AGENTS.md](../../AGENTS.md) 第 6～7 节同步。涉及 Data Center 引用或入口时，在源码与测试齐备后运行 `python scripts/check_data_center_governance_projections.py`。不通过提高基线或放宽比较精度消除失败。
+- **数据与用户面**　所改合同的正反例全部通过。数据库事务、权限、锁和历史恢复用隔离的完整迁移 PostgreSQL 验证，必需用例跳过数为 0。接口验证状态码、Content-Type、错误码、权限及所有实际调用方。真实用户路径提供可复核的输入、动作和结果，不能用单测代替。生产预演和正式发布继续执行各自的退出门。
+- **每批结论**　在已有事项索引记录牵头方、精确候选与输入、受影响消费者、改前失败或对照、改后结果、实际减少的重复定义或转发、保留理由、回退验证、未验证项及下一个可执行动作。原件和失败记录按工作流保留，跨候选不得拼接。出现权限扩大、隐式业务写入、金额差异、证据不可回放、过期数据被放行或审计缺失，立即停止该项切换。
+- **整体完成**　第 1～5 步的适用行为、结构与回退验收全部通过，第 6 步逐族具备可验证的保留、只读或退役结论。存在未知依赖、未验证迁移或待补生产证据时，明确对应事项和阻塞条件，仅报告已通过的范围。计划入库不计为实施、退役或发布验收。
