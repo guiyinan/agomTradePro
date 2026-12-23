@@ -338,12 +338,6 @@ def fresh_v5_parent_alias(
         connections.databases.pop(PG_ALIAS, None)
 
 
-@pytest.fixture
-def owner_alias(fresh_v5_parent_alias: str) -> str:
-    """Keep the local owner fixture bound to the complete V5 schema."""
-    return fresh_v5_parent_alias
-
-
 @contextmanager
 def _stage(alias: str, name: str, stages: list[dict[str, object]]) -> Iterator[None]:
     """Record caller CPU and SQL execution time without retaining SQL text."""
@@ -401,11 +395,13 @@ def _stage(alias: str, name: str, stages: list[dict[str, object]]) -> Iterator[N
     reason="opt-in disposable PostgreSQL V5 parent creation proof",
 )
 def test_opt_in_postgres_facade_creates_v5_parents_and_rolls_back(
-    owner_alias: str,
+    fresh_v5_parent_alias: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Create Receipt/Subject/Evidence, issue/revoke authority, then roll back."""
 
+    # Several Account plugins also export owner_alias with older ledger schemas.
+    owner_alias = fresh_v5_parent_alias
     connection = connections[owner_alias]
     assert connection.vendor == "postgresql"
     stages: list[dict[str, object]] = []
