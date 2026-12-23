@@ -123,7 +123,8 @@ def pytest_configure(config):
 
 def pytest_collection_modifyitems(config, items):
     """Only enforce the pyqlib gate when qlib-marked tests are actually collected."""
-    qlib_items = [item for item in items if "qlib" in item.keywords]
+    # Parameter IDs also populate item.keywords, even for pure score parsers.
+    qlib_items = [item for item in items if item.get_closest_marker("qlib") is not None]
     if not qlib_items:
         return
 
