@@ -22768,6 +22768,44 @@
       "days_credited": 0,
       "data02_exit_met": false,
       "data03_started": false
+    },
+    "dec23_disclosure_supplement": {
+      "checked_at_utc": "2026-12-23T01:36:57.455670+00:00",
+      "development_reference": "cdd48e94f1f275897d93ea9f1bdcf5b15c8dd009",
+      "authorization": "Owner approved supplemental issuer NAV publication evidence, financial currency and assurance announcements on Dec 23. Independent read-only public originals. No additional market data or calendar authority.",
+      "status": "supplement_retained_holds_remain",
+      "window_utc": [
+        "2026-12-23T01:09:41.416894+00:00",
+        "2026-12-23T01:31:23.178528+00:00"
+      ],
+      "public_original_requests": 36,
+      "by_purpose": {
+        "assurance_list": 2,
+        "assurance_pdf": 2,
+        "currency_list": 13,
+        "currency_pdf": 6,
+        "issuer_nav": 13
+      },
+      "audit": "36 separate HTTPS intents, responses and bodies, no retries or automatic redirects. Includes a client-side destination opened separately on the same issuer host and a site security check that was not bypassed. No such page is evidence of NAV. Excludes generic website discovery without member queries.",
+      "issuer_nav": "13 issuer-site reads across six managers. Reopened 1,298 dated values for eight funds through Dec 22. All 14 overlapping historical endpoint values matched. Two did not overlap. One additional fund returned a dynamic shell, another a site check. No authenticated per-row release time. Page edits, HTTP clocks, service hours and NAV date encodings cannot supply it.",
+      "financial_currency": "Six issuers without explicit Q3 currency labels. Two matched SZSE listing passes each, including one continuation page, and six interim reports. Two PDF readers agreed on every policy page. All six identify RMB in their accounting policies. All 18 opening values match Q3 and the 18 Q3 closing values match the saved Balance amounts. The eight other Q3 reports have explicit headings. No currency transferred from another period, issuer or endpoint. All 42 provider currency holds remain.",
+      "assurance": "Two complete SZSE lists through the morning of Dec 23 agreed on 11 entries, including two new PDFs reviewed by two readers. No new title hit. The Dec 21 abnormal-trading notice repeats an expected completion before Dec 30. No completion report or confirmed exclusion of the affected period. Retain the Q3 comparative conflict. A morning listing is not a close review.",
+      "failures": "Initial checks needed isolated Django setup and method, URL and body identity for POST. Retained the 49/50 partial list, verified the missing second page before joining, and kept the correction issuer quarantined. Distinguished parent and consolidated equity at equal values by label and cell coordinates. Corrected the exact NAV header for unit NAV. Initial failures retained.",
+      "independent_readback": "proof1127 check and save, nav1131 check and save, audit1132 save and read. Protected ledger rechecked all 36 original digests and distinct requests.",
+      "evidence": {
+        "relative_to_tmp": "data02-capacity-review-20261215/exit-recheck/personalL1/audit1132.dpapi",
+        "sha256": "5083a3d9c969c9c9ae5dcca44ed7d74aa7f96f8f438a2d1a96fdfe770d273530",
+        "files": 186
+      },
+      "market_requests": 0,
+      "calendar_requests": 0,
+      "market_charged": 27,
+      "production_writes": 0,
+      "market_current_changed": false,
+      "days_credited": 0,
+      "data02_exit_met": false,
+      "data03_started": false,
+      "next_step": "Existing 18:15 task only. Check live bindings, audit authority, space, clocks, backup and calendars before fresh isolation. Do not replay these supplemental requests or infer qualification. Require authenticated row release times, governed currency evidence and a completed assurance review before admitting affected values."
     }
   }
 }
