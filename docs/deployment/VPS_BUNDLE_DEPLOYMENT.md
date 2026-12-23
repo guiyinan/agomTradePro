@@ -334,25 +334,50 @@ Rollback approach:
 
 ### 11.1 Backup (Linux)
 
-Run on VPS:
+For an upgrade bound to a compatible standby, the deployment creates a private
+`$TARGET_DIR/backups-predeploy-<primary-release-tag>` directory with mode 0700.
+The tag is the primary's 14-digit release tag. The upgrade refuses a reused
+directory, a skipped backup or a build-time substitute. Investigate a failed
+attempt and retain its files before scheduling a new attempt with a fresh tag.
+Keep each recovery point until the relevant retention and recovery reviews
+permit removal. Budget for it **in addition to** the next scheduled backup.
+
+Before stopping writers and migrating, the compatible upgrade verifies the
+PostgreSQL dump, Redis snapshot and configuration against the SHA-256 manifest.
+The one-click verifier passes `--compatible-rollback-release-tag` with the same
+primary tag and rechecks the private files against the active release. A fresh
+daily dump cannot satisfy this check. A schema-selected application rollback
+retains the production database. A database restore under §11.2 is a separate
+operation requiring explicit authorization and space for a safety dump.
+
+For a manual backup on the VPS, use a fresh directory. The standalone script
+removes temporary database files and prunes superseded database files in its
+destination even with `--keep-days 0`. A positive retention period also removes
+old files throughout that directory. Keep shared archives and evidence outside
+the pruning scope. Ordinary deployments without a compatible standby can still
+run the script against the shared directory. Do not use that path while the
+directory contains protected files.
 
 ```bash
+backup_root=$(mktemp -d /opt/agomtradepro/backups-manual-XXXXXXXX) || exit 1
 bash /opt/agomtradepro/current/scripts/vps-backup.sh \
   --target-dir /opt/agomtradepro/current \
-  --backup-dir /opt/agomtradepro/backups \
+  --backup-dir "$backup_root" \
   --keep-days 14
 ```
 
 What it backs up:
 
-1. SQLite database from `web` container (`/app/data/db.sqlite3`).
+1. A PostgreSQL custom-format dump or a SQLite online backup from the web container.
 2. Redis snapshot (`dump.rdb`).
 3. Deployment metadata (`deploy/.env`, compose file, optional Caddyfile).
 4. SHA-256 manifest file for backup integrity.
 
 ### 11.2 Restore (Linux)
 
-Restore latest backup:
+Use the exact approved recovery directory for a restore. The example below
+selects the latest dump in the shared directory. For a private recovery point,
+verify its manifest and supply the full private directory to `--backup-dir`.
 
 ```bash
 bash /opt/agomtradepro/current/scripts/vps-restore.sh \

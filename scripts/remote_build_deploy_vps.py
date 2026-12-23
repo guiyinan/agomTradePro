@@ -3024,14 +3024,23 @@ if [ -n "$PREVIOUS_RELEASE" ] && [ -d "$PREVIOUS_RELEASE" ]; then
     mv -T "$TARGET_DIR/.previous-next" "$TARGET_DIR/previous"
   fi
   if [ "$SKIP_PREDEPLOY_BACKUP" = "1" ]; then
+    [ -z "${COMPATIBLE_ROLLBACK_BINDING:-}" ] || exit 42
     echo "[WARN] Pre-deploy backup skipped by explicit emergency option" >&2
   elif [ "$PREDEPLOY_BACKUP_DONE" = "1" ] && [ "$PREDEPLOY_BACKUP_OF" = "$PREVIOUS_RELEASE" ]; then
+    [ -z "${COMPATIBLE_ROLLBACK_BINDING:-}" ] || exit 42
     echo "[INFO] Pre-deploy backup was already completed during the image build"
   else
     echo "[INFO] Creating verified pre-deploy backup"
+    backup_dir="$TARGET_DIR/backups"
+    if [ -n "${COMPATIBLE_ROLLBACK_BINDING:-}" ]; then
+      # The backup script prunes its own directory. Never give it the shared
+      # database or a prior attempt's recovery point during a bound upgrade.
+      backup_dir="$TARGET_DIR/backups-predeploy-$RELEASE_TAG"
+      mkdir -m 700 -- "$backup_dir"
+    fi
     bash "$RELEASE_DIR/scripts/vps-backup.sh" \
       --target-dir "$PREVIOUS_RELEASE" \
-      --backup-dir "$TARGET_DIR/backups" \
+      --backup-dir "$backup_dir" \
       --keep-days 1
   fi
   if [ -z "${COMPATIBLE_ROLLBACK_BINDING:-}" ]; then ROLLBACK_READY=1; fi

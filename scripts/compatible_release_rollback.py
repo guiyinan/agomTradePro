@@ -316,6 +316,68 @@ with transaction.atomic(), connection.cursor() as c:
     )
 
 
+def _verify_predeploy_backup(root: Path, tag: str) -> Path:
+    """Verify the primary's private recovery point independently of daily backups."""
+    directory = root / f"backups-predeploy-{tag}"
+    for folder in (directory, directory / "database", directory / "meta", directory / "redis"):
+        if (
+            folder.resolve(strict=True) != folder
+            or not folder.is_dir()
+            or stat.S_IMODE(folder.stat().st_mode) != 0o700
+        ):
+            raise ValueError("Invalid pre-deploy backup directory")
+
+    def check_file(path: Path) -> None:
+        info = path.lstat()
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or stat.S_IMODE(info.st_mode) != 0o600
+            or info.st_nlink != 1
+        ):
+            raise ValueError("Invalid pre-deploy backup file")
+
+    (manifest,) = (directory / "meta").glob("manifest-*.txt")
+    check_file(manifest)
+    match = re.fullmatch(r"manifest-([0-9]{8}-[0-9]{6})\.txt", manifest.name)
+    if not match:
+        raise ValueError("Invalid pre-deploy backup timestamp")
+    stamp = match.group(1)
+    dump = directory / "database" / f"postgres-{stamp}.dump"
+    expected = {
+        dump,
+        directory / "redis" / f"dump-{stamp}.rdb.gz",
+        directory / "meta" / f"env-{stamp}",
+        directory / "meta" / f"compose-{stamp}.yml",
+        directory / "meta" / f"secrets-{stamp}.env",
+    }
+    caddy = directory / "meta" / f"Caddyfile-{stamp}"
+    if caddy.exists():
+        expected.add(caddy)
+    for line in manifest.read_text(encoding="utf-8").splitlines():
+        digest, _, name = line.partition("  ")
+        path = Path(name)
+        if path not in expected or str(path) != name:
+            raise ValueError("Unexpected or duplicate pre-deploy backup entry")
+        expected.remove(path)
+        check_file(path)
+        actual = hashlib.sha256()
+        with path.open("rb") as stream:
+            if path == dump:
+                if (
+                    stream.read(5) != b"PGDMP"
+                    or not 0 <= time.time() - path.stat().st_mtime < 26 * 3600
+                ):
+                    raise ValueError("Missing fresh PostgreSQL recovery point")
+                stream.seek(0)
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                actual.update(chunk)
+        if actual.hexdigest() != digest:
+            raise ValueError("Pre-deploy backup digest mismatch")
+    if expected or list((directory / "database").iterdir()) != [dump]:
+        raise ValueError("Incomplete or ambiguous pre-deploy backup")
+    return dump
+
+
 def _prepare(root: Path, primary: Path, state: Path) -> tuple[str, int, str]:
     binding = json.loads(os.environ["COMPATIBLE_ROLLBACK_BINDING"])
     pending = json.loads(os.environ["AGOM_ATOMIC_UPGRADE_PLAN"])
@@ -329,6 +391,7 @@ def _prepare(root: Path, primary: Path, state: Path) -> tuple[str, int, str]:
     if previous != _release_path(root, previous.name.removeprefix("source-")):
         raise ValueError("Unknown original release")
     original, candidate, compatible = (_identity(path) for path in (previous, primary, fallback))
+    _verify_predeploy_backup(root, candidate["release_tag"])
     if (
         len({r["image_id"] for r in (original, candidate, compatible)}) != 3
         or any(binding.get(key) != value for key, value in compatible.items())
@@ -635,7 +698,7 @@ def _recover(root: Path, primary: Path, state: Path, *, arm: bool) -> None:
 def main() -> int:
     """Prepare, arm, or restore a rehearsed writable rollback release."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("guard", "prepare", "arm", "restore"))
+    parser.add_argument("action", choices=("guard", "prepare", "arm", "restore", "verify-backup"))
     parser.add_argument("target", type=Path)
     parser.add_argument("tag")
     args = parser.parse_args()
@@ -644,6 +707,10 @@ def main() -> int:
     state = primary / ".compatible-rollback.json"
     if args.action == "guard":
         _guard_original(root, primary)
+    elif args.action == "verify-backup":
+        if (root / "current").resolve(strict=True) != primary:
+            raise ValueError("Pre-deploy backup belongs to another release")
+        print(f"backup={_verify_predeploy_backup(root, args.tag)}")
     elif args.action == "prepare":
         print(json.dumps(_prepare(root, primary, state)))
     else:

@@ -5,6 +5,9 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
+import subprocess
+import sys
 from copy import deepcopy
 from pathlib import Path
 
@@ -12,6 +15,149 @@ import pytest
 
 from scripts import compatible_release_rollback as recovery
 from scripts import deploy_vps_verify, remote_build_deploy_vps
+
+
+def test_compatible_backup_verifier_requires_an_exact_release_tag() -> None:
+    with pytest.raises(ValueError, match="release tag"):
+        deploy_vps_verify.build_security_backup_command("/srv/app", compatible_release_tag="other")
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Requires Linux backup tools and modes")
+def test_compatible_upgrade_preserves_shared_files_and_verifies_its_own_dump(
+    tmp_path: Path,
+) -> None:
+    """Run the deployment backup branch and verifier against isolated Docker stand-ins."""
+    tag = "20261201000000"
+    root = tmp_path / "target"
+    primary = root / "releases" / f"source-{tag}"
+    previous = root / "releases" / "source-20261101000000"
+    scripts = primary / "scripts"
+    scripts.mkdir(parents=True)
+    root.chmod(0o700)
+    for name in ("vps-backup.sh", "compatible_release_rollback.py", "deploy_vps_verify.py"):
+        shutil.copyfile(Path(recovery.__file__).with_name(name), scripts / name)
+    (root / "current").symlink_to(previous)
+    for release in (previous, primary):
+        (release / "deploy").mkdir(parents=True)
+        env_file = release / "deploy/.env"
+        env_file.write_text("DATABASE_URL=postgresql://fixture\n")
+        env_file.chmod(0o600)
+    (previous / "docker").mkdir()
+    (previous / "docker/docker-compose.vps.yml").touch()
+    (previous / "docker/Caddyfile").touch()
+    (root / "secrets.env").touch(mode=0o600)
+    shared = root / "backups"
+    shared.mkdir(mode=0o700)
+    originals = []
+    for name in (
+        "database/postgres-current.dump",
+        "database/.active.tmp",
+        "meta/manifest-old.txt",
+        "redis/old.rdb.gz",
+    ):
+        path = shared / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_bytes(b"PGDMP-prior")
+        path.chmod(0o600)
+        os.utime(path, (1, 1))
+        originals.append(path)
+
+    def snapshot() -> list[tuple[int, int, bytes]]:
+        return [(p.stat().st_ino, p.stat().st_mtime_ns, p.read_bytes()) for p in originals]
+
+    before = snapshot()
+    docker = tmp_path / "docker"
+    docker.write_text("""#!/bin/sh
+set -eu
+case "$*" in
+  'compose version') ;;
+  *'ps -q '*) echo fixture ;;
+  *pg_dump*) printf PGDMP-new ;;
+  *'pg_restore --list') test "$(cat)" = PGDMP-new ;;
+  *'redis-cli LASTSAVE') if test -e saved; then echo 2; else echo 1; fi ;;
+  *'redis-cli BGSAVE') touch saved ;;
+  'cp fixture:/data/dump.rdb '*) echo fixture > "$3" ;;
+  *) exit 80 ;;
+esac
+""")
+    docker.chmod(0o700)
+    env = {
+        "PATH": f"{tmp_path}:/usr/bin:/bin",
+        "TARGET_DIR": str(root),
+        "PREVIOUS_RELEASE": str(previous),
+        "RELEASE_DIR": str(primary),
+        "RELEASE_TAG": tag,
+        "COMPATIBLE_ROLLBACK_BINDING": "fixture",
+        "PREDEPLOY_BACKUP_DONE": "0",
+        "SKIP_PREDEPLOY_BACKUP": "0",
+    }
+    shell = remote_build_deploy_vps._build_remote_deploy_script()
+    start = shell.index('  if [ "$SKIP_PREDEPLOY_BACKUP"')
+    end = shell.index('  if [ -z "${COMPATIBLE_ROLLBACK_BINDING:-}" ]; then ROLLBACK_READY', start)
+    backup = ["bash", "-eu", "-c", shell[start:end]]
+    for shortcut in (
+        {"SKIP_PREDEPLOY_BACKUP": "1"},
+        {"PREDEPLOY_BACKUP_DONE": "1", "PREDEPLOY_BACKUP_OF": str(previous)},
+    ):
+        assert subprocess.run(backup, env=env | shortcut, cwd=tmp_path, timeout=20).returncode == 42
+    assert snapshot() == before
+    subprocess.run(backup, env=env, check=True, cwd=tmp_path, timeout=20)
+    assert all(p.is_file() for p in originals)
+    assert snapshot() == before
+    reserved = root / f"backups-predeploy-{tag}"
+    (dump,) = (reserved / "database").glob("*.dump")
+    assert dump.read_bytes() == b"PGDMP-new"
+    assert subprocess.run(backup, env=env, cwd=tmp_path, timeout=20).returncode != 0
+    assert snapshot() == before
+    verify = [
+        "sh",
+        "-c",
+        deploy_vps_verify.build_security_backup_command(str(root), compatible_release_tag=tag),
+    ]
+
+    def accepted() -> bool:
+        return subprocess.run(verify, env=env, cwd=tmp_path, timeout=20).returncode == 0
+
+    assert not accepted()
+    (root / "current").unlink()
+    (root / "current").symlink_to(primary)
+    assert accepted()
+    (root / "secrets.env").chmod(0o644)
+    assert not accepted()
+    (root / "secrets.env").chmod(0o600)
+    dump.write_bytes(b"PGDMP-changed")
+    assert not accepted()
+    dump.write_bytes(b"PGDMP-new")
+    (manifest,) = (reserved / "meta").glob("manifest-*.txt")
+    raw = manifest.read_bytes()
+    manifest.write_bytes(
+        b"".join(line for line in raw.splitlines(keepends=True) if b"/redis/" not in line)
+    )
+    assert not accepted()
+    manifest.write_bytes(raw + raw)
+    assert not accepted()
+    manifest.write_bytes(raw)
+    dump.chmod(0o644)
+    assert not accepted()
+    dump.chmod(0o600)
+    os.utime(dump, (1, 1))
+    assert not accepted()
+    dump.unlink()
+    dump.symlink_to(originals[0])
+    assert not accepted()
+    assert snapshot() == before
+
+    # The ordinary verifier must not turn failed permission or format checks
+    # into a successful final printf.
+    verify[-1] = deploy_vps_verify.build_security_backup_command(str(root))
+    assert not accepted()
+    originals[0].touch()
+    assert accepted()
+    originals[0].chmod(0o644)
+    assert not accepted()
+    originals[0].chmod(0o600)
+    originals[0].write_bytes(b"invalid")
+    assert not accepted()
 
 
 @pytest.fixture
