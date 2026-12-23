@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import Iterable
 from datetime import date, datetime, timedelta
 from typing import Any, cast
+
+from django.db import connections, router, transaction
 
 from apps.alpha.domain.entities import AlphaPoolScope, normalize_stock_code
 from apps.alpha.infrastructure.cache_validation import (
@@ -22,6 +25,7 @@ from apps.data_center.application.public import (
     list_published_price_covered_codes,
     list_published_valuation_covered_codes,
 )
+from core.exceptions import DataValidationError
 from core.integration.account_ledger import (
     get_account_portfolio_model,
     get_account_position_model,
@@ -552,8 +556,9 @@ class AlphaScoreCacheRepository:
         metrics_snapshot: dict[str, Any] | None = None,
         pool_scope: AlphaPoolScope | None = None,
         user: Any | None = None,
+        overwrite: bool = True,
     ) -> tuple[Any, bool]:
-        """Create or update one qlib cache row."""
+        """Publish one score target. Fallbacks and non-overwriting imports only fill gaps."""
 
         from .models import AlphaScoreCacheModel
 
@@ -600,31 +605,53 @@ class AlphaScoreCacheRepository:
             scope_hash=scope_hash,
         ):
             raise ValueError("alpha_cache_fallback_date_invalid")
-        # A failed inference may fill a gap, never replace an existing observation.
-        manager = AlphaScoreCacheModel._default_manager
-        persist = manager.get_or_create if fallback else manager.update_or_create
-        return persist(
-            user=user,
-            scope_hash=scope_hash,
-            universe_id=universe_id,
-            intended_trade_date=resolved_trade_date,
-            provider_source=AlphaScoreCacheModel.PROVIDER_QLIB,
-            model_artifact_hash=resolved_artifact_hash,
-            defaults={
-                "asof_date": asof_date,
-                "model_id": resolved_model_id,
-                "model_artifact_hash": resolved_artifact_hash,
-                "feature_set_id": getattr(active_model, "feature_set_id", None),
-                "label_id": getattr(active_model, "label_id", None),
-                "data_version": getattr(active_model, "data_version", None),
-                "scores": resolved_scores,
-                "status": status,
-                "metrics_snapshot": metrics_snapshot,
-                "user": user,
-                "scope_label": scope_label,
-                "scope_metadata": scope_metadata,
-            },
-        )
+        using = router.db_for_write(AlphaScoreCacheModel)
+        manager = AlphaScoreCacheModel._default_manager.db_manager(using)
+        create_only = fallback or not overwrite
+        persist = manager.get_or_create if create_only else manager.update_or_create
+        with transaction.atomic(using=using):
+            # NULL system owners do not contend on the personal unique key.
+            # Lock the absent target before the ORM takes its lookup snapshot.
+            if user is None and connections[using].vendor == "postgresql":
+                target = json.dumps(
+                    [
+                        "alpha.qlib.system",
+                        universe_id,
+                        resolved_trade_date.isoformat(),
+                        scope_hash,
+                        resolved_artifact_hash,
+                    ],
+                    separators=(",", ":"),
+                )
+                with connections[using].cursor() as cursor:
+                    cursor.execute("SHOW transaction_isolation")
+                    if cursor.fetchone()[0] != "read committed":
+                        raise DataValidationError("alpha_cache_requires_read_committed")
+                    cursor.execute(
+                        "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", [target]
+                    )
+            return persist(
+                user=user,
+                scope_hash=scope_hash,
+                universe_id=universe_id,
+                intended_trade_date=resolved_trade_date,
+                provider_source=AlphaScoreCacheModel.PROVIDER_QLIB,
+                model_artifact_hash=resolved_artifact_hash,
+                defaults={
+                    "asof_date": asof_date,
+                    "model_id": resolved_model_id,
+                    "model_artifact_hash": resolved_artifact_hash,
+                    "feature_set_id": getattr(active_model, "feature_set_id", None),
+                    "label_id": getattr(active_model, "label_id", None),
+                    "data_version": getattr(active_model, "data_version", None),
+                    "scores": resolved_scores,
+                    "status": status,
+                    "metrics_snapshot": metrics_snapshot,
+                    "user": user,
+                    "scope_label": scope_label,
+                    "scope_metadata": scope_metadata,
+                },
+            )
 
     def get_latest_qlib_cache(
         self,

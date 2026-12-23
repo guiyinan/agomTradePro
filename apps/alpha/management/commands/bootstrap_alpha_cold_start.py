@@ -8,6 +8,7 @@ from typing import Any
 from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 
+from apps.alpha.application.repository_provider import get_alpha_score_cache_repository
 from apps.alpha.application.tasks import _execute_qlib_prediction
 from apps.alpha.infrastructure.cache_validation import cache_source_date_error
 from apps.alpha.infrastructure.models import AlphaScoreCacheModel, QlibModelRegistryModel
@@ -135,28 +136,22 @@ class Command(BaseCommand):
                 self.stdout.write(self.style.WARNING(f"[skip] alpha:{universe_id} {error}"))
                 continue
 
-            _, created = AlphaScoreCacheModel._default_manager.update_or_create(
-                user=None,
-                scope_hash=None,
+            _, created = get_alpha_score_cache_repository().upsert_qlib_cache(
                 universe_id=universe_id,
-                intended_trade_date=trade_date,
-                provider_source=AlphaScoreCacheModel.PROVIDER_QLIB,
-                model_artifact_hash=active_model.artifact_hash,
-                defaults={
-                    "asof_date": trade_date,
-                    "model_id": active_model.model_name,
-                    "model_artifact_hash": active_model.artifact_hash,
-                    "feature_set_id": active_model.feature_set_id,
-                    "label_id": active_model.label_id,
-                    "data_version": active_model.data_version,
-                    "scores": scores_data,
-                    "status": AlphaScoreCacheModel.STATUS_AVAILABLE,
-                    "metrics_snapshot": {
-                        "bootstrap_source": "bootstrap_alpha_cold_start",
-                        "count": len(scores_data),
-                    },
+                trade_date=trade_date,
+                asof_date=trade_date,
+                active_model=active_model,
+                scores_data=scores_data,
+                overwrite=overwrite,
+                metrics_snapshot={
+                    "bootstrap_source": "bootstrap_alpha_cold_start",
+                    "count": len(scores_data),
                 },
             )
+            if not created and not overwrite:
+                skipped += 1
+                self.stdout.write(f"[skip] alpha:{universe_id} existing qlib cache")
+                continue
             applied += 1
             action = "created" if created else "updated"
             self.stdout.write(

@@ -92,6 +92,19 @@ def test_bootstrap_only_targets_general_system_cache(
     assert AlphaScoreCacheModel.objects.count() == 2
 
 
+@pytest.mark.parametrize("overwrite", [False, True])
+def test_bootstrap_honors_overwrite_when_scores_arrive_during_prediction(predict, overwrite):
+    def finish_prediction(**kwargs):
+        _row()
+        return predict.return_value
+
+    predict.side_effect = finish_prediction
+    output = _bootstrap(overwrite)
+    row = AlphaScoreCacheModel.objects.get()
+    assert row.scores == (predict.return_value if overwrite else [SCORE])
+    assert f"applied={int(overwrite)}, skipped={int(not overwrite)}" in output
+
+
 def test_bootstrap_default_day_uses_django_local_date(monkeypatch, predict):
     monkeypatch.setattr(bootstrap.timezone, "localdate", lambda: DAY)
     call_command("bootstrap_alpha_cold_start", stdout=StringIO())

@@ -29,7 +29,8 @@ class _CacheManager:
     def exists(self) -> bool:
         return self.current in self.existing
 
-    def update_or_create(self, **kwargs: object) -> tuple[object, bool]:
+    def upsert_qlib_cache(self, **kwargs: object) -> tuple[object, bool]:
+        assert kwargs["overwrite"] is False
         universe = str(kwargs["universe_id"])
         self.saved.append(universe)
         return object(), universe != "updated"
@@ -74,6 +75,9 @@ def test_alpha_cold_start_handles_model_and_prediction_boundaries(monkeypatch) -
     active.model_path = "/model.pkl"
     cache_manager = _CacheManager(existing={"existing"})
     monkeypatch.setattr(
+        bootstrap_alpha_cold_start, "get_alpha_score_cache_repository", lambda: cache_manager
+    )
+    monkeypatch.setattr(
         bootstrap_alpha_cold_start,
         "AlphaScoreCacheModel",
         SimpleNamespace(
@@ -96,7 +100,7 @@ def test_alpha_cold_start_handles_model_and_prediction_boundaries(monkeypatch) -
     command.handle(**_bootstrap_options())
     assert cache_manager.saved == ["success", "updated"]
     output = command.stdout.getvalue()
-    assert "applied=2, skipped=3" in output
+    assert "applied=1, skipped=4" in output
     assert "empty qlib result" in output
     assert "RuntimeError" in output
     assert "offline" not in output

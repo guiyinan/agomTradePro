@@ -978,6 +978,16 @@
           "test_function": "test_failed_inference_cannot_rewrite_its_own_target"
         },
         {
+          "case": "qlib_concurrent_first_writes_share_target",
+          "test_file": "tests/component/alpha/test_score_cache_postgres.py",
+          "test_function": "test_system_score_first_writes_share_one_target"
+        },
+        {
+          "case": "qlib_bootstrap_rechecks_target_after_prediction",
+          "test_file": "apps/alpha/tests/test_cache_reconciliation.py",
+          "test_function": "test_bootstrap_honors_overwrite_when_scores_arrive_during_prediction"
+        },
+        {
           "case": "qlib_forward_fill_requires_original",
           "test_file": "apps/alpha/tests/test_cache_adapter.py",
           "test_function": "test_fallback_uses_original_source_without_chaining_copied_scores"
