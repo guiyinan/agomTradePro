@@ -29,11 +29,19 @@ def test_current_regime_payload_preserves_blocked_evidence(monkeypatch):
 
 
 def test_build_signal_management_context_uses_asset_analysis_name_service(monkeypatch):
+    from apps.asset_analysis.infrastructure import asset_name_resolver
+
     signal = SimpleNamespace(asset_code="000001.SZ", asset_name="")
+    missing = SimpleNamespace(asset_code="600000.SH", asset_name="")
+    lookups = []
+
+    def names(source, codes):
+        lookups.append((source, codes))
+        return {"000001.SZ": "Local name"}
 
     class StubSignalRepository:
         def list_signal_records(self, **kwargs):
-            return [signal]
+            return [signal, missing]
 
         def get_signal_management_metadata(self):
             return {
@@ -47,8 +55,9 @@ def test_build_signal_management_context_uses_asset_analysis_name_service(monkey
         lambda: StubSignalRepository(),
     )
     monkeypatch.setattr(
-        "apps.signal.application.query_services.resolve_asset_names",
-        lambda asset_codes: {code: f"name:{code}" for code in asset_codes},
+        asset_name_resolver,
+        "_resolve_names",
+        names,
     )
     monkeypatch.setattr(
         "apps.signal.application.query_services.get_current_regime_payload",
@@ -69,4 +78,5 @@ def test_build_signal_management_context_uses_asset_analysis_name_service(monkey
 
     context = build_signal_management_context()
 
-    assert context["signals"][0].asset_name == "name:000001.SZ"
+    assert lookups == [("canonical_asset", {"000001.SZ", "600000.SH"})]
+    assert [row.asset_name for row in context["signals"]] == ["Local name", "600000.SH"]
