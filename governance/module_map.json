@@ -2747,7 +2747,8 @@
           "RenewSystemAuditAuthority",
           "RenewedSystemAuditAuthority",
           "SystemAuditAuthorityRenewalRequest",
-          "SystemAuditAuthorityRenewalUnavailable"
+          "SystemAuditAuthorityRenewalUnavailable",
+          "system_audit_authority_valid_until"
         ],
         "application/system_audit_authority_renewal_guard.py": [
           "SystemAuditAuthorityLease",
