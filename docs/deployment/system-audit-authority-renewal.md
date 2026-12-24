@@ -59,6 +59,12 @@ V5, or insufficient validity window returns a stable `blocked` result and
 rolls back the authority writes.  Existing authority rows are never extended
 or edited in place.
 
+For both commands, the minimum window and the returned `authority_valid_until`
+use the earliest expiry of the actor, the V3 decision and its exact V5
+assignment. V5 includes the subject and approval limits. After activation,
+independently read the current heads, effective policy and live runtime.
+The reported expiry is an upper bound. Revocation can end access earlier.
+
 When Evidence V5 itself has expired, use the recovery entry point:
 
 ```text
@@ -75,6 +81,11 @@ identity collision returns `recovery_identity_conflict`.  These results are
 secret-free and do not capture an actor or change state.  Use fresh successor
 identities for a new recovery attempt; the preflight never manufactures or
 reuses approval evidence.
+
+Execution checks the selected predecessor's V5 expiry against the server
+clock before actor capture. A still-valid assignment blocks recovery even
+when all four successor slots are free. A dry-run `noop` only confirms
+request and identity checks. It cannot authorize early recovery.
 
 After the preflight passes, recovery appends a new provenance receipt and
 Evidence V5 successor, issues a fresh Authority V3 root against that successor,

@@ -76,6 +76,17 @@ class SystemAuditAuthorityRenewalRequest:
             raise ValueError("minimum_window must be a positive timedelta")
 
 
+def system_audit_authority_valid_until(
+    actor: AccountOwnerAssignmentActorAuthoritySourceV3,
+    scope: OwnerTenantAuthorityV3,
+) -> datetime:
+    """Bound the Audit lease by the actor, V3 decision and its sealed V5 assignment."""
+
+    # V3 can outlive its assignment. V5 already caps its lifetime at both
+    # the subject expiry and the approval expiry used by current reads.
+    return min(actor.valid_until, scope.valid_until, scope.assignment.valid_until)
+
+
 @dataclass(frozen=True, slots=True)
 class RenewedSystemAuditAuthority:
     """Return the exact actor/scope selector and its bounded validity."""
@@ -121,7 +132,7 @@ class RenewedSystemAuditAuthority:
             or self.actor.user_id != self.scope.actor_user_id
         ):
             raise ValueError("actor and scope principals differ")
-        if self.valid_until != min(self.actor.valid_until, self.scope.valid_until):
+        if self.valid_until != system_audit_authority_valid_until(self.actor, self.scope):
             raise ValueError("renewed validity is not the minimum source validity")
 
 
@@ -190,7 +201,7 @@ class RenewSystemAuditAuthority:
         renewed_at = _aware(self._clock(), "renewal clock")
         if scope.status != "active" or not scope.is_current_at(renewed_at):
             raise SystemAuditAuthorityRenewalUnavailable("owner_authority_not_current")
-        valid_until = min(actor.valid_until, scope.valid_until)
+        valid_until = system_audit_authority_valid_until(actor, scope)
         if valid_until < renewed_at + request.minimum_window:
             raise SystemAuditAuthorityRenewalUnavailable("authority_window_too_short")
         selector = SystemAuditAuthorityBundleSelector(
@@ -270,4 +281,5 @@ __all__ = [
     "RenewedSystemAuditAuthority",
     "SystemAuditAuthorityRenewalRequest",
     "SystemAuditAuthorityRenewalUnavailable",
+    "system_audit_authority_valid_until",
 ]

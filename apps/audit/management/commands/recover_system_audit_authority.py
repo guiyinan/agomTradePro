@@ -66,6 +66,9 @@ from apps.account.owner_tenant_authority_v3_composition import (
 from apps.audit.application.system_audit_authority_provider import (
     SystemAuditAuthorityBundleSelector,
 )
+from apps.audit.application.system_audit_authority_renewal import (
+    system_audit_authority_valid_until,
+)
 from apps.audit.application.system_audit_authority_schema import (
     SYSTEM_AUDIT_SCOPE_SCHEMA_V3,
 )
@@ -239,6 +242,8 @@ def _execute_recovery(
 
     base = request.renewal
     previous = predecessor
+    if timezone.now() < previous.valid_until:
+        raise ValueError("predecessor assignment has not expired")
 
     actor = build_account_actor_authority_capture(
         recorder_service_id=base.actor_recorder_service_id,
@@ -321,7 +326,9 @@ def _execute_recovery(
         )
     )
     observed_at = timezone.now()
-    valid_until = min(actor.valid_until, scope.valid_until)
+    if scope.assignment != evidence:
+        raise ValueError("recovered authority references a different assignment")
+    valid_until = system_audit_authority_valid_until(actor, scope)
     if valid_until < observed_at + base.renewal.minimum_window:
         raise ValueError("recovered authority validity window is too short")
     selector = SystemAuditAuthorityBundleSelector(

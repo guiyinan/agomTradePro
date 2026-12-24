@@ -2,13 +2,19 @@ from __future__ import annotations
 
 import json
 from contextlib import nullcontext
-from datetime import UTC, datetime
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
+import apps.audit.management.commands.recover_system_audit_authority as recovery_command
 import apps.audit.management.commands.renew_system_audit_authority as renewal_command
+from apps.account.domain.account_owner_assignment_actor_authority_source_v3 import (
+    root_claim_hash_for_actor_authority_source_v3,
+)
 from apps.audit.application.system_audit_authority_renewal import (
     RenewSystemAuditAuthority,
     SystemAuditAuthorityRenewalUnavailable,
@@ -19,6 +25,8 @@ from apps.audit.infrastructure.system_audit_authority_recovery_request import (
 from apps.audit.infrastructure.system_audit_authority_renewal_request import (
     parse_system_audit_authority_renewal_request,
 )
+from tests.unit.account.test_account_owner_assignment_actor_authority_source_v3 import _source
+from tests.unit.account.test_owner_tenant_authority_v3 import _authority, _successor
 
 
 def _request() -> dict[str, object]:
@@ -135,6 +143,139 @@ def _recovery_request() -> dict[str, object]:
             "authority_version": "v3.1",
         },
     }
+
+
+def _actor_for(scope, *, until=None):
+    actor = _source()
+    expiry = until or scope.valid_until
+    return _source(
+        user_id=scope.actor_user_id,
+        actor_id=scope.actor_id,
+        is_staff=True,
+        principal_authenticated_at=scope.approved_at,
+        source_recorded_at=scope.approved_at,
+        issued_at=scope.approved_at,
+        recorded_at=scope.approved_at,
+        principal_valid_until=expiry,
+        source_valid_until=expiry,
+        ttl_valid_until=expiry,
+        valid_until=expiry,
+        root_claim_hash=root_claim_hash_for_actor_authority_source_v3(
+            source_id=actor.source_id,
+            principal_id=actor.principal_id,
+            user_id=scope.actor_user_id,
+            authentication_context_identity_hash=actor.authentication_context_identity_hash,
+            actor_id=scope.actor_id,
+        ),
+    )
+
+
+@pytest.mark.parametrize("earliest", ["subject", "approval", "actor", "scope"])
+@pytest.mark.parametrize("short", [False, True])
+def test_renewal_respects_the_assignment_window(short, earliest):
+    root = _authority()
+    end = root.assignment.valid_until - timedelta(minutes=2)
+    if earliest == "approval":
+        assignment = replace(
+            root.assignment,
+            approval_valid_until=end,
+            valid_until=end,
+            identity_hash="",
+            content_hash="",
+        )
+        root = _authority(assignment)
+    scope = _successor(root, valid_until=end if earliest == "scope" else root.valid_until)
+    actor = _actor_for(scope, until=end if earliest == "actor" else root.valid_until)
+    request = parse_system_audit_authority_renewal_request(json.dumps(_request()).encode())
+    expected = scope.assignment.valid_until if earliest == "subject" else end
+    remaining = expected - scope.recorded_at
+    assert timedelta(0) < remaining < root.valid_until - scope.recorded_at
+    renewal = replace(
+        request.renewal, minimum_window=remaining + timedelta(microseconds=int(short))
+    )
+    service = RenewSystemAuditAuthority(
+        actor_capture=Mock(execute=Mock(return_value=actor)),
+        owner_factory=Mock(build=Mock(return_value=Mock(successor=Mock(return_value=scope)))),
+        clock=lambda: scope.recorded_at,
+    )
+    if short:
+        with pytest.raises(SystemAuditAuthorityRenewalUnavailable) as caught:
+            service.execute(renewal)
+        assert caught.value.reason_code == "authority_window_too_short"
+    else:
+        result = service.execute(renewal)
+        assert result.valid_until == expected
+        with pytest.raises(ValueError, match="minimum source validity"):
+            replace(result, valid_until=root.valid_until)
+
+
+def test_recovery_rejects_unexpired_assignment_before_capture(monkeypatch):
+    scope = _authority()
+    request = parse_system_audit_authority_recovery_request(
+        json.dumps(_recovery_request()).encode()
+    )
+    monkeypatch.setattr(recovery_command.timezone, "now", lambda: scope.recorded_at)
+    capture = Mock(side_effect=AssertionError("no capture while V5 is valid"))
+    monkeypatch.setattr(recovery_command, "build_account_actor_authority_capture", capture)
+    with pytest.raises(ValueError, match="assignment.*expired"):
+        recovery_command._execute_recovery(request, scope.assignment)
+    capture.assert_not_called()
+
+
+@pytest.mark.parametrize("case", ["exact", "short", "different"])
+def test_recovery_respects_the_assignment_window(monkeypatch, case):
+    scope = _authority()
+    actor = _actor_for(scope)
+    now = scope.recorded_at
+    old = replace(
+        scope.assignment,
+        approval_valid_until=now,
+        valid_until=now,
+        identity_hash="",
+        content_hash="",
+    )
+    payload = _recovery_request()
+    remaining = scope.assignment.valid_until - now
+    payload["renewal"]["minimum_window_seconds"] = int(remaining.total_seconds()) + int(
+        case == "short"
+    )
+    request = parse_system_audit_authority_recovery_request(json.dumps(payload).encode())
+    monkeypatch.setattr(recovery_command.timezone, "now", lambda: now)
+    monkeypatch.setattr(
+        recovery_command,
+        "build_account_actor_authority_capture",
+        Mock(return_value=Mock(execute=Mock(return_value=actor))),
+    )
+    for name, field in (
+        ("IssueAccountOwnerAssignmentProvenanceReceiptV5", "receipt"),
+        ("RegisterAccountOwnerAssignmentSubjectV5", "subject"),
+    ):
+        writer = Mock()
+        writer.execute.side_effect = lambda command, key=field: getattr(command, key)
+        monkeypatch.setattr(recovery_command, name, Mock(return_value=writer))
+    monkeypatch.setattr(recovery_command, "_load_physical_row_provider", Mock())
+    evidence = old if case == "different" else scope.assignment
+    monkeypatch.setattr(
+        recovery_command,
+        "build_account_owner_assignment_evidence_v5_facade",
+        Mock(return_value=Mock(approve=Mock(return_value=evidence))),
+    )
+    monkeypatch.setattr(
+        recovery_command,
+        "build_owner_tenant_authority_v3_facade",
+        Mock(return_value=Mock(issue=Mock(return_value=scope))),
+    )
+    activate = Mock(return_value={})
+    monkeypatch.setattr(recovery_command, "_activate_runtime_successor", activate)
+    if case != "exact":
+        reason = "different assignment" if case == "different" else "validity window is too short"
+        with pytest.raises(ValueError, match=reason):
+            recovery_command._execute_recovery(request, old)
+        activate.assert_not_called()
+    else:
+        result = recovery_command._execute_recovery(request, old)
+        assert result["authority_valid_until"] == scope.assignment.valid_until.isoformat()
+        activate.assert_called_once()
 
 
 def test_recovery_request_parser_binds_successor_identities_to_renewal_input() -> None:
