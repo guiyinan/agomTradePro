@@ -634,6 +634,16 @@ DEFAULT_RUNTIME_DEFINITIONS: tuple[RuntimeConfigDefinition, ...] = (
         user_impact="Missing or changed contracts block digest-bound submissions and replays.",
     ),
     RuntimeConfigDefinition(
+        key="research.evidence.valuation_display",
+        namespace="research",
+        owner_app="research",
+        value_type=RuntimeValueType.TYPED_JSON,
+        criticality=RuntimeConfigCriticality.NORMAL,
+        reload_mode=RuntimeConfigReloadMode.NEXT_TASK,
+        description="Reviewed valuation display pins for one version, activation and independent grant.",
+        user_impact="Absent or stale pins deny display. No registration, approval or read grant is issued.",
+    ),
+    RuntimeConfigDefinition(
         key="research.evidence.owner_registrations",
         namespace="research",
         owner_app="research",

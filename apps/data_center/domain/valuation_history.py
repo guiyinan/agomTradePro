@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from datetime import date, datetime
+import json
+from collections.abc import Sequence
+from dataclasses import asdict, dataclass
+from datetime import UTC, date, datetime
+from hashlib import sha256
 from typing import Protocol
 
 from .control_plane import PublicationFactReference
@@ -32,6 +35,21 @@ class ValuationSelection:
     captures: tuple[ValuationCapture, ...]
 
 
+def valuation_reference_digest(references: Sequence[PublicationFactReference]) -> str:
+    """Commit every field of the reviewed revisions, independent of ordering and UTC offset."""
+    rows = [
+        {
+            key: value.astimezone(UTC).isoformat() if isinstance(value, datetime) else value
+            for key, value in asdict(ref).items()
+        }
+        for ref in sorted(references, key=lambda item: item.fact_pk)
+    ]
+    payload = json.dumps(
+        rows, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
+    )
+    return sha256(payload.encode()).hexdigest()
+
+
 @dataclass(frozen=True)
 class VerifiedValuationDay:
     """Display inputs carried separately from canonical rounded fact columns."""
@@ -45,6 +63,12 @@ class VerifiedValuationDay:
 
 class ValuationHistoryPort(ValuationFactRepositoryProtocol, Protocol):
     """Additional internal read capability of the canonical valuation port."""
+
+    def resolve_valuation_selection(
+        self, scope: ValuationSelection, expected_reference_digest: str
+    ) -> ValuationSelection:
+        """Recover exact publication references only under an independently reviewed digest."""
+        ...
 
     def read_verified_valuation_history(
         self, selection: ValuationSelection

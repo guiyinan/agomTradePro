@@ -6863,7 +6863,8 @@
           "StockInfoProtocol",
           "StockPoolProtocol",
           "StockRepositoryProtocol",
-          "ValuationProtocol"
+          "ValuationProtocol",
+          "build_valuation_display_response"
         ],
         "application/use_cases_valuation_sync.py": [
           "BackfillEquityValuationRequest",

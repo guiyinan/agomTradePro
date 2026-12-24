@@ -20,7 +20,7 @@ from .published_fact_versions import (
     latest_fact_revisions,
     latest_versioned_rows_for_assets,
 )
-from .verified_valuation_history import read_verified_history
+from .verified_valuation_history import read_verified_history, resolve_valuation_selection
 
 _NATURAL_KEY = ("asset_code", "val_date", "source")
 _VALUATION_ORDER = (
@@ -35,6 +35,12 @@ _VALUATION_ORDER = (
 
 class ValuationFactRepository:
     """ORM-backed repository for daily valuation multiples."""
+
+    def resolve_valuation_selection(
+        self, scope: ValuationSelection, expected_reference_digest: str
+    ) -> ValuationSelection:
+        """Resolve an independently fixed set without trusting a later revision."""
+        return resolve_valuation_selection(scope, expected_reference_digest)
 
     def read_verified_valuation_history(
         self, selection: ValuationSelection

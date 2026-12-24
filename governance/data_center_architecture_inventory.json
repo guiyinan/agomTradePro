@@ -39,7 +39,7 @@
   "counts": {
     "approved_non_data_http_imports": 5,
     "cross_app_orm_imports": 47,
-    "current_surface_references": 8005,
+    "current_surface_references": 8014,
     "data_write_task_decorators": 66,
     "direct_data_center_imports_outside_data_center": 0,
     "external_http_imports_for_review": 0,
@@ -31465,6 +31465,42 @@
     {
       "path": "core/integration/evidence_read_runtime.py",
       "text": "value = operation(current)"
+    },
+    {
+      "path": "core/integration/evidence_valuation_display.py",
+      "text": "\"\"\"Recheck the current independent grant and snapshot on both sides of computation.\"\"\""
+    },
+    {
+      "path": "core/integration/evidence_valuation_display.py",
+      "text": "_require(_check_grant(current, active, pins) == deadline)"
+    },
+    {
+      "path": "core/integration/evidence_valuation_display.py",
+      "text": "and record.approved_by.user_id == current.authentication.user_id"
+    },
+    {
+      "path": "core/integration/evidence_valuation_display.py",
+      "text": "current, record.subject.subject_id, record.subject.subject_version, \"default\""
+    },
+    {
+      "path": "core/integration/evidence_valuation_display.py",
+      "text": "current: CurrentOwnerTenantAuthorityV3, active: ActivatedEvidenceOperatorSpec, pins: _Pins"
+    },
+    {
+      "path": "core/integration/evidence_valuation_display.py",
+      "text": "deadline = _check_grant(current, active, pins)"
+    },
+    {
+      "path": "core/integration/evidence_valuation_display.py",
+      "text": "def locked(current: CurrentOwnerTenantAuthorityV3) -> DisplayBinding:"
+    },
+    {
+      "path": "core/integration/evidence_valuation_display.py",
+      "text": "return min(current.valid_until, scope.valid_until, head.valid_until, pins.expires_at)"
+    },
+    {
+      "path": "core/integration/evidence_valuation_display.py",
+      "text": "scope = reads.operator_read_binding(current, active)"
     },
     {
       "path": "core/integration/owner_tenant_evidence_scope_v1.py",

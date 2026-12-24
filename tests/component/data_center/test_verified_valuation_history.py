@@ -1,11 +1,11 @@
 """The internal display consumer must use the public port, not default stock history."""
 
 import json
-from dataclasses import replace
+from dataclasses import asdict, replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from hashlib import sha256
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 from uuid import uuid4
 
 from django.db import transaction
@@ -170,6 +170,145 @@ class VerifiedHistoryTest(TestCase):
             datetime.now(UTC) + timedelta(hours=1),
         )
         self.port = get_valuation_fact_repository_port()
+
+    def test_pinned_selection_resolves_only_the_reviewed_revision_set(self):
+        from apps.data_center.domain.valuation_history import valuation_reference_digest
+
+        resolve = self.port.resolve_valuation_selection
+        pin = valuation_reference_digest(self.refs)
+        scope = replace(self.selection, references=())
+        self.assertEqual(valuation_reference_digest(resolve(scope, pin).references), pin)
+        for refs in [self.refs[:-1], (replace(self.refs[0], revision_number=2), *self.refs[1:])]:
+            with self.assertRaises(InvalidInputError):
+                resolve(scope, valuation_reference_digest(refs))
+        later = RECEIVED + timedelta(days=2)
+        capture, _ = _capture(self.days[-1:], later, 2, 6.45511009)
+        with self.assertRaises(InvalidInputError):
+            resolve(replace(scope, cutoff=later, captures=(self.capture, capture)), pin)
+        self.assertEqual(valuation_reference_digest(resolve(scope, pin).references), pin)
+
+    def test_service_requires_current_read_proof_and_exact_profile(self):
+        from core.integration import evidence_valuation_display as service
+
+        user = object()
+
+        def call():
+            return service.read_valuation_display(authenticated_user=user, query=self.query)
+
+        with patch.object(service.workflow, "_catalog_snapshot", return_value=None):
+            with self.assertRaises(InvalidInputError):
+                call()
+        first = self.binding, "snapshot-a", "a" * 64
+        changed = self.binding, "snapshot-b", "a" * 64
+        expired = replace(self.binding, expires_at=datetime.now(UTC)), *first[1:]
+        for final in (changed, expired, service.EvidenceOperatorSpecUnavailable("revoked")):
+            with patch.object(service, "_resolve", side_effect=[first, final]) as observe:
+                with self.assertRaises(InvalidInputError):
+                    call()
+                self.assertEqual(observe.call_count, 2)
+        later = replace(self.binding, expires_at=self.binding.expires_at + timedelta(days=1))
+        with patch.object(service, "_resolve", side_effect=[first, (later, *first[1:])]):
+            result = call()
+            self.assertEqual(result.data[-1]["expires_at"], self.binding.expires_at.isoformat())
+
+    def test_snapshot_is_not_a_grant_or_a_request_override(self):
+        from apps.data_center.domain.valuation_history import valuation_reference_digest
+        from core.integration import evidence_valuation_display as service
+
+        pins = {
+            "operator_id": "equity.valuation_percentile_history",
+            "activation_hash": "a" * 64,
+            "grant_hash": "b" * 64,
+            "asset_code": ASSET,
+            "source": "eastmoney",
+            "cutoff": RECEIVED.isoformat(),
+            "contract_version": VERSION,
+            "config_version": 7,
+            "config_hash": "c" * 64,
+            "captures": [asdict(self.capture)],
+            "reference_digest": valuation_reference_digest(self.refs),
+            "expires_at": self.binding.expires_at.isoformat(),
+        }
+        self.assertEqual(service._pins(pins).query, self.query)
+        for invalid in (
+            pins | {"config_version": True},
+            pins | {"contract_version": "other"},
+            pins | {"expires_at": datetime.now(UTC).isoformat()},
+            pins | {"captures": []},
+            pins | {"captures": [{"audit": {}}]},
+            pins | {"owner_registration_only": True},
+            pins | {"cutoff": "2025-09-26"},
+            {k: v for k, v in pins.items() if k != "grant_hash"},
+        ):
+            with self.assertRaises(InvalidInputError):
+                service._pins(invalid)
+        source = Mock()
+        source.snapshot.resolved_values = {service._KEY: pins}
+        with (
+            patch.object(service.workflow, "_catalog_snapshot", return_value=source),
+            patch.object(service, "active_definition") as active,
+            patch.object(service, "get_valuation_fact_repository_port") as facts,
+        ):
+            for field in (
+                {"source": "other"},
+                {"asset_code": "other"},
+                {"config_version": 8},
+                {"cutoff": RECEIVED + timedelta(seconds=1)},
+            ):
+                with self.assertRaises(InvalidInputError):
+                    service.read_valuation_display(
+                        authenticated_user=object(), query=replace(self.query, **field)
+                    )
+            active.assert_not_called()
+            facts.assert_not_called()
+
+    def test_conditional_grant_requires_risk_record_and_current_scope_head(self):
+        from types import SimpleNamespace
+
+        from core.integration import evidence_valuation_display as service
+
+        now = datetime.now(UTC)
+        limit = now + timedelta(minutes=1)
+        current = SimpleNamespace(valid_until=limit, authentication=SimpleNamespace(user_id=3))
+        record = Mock(issued_at=now, valid_until=limit)
+        record.approved_by.user_id = 3
+        active = Mock()
+        receipt = active.approval
+        receipt.issued_at = now
+        receipt.valid_until = limit
+        receipt.approved_by = record.approved_by.actor_id
+        checks = SimpleNamespace(subject=record.subject, spec=active.operator_spec)
+        scope = Mock(valid_until=limit)
+        head = Mock(content_hash="a" * 64, valid_until=now + timedelta(seconds=15))
+        pins = SimpleNamespace(grant_hash=head.content_hash, expires_at=limit)
+        with (
+            patch.object(service, "build_evidence_operator_spec_approval_repository") as repository,
+            patch.object(service.workflow, "_checked", return_value=checks) as checked,
+            patch.object(service.reads, "operator_read_binding", return_value=scope),
+            patch.object(service, "read_evidence_scope_source_head", return_value=head) as grant,
+        ):
+            lookup = repository.return_value.get_exact_by_hash
+            lookup.return_value = None
+            with self.assertRaises(InvalidInputError):
+                service._check_grant(current, active, pins)
+            checked.assert_not_called()
+            grant.assert_not_called()
+            lookup.return_value = record
+            record.approved_by.user_id = 4
+            with self.assertRaises(InvalidInputError):
+                service._check_grant(current, active, pins)
+            grant.assert_not_called()
+            record.approved_by.user_id = 3
+            for wrong in (None, Mock(content_hash="b" * 64)):
+                grant.return_value = wrong
+                with self.assertRaises(InvalidInputError):
+                    service._check_grant(current, active, pins)
+            grant.return_value = head
+            scope.matches.return_value = False
+            with self.assertRaises(InvalidInputError):
+                service._check_grant(current, active, pins)
+            scope.matches.return_value = True
+            self.assertEqual(service._check_grant(current, active, pins), head.valid_until)
 
     def test_latest_visible_revision_and_old_query_are_independent(self):
         later = RECEIVED + timedelta(days=2)

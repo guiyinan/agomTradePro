@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from decimal import ROUND_HALF_EVEN, Decimal, InvalidOperation
 from hashlib import sha256
@@ -19,6 +19,7 @@ from apps.data_center.domain.valuation_history import (
     ValuationCapture,
     ValuationSelection,
     VerifiedValuationDay,
+    valuation_reference_digest,
 )
 from core.exceptions import InvalidInputError
 from shared.numeric import safe_float
@@ -193,15 +194,12 @@ def _day(
     return VerifiedValuationDay(t, pe, pb, "pe_ttm" if ttm is not None else "pe_static", ref)
 
 
-@transaction.atomic
-def read_verified_history(selection: ValuationSelection) -> tuple[VerifiedValuationDay, ...]:
-    """Choose by visibility first. A broken winning revision never falls back to an older one."""
+def _visible_models(selection: ValuationSelection) -> list[ValuationFactModel]:
     cutoff = selection.cutoff
     _check(
         cutoff.utcoffset() is not None
         and cutoff <= datetime.now(UTC)
         and selection.source == "eastmoney"
-        and bool(selection.references)
         and bool(selection.captures),
         "scope",
     )
@@ -222,7 +220,31 @@ def read_verified_history(selection: ValuationSelection) -> tuple[VerifiedValuat
         ("asset_code", "val_date", "source"),
         within=scope & Q(observed_at__lte=cutoff, available_at__lte=cutoff, fetched_at__lte=cutoff),
     )
-    models = list(chosen.order_by("val_date"))
+    return list(chosen.order_by("val_date"))
+
+
+@transaction.atomic
+def resolve_valuation_selection(
+    scope: ValuationSelection, expected_reference_digest: str
+) -> ValuationSelection:
+    """Rehydrate only the previously reviewed set. Never auto-enrol a new revision."""
+    _check(not scope.references, "unexpected_references")
+    refs = tuple(
+        publication_fact_reference_for_dataset(row, dataset_key="equity.valuation.fact")
+        for row in _visible_models(scope)
+    )
+    _check(
+        bool(refs) and valuation_reference_digest(refs) == expected_reference_digest,
+        "reference_set",
+    )
+    return replace(scope, references=refs)
+
+
+@transaction.atomic
+def read_verified_history(selection: ValuationSelection) -> tuple[VerifiedValuationDay, ...]:
+    """Choose by visibility first. A broken winning revision never falls back to an older one."""
+    _check(bool(selection.references), "scope")
+    models = _visible_models(selection)
     refs = {v.fact_pk: v for v in selection.references}
     pins = {v.body_hash: v for v in selection.captures}
     _check(

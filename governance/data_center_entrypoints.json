@@ -3,7 +3,7 @@
     "by_category": {
       "admin_surface": 16,
       "agent_skill": 3,
-      "application_consumer": 166,
+      "application_consumer": 167,
       "beat_schedule": 61,
       "capability_runtime": 25,
       "celery_dispatch_edge": 18,
@@ -30,13 +30,13 @@
       "workflow_step": 18
     },
     "by_status": {
-      "active_public": 980,
+      "active_public": 981,
       "adjacent_operational": 351,
       "candidate-review": 109,
       "compatibility": 140,
       "retired_blocked": 0
     },
-    "total": 1580
+    "total": 1581
   },
   "entries": [
     {
@@ -1737,6 +1737,16 @@
       "path": "core/health_checks.py",
       "status": "active_public",
       "symbol": "get_decision_provider_capability_health_payload",
+      "target": ""
+    },
+    {
+      "category": "application_consumer",
+      "evidence": "canonical Data Center Application Public Port import",
+      "id": "application_consumer:core/integration/evidence_valuation_display.py:get_valuation_fact_repository_port:semantic:get_valuation_fact_repository_port",
+      "locator": "semantic:get_valuation_fact_repository_port",
+      "path": "core/integration/evidence_valuation_display.py",
+      "status": "active_public",
+      "symbol": "get_valuation_fact_repository_port",
       "target": ""
     },
     {

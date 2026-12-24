@@ -332,6 +332,17 @@ class GetValuationRepairStatusUseCase:
         return None
 
 
+def build_valuation_display_response(
+    query: DisplayQuery, resolver: DisplayResolver | None
+) -> GetValuationPercentileHistoryResponse:
+    """Serve only verified display points without constructing an ordinary stock reader."""
+    return GetValuationPercentileHistoryResponse(
+        success=True,
+        stock_code=query.asset_code,
+        data=verified_percentiles(query, resolver),
+    )
+
+
 class GetValuationPercentileHistoryUseCase:
     """获取百分位历史序列用例（实时计算，不依赖快照表）"""
 
@@ -352,11 +363,7 @@ class GetValuationPercentileHistoryUseCase:
 
     def execute_display(self, query: DisplayQuery) -> GetValuationPercentileHistoryResponse:
         """Read the bound internal display only. Never fall through to ordinary history."""
-        return GetValuationPercentileHistoryResponse(
-            success=True,
-            stock_code=query.asset_code,
-            data=verified_percentiles(query, self._display_resolver),
-        )
+        return build_valuation_display_response(query, self._display_resolver)
 
     def execute(
         self, request: GetValuationPercentileHistoryRequest
