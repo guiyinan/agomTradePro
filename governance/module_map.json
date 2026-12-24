@@ -4144,7 +4144,7 @@
           "imports": 4
         },
         "equity": {
-          "imports": 50
+          "imports": 53
         },
         "factor": {
           "imports": 4
@@ -5972,8 +5972,8 @@
       },
       "layers": {
         "application": 212,
-        "domain": 75,
-        "infrastructure": 333,
+        "domain": 76,
+        "infrastructure": 334,
         "interface": 36,
         "management": 57,
         "root": 56
@@ -6567,7 +6567,7 @@
           ]
         },
         "data_center": {
-          "imports": 50,
+          "imports": 53,
           "target_layers": [
             "application",
             "composition",
@@ -6884,6 +6884,11 @@
           "ValuationQualityRepositoryProtocol",
           "ValuationQualitySnapshotProtocol",
           "ValuationStockRepositoryProtocol"
+        ],
+        "application/verified_valuation_display.py": [
+          "DisplayBinding",
+          "DisplayQuery",
+          "verified_percentiles"
         ]
       },
       "http_routes": {
@@ -6902,7 +6907,7 @@
         ]
       },
       "layers": {
-        "application": 28,
+        "application": 29,
         "domain": 18,
         "infrastructure": 27,
         "interface": 17,

@@ -10,6 +10,7 @@ from django.db.models import F, Max, Q
 
 from apps.data_center.domain.control_plane import PublicationFactReference
 from apps.data_center.domain.entities import ValuationFact
+from apps.data_center.domain.valuation_history import ValuationSelection, VerifiedValuationDay
 from apps.data_center.infrastructure._repository_helpers import _resolve_asset_code_candidates
 from apps.data_center.infrastructure.models import ValuationFactModel
 
@@ -19,6 +20,7 @@ from .published_fact_versions import (
     latest_fact_revisions,
     latest_versioned_rows_for_assets,
 )
+from .verified_valuation_history import read_verified_history
 
 _NATURAL_KEY = ("asset_code", "val_date", "source")
 _VALUATION_ORDER = (
@@ -33,6 +35,12 @@ _VALUATION_ORDER = (
 
 class ValuationFactRepository:
     """ORM-backed repository for daily valuation multiples."""
+
+    def read_verified_valuation_history(
+        self, selection: ValuationSelection
+    ) -> tuple[VerifiedValuationDay, ...]:
+        """Read full precision only for an explicitly pinned display selection."""
+        return read_verified_history(selection)
 
     @property
     def unit_of_work_key(self) -> str:

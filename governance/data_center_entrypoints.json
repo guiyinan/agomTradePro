@@ -3,7 +3,7 @@
     "by_category": {
       "admin_surface": 16,
       "agent_skill": 3,
-      "application_consumer": 165,
+      "application_consumer": 166,
       "beat_schedule": 61,
       "capability_runtime": 25,
       "celery_dispatch_edge": 18,
@@ -30,13 +30,13 @@
       "workflow_step": 18
     },
     "by_status": {
-      "active_public": 979,
+      "active_public": 980,
       "adjacent_operational": 351,
       "candidate-review": 109,
       "compatibility": 140,
       "retired_blocked": 0
     },
-    "total": 1579
+    "total": 1580
   },
   "entries": [
     {
@@ -647,6 +647,16 @@
       "path": "apps/equity/application/use_cases_valuation_sync.py",
       "status": "active_public",
       "symbol": "make_sync_valuation_use_case",
+      "target": ""
+    },
+    {
+      "category": "application_consumer",
+      "evidence": "canonical Data Center Application Public Port import",
+      "id": "application_consumer:apps/equity/application/verified_valuation_display.py:get_valuation_fact_repository_port:semantic:get_valuation_fact_repository_port",
+      "locator": "semantic:get_valuation_fact_repository_port",
+      "path": "apps/equity/application/verified_valuation_display.py",
+      "status": "active_public",
+      "symbol": "get_valuation_fact_repository_port",
       "target": ""
     },
     {

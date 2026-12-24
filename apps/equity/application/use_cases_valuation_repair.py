@@ -16,6 +16,11 @@ from decimal import Decimal
 from typing import Protocol
 
 from apps.equity.application.config import get_valuation_repair_config
+from apps.equity.application.verified_valuation_display import (
+    DisplayQuery,
+    DisplayResolver,
+    verified_percentiles,
+)
 from apps.equity.domain.entities_valuation_repair import (
     ValuationRepairPhase,
     ValuationRepairStatus,
@@ -330,7 +335,12 @@ class GetValuationRepairStatusUseCase:
 class GetValuationPercentileHistoryUseCase:
     """获取百分位历史序列用例（实时计算，不依赖快照表）"""
 
-    def __init__(self, stock_repository: StockRepositoryProtocol) -> None:
+    def __init__(
+        self,
+        stock_repository: StockRepositoryProtocol,
+        *,
+        display_resolver: DisplayResolver | None = None,
+    ) -> None:
         """
         初始化用例
 
@@ -338,6 +348,15 @@ class GetValuationPercentileHistoryUseCase:
             stock_repository: 股票数据仓储
         """
         self.stock_repo = stock_repository
+        self._display_resolver = display_resolver
+
+    def execute_display(self, query: DisplayQuery) -> GetValuationPercentileHistoryResponse:
+        """Read the bound internal display only. Never fall through to ordinary history."""
+        return GetValuationPercentileHistoryResponse(
+            success=True,
+            stock_code=query.asset_code,
+            data=verified_percentiles(query, self._display_resolver),
+        )
 
     def execute(
         self, request: GetValuationPercentileHistoryRequest

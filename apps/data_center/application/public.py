@@ -95,9 +95,9 @@ from apps.data_center.domain.protocols import (
     QuoteSnapshotRepositoryProtocol,
     RawAuditRepositoryProtocol,
     SectorMembershipRepositoryProtocol,
-    ValuationFactRepositoryProtocol,
 )
 from apps.data_center.domain.reconciliation import ReconciliationEvidence, ReconciliationReport
+from apps.data_center.domain.valuation_history import ValuationHistoryPort
 from apps.data_center.execution_quote_composition import get_execution_quote
 
 
@@ -397,7 +397,7 @@ def get_raw_audit_repository_port() -> RawAuditRepositoryProtocol:
     return get_raw_audit_repository()
 
 
-def get_valuation_fact_repository_port() -> ValuationFactRepositoryProtocol:
+def get_valuation_fact_repository_port() -> ValuationHistoryPort:
     """Return the typed canonical valuation-fact port."""
 
     return get_valuation_fact_repository()
