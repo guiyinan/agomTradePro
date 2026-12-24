@@ -12135,7 +12135,8 @@
         "apps/data_center/infrastructure/tushare_exchange_calendar_source.py",
         "apps/data_center/application/calendar_capture_configuration.py",
         "apps/data_center/infrastructure/calendar_capture_configuration_repository.py",
-        "apps/data_center/calendar_snapshot_capture_composition.py"
+        "apps/data_center/calendar_snapshot_capture_composition.py",
+        "apps/data_center/infrastructure/tushare_client.py"
       ],
       "required_markers": {
         "apps/data_center/domain/exchange_calendar.py": [
@@ -12173,7 +12174,13 @@
         "apps/data_center/calendar_snapshot_capture_composition.py": [
           "get_secrets",
           "known_at",
+          "provider_capture_max_attempts=1",
           "_DEFAULT_ALIAS = \"default\""
+        ],
+        "apps/data_center/infrastructure/tushare_client.py": [
+          "retained_calendar",
+          "api_name == \"trade_cal\"",
+          "max_attempts=self._provider_capture_max_attempts"
         ]
       },
       "required_tests": [
@@ -12211,6 +12218,11 @@
           "case": "configured_capture_preserves_exact_raw_body_and_clocks",
           "test_file": "tests/component/data_center/test_calendar_snapshot_capture_composition.py",
           "test_function": "test_factory_captures_retains_parses_and_saves_under_exact_config"
+        },
+        {
+          "case": "custom_sdk_calendar_direct_attempts_have_distinct_egress_audits",
+          "test_file": "tests/component/data_center/test_calendar_snapshot_capture_composition.py",
+          "test_function": "test_sdk_calendar_direct_capture_records_each_attempt"
         }
       ]
     },

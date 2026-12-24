@@ -24,7 +24,7 @@ from apps.data_center.domain.provider_response import (
 from apps.data_center.domain.raw_landing import RawPayload
 from apps.data_center.infrastructure import egress_transport as egress_transport_module
 from apps.data_center.infrastructure import tushare_client
-from core.exceptions import TushareError
+from core.exceptions import DataFetchError, TushareError
 
 
 class _RawStream:
@@ -249,6 +249,42 @@ def test_tushare_egress_capture_uses_same_reference_contract(monkeypatch) -> Non
     assert reference.transport is ProviderResponseTransport.EGRESS
     row = repository.rows[reference.payload_hash]
     assert reference.verifies(row)
+
+
+def test_sdk_calendar_capture_does_not_bypass_egress_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An egress rejection must never fall back to the legacy session or native SDK."""
+
+    from unittest.mock import Mock
+
+    from apps.data_center.application import egress_service
+
+    url = "https://calendar.example.test/pro"
+    sdk = Mock()
+    session = Mock()
+    monkeypatch.setattr(tushare_client, "_create_requests_session", lambda: session)
+    client = tushare_client._RoutedSdkClient(
+        sdk_client=sdk,
+        token="fixture",
+        http_url=url,
+        legacy_bypass_url=url,
+        provider_id=7,
+        deployment_region="unknown",
+        dataset_key="data_center.exchange_calendar_snapshot",
+        provider_response_handler=Mock(),
+        provider_capture_max_attempts=1,
+    )
+    monkeypatch.setattr(client, "_should_use_egress", lambda *args, **kwargs: False)
+    blocked = Mock(side_effect=DataFetchError("blocked", code="EGRESS_NO_CANDIDATE"))
+    monkeypatch.setattr(egress_service, "execute_provider_response_request", blocked)
+    with pytest.raises(DataFetchError) as caught:
+        client.query("trade_cal", exchange="SSE")
+    assert caught.value.code == "EGRESS_NO_CANDIDATE"
+    blocked.assert_called_once()
+    assert blocked.call_args.kwargs["max_attempts"] == 1
+    session.post.assert_not_called()
+    sdk.query.assert_not_called()
 
 
 def test_native_sdk_opt_in_fails_before_calling_unwitnessed_sdk(monkeypatch) -> None:
