@@ -143,8 +143,8 @@ def get_repository() -> TaskRecordRepositoryProtocol:
 
 def get_use_case() -> RecordTaskExecutionUseCase:
     """获取用例实例（带告警功能）"""
-    # 创建告警服务
-    secrets = get_secrets()
+    # Monitoring must still record failures when market credentials are unavailable.
+    secrets = get_secrets(require_tushare_token=False)
     alert_service = create_default_alert_service(
         slack_webhook=secrets.slack_webhook,
         use_console=True,

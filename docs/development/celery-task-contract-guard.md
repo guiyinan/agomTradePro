@@ -150,6 +150,10 @@ Celery 的 `task_retry` 从 `request.id` 取任务编号，核对任务名、执
 `Task.apply()` 同样创建 STARTED 记录并绑定 attempt identity。`record_pending_task` 只记录异步排队状态，不能替代
 `task_prerun`；缺少信号生成的 marker 时，attempt identity 校验仍须失败关闭。
 
+任务监控创建告警服务时只读取环境告警配置，不查询行情数据源，也不要求 Tushare 令牌。
+即使行情凭据缺失，审计投递仍须记录开始和终态，重复的失败信号只能触发一次告警。
+此约束不改变行情任务自身的凭据要求。
+
 ## Task Monitor orphan reconciliation
 
 `cleanup_old_task_records` 每日维护时可协调已开始但遗失终态信号的任务。普通 HTTP GET、页面查询和 MCP 查询保持只读，不得触发协调。保留期清理不能将旧 `pending` 或 `started` 行直接改成 timeout；`pending` 的 Celery `PENDING` 状态无法区分仍在 broker 排队与任务已遗失，因此不推断其为 orphan。

@@ -114,7 +114,7 @@
     },
     {
       "task_path": "apps.audit.application.tasks.dispatch_system_audit_outbox_task",
-      "coverage_note": "tests/component/audit/test_system_audit_dispatch_runtime.py verifies scoped ordered retries, receipt reconciliation, exhaustion, full snapshot validation, durable receipt replay and atomic completion for bounded batches, including stale claim rejection and archive-inconsistent delivered ledger projections before both claims and empty polls. tests/unit/audit/test_outbox_dispatch_task_contracts.py checks reconciliation failures at the task boundary. tests/unit/task_monitor/test_duplicate_delivery_record.py verifies single-attempt alerts for failed and partial delivery without notifying on success, noop or blocked.",
+      "coverage_note": "tests/component/audit/test_system_audit_dispatch_runtime.py verifies scoped ordered retries, receipt reconciliation, exhaustion, full snapshot validation, durable receipt replay and atomic completion for bounded batches, including stale claim rejection and archive-inconsistent delivered ledger projections before both claims and empty polls. tests/unit/audit/test_outbox_dispatch_task_contracts.py checks reconciliation failures at the task boundary. tests/unit/task_monitor/test_duplicate_delivery_record.py verifies single-attempt alerts for failed and partial delivery without notifying on success, noop or blocked. It also checks start and terminal records and alert deduplication without market credentials or provider lookups.",
       "source_file": "apps/audit/application/tasks.py",
       "criticality": "data_mutation_critical",
       "required_cases": {

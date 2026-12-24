@@ -328,6 +328,48 @@ def test_retry_claims_new_attempt_when_retry_signal_was_not_persisted() -> None:
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize("webhook", [None, "https://example.invalid/test-only"])
+def test_dispatch_monitor_independent_of_market_credentials(
+    monkeypatch: pytest.MonkeyPatch, webhook: str | None
+) -> None:
+    """Persist the dispatch lifecycle and alert once without loading market credentials."""
+    from shared.config import secrets
+
+    repository = DjangoTaskRecordRepository()
+    loader = MagicMock(return_value=None)
+    factory = MagicMock()
+    monkeypatch.setattr(monitor, "get_repository", lambda: repository)
+    monkeypatch.setattr(monitor, "create_default_alert_service", factory)
+    monkeypatch.setattr(secrets, "_database_secrets_loader", loader)
+    monkeypatch.delenv("TUSHARE_TOKEN", raising=False)
+    if webhook is None:
+        monkeypatch.delenv("SLACK_WEBHOOK_URL", raising=False)
+    else:
+        monkeypatch.setenv("SLACK_WEBHOOK_URL", webhook)
+    key = "isolated-dispatch"
+    task = SimpleNamespace(name=monitor.AUDIT_DISPATCH_TASK, request=Context(id=key, retries=0))
+    secrets.clear_secrets_cache()
+    try:
+        monitor.task_prerun_handler(task_id=key, task=task)
+        started = repository.get_by_task_id(key)
+        assert started is not None and started.status is TaskStatus.STARTED
+        assert started.attempt_id and started.attempt_id == task.request._task_monitor_attempt_id
+        for _ in range(2):
+            monitor.task_postrun_handler(
+                task_id=key, task=task, state="SUCCESS", retval={"outcome": "failed"}
+            )
+        final = repository.get_by_task_id(key)
+        assert final is not None and final.status is TaskStatus.FAILURE
+        assert final.attempt_id == started.attempt_id
+        loader.assert_not_called()
+        factory.assert_called_with(slack_webhook=webhook, use_console=True)
+        factory.return_value.send_alert.assert_called_once()
+        assert factory.return_value.send_alert.call_args.kwargs["level"] == "critical"
+    finally:
+        secrets.clear_secrets_cache()
+
+
+@pytest.mark.django_db
 @pytest.mark.parametrize(
     ("outcome", "expected"),
     [("failed", 1), ("partial", 1), ("noop", 0), ("success", 0), ("blocked", 0), ("technical", 1)],
