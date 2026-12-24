@@ -367,7 +367,7 @@ Rollback approach:
 
 ### 11.1 Backup (Linux)
 
-For an upgrade bound to a compatible standby, the deployment creates a private
+For each prebuilt upgrade, the deployment creates a private
 `$TARGET_DIR/backups-predeploy-<primary-release-tag>` directory with mode 0700.
 The tag is the primary's 14-digit release tag. The upgrade refuses a reused
 directory, a skipped backup or a build-time substitute. Investigate a failed
@@ -375,10 +375,12 @@ attempt and retain its files before scheduling a new attempt with a fresh tag.
 Keep each recovery point until the relevant retention and recovery reviews
 permit removal. Budget for it **in addition to** the next scheduled backup.
 
-Before stopping writers and migrating, the compatible upgrade verifies the
+Before replacing the previous release pointer, the upgrade checks the staged
 PostgreSQL dump, Redis snapshot and configuration against the SHA-256 manifest.
-The one-click verifier passes `--compatible-rollback-release-tag` with the same
-primary tag and rechecks the private files against the active release. A fresh
+The one-click verifier passes `--predeploy-backup-release-tag` and rechecks
+the same files against the active primary release. Only an upgrade with a
+compatible standby also supplies `--compatible-rollback-release-tag`. Both
+tags must agree. The backup tag alone grants no rollback eligibility. A fresh
 daily dump cannot satisfy this check. A schema-selected application rollback
 retains the production database. A database restore under §11.2 is a separate
 operation requiring explicit authorization and space for a safety dump.
@@ -387,9 +389,9 @@ For a manual backup on the VPS, use a fresh directory. The standalone script
 removes temporary database files and prunes superseded database files in its
 destination even with `--keep-days 0`. A positive retention period also removes
 old files throughout that directory. Keep shared archives and evidence outside
-the pruning scope. Ordinary deployments without a compatible standby can still
-run the script against the shared directory. Do not use that path while the
-directory contains protected files.
+the pruning scope. A fresh install or a standalone health check without an
+upgrade tag can still use the shared directory. Do not use a fresh install
+to replace an existing deployment with protected backups.
 
 ```bash
 backup_root=$(mktemp -d /opt/agomtradepro/backups-manual-XXXXXXXX) || exit 1

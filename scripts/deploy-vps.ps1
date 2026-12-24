@@ -326,6 +326,9 @@ try {
         if ($null -ne $HttpPort) { $verifyArgs += @('--http-port', $HttpPort) }
         if ($UseCelery) { $verifyArgs += '--expect-celery' }
         if (-not $DisableAutoRollback) { $verifyArgs += '--auto-rollback' }
+        if ($Upgrade) {
+            $verifyArgs += @('--predeploy-backup-release-tag', $PrebuiltReleaseTag)
+        }
         if ($CompatibleRollbackReceipt) {
             $verifyArgs += @('--compatible-rollback-release-tag', $PrebuiltReleaseTag)
         }

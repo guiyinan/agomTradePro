@@ -3003,7 +3003,34 @@ if [ -n "$OLD_ENCRYPTION_KEY" ]; then
   echo "[INFO] Found existing AGOMTRADEPRO_ENCRYPTION_KEY, will reuse"
 fi
 
+if [ "$ACTION" = "upgrade" ] && [ ! -d "$PREVIOUS_RELEASE" ]; then
+  echo "[ERROR] Upgrade requires an existing release to back up" >&2
+  exit 42
+fi
 if [ -n "$PREVIOUS_RELEASE" ] && [ -d "$PREVIOUS_RELEASE" ]; then
+  if [ "$SKIP_PREDEPLOY_BACKUP" = "1" ]; then
+    [ "$ACTION" != "upgrade" ] && [ -z "${COMPATIBLE_ROLLBACK_BINDING:-}" ] || exit 42
+    echo "[WARN] Pre-deploy backup skipped by explicit emergency option" >&2
+  elif [ "$PREDEPLOY_BACKUP_DONE" = "1" ] && [ "$PREDEPLOY_BACKUP_OF" = "$PREVIOUS_RELEASE" ]; then
+    [ "$ACTION" != "upgrade" ] && [ -z "${COMPATIBLE_ROLLBACK_BINDING:-}" ] || exit 42
+    echo "[INFO] Pre-deploy backup was already completed during the image build"
+  else
+    echo "[INFO] Creating verified pre-deploy backup"
+    backup_dir="$TARGET_DIR/backups"
+    if [ "$ACTION" = "upgrade" ] || [ -n "${COMPATIBLE_ROLLBACK_BINDING:-}" ]; then
+      # The backup script prunes its own directory. Never give it the shared
+      # database or a prior attempt's recovery point during an upgrade.
+      backup_dir="$TARGET_DIR/backups-predeploy-$RELEASE_TAG"
+      mkdir -m 700 -- "$backup_dir"
+    fi
+    bash "$RELEASE_DIR/scripts/vps-backup.sh" \
+      --target-dir "$PREVIOUS_RELEASE" \
+      --backup-dir "$backup_dir" \
+      --keep-days 1
+    if [ "$ACTION" = "upgrade" ]; then
+      python3 "$RELEASE_DIR/scripts/compatible_release_rollback.py" verify-staged-backup "$TARGET_DIR" "$RELEASE_TAG"
+    fi
+  fi
   if [ -n "${COMPATIBLE_ROLLBACK_BINDING:-}" ]; then
     PRE_UPGRADE_PREVIOUS="$(readlink -f "$TARGET_DIR/previous" 2>/dev/null || true)"
     if [ ! -L "$TARGET_DIR/previous" ]; then PRE_UPGRADE_PREVIOUS=""; fi
@@ -3022,26 +3049,6 @@ if [ -n "$PREVIOUS_RELEASE" ] && [ -d "$PREVIOUS_RELEASE" ]; then
     fi
     rm -f "$TARGET_DIR/previous"
     mv -T "$TARGET_DIR/.previous-next" "$TARGET_DIR/previous"
-  fi
-  if [ "$SKIP_PREDEPLOY_BACKUP" = "1" ]; then
-    [ -z "${COMPATIBLE_ROLLBACK_BINDING:-}" ] || exit 42
-    echo "[WARN] Pre-deploy backup skipped by explicit emergency option" >&2
-  elif [ "$PREDEPLOY_BACKUP_DONE" = "1" ] && [ "$PREDEPLOY_BACKUP_OF" = "$PREVIOUS_RELEASE" ]; then
-    [ -z "${COMPATIBLE_ROLLBACK_BINDING:-}" ] || exit 42
-    echo "[INFO] Pre-deploy backup was already completed during the image build"
-  else
-    echo "[INFO] Creating verified pre-deploy backup"
-    backup_dir="$TARGET_DIR/backups"
-    if [ -n "${COMPATIBLE_ROLLBACK_BINDING:-}" ]; then
-      # The backup script prunes its own directory. Never give it the shared
-      # database or a prior attempt's recovery point during a bound upgrade.
-      backup_dir="$TARGET_DIR/backups-predeploy-$RELEASE_TAG"
-      mkdir -m 700 -- "$backup_dir"
-    fi
-    bash "$RELEASE_DIR/scripts/vps-backup.sh" \
-      --target-dir "$PREVIOUS_RELEASE" \
-      --backup-dir "$backup_dir" \
-      --keep-days 1
   fi
   if [ -z "${COMPATIBLE_ROLLBACK_BINDING:-}" ]; then ROLLBACK_READY=1; fi
 fi

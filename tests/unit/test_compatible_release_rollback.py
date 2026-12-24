@@ -20,11 +20,38 @@ from scripts import deploy_vps_verify, remote_build_deploy_vps
 def test_compatible_backup_verifier_requires_an_exact_release_tag() -> None:
     with pytest.raises(ValueError, match="release tag"):
         deploy_vps_verify.build_security_backup_command("/srv/app", compatible_release_tag="other")
+    for invalid in ("", "old", "20261201000002"):
+        with pytest.raises(ValueError, match="release tag"):
+            deploy_vps_verify.build_security_backup_command(
+                "/srv/app", compatible_release_tag="20261201000001", predeploy_release_tag=invalid
+            )
+
+
+def test_upgrade_selects_its_backup_independently_of_the_rollback_mode() -> None:
+    wrapper = (
+        Path(deploy_vps_verify.__file__).with_name("deploy-vps.ps1").read_text(encoding="utf-8")
+    )
+    verify = wrapper.split("$verifyArgs = @(", 1)[1].split("Invoke-PostDeployVerification", 1)[0]
+    assert "if ($Upgrade) {" in verify
+    assert verify.index("'--predeploy-backup-release-tag', $PrebuiltReleaseTag") < verify.index(
+        "if ($CompatibleRollbackReceipt)"
+    )
+    command = deploy_vps_verify.build_security_backup_command(
+        "/srv/app", predeploy_release_tag="20261201000001"
+    )
+    assert 'verify-backup "$target" 20261201000001' in command
+    assert "find " not in command
+    shell = remote_build_deploy_vps._build_remote_deploy_script()
+    assert shell.index('verify-staged-backup "$TARGET_DIR"') < shell.index(
+        'mv -T "$TARGET_DIR/.previous-next"'
+    )
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="Requires Linux backup tools and modes")
+@pytest.mark.parametrize("binding", ["fixture", ""])
 def test_compatible_upgrade_preserves_shared_files_and_verifies_its_own_dump(
     tmp_path: Path,
+    binding: str,
 ) -> None:
     """Run the deployment backup branch and verifier against isolated Docker stand-ins."""
     tag = "20261201000000"
@@ -87,13 +114,16 @@ esac
         "PREVIOUS_RELEASE": str(previous),
         "RELEASE_DIR": str(primary),
         "RELEASE_TAG": tag,
-        "COMPATIBLE_ROLLBACK_BINDING": "fixture",
+        "ACTION": "upgrade",
+        "COMPATIBLE_ROLLBACK_BINDING": binding,
         "PREDEPLOY_BACKUP_DONE": "0",
         "SKIP_PREDEPLOY_BACKUP": "0",
     }
     shell = remote_build_deploy_vps._build_remote_deploy_script()
     start = shell.index('  if [ "$SKIP_PREDEPLOY_BACKUP"')
-    end = shell.index('  if [ -z "${COMPATIBLE_ROLLBACK_BINDING:-}" ]; then ROLLBACK_READY', start)
+    end = shell.index(
+        '  if [ -n "${COMPATIBLE_ROLLBACK_BINDING:-}" ]; then\n    PRE_UPGRADE_PREVIOUS', start
+    )
     backup = ["bash", "-eu", "-c", shell[start:end]]
     for shortcut in (
         {"SKIP_PREDEPLOY_BACKUP": "1"},
@@ -112,7 +142,9 @@ esac
     verify = [
         "sh",
         "-c",
-        deploy_vps_verify.build_security_backup_command(str(root), compatible_release_tag=tag),
+        deploy_vps_verify.build_security_backup_command(
+            str(root), compatible_release_tag=tag if binding else "", predeploy_release_tag=tag
+        ),
     ]
 
     def accepted() -> bool:
@@ -122,6 +154,13 @@ esac
     (root / "current").unlink()
     (root / "current").symlink_to(primary)
     assert accepted()
+    unrelated = shared / "database/postgres-unrelated.dump"
+    unrelated.write_bytes(b"PGDMP-unrelated")
+    unrelated.chmod(0o600)
+    dump.rename(reserved / "missing")
+    assert not accepted()
+    (reserved / "missing").rename(dump)
+    unrelated.unlink()
     (root / "secrets.env").chmod(0o644)
     assert not accepted()
     (root / "secrets.env").chmod(0o600)

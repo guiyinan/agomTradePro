@@ -570,7 +570,9 @@ print(f"image_id={image_id}")
     )
 
 
-def build_security_backup_command(target_dir: str, *, compatible_release_tag: str = "") -> str:
+def build_security_backup_command(
+    target_dir: str, *, compatible_release_tag: str = "", predeploy_release_tag: str | None = None
+) -> str:
     """Validate secret permissions and a fresh, readable persistent backup."""
 
     quoted = shlex.quote(target_dir)
@@ -581,13 +583,20 @@ def build_security_backup_command(target_dir: str, *, compatible_release_tag: st
         'test "$(stat -c %a "$target/current/deploy/.env")" = 600; '
         'test "$(stat -c %a "$target/backups")" = 700; '
     )
-    if compatible_release_tag:
-        if re.fullmatch(r"[0-9]{14}", compatible_release_tag) is None:
-            raise ValueError("Invalid compatible rollback release tag")
+    if (
+        predeploy_release_tag is not None
+        and compatible_release_tag
+        and predeploy_release_tag != compatible_release_tag
+    ):
+        raise ValueError("Conflicting backup and rollback release tags")
+    if predeploy_release_tag is not None or compatible_release_tag:
+        tag = compatible_release_tag if predeploy_release_tag is None else predeploy_release_tag
+        if re.fullmatch(r"[0-9]{14}", tag) is None:
+            raise ValueError("Invalid backup release tag")
         return (
             checks
-            + f'python3 "$target/releases/source-{compatible_release_tag}/scripts/compatible_release_rollback.py" '
-            + f'verify-backup "$target" {compatible_release_tag}'
+            + f'python3 "$target/releases/source-{tag}/scripts/compatible_release_rollback.py" '
+            + f'verify-backup "$target" {tag}'
         )
     return checks + (
         'backup=$(find "$target/backups/database" -type f '
@@ -717,6 +726,7 @@ def main() -> int:
     parser.add_argument("--expected-commit")
     parser.add_argument("--auto-rollback", action="store_true", default=False)
     parser.add_argument("--compatible-rollback-release-tag", default="")
+    parser.add_argument("--predeploy-backup-release-tag")
     parser.add_argument(
         "--timeout",
         type=int,
@@ -724,6 +734,11 @@ def main() -> int:
         help="SSH and remote-command timeout in seconds (default: 120)",
     )
     args = parser.parse_args()
+    backup_check = build_security_backup_command(
+        args.target_dir,
+        compatible_release_tag=args.compatible_rollback_release_tag,
+        predeploy_release_tag=args.predeploy_backup_release_tag,
+    )
 
     password = Path(args.password_file).read_text(encoding="utf-8").strip()
     ssh = _ssh_connect(
@@ -857,9 +872,7 @@ def main() -> int:
 
         security_code, security_out, security_err = _run(
             ssh,
-            build_security_backup_command(
-                args.target_dir, compatible_release_tag=args.compatible_rollback_release_tag
-            ),
+            backup_check,
             timeout=max(args.timeout, 30),
         )
         security_ok, security_summary = evaluate_runtime_command_result(

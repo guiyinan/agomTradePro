@@ -698,7 +698,10 @@ def _recover(root: Path, primary: Path, state: Path, *, arm: bool) -> None:
 def main() -> int:
     """Prepare, arm, or restore a rehearsed writable rollback release."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("guard", "prepare", "arm", "restore", "verify-backup"))
+    parser.add_argument(
+        "action",
+        choices=("guard", "prepare", "arm", "restore", "verify-staged-backup", "verify-backup"),
+    )
     parser.add_argument("target", type=Path)
     parser.add_argument("tag")
     args = parser.parse_args()
@@ -707,8 +710,9 @@ def main() -> int:
     state = primary / ".compatible-rollback.json"
     if args.action == "guard":
         _guard_original(root, primary)
-    elif args.action == "verify-backup":
-        if (root / "current").resolve(strict=True) != primary:
+    elif args.action in ("verify-staged-backup", "verify-backup"):
+        current = (root / "current").resolve(strict=True)
+        if (current == primary) != (args.action == "verify-backup"):
             raise ValueError("Pre-deploy backup belongs to another release")
         print(f"backup={_verify_predeploy_backup(root, args.tag)}")
     elif args.action == "prepare":
