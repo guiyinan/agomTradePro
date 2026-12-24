@@ -22897,6 +22897,31 @@
       "data02_exit_met": false,
       "data03_started": false
     },
+    "dec24_calendar_direct_audit_block": {
+      "status": "blocked_before_calendar_capture",
+      "production_candidate": "1989146cb66491e62695b59a48a83e7f6f94c2f0",
+      "operator_sha256": "e15dd6daa909d95c18f40ae3cea53110c198618eae133b80b5afc30a96373b4b",
+      "finding": "The required direct sdk_path route has no rule. On this candidate _RoutedSdkClient delegates custom endpoints to direct session capture, bypassing execute_provider_response_request. The capture verifier requires two successful first-attempt egress rows. The Dec 23 archive contains the two Dec 17 and two Dec 18 quarterly calendar snapshots and zero calendar egress rows.",
+      "reproduction": "Isolated PostgreSQL 16, synthetic 601-migration schema and simulated HTTP on the serving revision. A second read-only connection found two original bodies, two snapshots and zero matching audit rows. The two-row assertion failed.",
+      "evidence": {
+        "relative_to_tmp": "coord-1224-0826/run1/observation.json",
+        "sha256": "31045c059eb1343237cf18797ad71bf7adade2bef16bfae1bfed5a07a0666287"
+      },
+      "development_recheck": {
+        "base": "180bf2b033bb43bca10d5c84fd72388d9c7f44a3",
+        "client_sha256_lf": "0aae6ce29bda4ebf80944147fa3105850f9957011a27e869f3a49c6cf479e4b0",
+        "relative_to_tmp": "coord-1224-0826/pair.json",
+        "sha256": "0aa80fd979fe2cbdab0e4038eca81537c9330c850a0c2e163b4e92faa15cdf66",
+        "result": "Identical two-exchange probe against separate synthetic PostgreSQL instances reproduced zero audits on the control and two on the patched client. Independent reads confirmed both raw bodies, distinct request IDs, direct first attempts and timestamp ordering on the patched path. Offline regression passed 580 cases including a denied dispatch with no legacy fallback. No live route, source eligibility, calendar publication, release or daily credit established."
+      },
+      "stop": "The original close task must verify this blocker before a claim, backup or supplier call. Stop on this candidate and route. Do not consume requests to reproduce it, add a route, fabricate rows, relax reconciliation or retry. Recheck the actual deployment, approved direct route, per-exchange audits, backup, lease and dated bindings before resuming under the existing gates.",
+      "execution_authorized_by_record": false,
+      "new_supplier_requests": 0,
+      "production_data_writes": 0,
+      "days_credited": 0,
+      "data02_exit_met": false,
+      "data03_started": false
+    },
     "dec24_backup_window": {
       "status": "offline_only_no_claim",
       "session_date": "2026-12-24",

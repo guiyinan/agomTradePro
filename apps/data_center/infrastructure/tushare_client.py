@@ -914,7 +914,14 @@ class _RoutedSdkClient(_UnifiedRelayClient):
         # configured URL.  Keep that wire contract when the request is routed
         # through the governed egress path as well.
         target_url = self._http_url
-        if not self._should_use_egress(target_url, api_name=api_name):
+        # Custom SDK calendar captures need an attempt audit even on the
+        # default direct route. The native SDK still cannot attest raw bytes.
+        retained_calendar = (
+            api_name == "trade_cal"
+            and self._legacy_bypass_url is not None
+            and self._provider_response_handler is not None
+        )
+        if not retained_calendar and not self._should_use_egress(target_url, api_name=api_name):
             if self._requires_financial_response_capture(api_name):
                 raise TushareError(
                     "Financial raw capture requires an explicit egress route",

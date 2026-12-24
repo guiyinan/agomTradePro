@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
@@ -23,7 +24,7 @@ from apps.data_center.application.calendar_publication_operations import (
 )
 from apps.data_center.calendar_snapshot_capture_composition import compose_calendar_snapshot_capture
 from apps.data_center.domain.entities import ProviderConfig
-from apps.data_center.infrastructure import tushare_client
+from apps.data_center.infrastructure import egress_transport, tushare_client
 from apps.data_center.infrastructure.calendar_capture_configuration_repository import (
     DjangoCalendarCaptureConfigurationRepository,
 )
@@ -31,6 +32,10 @@ from apps.data_center.infrastructure.catalog_models import (
     DatasetContractModel,
     DatasetProviderBindingModel,
     DatasetPublicationPolicyModel,
+)
+from apps.data_center.infrastructure.egress_models import (
+    EgressRequestAuditModel,
+    EgressRoutingRuleModel,
 )
 from apps.data_center.infrastructure.fact_and_operational_models import (
     ExchangeCalendarSnapshotFactModel,
@@ -67,6 +72,8 @@ def _schema(django_db_blocker: object) -> Iterator[None]:
         DatasetProviderBindingModel,
         DatasetPublicationPolicyModel,
         ProviderConfigModel,
+        EgressRoutingRuleModel,
+        EgressRequestAuditModel,
         RawPayloadModel,
         SchemaFingerprintModel,
         ExchangeCalendarSnapshotFactModel,
@@ -80,6 +87,7 @@ def _write_runtime_configuration(
     *,
     provider_count: int = 1,
     validator_key: str = CALENDAR_CAPTURE_VALIDATOR_KEY,
+    request_mode: str = REQUEST_MODE,
 ) -> tuple[int, ...]:
     """Persist one exact catalog selection and an explicit Tushare transport."""
 
@@ -138,7 +146,7 @@ def _write_runtime_configuration(
                 api_secret="",
                 http_url=HTTP_URL,
                 api_endpoint="",
-                extra_config={"tushare_request_mode": REQUEST_MODE},
+                extra_config={"tushare_request_mode": request_mode},
                 description="fixture only",
             )
         )
@@ -218,6 +226,57 @@ def test_factory_captures_retains_parses_and_saves_under_exact_config(
     assert len(session.calls) == 1
     assert response.closed is True
     assert len(provider_ids) == 1
+
+
+@override_settings(AGOMTRADEPRO_ENCRYPTION_KEY="calendar-capture-component-key")
+def test_sdk_calendar_direct_capture_records_each_attempt(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each exchange must leave one direct audit even without a matching routing rule."""
+
+    mode = tushare_client.TUSHARE_REQUEST_MODE_SDK_PATH
+    monkeypatch.setattr(composition, "get_secrets", lambda: _central_secrets(request_mode=mode))
+    (provider_id,) = _write_runtime_configuration(request_mode=mode)
+    target = SimpleNamespace(
+        scheme="https", host_header="calendar.example.test", adapter=Mock(), url=HTTP_URL
+    )
+    monkeypatch.setattr(egress_transport, "_validate_public_target", lambda url: target)
+    state = Mock(shared_state_unavailable=lambda: False, circuit_open=lambda key: False)
+    state.acquire.return_value = True
+    monkeypatch.setattr(egress_transport, "_shared_state", state)
+    bodies = [_calendar_body().replace(b"SSE", venue) for venue in (b"SSE", b"SZSE")]
+    post = Mock(side_effect=[_Response(body) for body in bodies])
+    monkeypatch.setattr(egress_transport.requests.Session, "post", post)
+    assert not EgressRoutingRuleModel.objects.exists()
+    for index, venue in enumerate(("SSE", "SZSE")):
+        with transaction.atomic():
+            service = compose_calendar_snapshot_capture(known_at=datetime.now(UTC))
+            captured = service.execute(
+                CaptureExchangeCalendarSnapshotIntent(
+                    exchange=venue,
+                    coverage_start=date(2026, 10, 15),
+                    coverage_end=date(2026, 10, 16),
+                )
+            )
+        assert post.call_count == index + 1
+        call = post.call_args_list[index]
+        assert call.args == (HTTP_URL,)
+        assert call.kwargs["allow_redirects"] is False
+        assert call.kwargs["json"]["api_name"] == "trade_cal"
+        assert call.kwargs["json"]["params"]["exchange"] == venue
+        fact = ExchangeCalendarSnapshotFactModel.objects.get(
+            snapshot_id=captured.snapshot_reference.snapshot_id
+        )
+        raw = RawPayloadModel.objects.get(payload_id=fact.raw_payload_id)
+        assert raw.payload["retained_response_json"].encode() == bodies[index]
+        assert raw.payload["transport"] == "egress"
+        audits = list(EgressRequestAuditModel.objects.order_by("id"))
+        assert len(audits) == len({row.request_id for row in audits}) == index + 1
+        audit = audits[index]
+        assert audit.provider_id == provider_id and audit.dataset_key == DATASET_KEY
+        assert audit.rule_id is None and audit.egress_id is None
+        assert audit.deployment_region == "unknown" and audit.target_host == target.host_header
+        assert (audit.attempt, audit.outcome, audit.error_code) == (1, "success", "")
+        assert raw.fetched_at == fact.first_seen_at <= audit.created_at
+        assert fact.first_seen_at <= fact.recorded_at
 
 
 @pytest.mark.parametrize(
