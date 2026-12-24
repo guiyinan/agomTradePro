@@ -10452,6 +10452,11 @@
           "test_function": "test_independent_review_requires_the_same_complete_listing_window"
         },
         {
+          "case": "personal_financial_listing_close",
+          "test_file": "tests/unit/test_review_personal_financial.py",
+          "test_function": "test_both_issuer_listings_must_cover_the_market_close"
+        },
+        {
           "case": "personal_financial_sse_attachment",
           "test_file": "tests/unit/test_review_personal_financial.py",
           "test_function": "test_sse_attachments_cannot_replace_the_original_or_hide_corrections"

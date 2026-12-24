@@ -115,6 +115,7 @@ def verify_amendment_review(
     filing.validate_review_window(cutoff)
     _require(review.filing == filing, reason)
     session = cn_market_date_from_observation(cutoff)
+    close = cn_market_session_close_utc(session)
     a, b = review.first, review.second
     for item in (a, b):
         _require(
@@ -125,7 +126,7 @@ def verify_amendment_review(
             and type(item.request_sha256) is str
             and re.fullmatch("[0-9a-f]{64}", item.request_sha256) is not None
             and _known(item.completed_at, cutoff)
-            and cn_market_date_from_observation(item.completed_at) == session
+            and item.completed_at >= close
             and type(item.notices) is tuple,
             reason,
         )

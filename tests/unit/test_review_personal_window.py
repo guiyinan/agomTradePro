@@ -330,7 +330,7 @@ def test_quarterly_report_can_persist_but_daily_valuation_cannot(
 @pytest.mark.parametrize(
     ("sessions", "reuse"),
     [(days, case) for days in (1, 5) for case in (None, "other_issuer", "other_pass", "missing")]
-    + [(5, "prior_day"), (1, "imbalanced")],
+    + [(5, "prior_day"), (1, "imbalanced"), (1, "morning"), (5, "morning")],
 )
 def test_listing_requests_belong_to_one_issuer_and_day(
     compared, monkeypatch, evidence, reuse, sessions
@@ -374,6 +374,10 @@ def test_listing_requests_belong_to_one_issuer_and_day(
                 second = n - 3
             elif reuse == "other_pass":
                 first = n - (1 if sessions == 1 else 3)
+            elif reuse == "morning":
+                review = replace(
+                    review, first=replace(review.first, completed_at=cutoff.replace(hour=2))
+                )
         return replace(
             review,
             first=replace(review.first, request_sha256=f"{first:064x}"),
@@ -414,7 +418,10 @@ def test_listing_requests_belong_to_one_issuer_and_day(
             scope, compared, candidate=SHA, scope_sha256=SCOPE_HASH, reviewed_at=NOW
         )
 
-    if reuse:
+    if reuse == "morning":
+        with pytest.raises(ValueError, match="financial_amendment_hold"):
+            compare()
+    elif reuse:
         with pytest.raises(ValueError, match="l1_window_listing"):
             compare()
     else:

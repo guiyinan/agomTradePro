@@ -24,6 +24,7 @@ from apps.data_center.domain.control_plane import (
     PublicationState,
 )
 from apps.data_center.domain.financial_market_dates import MARKET_DATE_REHEARSAL_VERSION
+from apps.data_center.domain.market_time import cn_market_session_close_utc
 from apps.equity.application.research_snapshot import (
     EquityResearchSnapshotRequest,
     EquityResearchSnapshotUseCase,
@@ -450,6 +451,29 @@ def test_personnel_review_cannot_clear_another_notice(evidence, title):
     mixed = _append(review, other, proof)
     with pytest.raises(ValueError, match="financial_amendment"):
         _check(_snapshot(evidence), replace(evidence, reopen_amendments=Mock(return_value=mixed)))
+
+
+@pytest.mark.parametrize("early", ["first", "second", "both", None])
+def test_both_issuer_listings_must_cover_the_market_close(evidence, early):
+    close = cn_market_session_close_utc(evidence.session)
+    review = _review(evidence.filing, evidence.cutoff)
+    before = close - timedelta(microseconds=1)
+    review = replace(
+        review,
+        first=replace(review.first, completed_at=before if early in ("first", "both") else close),
+        second=replace(
+            review.second, completed_at=before if early in ("second", "both") else evidence.cutoff
+        ),
+    )
+    expected = replace(evidence, reopen_amendments=Mock(return_value=review))
+    verifier = Mock(verify=Mock(return_value=True))
+    if early is None:
+        assert verify_financial_readback(_snapshot(evidence), expected, verifier=verifier) is None
+        assert verifier.verify.call_count == len(METRICS)
+    else:
+        with pytest.raises(ValueError, match="financial_amendment_hold"):
+            verify_financial_readback(_snapshot(evidence), expected, verifier=verifier)
+        verifier.verify.assert_not_called()
 
 
 def test_independent_review_requires_the_same_complete_listing_window(evidence):
