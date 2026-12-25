@@ -10487,6 +10487,31 @@
           "test_function": "test_exact_frozen_metric_coverage"
         },
         {
+          "case": "personal_financial_physical_ledger",
+          "test_file": "tests/unit/test_review_personal_listing_transport.py",
+          "test_function": "test_ledger"
+        },
+        {
+          "case": "personal_financial_dispatch_window",
+          "test_file": "tests/unit/test_review_personal_listing_transport.py",
+          "test_function": "test_each_receipt_window"
+        },
+        {
+          "case": "personal_financial_sealed_review",
+          "test_file": "tests/unit/test_review_personal_listing_binding.py",
+          "test_function": "test_missing_independent_review"
+        },
+        {
+          "case": "personal_financial_issuer_pass_order",
+          "test_file": "tests/unit/test_review_personal_listing_binding.py",
+          "test_function": "test_swapped_passes_wrong_venue_and_non_q3"
+        },
+        {
+          "case": "personal_financial_native_review",
+          "test_file": "tests/unit/test_review_personal_listing_binding.py",
+          "test_function": "test_formal_screen_cannot_be_replaced_by_a_sealed_clearance"
+        },
+        {
           "case": "personal_financial_issuer_hold",
           "test_file": "tests/unit/test_review_personal_financial.py",
           "test_function": "test_pending_amendment_blocks_before_original_verification"
