@@ -146,6 +146,302 @@ def _publisher(candidates, repository, *, partial: bool = False) -> PublishFundN
     )
 
 
+@pytest.mark.parametrize("version", ["legacy", "nav-v2"])
+@pytest.mark.parametrize("change", ["code", "date", "source"])
+def test_fund_nav_partial_replay_binds_full_request(version, change):
+    from types import SimpleNamespace
+
+    day = date(2026, 8, 3)
+    first, missing = (_fact(code, day) for code in ("F000001", "F000002"))
+    changed = {
+        "code": replace(missing, fund_code="F000003"),
+        "date": replace(missing, nav_date=day - timedelta(days=1)),
+        "source": replace(missing, source="provider-other"),
+    }[change]
+    reference = replace(
+        _reference(first.fund_code, day, "1"),
+        raw_payload_scope="batch_response_body",
+        fact_content_hash="a" * 64,
+        available_at=PUBLISHED_AT - timedelta(hours=2),
+        fetched_at=PUBLISHED_AT - timedelta(hours=1),
+    )
+    policy = replace(_PartialPolicy().get_active("fund.nav"), policy_version=version)
+
+    def publisher(repo):
+        return PublishFundNavBatchUseCase(
+            fact_repository=_CandidateRepository([reference]),
+            publication_repository=repo,
+            policy_repository=SimpleNamespace(get_active=lambda _: policy),
+        )
+
+    repo = _PublicationRepository()
+    use = publisher(repo)
+    options = {"provider_name": first.source, "published_at": PUBLISHED_AT}
+    original = use.execute([first, missing], **options)
+    assert original is not None and original.coverage.coverage_ratio == 0.5
+    assert use.execute([missing, first, first], **options) is original
+    independent = publisher(_PublicationRepository())
+    reordered = independent.execute([missing, first, missing], **options)
+    assert reordered.publication_id == original.publication_id
+    with pytest.raises(ValueError, match="fund_nav_replay_scope_mismatch"):
+        use.execute([first, changed], **options)
+    assert repo.current is original and len(repo.published) == 1
+    other = publisher(_PublicationRepository()).execute([first, changed], **options)
+    assert other.publication_hash == original.publication_hash
+    assert other.publication_id != original.publication_id
+    assert other.scope_blocks == original.scope_blocks == ()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("drift", ["disabled", "replaced", "stricter", "evidence"])
+def test_fund_nav_partial_write_rechecks_policy_before_first_insert(drift):
+    from apps.data_center.infrastructure.catalog_models import DatasetPublicationPolicyModel
+    from apps.data_center.infrastructure.control_plane_repositories import (
+        CanonicalPublicationRepository,
+    )
+    from apps.data_center.infrastructure.publication_models import CanonicalPublicationModel
+    from apps.data_center.infrastructure.publication_policy_repository import (
+        PublicationPolicyRepository,
+    )
+
+    day = date(2026, 8, 3)
+    first, missing = (_fact(code, day) for code in ("F000001", "F000002"))
+    policies = PublicationPolicyRepository()
+    original = policies.save(_PartialPolicy().get_active("fund.nav"))
+
+    class ChangingPolicy:
+        def get_active(self, dataset_key):
+            snapshot = policies.get_active(dataset_key)
+            assert snapshot == original
+            if drift == "disabled":
+                DatasetPublicationPolicyModel.objects.filter(dataset_key=dataset_key).update(
+                    active=False
+                )
+            elif drift == "replaced":
+                policies.save(replace(original, policy_version="nav-v2"))
+            elif drift == "evidence":
+                DatasetPublicationPolicyModel.objects.filter(dataset_key=dataset_key).update(
+                    required_evidence=[*original.required_evidence, "available_at"]
+                )
+            else:
+                DatasetPublicationPolicyModel.objects.filter(dataset_key=dataset_key).update(
+                    minimum_coverage_ratio=1.0
+                )
+            return snapshot
+
+    use = PublishFundNavBatchUseCase(
+        fact_repository=_CandidateRepository([_reference(first.fund_code, day, "1")]),
+        publication_repository=CanonicalPublicationRepository(),
+        policy_repository=ChangingPolicy(),
+    )
+    with pytest.raises(
+        ValueError,
+        match="active policy changed|coverage is below policy|missing required available_at",
+    ):
+        use.execute([first, missing], provider_name=first.source, published_at=PUBLISHED_AT)
+    assert not CanonicalPublicationModel.objects.filter(dataset_key="fund.nav").exists()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "case",
+    [
+        "retry",
+        "p2_retry",
+        "empty_pointer",
+        "wrong_pointer",
+        "sealed",
+        "superseded",
+        "blocked",
+        "reinstated",
+        "coverage",
+        "member",
+        "future",
+    ],
+)
+def test_partial_nav_unactivated_retry_never_advances_snapshot(case):
+    from uuid import UUID
+
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    from apps.data_center.infrastructure.control_plane_repositories import (
+        CanonicalPublicationRepository,
+    )
+    from apps.data_center.infrastructure.publication_models import (
+        CanonicalPublicationModel,
+        CanonicalPublicationPointerModel,
+        CoverageSnapshotModel,
+        PublicationMemberModel,
+    )
+    from apps.data_center.infrastructure.publication_policy_repository import (
+        PublicationPolicyRepository,
+    )
+
+    day = date(2026, 8, 3)
+    first, missing = (_fact(code, day) for code in ("F000001", "F000002"))
+    fact = FundNavFactModel.objects.create(
+        fund_code=first.fund_code,
+        nav_date=day,
+        nav=first.nav,
+        source=first.source,
+        source_record_id="nav-1",
+        raw_payload_hash="e" * 64,
+    )
+    FundNavFactModel.objects.filter(pk=fact.pk).update(fetched_at=PUBLISHED_AT)
+    repo = CanonicalPublicationRepository()
+    policies = PublicationPolicyRepository()
+    policy = _PartialPolicy().get_active("fund.nav")
+    policies.save(replace(policy, policy_version="nav-v2") if case == "p2_retry" else policy)
+    use = PublishFundNavBatchUseCase(
+        fact_repository=FundNavRepository(), publication_repository=repo, policy_repository=policies
+    )
+    later = PUBLISHED_AT + timedelta(minutes=1)
+    initial = use.execute(
+        [first, missing],
+        provider_name=first.source,
+        run_id=str(UUID(int=1)),
+        published_at=later,
+    )
+    assert repo.get_current("fund.nav", "current") is None
+    scope = {"publication_id": initial.publication_id}
+    if case in {"empty_pointer", "wrong_pointer"}:
+        CanonicalPublicationPointerModel.objects.create(
+            dataset_key="fund.nav",
+            publication_key="current",
+            publication_id=initial.publication_id if case == "wrong_pointer" else None,
+            publication_hash="f" * 64 if case == "wrong_pointer" else "",
+        )
+    elif case == "coverage":
+        CoverageSnapshotModel.objects.filter(**scope).update(generated_at=PUBLISHED_AT)
+    elif case == "member":
+        PublicationMemberModel.objects.filter(**scope).update(source_record_id="tampered")
+    elif case not in {"retry", "p2_retry", "future"}:
+        change = {
+            "sealed": {"members_sealed_at": later},
+            "superseded": {"state": "superseded", "superseded_at": later},
+            "blocked": {"state": "blocked", "blocked_reason": "withdrawn"},
+            "reinstated": {"reinstated_at": later},
+        }
+        CanonicalPublicationModel.objects.filter(**scope).update(**change[case])
+    options = {
+        "provider_name": first.source,
+        "run_id": str(UUID(int=2)),
+        "published_at": PUBLISHED_AT if case == "future" else later + timedelta(minutes=1),
+    }
+    with CaptureQueriesContext(connection) as queries:
+        if case == "p2_retry":
+            assert (
+                use.execute(
+                    [missing, first, first],
+                    provider_name=first.source,
+                    run_id=initial.run_id,
+                    published_at=later,
+                )
+                == initial
+            )
+            with pytest.raises(ValueError, match="Versioned publication identity is immutable"):
+                use.execute([first, missing], **options)
+        elif case == "retry":
+            assert use.execute([missing, first, first], **options) == initial
+        else:
+            with pytest.raises(ValueError, match="fund_nav_replay_scope_mismatch"):
+                use.execute([first, missing], **options)
+    assert not any(
+        q["sql"].lstrip().upper().startswith(("INSERT", "UPDATE", "DELETE")) for q in queries
+    )
+    assert repo.get_current("fund.nav", "current") is None
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("legacy", [False, True])
+def test_fund_nav_partial_replay_roundtrip_preserves_persisted_rows(legacy):
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    from apps.data_center.application.publication_utils import current_publication_id_for_hash
+    from apps.data_center.infrastructure.control_plane_repositories import (
+        CanonicalPublicationRepository,
+    )
+    from apps.data_center.infrastructure.publication_models import (
+        CanonicalPublicationModel,
+        CanonicalPublicationPointerModel,
+        CoverageSnapshotModel,
+    )
+    from apps.data_center.infrastructure.publication_policy_repository import (
+        PublicationPolicyRepository,
+    )
+
+    day = date(2026, 8, 3)
+    first, missing, other = (_fact(code, day) for code in ("F000001", "F000002", "F000003"))
+    FundNavFactModel.objects.create(
+        fund_code=first.fund_code,
+        nav_date=day,
+        nav=first.nav,
+        source=first.source,
+        source_record_id="nav-1",
+        raw_payload_hash="e" * 64,
+    )
+    FundNavFactModel.objects.filter(fund_code=first.fund_code).update(fetched_at=PUBLISHED_AT)
+    repo = CanonicalPublicationRepository()
+    PublicationPolicyRepository().save(_PartialPolicy().get_active("fund.nav"))
+    use = _publisher(FundNavRepository(), repo, partial=True)
+    initial = use.execute(
+        [first] if legacy else [first, missing],
+        provider_name=first.source,
+        published_at=PUBLISHED_AT,
+    )
+    old_id = current_publication_id_for_hash("fund.nav", "current", initial.publication_hash)
+    assert (initial.publication_id == old_id) is legacy
+    if legacy:
+        # Old partial snapshots used exactly the same ID and members as a full snapshot.
+        CanonicalPublicationModel.objects.filter(publication_id=old_id).update(
+            coverage_requested_count=2, coverage_missing_count=1
+        )
+        CoverageSnapshotModel.objects.filter(publication_id=old_id).update(
+            requested_count=2, missing_count=1
+        )
+    pointer = CanonicalPublicationPointerModel.objects.create(
+        dataset_key="fund.nav",
+        publication_key="current",
+        publication_id=initial.publication_id,
+        publication_hash=initial.publication_hash,
+    )
+    current = repo.get_current("fund.nav", "current")
+    assert current.coverage.coverage_id == initial.publication_id
+    assert current.coverage.missing_count == 1
+    members = repo.list_members(current.publication_id)
+    assert len(members) == 1
+    options = {"provider_name": first.source, "published_at": PUBLISHED_AT + timedelta(minutes=1)}
+    with CaptureQueriesContext(connection) as reads:
+        if legacy:
+            with pytest.raises(ValueError, match="fund_nav_replay_scope_mismatch"):
+                use.execute([first, missing], **options)
+        else:
+            assert use.execute([missing, first, first], **options) == current
+        with pytest.raises(ValueError, match="fund_nav_replay_scope_mismatch"):
+            use.execute([first, other], **options)
+    assert all(q["sql"].lstrip().upper().startswith("SELECT ") for q in reads)
+    assert repo.get_current("fund.nav", "current") == current
+    # A missing current pointer does not release the dataset/key/hash constraint.
+    pointer.delete()
+    with CaptureQueriesContext(connection) as detached:
+        if legacy:
+            with pytest.raises(ValueError, match="fund_nav_replay_scope_mismatch"):
+                use.execute([first, missing], **options)
+        else:
+            assert use.execute([first, missing], **options) == current
+        for facts in ([first, other], [first]):
+            with pytest.raises(ValueError, match="fund_nav_replay_scope_mismatch"):
+                use.execute(facts, **options)
+    assert not any(
+        q["sql"].lstrip().upper().startswith(("INSERT", "UPDATE", "DELETE")) for q in detached
+    )
+    assert repo.get_by_id(initial.publication_id) == current
+    assert repo.list_members(current.publication_id) == members
+    assert CanonicalPublicationModel.objects.filter(dataset_key="fund.nav").count() == 1
+
+
 def test_fund_nav_replay_checks_new_requested_coverage() -> None:
     day = date(2026, 8, 3)
     first, missing = (_fact(code, day) for code in ("F000001", "F000002"))

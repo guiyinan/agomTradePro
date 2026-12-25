@@ -4,11 +4,19 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Sequence
+from dataclasses import replace
 from uuid import UUID
 
 from django.db import models, transaction
 
-from apps.data_center.domain.control_plane import PublicationMember, PublicationState
+from apps.data_center.application.publication_utils import current_publication_id_for_hash
+from apps.data_center.domain.control_plane import (
+    CanonicalPublication,
+    PublicationMember,
+    PublicationState,
+)
+from apps.data_center.domain.publication_evidence import validate_publication_evidence
+from apps.data_center.domain.publication_snapshot_policy import validate_publication_snapshot_policy
 
 from .financial_decision_evidence_codec import (
     FinancialDecisionEvidenceCodecError,
@@ -22,9 +30,95 @@ from .publication_fact_identity import (
     build_publication_fact_identity,
     publication_fact_model_registry,
 )
-from .publication_models import CanonicalPublicationModel, PublicationMemberModel
+from .publication_models import (
+    CanonicalPublicationModel,
+    CanonicalPublicationPointerModel,
+    CoverageSnapshotModel,
+    PublicationMemberModel,
+)
+from .publication_policy_repository import PublicationPolicyRepository
 
 _MAX_BIG_AUTO_FIELD_PK: int = (1 << 63) - 1
+
+
+def guard_partial_nav_slot(
+    publication: CanonicalPublication, members: Sequence[PublicationMember]
+) -> CanonicalPublication | None:
+    """Serialize first writes and acknowledge only a verified unactivated retry."""
+    partial = publication.coverage.missing_count > 0
+    if publication.published_at is None:
+        raise ValueError("Published publication requires published_at")
+    # A first insert has no publication row to lock. The atomic writer already
+    # holds the policy lock for p2. Legacy partial writes need the same fence.
+    policy = None
+    if not publication.policy_version.startswith("p2:"):
+        policy = PublicationPolicyRepository().get_locked_active(publication.dataset_key)
+        if partial:
+            if policy is None or policy.identity != publication.policy_version:
+                raise ValueError("Publication active policy changed before publication commit")
+            validate_publication_snapshot_policy(policy, publication, members=members)
+
+    occupied = CanonicalPublicationModel._default_manager.select_for_update().filter(
+        dataset_key=publication.dataset_key,
+        publication_key=publication.publication_key,
+        publication_hash=publication.publication_hash,
+    )
+    if not partial:
+        occupied = occupied.filter(coverage_missing_count__gt=0)
+    row = occupied.first()
+    if row is None:
+        if partial and policy is not None:
+            validate_publication_evidence(policy, members, published_at=publication.published_at)
+        return None
+    # get_current is intentionally pointer-only. This receipt must never
+    # activate the snapshot or advance its original run and timestamps.
+    if (
+        not partial
+        or str(row.publication_id) != publication.publication_id
+        or publication.publication_id
+        == current_publication_id_for_hash(
+            publication.dataset_key, publication.publication_key, publication.publication_hash
+        )
+        or row.state != PublicationState.PUBLISHED.value
+        or row.members_sealed_at is not None
+        or row.member_manifest_hash
+        or row.superseded_at is not None
+        or row.reinstated_at is not None
+        or row.must_not_use_for_decision
+        or row.blocked_reason
+        or row.published_at is None
+        or row.published_at > publication.published_at
+        or CanonicalPublicationPointerModel._default_manager.filter(
+            dataset_key=row.dataset_key, publication_key=row.publication_key
+        ).exists()
+    ):
+        raise ValueError("fund_nav_replay_scope_mismatch")
+    original = row.to_domain()
+    coverage = (
+        CoverageSnapshotModel._default_manager.select_for_update()
+        .filter(publication_id=row.publication_id)
+        .first()
+    )
+    expected = replace(publication.coverage, generated_at=row.published_at)
+    # The header reconstructs coverage_id from publication_id. Check the real
+    # coverage row separately before comparing that normalized read model.
+    if coverage is None or coverage.to_domain() != expected:
+        raise ValueError("fund_nav_replay_scope_mismatch")
+    if original != replace(
+        publication,
+        coverage=replace(expected, coverage_id=publication.publication_id),
+        run_id=original.run_id,
+        published_at=row.published_at,
+    ):
+        raise ValueError("fund_nav_replay_scope_mismatch")
+    frozen = PublicationMemberModel._default_manager.select_for_update().filter(
+        publication_id=row.publication_id
+    )
+    if {item.to_domain() for item in frozen} != set(members):
+        raise ValueError("fund_nav_replay_scope_mismatch")
+    if policy is not None:
+        validate_publication_evidence(policy, members, published_at=row.published_at)
+    return original
 
 
 def require_generic_publication_writer(dataset_key: str) -> None:

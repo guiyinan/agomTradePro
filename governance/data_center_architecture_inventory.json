@@ -39,7 +39,7 @@
   "counts": {
     "approved_non_data_http_imports": 5,
     "cross_app_orm_imports": 47,
-    "current_surface_references": 8014,
+    "current_surface_references": 8017,
     "data_write_task_decorators": 66,
     "direct_data_center_imports_outside_data_center": 0,
     "external_http_imports_for_review": 0,
@@ -11244,11 +11244,15 @@
     },
     {
       "path": "apps/data_center/application/publication_sync.py",
-      "text": "if current is not None and publication_replay_matches("
+      "text": "if current is not None:"
     },
     {
       "path": "apps/data_center/application/publication_sync.py",
       "text": "if normalized_key == \"current\":"
+    },
+    {
+      "path": "apps/data_center/application/publication_sync.py",
+      "text": "if same_partial and current.publication_id != publication_id:"
     },
     {
       "path": "apps/data_center/application/publication_sync.py",
@@ -11276,6 +11280,10 @@
     },
     {
       "path": "apps/data_center/application/publication_sync.py",
+      "text": "partial or current.coverage.missing_count > 0"
+    },
+    {
+      "path": "apps/data_center/application/publication_sync.py",
       "text": "publication_key: str = \"current\","
     },
     {
@@ -11305,6 +11313,10 @@
     {
       "path": "apps/data_center/application/publication_sync.py",
       "text": "return current"
+    },
+    {
+      "path": "apps/data_center/application/publication_sync.py",
+      "text": "same_partial = current.publication_hash == publication_hash and ("
     },
     {
       "path": "apps/data_center/application/publication_sync.py",

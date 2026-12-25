@@ -451,7 +451,21 @@ class PublishFundNavBatchUseCase:
         )
         requested_count = len(unique_facts)
         current = self._publications.get_current(self.dataset_key, normalized_key)
-        # The deterministic publication ID binds selected members, not missing requests.
+        # Full snapshots retain their original ID. For partial snapshots the member
+        # digest alone cannot distinguish different missing fund/date/source keys.
+        identity = uuid5(
+            NAMESPACE_URL,
+            f"agomtradepro:{self.dataset_key}:{normalized_key}:{publication_hash}",
+        )
+        partial = requested_count > len(references)
+        if partial:
+            keys = sorted(
+                (fact.fund_code, fact.nav_date.isoformat(), fact.source) for fact in unique_facts
+            )
+            identity = uuid5(
+                identity, "fund.nav:request:v1:" + json.dumps(keys, separators=(",", ":"))
+            )
+        publication_id = str(identity)
         if (
             current is not None
             and current.policy_version == policy.identity
@@ -467,22 +481,24 @@ class PublishFundNavBatchUseCase:
             )
         ):
             raise ValueError("fund_nav_replay_coverage_mismatch")
-        if current is not None and publication_replay_matches(
-            policy,
-            current,
-            references,
-            self._publications.list_members(current.publication_id),
-            knowledge_cutoff=publish_time,
-            scope_blocks=(),
-        ):
-            return current
-
-        publication_id = str(
-            uuid5(
-                NAMESPACE_URL,
-                f"agomtradepro:{self.dataset_key}:{normalized_key}:{publication_hash}",
+        if current is not None:
+            same_partial = current.publication_hash == publication_hash and (
+                partial or current.coverage.missing_count > 0
             )
-        )
+            if same_partial and current.publication_id != publication_id:
+                raise ValueError("fund_nav_replay_scope_mismatch")
+            if publication_replay_matches(
+                policy,
+                current,
+                references,
+                self._publications.list_members(current.publication_id),
+                knowledge_cutoff=publish_time,
+                scope_blocks=(),
+            ):
+                return current
+            if same_partial:
+                raise ValueError("fund_nav_replay_scope_mismatch")
+
         members = tuple(
             publication_member_from_reference(
                 reference,

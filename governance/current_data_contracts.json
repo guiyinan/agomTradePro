@@ -6835,6 +6835,26 @@
           "test_function": "test_fund_nav_replay_rejects_inconsistent_coverage"
         },
         {
+          "case": "fund_nav_partial_replay_exact_natural_keys",
+          "test_file": "tests/unit/data_center/test_fund_nav_publication_sync.py",
+          "test_function": "test_fund_nav_partial_replay_binds_full_request"
+        },
+        {
+          "case": "fund_nav_partial_replay_immutable_storage",
+          "test_file": "tests/unit/data_center/test_fund_nav_publication_sync.py",
+          "test_function": "test_fund_nav_partial_replay_roundtrip_preserves_persisted_rows"
+        },
+        {
+          "case": "fund_nav_unactivated_retry_no_writes",
+          "test_file": "tests/unit/data_center/test_fund_nav_publication_sync.py",
+          "test_function": "test_partial_nav_unactivated_retry_never_advances_snapshot"
+        },
+        {
+          "case": "fund_nav_partial_recheck_locked_policy",
+          "test_file": "tests/unit/data_center/test_fund_nav_publication_sync.py",
+          "test_function": "test_fund_nav_partial_write_rechecks_policy_before_first_insert"
+        },
+        {
           "case": "fund_nav_candidate_identity",
           "test_file": "tests/unit/data_center/test_fund_nav_publication_sync.py",
           "test_function": "test_fund_nav_rejects_unbound_publication_candidates"

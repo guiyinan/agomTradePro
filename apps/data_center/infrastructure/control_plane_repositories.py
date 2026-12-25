@@ -47,6 +47,7 @@ from .models import (
 )
 from .publication_member_store import (
     add_immutable_publication_member,
+    guard_partial_nav_slot,
     publication_fact_content_hashes,
     require_generic_publication_writer,
 )
@@ -588,18 +589,16 @@ class CanonicalPublicationRepository:
         publication: CanonicalPublication,
         members: tuple[PublicationMember, ...],
     ) -> CanonicalPublication:
-        """Atomically stage, attach, verify and publish one member snapshot.
-
-        Facts are never exposed through the published state while members are
-        being written.  Any member mismatch or persistence failure rolls back
-        both the candidate and its member rows, leaving the previous
-        publication untouched.
-        """
+        """Atomically stage and verify members before exposing a published snapshot."""
 
         self._validate_publish_batch(publication, members)
         if publication.policy_version.startswith("p2:"):
             self._validate_versioned_publication(publication, members, lock_rows=True)
             self._assert_versioned_publication_identity(publication)
+        if publication.dataset_key == "fund.nav":
+            replay = guard_partial_nav_slot(publication, members)
+            if replay is not None:
+                return replay
         self._ensure_publish_time_is_monotonic(publication)
         publication_id = _uuid(publication.publication_id)
         expected_keys = {member.natural_key for member in members}
