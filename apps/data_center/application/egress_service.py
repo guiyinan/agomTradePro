@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
-from dataclasses import dataclass, replace
-from datetime import UTC, datetime
-from typing import Protocol, cast
+import re
+from _thread import LockType, allocate_lock
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime, timedelta
+from typing import Protocol, cast, runtime_checkable
 from uuid import UUID, uuid4
 
 from apps.data_center.application.financial_response_attempt_budget import (
@@ -462,6 +464,232 @@ def execute_provider_request(
     )
 
 
+@dataclass(frozen=True, slots=True, repr=False)
+class DispatchGrant:
+    """Approved action identity from the independent controller, never a grant issuer."""
+
+    purpose: str
+    actor_sha256: str
+    approval_sha256: str
+    binding_sha256: str
+    revision: int
+    valid_from: datetime
+    valid_until: datetime
+
+    def __post_init__(self) -> None:
+        """Validate the typed identity before using it in a request commitment."""
+        if (
+            self.purpose != "issuer_listing_dispatch"
+            or any(
+                type(digest) is not str or not re.fullmatch("[0-9a-f]{64}", digest)
+                for digest in (self.actor_sha256, self.approval_sha256, self.binding_sha256)
+            )
+            or type(self.revision) is not int
+            or self.revision < 1
+            or any(
+                type(t) is not datetime or t.utcoffset() != timedelta(0)
+                for t in (self.valid_from, self.valid_until)
+            )
+            or self.valid_from >= self.valid_until
+        ):
+            raise EgressRoutingError("invalid dispatch authority")
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class DispatchObservation:
+    """One challenge-bound independent read of the actor and current authorization."""
+
+    grant: DispatchGrant
+    request_id: UUID
+    commitment: str
+    challenge: UUID
+    observed_at: datetime
+    revoked: bool
+
+
+class DispatchAuthority(Protocol):
+    """Trusted, uncached authority port for this operation only."""
+
+    def read_current(
+        self, *, request_id: UUID, commitment: str, challenge: UUID, purpose: str
+    ) -> DispatchObservation:
+        """Authenticate the current actor and reopen the exact live approval on a trusted clock."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class CommittedAttempt:
+    """Identity returned only after the writer has confirmed its outer commit."""
+
+    request_id: UUID
+    row_id: int
+
+
+@runtime_checkable
+class AuditWriteBinding(Protocol):
+    """A connection fence supplied by the configured independent audit writer."""
+
+    def assert_current(self) -> None:
+        """Reject changed identity or non-independent transaction state without a probe."""
+        ...
+
+
+@runtime_checkable
+class ConfirmedAuditWriter(EgressAuditWriterProtocol, Protocol):
+    """Independent opt-in capability, never a fallback to ordinary record()."""
+
+    def prepare_confirmed(self) -> AuditWriteBinding:
+        """Check and bind the already authenticated writer before starting the transport."""
+        ...
+
+    def record_confirmed(
+        self,
+        *,
+        binding: AuditWriteBinding,
+        request_id: UUID,
+        context: EgressRequestContext,
+        result: EgressTransportResult,
+    ) -> CommittedAttempt:
+        """Persist the sole direct attempt and confirm its database identity."""
+        ...
+
+
+def _dispatch_now() -> datetime:
+    return datetime.now(UTC)
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class BoundProviderDispatch:
+    """One charged attempt. Only the trusted controller can consume its durable intent."""
+
+    request_id: UUID
+    context: EgressRequestContext
+    method: str
+    body: bytes | None
+    earliest: datetime
+    cutoff: datetime
+    consume: Callable[[], None]
+    grant: DispatchGrant
+    authority: DispatchAuthority
+    commitment: str
+    audit_ref: str | None = field(init=False, default=None, compare=False)
+    started_at: datetime | None = field(init=False, default=None)
+    _last_sample: datetime | None = field(init=False, default=None, compare=False, repr=False)
+    _writer: ConfirmedAuditWriter | None = field(
+        init=False, default=None, compare=False, repr=False
+    )
+    _binding: AuditWriteBinding | None = field(init=False, default=None, compare=False, repr=False)
+    _once: LockType = field(default_factory=allocate_lock, init=False, compare=False)
+
+    def pin_writer(self, writer: ConfirmedAuditWriter) -> AuditWriteBinding:
+        """Bind one known writable session before the transport may resolve any host."""
+        if self._writer is not None:
+            raise DataFetchError("Reused dispatch", code="EGRESS_AUDIT_UNCONFIRMED")
+        binding = writer.prepare_confirmed()
+        if (
+            not isinstance(binding, AuditWriteBinding)
+            or not callable(binding.assert_current)
+            or _audit_writer is not writer
+        ):
+            raise DataFetchError("Unbound audit writer", code="EGRESS_AUDIT_UNCONFIRMED")
+        object.__setattr__(self, "_writer", writer)
+        object.__setattr__(self, "_binding", binding)
+        return binding
+
+    def check_writer(self) -> None:
+        """Check the pinned writer after the live authority read and before final sampling."""
+        if self._writer is None or self._writer is not _audit_writer or self._binding is None:
+            raise DataFetchError("Audit writer changed", code="EGRESS_AUDIT_UNCONFIRMED")
+        self._binding.assert_current()
+
+    def check_window(self) -> datetime:
+        """Reject clock regression across this attempt without substituting a previous sample."""
+        now = _dispatch_now()
+        if type(now) is not datetime or now.utcoffset() != timedelta(0):
+            raise EgressRoutingError("untrusted dispatch clock")
+        if not self.earliest <= now < self.cutoff:
+            raise EgressRoutingError("outside approved dispatch window")
+        if self._last_sample is not None and now < self._last_sample:
+            raise EgressRoutingError("dispatch clock regressed")
+        object.__setattr__(self, "_last_sample", now)
+        return now
+
+    def revalidate(self, *, after: datetime | None = None, handoff: bool = False) -> datetime:
+        """Bracket a new authoritative observation and reject drift or expiry during the read."""
+        grant = self.grant
+        challenge = uuid4()
+        before = self.check_window()
+        if (
+            after is not None and before < after
+        ) or not grant.valid_from <= before < grant.valid_until:
+            raise EgressRoutingError("outside live grant")
+        obs = self.authority.read_current(
+            request_id=self.request_id,
+            commitment=self.commitment,
+            challenge=challenge,
+            purpose=grant.purpose,
+        )
+        if handoff:
+            self.check_writer()
+        end = self.check_window()
+        if (
+            type(obs) is not DispatchObservation
+            or type(obs.grant) is not DispatchGrant
+            or obs.grant != grant
+            or obs.revoked is not False
+            or type(obs.request_id) is not UUID
+            or obs.request_id != self.request_id
+            or type(obs.challenge) is not UUID
+            or obs.challenge != challenge
+            or type(obs.commitment) is not str
+            or obs.commitment != self.commitment
+            or type(obs.observed_at) is not datetime
+            or obs.observed_at.utcoffset() != timedelta(0)
+            or not before <= obs.observed_at <= end < grant.valid_until
+        ):
+            raise EgressRoutingError("unconfirmed live dispatch authority")
+        return end
+
+    def acknowledge(self, ack: CommittedAttempt) -> None:
+        """Require the same physical identity and one real committed row."""
+        if (
+            type(ack) is not CommittedAttempt
+            or type(ack.request_id) is not UUID
+            or ack.request_id != self.request_id
+            or type(ack.row_id) is not int
+            or ack.row_id <= 0
+            or self.audit_ref is not None
+        ):
+            raise DataFetchError("Invalid audit acknowledgement", code="EGRESS_AUDIT_UNCONFIRMED")
+        object.__setattr__(self, "audit_ref", str(ack.row_id))
+
+    def begin(self, request_id: UUID, method: str, url: str, body: bytes | None) -> None:
+        """Consume once at the pinned adapter, immediately before HTTP handoff."""
+        if (
+            request_id != self.request_id
+            or method != self.method
+            or url != self.context.target_url
+            or type(body) is not type(self.body)
+            or body != self.body
+            or not self._once.acquire(False)
+        ):
+            raise EgressRoutingError("prepared request changed or repeated")
+        self.consume()
+        now = self.revalidate(handoff=True)
+        object.__setattr__(self, "started_at", now)
+
+
+@runtime_checkable
+class BoundProviderTransport(Protocol):
+    """Opt-in capability. Never fall back to a transport that discards the UUID."""
+
+    def request_bound_response(
+        self, context: EgressRequestContext, *, request_id: UUID, dispatch: BoundProviderDispatch
+    ) -> tuple[EgressTransportResult, ProviderResponseCapture | None]:
+        """Use the pinned direct path once, retaining the identity through HTTP handoff."""
+        ...
+
+
 def execute_provider_response_request(
     context: EgressRequestContext,
     *,
@@ -470,6 +698,7 @@ def execute_provider_response_request(
     json_body: Mapping[str, object] | None = None,
     headers: Mapping[str, str] | None = None,
     max_attempts: int = 2,
+    dispatch: BoundProviderDispatch | None = None,
 ) -> ProviderResponseCapture:
     """Capture one exact non-financial provider response through governed egress."""
 
@@ -485,6 +714,61 @@ def execute_provider_response_request(
     if transport is None:
         raise DataFetchError("出网传输尚未配置。", code="EGRESS_TRANSPORT_UNAVAILABLE")
     route = preview_route(context)
+    if dispatch is not None:
+        writer = _audit_writer
+        if (
+            type(dispatch) is not BoundProviderDispatch
+            or type(dispatch.request_id) is not UUID
+            or not dispatch.request_id.int
+            or dispatch.context != context
+            or max_attempts != 1
+            or method != dispatch.method
+            or any(value is not None for value in (params, json_body, headers))
+            or (method == "GET") != (dispatch.body is None)
+            or route.strategy is not EgressStrategy.DIRECT
+            or route.rule_id is not None
+            or route.candidates != (None,)
+            or route.reason != "no_matching_rule"
+            or route.matched_domain is not None
+            or type(dispatch.grant) is not DispatchGrant
+            or not callable(getattr(dispatch.authority, "read_current", None))
+            or not isinstance(writer, ConfirmedAuditWriter)
+            or not callable(writer.prepare_confirmed)
+            or not callable(writer.record_confirmed)
+            or not isinstance(transport, BoundProviderTransport)
+        ):
+            raise EgressRoutingError("unbound provider request")
+        binding = dispatch.pin_writer(writer)
+        dispatch.check_window()
+        request_id = dispatch.request_id
+        result, capture = transport.request_bound_response(
+            context, request_id=request_id, dispatch=dispatch
+        )
+        try:
+            if _audit_writer is not writer:
+                raise DataFetchError("Audit writer changed", code="EGRESS_AUDIT_UNCONFIRMED")
+            dispatch.acknowledge(
+                writer.record_confirmed(
+                    binding=binding, request_id=request_id, context=context, result=result
+                )
+            )
+        except (OSError, RuntimeError, TypeError, ValueError) as exc:
+            raise DataFetchError("Unconfirmed audit", code="EGRESS_AUDIT_UNCONFIRMED") from exc
+        if (
+            result.outcome != "success"
+            or result.error_code
+            or result.status_code != 200
+            or dispatch.started_at is None
+            or type(capture) is not ProviderResponseCapture
+            or capture.status_code != 200
+            or not dispatch.started_at <= capture.response_completed_at <= dispatch.cutoff
+        ):
+            raise DataFetchError(
+                "Bound capture incomplete", code=result.error_code or "EGRESS_BOUND_CAPTURE_FAILED"
+            )
+        dispatch.revalidate(after=capture.response_completed_at)
+        dispatch.check_writer()
+        return capture
     request_id = uuid4()
     last = EgressTransportResult(
         outcome="blocked",

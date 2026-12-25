@@ -39,7 +39,7 @@
   "counts": {
     "approved_non_data_http_imports": 5,
     "cross_app_orm_imports": 47,
-    "current_surface_references": 8090,
+    "current_surface_references": 8092,
     "data_write_task_decorators": 66,
     "direct_data_center_imports_outside_data_center": 0,
     "external_http_imports_for_review": 0,
@@ -9769,6 +9769,14 @@
     {
       "path": "apps/data_center/application/dtos.py",
       "text": "\"\"\"Result of one current-valuation batch sync.\"\"\""
+    },
+    {
+      "path": "apps/data_center/application/egress_service.py",
+      "text": "\"\"\"Authenticate the current actor and reopen the exact live approval on a trusted clock.\"\"\""
+    },
+    {
+      "path": "apps/data_center/application/egress_service.py",
+      "text": "\"\"\"One challenge-bound independent read of the actor and current authorization.\"\"\""
     },
     {
       "path": "apps/data_center/application/exchange_calendar.py",

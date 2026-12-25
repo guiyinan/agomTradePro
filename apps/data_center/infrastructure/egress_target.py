@@ -14,7 +14,7 @@ import math
 import socket
 import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeoutError
 from dataclasses import dataclass
@@ -64,6 +64,7 @@ class PinnedAddressAdapter(HTTPAdapter):
         pinned_ip: str,
         port: int,
     ) -> None:
+        self.before_send: Callable[[PreparedRequest], None] | None = None
         self._scheme = scheme
         self._hostname = hostname
         self._pinned_ip = pinned_ip
@@ -122,6 +123,16 @@ class PinnedAddressAdapter(HTTPAdapter):
         ):
             raise requests.exceptions.InvalidURL("request URL does not match pinned target")
         request.headers["Host"] = _format_host_header(self._hostname, self._port, self._scheme)
+        if self.before_send is not None:
+            if (
+                proxies
+                or verify is not True
+                or cert is not None
+                or not stream
+                or self.max_retries.total != 0
+            ):
+                raise requests.exceptions.InvalidURL("unsafe bound transport options")
+            self.before_send(request)
         return super().send(
             request,
             stream=stream,

@@ -4574,6 +4574,14 @@
           "UpdatePublisherCatalogRequest"
         ],
         "application/egress_service.py": [
+          "AuditWriteBinding",
+          "BoundProviderDispatch",
+          "BoundProviderTransport",
+          "CommittedAttempt",
+          "ConfirmedAuditWriter",
+          "DispatchAuthority",
+          "DispatchGrant",
+          "DispatchObservation",
           "EgressAuditWriterProtocol",
           "EgressDiagnosticAttempt",
           "EgressDiagnosticReport",

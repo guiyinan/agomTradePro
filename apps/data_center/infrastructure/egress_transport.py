@@ -9,7 +9,7 @@ import time
 from collections.abc import Mapping
 from datetime import date
 from typing import Any, cast
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 from uuid import UUID
 
 import pandas as pd  # type: ignore[import-untyped]
@@ -17,7 +17,11 @@ import requests
 from django.conf import settings
 from django.core.cache import cache
 
-from apps.data_center.application.egress_service import EgressTransportResult, preview_route
+from apps.data_center.application.egress_service import (
+    BoundProviderDispatch,
+    EgressTransportResult,
+    preview_route,
+)
 from apps.data_center.domain.egress_routing import (
     EgressRequestContext,
     EgressRoutingError,
@@ -38,6 +42,7 @@ from apps.data_center.domain.provider_response import (
 from apps.data_center.infrastructure.egress_target import (
     DEFAULT_DNS_TIMEOUT_SECONDS,
     MAX_DNS_TIMEOUT_SECONDS,
+    PinnedAddressAdapter,
 )
 from apps.data_center.infrastructure.egress_target import (
     prepare_public_target as _validate_public_target,
@@ -382,6 +387,28 @@ class EgressHttpTransport:
         )
         return result, cast(CapturedFinancialResponse[object] | None, payload)
 
+    def request_bound_response(
+        self, context: EgressRequestContext, *, request_id: UUID, dispatch: BoundProviderDispatch
+    ) -> tuple[EgressTransportResult, ProviderResponseCapture | None]:
+        """Keep the charged UUID and exact body on the governed one-attempt path."""
+        if dispatch.context != context or dispatch.request_id != request_id:
+            raise EgressRoutingError("bound request changed")
+        payload: object = json.loads(dispatch.body) if dispatch.body is not None else None
+        if payload is not None and not isinstance(payload, dict):
+            raise EgressRoutingError("expected JSON object")
+        result, captured = self._request_once(
+            context,
+            egress_id=None,
+            attempt=1,
+            method=dispatch.method,
+            json_body=payload,
+            headers={"Accept-Encoding": "identity"},
+            max_response_bytes=self._max_response_bytes,
+            capture_provider_response=True,
+            bound=(request_id, dispatch),
+        )
+        return result, captured if isinstance(captured, ProviderResponseCapture) else None
+
     def request_provider_response(
         self,
         context: EgressRequestContext,
@@ -531,6 +558,7 @@ class EgressHttpTransport:
         financial_request_scope: FinancialRequestScope | None = None,
         financial_response_scope: FinancialResponseScope | None = None,
         capture_provider_response: bool = False,
+        bound: tuple[UUID, BoundProviderDispatch] | None = None,
         document_capture_request_id: UUID | None = None,
         document_capture_allowed_media_types: frozenset[str] | None = None,
     ) -> tuple[EgressTransportResult, object | None]:
@@ -662,6 +690,8 @@ class EgressHttpTransport:
         started = time.monotonic()
         session = requests.Session()
         session.trust_env = False
+        if bound is not None:
+            session.adapters.clear()
         session.mount(f"{target.scheme}://", target.adapter)
         if endpoint is not None:
             proxy_url = _proxy_url(endpoint)
@@ -671,6 +701,54 @@ class EgressHttpTransport:
             request_headers = dict(_EASTMONEY_HEADERS)
             request_headers.update(dict(headers or {}))
             request_headers["Host"] = target.host_header
+            if bound is not None:
+                uid, dispatch = bound
+                if (
+                    not capture_provider_response
+                    or attempt != 1
+                    or egress_id is not None
+                    or target.scheme != "https"
+                    or target.port != 443
+                    or type(target.adapter) is not PinnedAddressAdapter
+                    or target.host_header != target.hostname
+                    or target.adapter.max_retries.total != 0
+                ):
+                    raise EgressRoutingError("invalid bound transport")
+                request_headers.pop("Referer", None)
+
+                def verify_prepared(request: requests.PreparedRequest) -> None:
+                    if (
+                        not isinstance(request.url, str)
+                        or request.url != target.url
+                        or request.method is None
+                        or request.headers.get("Host") != target.hostname
+                        or request.headers.get("Accept-Encoding") != "identity"
+                        or {key.lower() for key in request.headers}
+                        - {
+                            "accept",
+                            "user-agent",
+                            "accept-encoding",
+                            "connection",
+                            "host",
+                            "content-length",
+                            "content-type",
+                        }
+                        or (request.body is not None and type(request.body) is not bytes)
+                        or request.headers.get("Content-Length")
+                        != (str(len(request.body)) if request.body is not None else None)
+                        or request.headers.get("Content-Type")
+                        != ("application/json" if request.body is not None else None)
+                    ):
+                        raise EgressRoutingError("invalid bound HTTP envelope")
+                    logical = urlsplit(request.url)._replace(netloc=target.hostname).geturl()
+                    dispatch.begin(
+                        uid,
+                        request.method,
+                        logical,
+                        request.body if isinstance(request.body, bytes) else None,
+                    )
+
+                target.adapter.before_send = verify_prepared
             request_params = cast(Any, dict(params or {}))
             if normalized_method == "POST":
                 response = session.post(

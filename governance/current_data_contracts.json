@@ -10507,6 +10507,36 @@
           "test_function": "test_unsettled_and_unmatched_time"
         },
         {
+          "case": "personal_financial_dispatch_get",
+          "test_file": "tests/unit/test_review_personal_listing_dispatch.py",
+          "test_function": "test_get_original_query"
+        },
+        {
+          "case": "personal_financial_dispatch_post",
+          "test_file": "tests/unit/test_review_personal_listing_dispatch.py",
+          "test_function": "test_post_with_independent_checkpoint"
+        },
+        {
+          "case": "personal_financial_dispatch_live",
+          "test_file": "tests/unit/test_review_personal_listing_dispatch.py",
+          "test_function": "test_revoked_during_dns"
+        },
+        {
+          "case": "personal_financial_dispatch_commit",
+          "test_file": "tests/unit/test_review_personal_listing_dispatch.py",
+          "test_function": "test_commit_error_after_insert"
+        },
+        {
+          "case": "personal_financial_dispatch_read_only",
+          "test_file": "tests/unit/test_review_personal_listing_dispatch.py",
+          "test_function": "test_read_only_writer_during_prepare"
+        },
+        {
+          "case": "personal_financial_dispatch_pending",
+          "test_file": "tests/unit/test_review_personal_listing_dispatch.py",
+          "test_function": "test_timeout_pending_prevents_retry"
+        },
+        {
           "case": "personal_financial_physical_ledger",
           "test_file": "tests/unit/test_review_personal_listing_transport.py",
           "test_function": "test_ledger"
