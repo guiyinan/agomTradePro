@@ -39,7 +39,7 @@
   "counts": {
     "approved_non_data_http_imports": 5,
     "cross_app_orm_imports": 47,
-    "current_surface_references": 8085,
+    "current_surface_references": 8090,
     "data_write_task_decorators": 66,
     "direct_data_center_imports_outside_data_center": 0,
     "external_http_imports_for_review": 0,
@@ -14865,6 +14865,26 @@
     {
       "path": "apps/data_center/infrastructure/news_repository.py",
       "text": "summary=m.summary,"
+    },
+    {
+      "path": "apps/data_center/infrastructure/personal_research_nav_postgres_probe.py",
+      "text": "current,"
+    },
+    {
+      "path": "apps/data_center/infrastructure/personal_research_nav_postgres_probe.py",
+      "text": "current,"
+    },
+    {
+      "path": "apps/data_center/infrastructure/personal_research_nav_postgres_probe.py",
+      "text": "or current != binding.writer_role"
+    },
+    {
+      "path": "apps/data_center/infrastructure/personal_research_nav_postgres_probe.py",
+      "text": "or not current"
+    },
+    {
+      "path": "apps/data_center/infrastructure/personal_research_nav_postgres_probe.py",
+      "text": "or type(current) is not str"
     },
     {
       "path": "apps/data_center/infrastructure/pit_repository.py",
