@@ -39,7 +39,7 @@
   "counts": {
     "approved_non_data_http_imports": 5,
     "cross_app_orm_imports": 47,
-    "current_surface_references": 8093,
+    "current_surface_references": 8096,
     "data_write_task_decorators": 66,
     "direct_data_center_imports_outside_data_center": 0,
     "external_http_imports_for_review": 0,
@@ -9195,6 +9195,14 @@
       "text": "supplied knowledge cutoff. It must not choose a latest source or silently"
     },
     {
+      "path": "apps/data_center/application/calendar_readback.py",
+      "text": "if key in seen or (p.publication_key != \"current\" and key not in calendars):"
+    },
+    {
+      "path": "apps/data_center/application/calendar_readback.py",
+      "text": "required = {(k, \"current\") for k in CURRENT_MARKET_PUBLICATION_DATASETS}"
+    },
+    {
       "path": "apps/data_center/application/calendar_workbench.py",
       "text": "\"\"\"Publish or replay exactly the decoded intent under current authority.\"\"\""
     },
@@ -12757,6 +12765,10 @@
     {
       "path": "apps/data_center/infrastructure/cache_warmup_queries.py",
       "text": "\"\"\"Return the latest fact for each indicator, capped for cache warmup.\"\"\""
+    },
+    {
+      "path": "apps/data_center/infrastructure/calendar_egress_readback.py",
+      "text": "WHERE publication_key='current' OR pg_catalog.starts_with(publication_key,'exchange-calendar:')"
     },
     {
       "path": "apps/data_center/infrastructure/config_summary_repository.py",

@@ -4340,6 +4340,15 @@
           "ReadCurrentCalendarIntent",
           "ReadCurrentCalendarUseCase"
         ],
+        "application/calendar_readback.py": [
+          "CalendarPointer",
+          "CalendarReadbackController",
+          "CalendarReadbackSeal",
+          "CalendarReadbackTarget",
+          "validate_calendar_pointers",
+          "validate_calendar_seal",
+          "validate_readback_time"
+        ],
         "application/calendar_renewal_task.py": [
           "renew_szse_calendar"
         ],
@@ -6043,12 +6052,12 @@
         ]
       },
       "layers": {
-        "application": 217,
+        "application": 218,
         "domain": 76,
-        "infrastructure": 339,
+        "infrastructure": 341,
         "interface": 36,
         "management": 57,
-        "root": 57
+        "root": 58
       },
       "orm_models": {
         "infrastructure/models.py": [

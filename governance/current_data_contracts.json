@@ -12472,7 +12472,11 @@
         "apps/data_center/application/calendar_capture_configuration.py",
         "apps/data_center/infrastructure/calendar_capture_configuration_repository.py",
         "apps/data_center/calendar_snapshot_capture_composition.py",
-        "apps/data_center/infrastructure/tushare_client.py"
+        "apps/data_center/infrastructure/tushare_client.py",
+        "apps/data_center/calendar_readback_composition.py",
+        "apps/data_center/application/calendar_readback.py",
+        "apps/data_center/infrastructure/calendar_egress_readback.py",
+        "apps/data_center/infrastructure/calendar_readback_fact.py"
       ],
       "required_markers": {
         "apps/data_center/application/calendar_dispatch.py": [
@@ -12532,6 +12536,26 @@
           "retained_calendar",
           "api_name == \"trade_cal\"",
           "max_attempts=self._provider_capture_max_attempts"
+        ],
+        "apps/data_center/calendar_readback_composition.py": [
+          "def verify_calendar_capture(",
+          "live = controller.reopen()",
+          "observe_calendar_pair(cursor, frozen)"
+        ],
+        "apps/data_center/application/calendar_readback.py": [
+          "def validate_calendar_seal(",
+          "def validate_readback_time(",
+          "len(pin.attempts) != 2"
+        ],
+        "apps/data_center/infrastructure/calendar_egress_readback.py": [
+          "def observe_calendar_pair(",
+          "pg_catalog.pg_control_system()",
+          "_verify_attempt(record, audits[record.key.request_id])"
+        ],
+        "apps/data_center/infrastructure/calendar_readback_fact.py": [
+          "def verify_calendar_fact(",
+          "candidate_from_retained_calendar_response(",
+          "fact.reference() != ref"
         ]
       },
       "required_tests": [
@@ -12609,6 +12633,41 @@
           "case": "custom_sdk_calendar_direct_attempts_have_distinct_egress_audits",
           "test_file": "tests/component/data_center/test_calendar_snapshot_capture_composition.py",
           "test_function": "test_sdk_calendar_direct_capture_records_each_attempt"
+        },
+        {
+          "case": "calendar_readback_pair",
+          "test_file": "tests/unit/data_center/test_calendar_egress_readback.py",
+          "test_function": "test_unordered_physical_rows_one_statement"
+        },
+        {
+          "case": "calendar_readback_identity",
+          "test_file": "tests/unit/data_center/test_calendar_egress_readback.py",
+          "test_function": "test_reader_or_row_mismatch"
+        },
+        {
+          "case": "calendar_readback_authority",
+          "test_file": "tests/unit/data_center/test_calendar_egress_readback.py",
+          "test_function": "test_unsettled_round_is_rejected"
+        },
+        {
+          "case": "calendar_readback_raw",
+          "test_file": "tests/unit/data_center/test_calendar_readback_fact.py",
+          "test_function": "test_reparse_even_when_raw_hashes_match_and_reject_crossed_rows"
+        },
+        {
+          "case": "calendar_readback_types",
+          "test_file": "tests/unit/data_center/test_calendar_readback_fact.py",
+          "test_function": "test_native_database_types_not_just_equal_values"
+        },
+        {
+          "case": "calendar_readback_epoch",
+          "test_file": "tests/unit/data_center/test_calendar_egress_readback.py",
+          "test_function": "test_same_publication_recreated_or_retimestamped"
+        },
+        {
+          "case": "calendar_readback_reused",
+          "test_file": "tests/unit/data_center/test_calendar_egress_readback.py",
+          "test_function": "test_distinct_scope_cannot_reuse_one_identity"
         }
       ]
     },
