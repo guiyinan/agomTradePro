@@ -310,3 +310,42 @@ def test_session_required_even_with_exact_selectors(detail, state):
     assert response.status_code == 403
     detail.reader.assert_not_called()
     detail.service.assert_not_called()
+
+
+@pytest.mark.parametrize("suffix", ["+07:60", "+08:60", "+07:59:60", "-00:00"])
+@pytest.mark.parametrize(
+    "field",
+    ["cutoff", "expires_at", "row.as_of", "row.observed_at", "row.available_at", "row.expires_at"],
+)
+def test_display_refuses_normalized_offset_alias(detail, suffix, field):
+    # Preserve the numerical instant after normalization. Only its spelling is invalid.
+    target = detail.points[-1] if field.startswith("row.") else detail.pins
+    key = field.removeprefix("row.")
+    shift = {"+07:60": 8, "+08:60": 9, "+07:59:60": 8, "-00:00": 0}[suffix]
+    wall = datetime.fromisoformat(target[key]) + timedelta(hours=shift)
+    target[key] = wall.replace(tzinfo=None).isoformat() + suffix
+    response = detail.get()
+    assert response.status_code == 404 and VIEW not in response.data
+    assert "no-store" in response["Cache-Control"]
+    if target is detail.pins:
+        detail.service.assert_not_called()
+
+
+@pytest.mark.parametrize("offset", ["Z", "+00:00", "+0800", "+08:00", "-03:30", "+05:45"])
+def test_display_accepts_explicit_valid_offsets(offset):
+    text = "2026-12-23T12:34:56.123456" + offset
+    assert runtime._instant(text) == datetime.fromisoformat(text)
+
+
+@pytest.mark.parametrize(
+    "clock", ["12.5Z", "12:00.5Z", "1200,5+0800", "12:00:00.0000001Z", "12:00:00,1234567-03:30"]
+)
+def test_display_rejects_lossy_fraction(clock):
+    with pytest.raises(InvalidInputError, match="valuation_display_unbound"):
+        runtime._instant("2026-12-25T" + clock)
+
+
+@pytest.mark.parametrize("clock", ["12Z", "12:00+08:00", "120000,123456Z", "12:00:00.123456000Z"])
+def test_display_preserves_exact_clock_precision(clock):
+    text = "2026-12-25T" + clock
+    assert runtime._instant(text) == datetime.fromisoformat(text)

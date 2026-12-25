@@ -44,6 +44,7 @@ from apps.risk_center.evidence_operator_spec_approval_composition import (
 from core.exceptions import InvalidInputError
 from core.integration import evidence_definition_workflow as workflow
 from core.integration import evidence_read_runtime as reads
+from shared.date_utils import parse_known_offset_datetime
 
 _KEY = "research.evidence.valuation_display"
 _KEYS = (workflow._CONTRACTS, _KEY)
@@ -102,14 +103,10 @@ def _pins(raw: object) -> _Pins:
         and bool(raw["captures"])
     )
     try:
-        cutoff = datetime.fromisoformat(raw["cutoff"])
-        expires = datetime.fromisoformat(raw["expires_at"])
+        cutoff = _instant(raw["cutoff"])
+        expires = _instant(raw["expires_at"])
         captures = tuple(_capture(item) for item in raw["captures"])
-        _require(
-            cutoff.utcoffset() is not None
-            and expires.utcoffset() is not None
-            and cutoff <= timezone.now() < expires
-        )
+        _require(cutoff <= timezone.now() < expires)
     except (TypeError, ValueError, OverflowError) as error:
         raise InvalidInputError("valuation_display_unbound") from error
     return _Pins(
@@ -252,9 +249,10 @@ class OperatorDisplay:
 def _instant(value: object) -> datetime:
     if not isinstance(value, str):
         raise InvalidInputError("valuation_display_unbound")
-    instant = datetime.fromisoformat(value)
-    _require(timezone.is_aware(instant))
-    return instant
+    try:
+        return parse_known_offset_datetime(value)
+    except ValueError as exc:
+        raise InvalidInputError("valuation_display_unbound") from exc
 
 
 def _percent(value: object) -> float:

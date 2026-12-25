@@ -22,6 +22,7 @@ from apps.data_center.domain.valuation_history import (
     valuation_reference_digest,
 )
 from core.exceptions import InvalidInputError
+from shared.date_utils import parse_known_offset_datetime
 from shared.numeric import safe_float
 
 from .models import ValuationFactModel
@@ -107,7 +108,10 @@ def _capture(query: ValuationSelection, pin: ValuationCapture) -> _Capture:
         and audit.request_params_hash == _digest(raw.request_params),
         "request",
     )
-    received = datetime.fromisoformat(receipt["response_completed_at"])
+    try:
+        received = parse_known_offset_datetime(receipt["response_completed_at"])
+    except (TypeError, ValueError) as exc:
+        raise InvalidInputError("valuation_history_receipt_time") from exc
     _check(received == raw.fetched_at == audit.fetched_at <= query.cutoff, "receipt_time")
     doc = json.loads(body, parse_float=Decimal, object_pairs_hook=_distinct)
     items = doc["result"]["data"]

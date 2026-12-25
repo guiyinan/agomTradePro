@@ -970,3 +970,17 @@ def test_personal_mandate_withdrawal_denies_display_but_not_revoke(
     )
     revoked = access(grant.content_hash)
     assert revoked.status == "revoked" and access(grant.content_hash) == revoked
+
+
+@pytest.mark.parametrize("suffix", ["+07:60", "+08:60", "+07:59:60", "-00:00", ".0000001Z"])
+def test_personal_owner_rejects_invalid_deadline_before_registration(owner_request, suffix):
+    c = owner_request
+    _personal_contract(c)
+    grant = c.grants[c.body["operator_version"]]
+    future = (timezone.now() + timedelta(days=1)).replace(microsecond=0)
+    grant["valid_until"] = future.isoformat()[:-6] + suffix
+    _persist_catalog(c.catalog, grants=c.grants)
+    response = c.post(c.body)
+    assert response.status_code == 409
+    assert response.json()["code"] == "operator_spec_action_unavailable"
+    assert c.rows() == ([], [])

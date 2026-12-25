@@ -451,3 +451,25 @@ class VerifiedHistoryTest(TestCase):
         )
         with self.assertRaisesRegex(InvalidInputError, "valuation_history_body"):
             self.port.read_verified_valuation_history(replace(self.selection, captures=(changed,)))
+
+    def test_receipt_clock_must_be_exact_even_with_matching_instant_and_digest(self):
+        q = RawPayloadModel.objects.filter(payload_hash=self.capture.body_hash)
+        payload = q.get().payload
+        for suffix, hours in [
+            ("+07:60", 8),
+            ("+08:60", 9),
+            ("+07:59:60", 8),
+            ("-00:00", 0),
+            (".0000001Z", 0),
+        ]:
+            with self.subTest(suffix=suffix):
+                wall = RECEIVED + timedelta(hours=hours)
+                payload["receipt"]["response_completed_at"] = wall.isoformat()[:-6] + suffix
+                q.update(payload=payload)
+                changed = replace(
+                    self.capture, landing_digest=raw_payload_record_digest(q.get().to_domain())
+                )
+                with self.assertRaisesRegex(InvalidInputError, "valuation_history_receipt_time"):
+                    self.port.read_verified_valuation_history(
+                        replace(self.selection, captures=(changed,))
+                    )

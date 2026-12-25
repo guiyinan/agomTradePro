@@ -81,6 +81,7 @@ from core.integration.evidence_operator_spec_governance import (
     build_operator_spec_approval_write_runtime as _risk,
 )
 from core.integration.system_audit_runtime_config import SystemAuditRuntimeConfigurationUnavailable
+from shared.date_utils import parse_known_offset_datetime
 
 _T = TypeVar("_T")
 _CONTRACTS = "research.evidence.definition_contracts"
@@ -341,7 +342,7 @@ def _owner_registration_binding(
     if not isinstance(raw, str):
         raise EvidenceOperatorSpecUnavailable("Missing registration exception")
     try:
-        deadline = datetime.fromisoformat(raw)
+        deadline = parse_known_offset_datetime(raw)
     except ValueError as exc:
         raise EvidenceOperatorSpecUnavailable("Invalid registration deadline") from exc
     selector = _selector()
