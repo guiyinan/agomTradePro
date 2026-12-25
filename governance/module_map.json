@@ -5255,6 +5255,24 @@
           "close_quote_params",
           "review_close_quote"
         ],
+        "application/personal_research_nav_group.py": [
+          "ApprovedNavMember",
+          "DecodedAvailabilityRow",
+          "DecodedPrimaryNavRow",
+          "FrozenNavGroupScope",
+          "NavAvailabilityBinding",
+          "NavExecutionBinding",
+          "NavGroupError",
+          "NavGroupEvidenceVerifier",
+          "NavGroupManifest",
+          "NavGroupTimes",
+          "PhysicalNavRequest",
+          "PrimaryNavEvidence",
+          "nav_group_scope_hash",
+          "parse_nav_evidence_decimal",
+          "parse_nav_evidence_timestamp",
+          "validate_personal_research_nav_group"
+        ],
         "application/pit_provider.py": [
           "PITManifestBinding",
           "configure_pit_providers",
@@ -5972,7 +5990,7 @@
         ]
       },
       "layers": {
-        "application": 212,
+        "application": 213,
         "domain": 76,
         "infrastructure": 334,
         "interface": 36,
