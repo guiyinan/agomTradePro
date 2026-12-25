@@ -455,9 +455,11 @@ def _prepare_workflow_intent(
     action: str,
     state: dict[str, Any],
     settlement_date: date | None = None,
+    loaded_event_id: str | None = None,
 ) -> str:
-    """Prepare one event-row action using only event, operation, and optional settlement date."""
-    _load_event_row(page, world)
+    """Prepare the just-read event or load a fresh row after a workflow transition."""
+    # Repeating the initial query here can hit the workbench's double-submit guard.
+    event_id = loaded_event_id if loaded_event_id is not None else _load_event_row(page, world)
     event_panel = _workflow_result_container(page, "corporate-action-workflow-events")
     event_row = event_panel.locator("tbody tr").filter(has_text=world.capture.title)
     row_action = event_row.locator(
@@ -470,7 +472,8 @@ def _prepare_workflow_intent(
     )
     expect(form).to_be_visible(timeout=180_000)
     assert form.locator('[name="account_id"]').input_value() == str(world.account_id)
-    assert form.locator('[name="event_id"]').input_value() == _event_id_from_row(event_row)
+    assert _event_id_from_row(event_row) == event_id
+    assert form.locator('[name="event_id"]').input_value() == event_id
     form.locator('[name="action"]').select_option(action)
     if settlement_date is not None:
         form.locator('[name="settlement_date"]').fill(settlement_date.isoformat())
@@ -800,7 +803,7 @@ def test_nonstaff_owner_completes_cash_payment_and_tax_from_the_tui(
 
             cancelled_baseline = _business_effect_counts(world.account_id)
             cancelled_token = _prepare_workflow_intent(
-                page, world, action="cash_entitlement", state=state
+                page, world, action="cash_entitlement", state=state, loaded_event_id=event_id
             )
             _confirm_continuation(
                 page,
@@ -1063,7 +1066,13 @@ def test_nonstaff_owner_completes_share_entitlement_delivery_and_release_from_th
                     _refresh_account(page, world, has_financial_history=True)
                     _select_consent(page, world, capabilities=("share_distribution",), state=state)
                 before = _business_effect_counts(world.account_id)
-                token = _prepare_workflow_intent(page, world, action=action, state=state)
+                token = _prepare_workflow_intent(
+                    page,
+                    world,
+                    action=action,
+                    state=state,
+                    loaded_event_id=source_event_id if index == 0 else None,
+                )
                 _confirm_continuation(
                     page,
                     panel_key="corporate-action-workflow-result",
@@ -1160,7 +1169,11 @@ def test_nonstaff_owner_records_rights_no_effect_from_the_tui(
             before_available = position.available_quantity
             before = _business_effect_counts(world.account_id)
             token = _prepare_workflow_intent(
-                page, world, action="rights_not_exercised", state=state
+                page,
+                world,
+                action="rights_not_exercised",
+                state=state,
+                loaded_event_id=source_event_id,
             )
             _confirm_continuation(
                 page,
@@ -1226,7 +1239,6 @@ def test_prepared_owner_intent_is_blocked_after_tui_withdrawal(
         with _ordinary_owner_browser(world, live_server=live_server) as (context, page, state):
             _refresh_account(page, world, has_financial_history=False)
             _select_consent(page, world, capabilities=("cash_dividend",), state=state)
-            _load_event_row(page, world)
             token = _prepare_workflow_intent(page, world, action="cash_entitlement", state=state)
             pending_baseline = _business_effect_counts(world.account_id)
 
