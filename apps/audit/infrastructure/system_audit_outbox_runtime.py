@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, cast
 
+from django.db import DEFAULT_DB_ALIAS
 from django.utils import timezone
 
 from apps.audit.application.data_conflict_audit import (
@@ -102,12 +103,46 @@ if TYPE_CHECKING:
 class _RuntimeAuthorityPreflight:
     """Bind dispatch-time authority reads to the inspected server bundle."""
 
-    bundle: ServerIssuedSystemAuditAuthorityBundle
+    composition: SystemAuditRuntimeComposition
+    binding: SystemAuditRuntimeConfigBinding
+    readers: SystemAuditAuthorityReaders
+
+    @property
+    def bundle(self) -> ServerIssuedSystemAuditAuthorityBundle:
+        """Return the original, inspected dispatch binding."""
+
+        return self.composition.authority_bundle
 
     def __call__(self, *, as_of: datetime) -> SystemAuditReaderContext:
         """Validate the exact current authority at the dispatch cutoff."""
 
         return preflight_system_audit_runtime_authority(self.bundle, as_of=as_of)
+
+    def recheck(self, *, as_of: datetime) -> SystemAuditReaderContext:
+        """Read live Account facts and reject any change to the dispatch configuration."""
+
+        self._check_aliases()
+        current = self(as_of=as_of)
+        if _load_binding(self.binding.environment) != self.binding:
+            raise SystemAuditCompositionUnavailable(
+                "dispatch configuration changed", reason_code="authority_unavailable"
+            )
+        self._check_aliases()
+        return current
+
+    def _check_aliases(self) -> None:
+        composition = self.composition
+        alias = composition.database_alias
+        self.readers.__post_init__()
+        if (
+            self.readers.database_alias != alias
+            or composition.dispatch_repository.database_alias != alias
+            or composition.dispatch_unit_of_work.database_alias != alias
+            or composition.publisher.database_alias != alias
+        ):
+            raise SystemAuditCompositionUnavailable(
+                "dispatch alias changed", reason_code="authority_unavailable"
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -278,6 +313,12 @@ def _build_system_audit_runtime_composition(
 ) -> SystemAuditRuntimeComposition:
     """Build and inspect the sole durable, scoped, same-alias runtime."""
 
+    return _build_dispatch_inputs(environment=environment, using=using).composition
+
+
+def _build_dispatch_inputs(*, environment: str, using: str) -> _RuntimeAuthorityPreflight:
+    """Retain the exact readers and immutable binding for the pre-claim check."""
+
     alias = _validated_alias(using)
     binding = _load_binding(environment)
     if binding.mode == "off":
@@ -318,7 +359,7 @@ def _build_system_audit_runtime_composition(
             selector=selector,
             issuer_id=binding.issuer_id,
         )
-        return inspect_system_audit_runtime_composition(
+        composition = inspect_system_audit_runtime_composition(
             database_alias=alias,
             event_outbox_coordinator=coordinator,
             dispatch_repository=repository,
@@ -326,6 +367,7 @@ def _build_system_audit_runtime_composition(
             publisher=publisher,
             authority_bundle=authority_bundle,
         )
+        return _RuntimeAuthorityPreflight(composition, binding, readers)
     except SystemAuditCompositionUnavailable as error:
         raise SystemAuditCompositionUnavailable(
             "system audit runtime composition is unavailable",
@@ -416,17 +458,22 @@ def get_system_audit_authority_lease(
 def build_system_audit_outbox_dispatcher(
     *, environment: str = "production", using: str = "default"
 ) -> DispatchSystemAuditOutboxUseCase:
-    """Build the sole durable, scoped, same-alias audit dispatcher."""
+    """Build the dispatcher only on the alias supported by global Config Center reads."""
 
-    composition = _build_system_audit_runtime_composition(
-        environment=environment,
-        using=using,
-    )
+    if _validated_alias(using) != DEFAULT_DB_ALIAS:
+        raise SystemAuditCompositionUnavailable(
+            "dispatch alias differs from the configuration database",
+            reason_code="composition_alias_mismatch",
+        )
+    authority = _build_dispatch_inputs(environment=environment, using=using)
+    composition = authority.composition
     return DispatchSystemAuditOutboxUseCase(
         composition.dispatch_repository,
         composition.publisher,
         composition.dispatch_unit_of_work,
-        authority_preflight=_RuntimeAuthorityPreflight(composition.authority_bundle),
+        authority_preflight=authority,
+        claim_preflight=authority.recheck,
+        claim_clock=lambda: timezone.now(),
     )
 
 

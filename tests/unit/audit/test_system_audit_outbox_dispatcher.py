@@ -104,13 +104,14 @@ class Repository:
         self.failed = []
         self.calls = calls if calls is not None else []
         self.claim_calls = 0
+        self.cutoffs: list[datetime] = []
 
     def claim_due(
         self, *, worker_id: str, as_of: datetime, limit: int
     ) -> tuple[SystemAuditOutboxClaimDTO, ...]:
         self.calls.append("claim_due")
         self.claim_calls += 1
-        del as_of
+        self.cutoffs.append(as_of)
         if limit < 1:
             return ()
         return tuple(
@@ -192,6 +193,7 @@ def _use_case(
         repository,
         publisher,
         UnitOfWork(),
+        claim_clock=lambda: NOW,
         authority_preflight=authority_preflight or AuthorityPreflight(_authority_context()),
     )
 
@@ -218,12 +220,64 @@ def test_dispatch_authority_preflight_runs_before_publisher_and_claim() -> None:
         repository,
         publisher,
         UnitOfWork(),
+        claim_clock=lambda: NOW + timedelta(seconds=20),
         authority_preflight=authority,
     ).execute(DispatchSystemAuditOutboxCommand(worker_id="worker-1", as_of=NOW))
 
     assert result.outcome == "success"
-    assert calls == ["authority_preflight", "publisher_preflight", "claim_due"]
+    assert calls == [
+        "authority_preflight",
+        "publisher_preflight",
+        "authority_preflight",
+        "claim_due",
+    ]
+    assert authority.as_of_values == [NOW, NOW + timedelta(seconds=20)]
+    assert repository.cutoffs == [NOW]
+
+
+@pytest.mark.parametrize("failure", ["unavailable", "naive"])
+def test_dispatch_rejects_invalid_entry_clock_before_sink(failure: str) -> None:
+    def clock() -> datetime:
+        if failure == "unavailable":
+            raise RuntimeError("private clock failure")
+        return NOW.replace(tzinfo=None)
+
+    repository = Repository(_claim())
+    publisher = Publisher()
+    dispatcher = DispatchSystemAuditOutboxUseCase(
+        repository,
+        publisher,
+        UnitOfWork(),
+        authority_preflight=AuthorityPreflight(_authority_context()),
+        claim_clock=clock,
+    )
+    with pytest.raises(SystemAuditOutboxDispatchUnavailable) as error:
+        dispatcher.execute(DispatchSystemAuditOutboxCommand("audit-worker", NOW, 1))
+    assert error.value.reason_code == "authority_unavailable"
+    assert publisher.preflight_calls == repository.claim_calls == 0
+    assert not publisher.events
+
+
+def test_dispatch_blocks_claim_due_if_fresh_read_loses_authority() -> None:
+    repository = Repository(_claim())
+    publisher = Publisher()
+    authority = AuthorityPreflight(_authority_context())
+    fresh = AuthorityPreflight(None)
+    dispatcher = DispatchSystemAuditOutboxUseCase(
+        repository,
+        publisher,
+        UnitOfWork(),
+        authority_preflight=authority,
+        claim_preflight=fresh,
+        claim_clock=lambda: NOW + timedelta(seconds=1),
+    )
+    with pytest.raises(SystemAuditOutboxDispatchUnavailable) as error:
+        dispatcher.execute(DispatchSystemAuditOutboxCommand("audit-worker", NOW, 1))
+    assert error.value.reason_code == "authority_unavailable"
     assert authority.as_of_values == [NOW]
+    assert fresh.as_of_values == [NOW + timedelta(seconds=1)]
+    assert publisher.preflight_calls == 1
+    assert repository.claim_calls == 0 and not publisher.events
 
 
 @pytest.mark.parametrize(
@@ -247,6 +301,7 @@ def test_dispatch_authority_failure_or_substitution_blocks_before_sink_or_claim(
             repository,
             publisher,
             UnitOfWork(),
+            claim_clock=lambda: NOW,
             authority_preflight=authority,
         ).execute(DispatchSystemAuditOutboxCommand(worker_id="worker-1", as_of=NOW))
 
@@ -297,6 +352,7 @@ def test_dispatch_rejects_publisher_without_exact_preservation_receipt() -> None
             repository,
             NonCanonicalPublisher(),
             UnitOfWork(),
+            claim_clock=lambda: NOW,
             authority_preflight=AuthorityPreflight(_authority_context()),
         ).execute(DispatchSystemAuditOutboxCommand(worker_id="worker-1", as_of=NOW))
 
@@ -321,6 +377,7 @@ def test_dispatch_rejects_receipt_without_durable_delivery_proof() -> None:
         repository,
         EventOnlyPublisher(),
         UnitOfWork(),
+        claim_clock=lambda: NOW,
         authority_preflight=AuthorityPreflight(_authority_context()),
     ).execute(DispatchSystemAuditOutboxCommand(worker_id="worker-1", as_of=NOW))
 
@@ -350,6 +407,7 @@ def test_dispatch_rejects_receipt_from_a_sink_other_than_preflight() -> None:
         repository,
         SinkSubstitutingPublisher(),
         UnitOfWork(),
+        claim_clock=lambda: NOW,
         authority_preflight=AuthorityPreflight(_authority_context()),
     ).execute(DispatchSystemAuditOutboxCommand(worker_id="worker-1", as_of=NOW))
 
@@ -380,6 +438,7 @@ def test_dispatch_classifies_noncanonical_receipt_payload_as_contract_failure() 
         repository,
         MalformedPayloadPublisher(),
         UnitOfWork(),
+        claim_clock=lambda: NOW,
         authority_preflight=AuthorityPreflight(_authority_context()),
     ).execute(DispatchSystemAuditOutboxCommand(worker_id="worker-1", as_of=NOW))
 
@@ -411,6 +470,7 @@ def test_dispatch_classifies_type_coerced_receipt_payload_as_contract_failure() 
         repository,
         TypeCoercingPublisher(),
         UnitOfWork(),
+        claim_clock=lambda: NOW,
         authority_preflight=AuthorityPreflight(_authority_context()),
     ).execute(DispatchSystemAuditOutboxCommand(worker_id="worker-1", as_of=NOW))
 

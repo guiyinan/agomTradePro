@@ -626,6 +626,7 @@ def test_calendar_scope_none_event_dispatches_to_exact_durable_receipt() -> None
         publisher,
         DjangoSystemAuditOutboxUnitOfWork(repository),
         authority_preflight=authority_preflight,
+        claim_clock=lambda: dispatch_at,
     ).execute(
         DispatchSystemAuditOutboxCommand(
             worker_id="calendar-audit-component",

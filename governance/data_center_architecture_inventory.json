@@ -39,7 +39,7 @@
   "counts": {
     "approved_non_data_http_imports": 5,
     "cross_app_orm_imports": 47,
-    "current_surface_references": 8017,
+    "current_surface_references": 8024,
     "data_write_task_decorators": 66,
     "direct_data_center_imports_outside_data_center": 0,
     "external_http_imports_for_review": 0,
@@ -6816,11 +6816,31 @@
     },
     {
       "path": "apps/audit/application/system_audit_outbox_dispatcher.py",
+      "text": "current = self._claim_preflight(as_of=started)"
+    },
+    {
+      "path": "apps/audit/application/system_audit_outbox_dispatcher.py",
       "text": "current.event.predecessor_hash == previous.event.content_hash"
     },
     {
       "path": "apps/audit/application/system_audit_outbox_dispatcher.py",
       "text": "for previous, current in zip(claims, claims[1:], strict=False)"
+    },
+    {
+      "path": "apps/audit/application/system_audit_outbox_dispatcher.py",
+      "text": "or current != original"
+    },
+    {
+      "path": "apps/audit/application/system_audit_outbox_dispatcher.py",
+      "text": "or not current.can_read_at(finished)"
+    },
+    {
+      "path": "apps/audit/application/system_audit_outbox_dispatcher.py",
+      "text": "or not current.can_read_at(started)"
+    },
+    {
+      "path": "apps/audit/application/system_audit_outbox_dispatcher.py",
+      "text": "type(current) is not SystemAuditReaderContext"
     },
     {
       "path": "apps/audit/application/system_audit_outbox_observability.py",
@@ -7044,7 +7064,15 @@
     },
     {
       "path": "apps/audit/infrastructure/system_audit_outbox_runtime.py",
+      "text": "current = self(as_of=as_of)"
+    },
+    {
+      "path": "apps/audit/infrastructure/system_audit_outbox_runtime.py",
       "text": "missing current authority.  It does not enable a profile or create an"
+    },
+    {
+      "path": "apps/audit/infrastructure/system_audit_outbox_runtime.py",
+      "text": "return current"
     },
     {
       "path": "apps/audit/infrastructure/system_audit_repository.py",

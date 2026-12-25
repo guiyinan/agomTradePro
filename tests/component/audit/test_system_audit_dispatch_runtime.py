@@ -6,6 +6,7 @@ import os
 from collections.abc import Iterator
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import django
 import pytest
@@ -17,6 +18,10 @@ from apps.audit.application.system_audit_authority_provider import (
     SystemAuditActorAuthorityFacts,
     SystemAuditAuthorityBundleSelector,
     SystemAuditScopeAuthorityFacts,
+)
+from apps.audit.application.system_audit_authority_schema import (
+    SYSTEM_AUDIT_SCOPE_SCHEMA_V1,
+    SYSTEM_AUDIT_SCOPE_SCHEMA_V3,
 )
 from apps.audit.application.system_audit_outbox_dispatcher import (
     DispatchSystemAuditOutboxCommand,
@@ -45,9 +50,12 @@ NOW = datetime(2026, 8, 14, 12, 1, tzinfo=UTC)
 
 
 @pytest.fixture(autouse=True)
-def _schema(django_db_blocker: object) -> Iterator[None]:
+def _schema(django_db_blocker: object, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Isolate the exact outbox and receipt tables used by this proof."""
 
+    monkeypatch.setattr(
+        runtime, "timezone", SimpleNamespace(now=lambda: NOW + timedelta(minutes=30))
+    )
     with django_db_blocker.unblock():  # type: ignore[attr-defined]
         with isolated_schema(
             (SystemAuditEventModel, SystemAuditOutboxModel, SystemAuditDeliveryReceiptModel)
@@ -115,13 +123,14 @@ class _ActorReader:
             is_staff=True,
             role="audit_reader",
             authority_state="active",
-            recorded_at=as_of - timedelta(minutes=1),
-            valid_until=as_of + timedelta(minutes=1),
+            recorded_at=NOW - timedelta(minutes=1),
+            valid_until=NOW + timedelta(hours=1),
         )
 
 
 class _ScopeReader:
     database_alias = "default"
+    schema = SYSTEM_AUDIT_SCOPE_SCHEMA_V1
 
     def get_current(
         self,
@@ -139,9 +148,10 @@ class _ScopeReader:
             user_id=7,
             tenant_id="tenant:primary",
             owner_id="owner:research",
+            scope_schema=self.schema,
             authority_state="active",
-            recorded_at=as_of - timedelta(minutes=1),
-            valid_until=as_of + timedelta(minutes=1),
+            recorded_at=NOW - timedelta(minutes=1),
+            valid_until=NOW + timedelta(hours=1),
         )
 
 
@@ -149,13 +159,15 @@ def _install_inputs(
     monkeypatch: pytest.MonkeyPatch,
     *,
     actor_available: bool = True,
+    schema: str = SYSTEM_AUDIT_SCOPE_SCHEMA_V1,
 ) -> None:
     from apps.audit.infrastructure.system_audit_delivery_receipt import (
         DjangoSystemAuditDeliveryReceiptClock,
     )
 
     monkeypatch.setattr(DjangoSystemAuditDeliveryReceiptClock, "now", lambda self: NOW)
-    selector = _selector()
+    selector = replace(_selector(), scope_schema=schema)
+    monkeypatch.setattr(_ScopeReader, "schema", schema)
     binding = _binding(selector)
     readers = SystemAuditAuthorityReaders(
         actor=_ActorReader(available=actor_available),
@@ -1164,3 +1176,150 @@ def test_committed_receipt_cannot_release_a_still_claimed_stream_head(
     assert SystemAuditDeliveryReceiptModel.objects.count() == 2
     successor = SystemAuditDeliveryReceiptModel.objects.get(event_id=tail.event_id)
     assert successor.predecessor_hash == retained.content_hash
+
+
+@pytest.mark.parametrize("schema", [SYSTEM_AUDIT_SCOPE_SCHEMA_V1, SYSTEM_AUDIT_SCOPE_SCHEMA_V3])
+@pytest.mark.parametrize(
+    "change",
+    [
+        "revoked",
+        "expired",
+        "expires_during_read",
+        "binding",
+        "disabled",
+        "alias",
+        "owner",
+        "role",
+        "reader_error",
+        "sink_clock_reversed",
+        "clock_reversed",
+        "clock_naive",
+        "actor",
+        "alias_during_read",
+        "publisher_alias",
+        "load_failure",
+        "schema",
+    ],
+)
+def test_dispatch_rechecks_authority_before_claim(
+    monkeypatch: pytest.MonkeyPatch, schema: str, change: str
+) -> None:
+    """Changing authority after a good initial check must leave every claim field intact."""
+    _install_inputs(monkeypatch, schema=schema)
+    current = NOW + timedelta(seconds=1)
+    monkeypatch.setattr(runtime, "timezone", SimpleNamespace(now=lambda: current))
+    dispatcher = runtime.get_system_audit_outbox_dispatcher()
+    repo = dispatcher._repository
+    event = make_event()
+    _ledger(event)
+    with repo.atomic():
+        repo.enqueue(event, created_at=event.recorded_at, available_at=event.recorded_at)
+    before = SystemAuditOutboxModel.objects.values().get()
+    assert (before["status"], before["attempt_count"]) == ("pending", 0)
+    assert not SystemAuditDeliveryReceiptModel.objects.exists()
+    trace = []
+    publisher = runtime.DjangoSystemAuditDeliveryReceiptPublisher
+    preflight = publisher.preflight
+    actor = _ActorReader.get_current
+    scope = _ScopeReader.get_current
+    load = runtime.load_system_audit_runtime_config
+
+    def inspect_sink(self):
+        nonlocal current
+        result = preflight(self)
+        trace.append("sink")
+        if change == "sink_clock_reversed":
+            # Both observations remain within the original grant, including the second read.
+            current = NOW
+        if change == "expired":
+            current = NOW + timedelta(hours=1)
+        if change == "clock_naive":
+            current = NOW.replace(tzinfo=None)
+        if change == "publisher_alias":
+            monkeypatch.setattr(publisher, "database_alias", "other")
+        if change == "alias":
+            monkeypatch.setattr(_ScopeReader, "database_alias", "other")
+        return result
+
+    def read_actor(self, **kwargs):
+        nonlocal current
+        if trace:
+            if change == "revoked":
+                return None
+            if change == "reader_error":
+                raise RuntimeError("private authority failure")
+            if change == "expires_during_read":
+                current = NOW + timedelta(hours=1)
+            if change == "clock_reversed":
+                current = NOW
+            if change == "alias_during_read":
+                monkeypatch.setattr(_ActorReader, "database_alias", "other")
+            if change == "role":
+                return replace(actor(self, **kwargs), role="changed")
+            if change == "actor":
+                return replace(actor(self, **kwargs), actor_id="django-user:8", user_id=8)
+        return actor(self, **kwargs)
+
+    def read_scope(self, **kwargs):
+        facts = scope(self, **kwargs)
+        if trace and change == "owner":
+            return replace(facts, owner_id="owner:changed")
+        if trace and change == "actor":
+            return replace(facts, actor_id="django-user:8", user_id=8)
+        return facts
+
+    def read_binding(**kwargs):
+        binding = load(**kwargs)
+        if trace and change == "load_failure":
+            raise RuntimeError("private binding failure")
+        if trace and change == "schema":
+            other = (
+                SYSTEM_AUDIT_SCOPE_SCHEMA_V3
+                if schema == SYSTEM_AUDIT_SCOPE_SCHEMA_V1
+                else SYSTEM_AUDIT_SCOPE_SCHEMA_V1
+            )
+            return replace(
+                binding, authority_selector=replace(binding.authority_selector, scope_schema=other)
+            )
+        if trace and change == "binding":
+            return replace(binding, snapshot_hash="e" * 64)
+        if trace and change == "disabled":
+            return replace(binding, outbox_enabled=False)
+        return binding
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("unexpected claim or delivery")
+
+    monkeypatch.setattr(publisher, "preflight", inspect_sink)
+    monkeypatch.setattr(publisher, "publish", forbidden)
+    monkeypatch.setattr(DjangoSystemAuditOutboxRepository, "claim_reconciled", forbidden)
+    monkeypatch.setattr(_ActorReader, "get_current", read_actor)
+    monkeypatch.setattr(_ScopeReader, "get_current", read_scope)
+    monkeypatch.setattr(runtime, "load_system_audit_runtime_config", read_binding)
+    with pytest.raises(SystemAuditOutboxDispatchUnavailable) as error:
+        dispatcher.execute(DispatchSystemAuditOutboxCommand("audit-worker", NOW, 1))
+    assert error.value.reason_code == "authority_unavailable"
+    assert trace == ["sink"]
+    assert SystemAuditOutboxModel.objects.values().get() == before
+    assert not SystemAuditDeliveryReceiptModel.objects.exists()
+
+
+@pytest.mark.parametrize("schema", [SYSTEM_AUDIT_SCOPE_SCHEMA_V1, SYSTEM_AUDIT_SCOPE_SCHEMA_V3])
+def test_dispatch_keeps_historical_due_cutoff_under_current_grant(
+    monkeypatch: pytest.MonkeyPatch, schema: str
+) -> None:
+    """A live grant does not advance historical queue eligibility."""
+    _install_inputs(monkeypatch, schema=schema)
+    dispatcher = runtime.get_system_audit_outbox_dispatcher()
+    repo = dispatcher._repository
+    event = make_event()
+    _ledger(event)
+    due = NOW + timedelta(minutes=1)
+    with repo.atomic():
+        repo.enqueue(event, created_at=event.recorded_at, available_at=due)
+    assert dispatcher.execute(DispatchSystemAuditOutboxCommand("old", NOW, 1)).outcome == "noop"
+    row = SystemAuditOutboxModel.objects.get()
+    assert (row.status, row.attempt_count) == ("pending", 0)
+    assert not SystemAuditDeliveryReceiptModel.objects.exists()
+    assert dispatcher.execute(DispatchSystemAuditOutboxCommand("due", due, 1)).delivered == 1
+    assert SystemAuditDeliveryReceiptModel.objects.count() == 1

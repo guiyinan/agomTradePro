@@ -344,6 +344,18 @@ def test_invalid_alias_is_rejected_before_config_read(
     assert config_calls == []
 
 
+def test_dispatcher_rejects_nondefault_alias_before_loading_global_config(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def forbidden(**kwargs: object) -> None:
+        pytest.fail("alternate dispatch alias reached global configuration")
+
+    monkeypatch.setattr(runtime, "load_system_audit_runtime_config", forbidden)
+    with pytest.raises(SystemAuditCompositionUnavailable) as error:
+        runtime.build_system_audit_outbox_dispatcher(using="audit")
+    assert error.value.reason_code == "composition_alias_mismatch"
+
+
 def test_runtime_binds_exact_alias_repository_selector_and_issuer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -352,13 +364,13 @@ def test_runtime_binds_exact_alias_repository_selector_and_issuer(
     repository, publisher, readers = _install_successful_components(
         monkeypatch,
         binding=binding,
-        alias="audit",
+        alias="default",
         order=order,
     )
 
     dispatcher = runtime.build_system_audit_outbox_dispatcher(
         environment="production",
-        using="audit",
+        using="default",
     )
 
     unit_of_work = dispatcher._unit_of_work
@@ -368,7 +380,7 @@ def test_runtime_binds_exact_alias_repository_selector_and_issuer(
     assert dispatcher._repository is repository
     assert dispatcher._publisher is publisher
     assert unit_of_work._repository is repository
-    assert unit_of_work.database_alias == "audit"
+    assert unit_of_work.database_alias == "default"
     assert bundle.selector is binding.authority_selector
     assert bundle.issuer_id == binding.issuer_id
     assert provider.authority_bundle_selector is binding.authority_selector
@@ -407,10 +419,11 @@ def test_execute_orders_authority_and_sink_preflight_before_claim(
     _install_successful_components(
         monkeypatch,
         binding=_binding(mode="shadow"),
-        alias="audit",
+        alias="default",
         order=order,
     )
-    dispatcher = runtime.build_system_audit_outbox_dispatcher(using="audit")
+    monkeypatch.setattr(runtime.timezone, "now", lambda: NOW)
+    dispatcher = runtime.build_system_audit_outbox_dispatcher(using="default")
     order.clear()
 
     result = dispatcher.execute(
@@ -427,6 +440,8 @@ def test_execute_orders_authority_and_sink_preflight_before_claim(
         "authority_actor",
         "authority_scope",
         "publisher_preflight",
+        "authority_actor",
+        "authority_scope",
         "uow_enter",
         "claim",
         "uow_exit",

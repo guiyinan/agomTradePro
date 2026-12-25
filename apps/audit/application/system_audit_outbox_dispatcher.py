@@ -8,8 +8,9 @@ failure handling, and bounded batch accounting.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Protocol, runtime_checkable
 from uuid import UUID
 
@@ -197,10 +198,21 @@ class BlockedSystemAuditOutboxDispatchResult:
         }
 
 
+def _utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
 class DispatchSystemAuditOutboxUseCase:
     """Claim and publish a bounded batch after authority and sink preflight."""
 
-    __slots__ = ("_repository", "_publisher", "_unit_of_work", "_authority_preflight")
+    __slots__ = (
+        "_repository",
+        "_publisher",
+        "_unit_of_work",
+        "_authority_preflight",
+        "_claim_preflight",
+        "_claim_clock",
+    )
 
     def __init__(
         self,
@@ -209,16 +221,21 @@ class DispatchSystemAuditOutboxUseCase:
         unit_of_work: SystemAuditOutboxDispatchUnitOfWork,
         *,
         authority_preflight: SystemAuditOutboxAuthorityPreflight | None = None,
+        claim_preflight: SystemAuditOutboxAuthorityPreflight | None = None,
+        claim_clock: Callable[[], datetime] = _utc_now,
     ) -> None:
         self._repository = repository
         self._publisher = publisher
         self._unit_of_work = unit_of_work
         self._authority_preflight = authority_preflight
+        self._claim_preflight = authority_preflight if claim_preflight is None else claim_preflight
+        self._claim_clock = claim_clock
 
     def execute(self, command: DispatchSystemAuditOutboxCommand) -> DispatchSystemAuditOutboxResult:
         """Claim, publish, and finalize one bounded batch."""
 
         self._validate(command)
+        entered = self._read_claim_clock()
         authority = self._preflight_authority(command)
         try:
             publisher, preflight = inspect_canonical_system_audit_publisher(self._publisher)
@@ -227,6 +244,7 @@ class DispatchSystemAuditOutboxUseCase:
                 "system audit publisher preflight is unavailable",
                 reason_code=error.reason_code,
             ) from None
+        self._recheck_before_claim(authority, entered)
         claimed: tuple[SystemAuditOutboxClaimDTO, ...]
         try:
             with self._unit_of_work:
@@ -346,6 +364,48 @@ class DispatchSystemAuditOutboxUseCase:
             raise SystemAuditOutboxDispatchConflict(
                 "outbox failure transition was not committed"
             ) from error
+
+    def _read_claim_clock(self) -> datetime:
+        """Use only the trusted clock for ordering checks, never the queue cutoff."""
+
+        try:
+            observed = self._claim_clock()
+            if not isinstance(observed, datetime) or observed.utcoffset() is None:
+                raise ValueError("invalid dispatch clock")
+            return observed
+        except Exception:
+            raise SystemAuditOutboxDispatchUnavailable(
+                "system audit authority clock is unavailable",
+                reason_code="authority_unavailable",
+            ) from None
+
+    def _recheck_before_claim(self, original: SystemAuditReaderContext, entered: datetime) -> None:
+        """Recheck the same grant after sink inspection, outside the claim transaction."""
+
+        try:
+            started = self._read_claim_clock()
+            if (
+                self._claim_preflight is None
+                or started < entered
+                or not original.can_read_at(started)
+            ):
+                raise ValueError("dispatch authority expired before claim")
+            current = self._claim_preflight(as_of=started)
+            finished = self._read_claim_clock()
+            if (
+                type(current) is not SystemAuditReaderContext
+                or current != original
+                or finished < started
+                or not current.can_read_at(started)
+                or not current.can_read_at(finished)
+                or not original.can_read_at(finished)
+            ):
+                raise ValueError("dispatch authority changed before claim")
+        except Exception:
+            raise SystemAuditOutboxDispatchUnavailable(
+                "system audit authority is unavailable",
+                reason_code="authority_unavailable",
+            ) from None
 
     def _preflight_authority(
         self, command: DispatchSystemAuditOutboxCommand
