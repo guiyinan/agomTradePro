@@ -23,7 +23,7 @@
       "runbook": 7,
       "runtime_config_key": 52,
       "scheduler_writer": 18,
-      "script": 40,
+      "script": 41,
       "sdk": 57,
       "terminal_tui": 32,
       "test_evidence": 177,
@@ -32,11 +32,11 @@
     "by_status": {
       "active_public": 981,
       "adjacent_operational": 351,
-      "candidate-review": 113,
+      "candidate-review": 114,
       "compatibility": 140,
       "retired_blocked": 0
     },
-    "total": 1585
+    "total": 1586
   },
   "entries": [
     {
@@ -12905,6 +12905,16 @@
       "id": "script:scripts/review_personal_l1.py:__main__:",
       "locator": "",
       "path": "scripts/review_personal_l1.py",
+      "status": "candidate-review",
+      "symbol": "__main__",
+      "target": ""
+    },
+    {
+      "category": "script",
+      "evidence": "static Data Center reference; explicit owner review required",
+      "id": "script:scripts/review_personal_listing_audit.py:__main__:",
+      "locator": "",
+      "path": "scripts/review_personal_listing_audit.py",
       "status": "candidate-review",
       "symbol": "__main__",
       "target": ""

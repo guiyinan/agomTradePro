@@ -202,6 +202,7 @@ def test_data_center_script_imports_remain_candidate_review_after_registration(
         "scripts/review_personal_etf_close.py",
         "scripts/review_personal_financial.py",
         "scripts/review_personal_l1.py",
+        "scripts/review_personal_listing_audit.py",
         "scripts/review_personal_listing_binding.py",
         "scripts/review_personal_listing_transport.py",
         "scripts/review_personal_quote.py",
@@ -215,6 +216,7 @@ def test_data_center_script_imports_remain_candidate_review_after_registration(
     ]
     for path in (
         "scripts/decode_research_nav_primary.py",
+        "scripts/review_personal_listing_audit.py",
         "scripts/review_personal_listing_binding.py",
         "scripts/review_personal_listing_transport.py",
     ):

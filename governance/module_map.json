@@ -6024,10 +6024,10 @@
       "layers": {
         "application": 214,
         "domain": 76,
-        "infrastructure": 335,
+        "infrastructure": 336,
         "interface": 36,
         "management": 57,
-        "root": 56
+        "root": 57
       },
       "orm_models": {
         "infrastructure/models.py": [

@@ -10487,6 +10487,26 @@
           "test_function": "test_exact_frozen_metric_coverage"
         },
         {
+          "case": "personal_financial_attempt_readback",
+          "test_file": "tests/unit/test_review_personal_listing_audit.py",
+          "test_function": "test_bound_query"
+        },
+        {
+          "case": "personal_financial_attempt_snapshot",
+          "test_file": "tests/unit/test_review_personal_listing_audit.py",
+          "test_function": "test_statement_snapshot_required"
+        },
+        {
+          "case": "personal_financial_attempt_budget",
+          "test_file": "tests/unit/test_review_personal_listing_audit.py",
+          "test_function": "test_round_and_total_edges"
+        },
+        {
+          "case": "personal_financial_attempt_pending",
+          "test_file": "tests/unit/test_review_personal_listing_audit.py",
+          "test_function": "test_unsettled_and_unmatched_time"
+        },
+        {
           "case": "personal_financial_physical_ledger",
           "test_file": "tests/unit/test_review_personal_listing_transport.py",
           "test_function": "test_ledger"
