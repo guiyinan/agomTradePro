@@ -41,44 +41,46 @@ from .publication_policy_repository import PublicationPolicyRepository
 _MAX_BIG_AUTO_FIELD_PK: int = (1 << 63) - 1
 
 
-def guard_partial_nav_slot(
+def guard_nav_slot(
     publication: CanonicalPublication, members: Sequence[PublicationMember]
 ) -> CanonicalPublication | None:
     """Serialize first writes and acknowledge only a verified unactivated retry."""
-    partial = publication.coverage.missing_count > 0
     if publication.published_at is None:
         raise ValueError("Published publication requires published_at")
     # A first insert has no publication row to lock. The atomic writer already
-    # holds the policy lock for p2. Legacy partial writes need the same fence.
+    # holds the policy lock for p2. Legacy NAV writes need the same fence.
     policy = None
     if not publication.policy_version.startswith("p2:"):
         policy = PublicationPolicyRepository().get_locked_active(publication.dataset_key)
-        if partial:
-            if policy is None or policy.identity != publication.policy_version:
-                raise ValueError("Publication active policy changed before publication commit")
-            validate_publication_snapshot_policy(policy, publication, members=members)
+        if policy is None or policy.identity != publication.policy_version:
+            raise ValueError("Publication active policy changed before publication commit")
+        validate_publication_snapshot_policy(policy, publication, members=members)
 
-    occupied = CanonicalPublicationModel._default_manager.select_for_update().filter(
+    # A retry must match both the upsert key and the unique scope/hash slot.
+    # Looking up the digest alone would allow a damaged header to be rewritten.
+    slot = models.Q(
         dataset_key=publication.dataset_key,
         publication_key=publication.publication_key,
         publication_hash=publication.publication_hash,
     )
-    if not partial:
-        occupied = occupied.filter(coverage_missing_count__gt=0)
-    row = occupied.first()
+    row = (
+        CanonicalPublicationModel._default_manager.select_for_update()
+        .filter(slot | models.Q(publication_id=UUID(publication.publication_id)))
+        .first()
+    )
     if row is None:
-        if partial and policy is not None:
+        if policy is not None:
             validate_publication_evidence(policy, members, published_at=publication.published_at)
         return None
     # get_current is intentionally pointer-only. This receipt must never
     # activate the snapshot or advance its original run and timestamps.
+    full_id = current_publication_id_for_hash(
+        publication.dataset_key, publication.publication_key, publication.publication_hash
+    )
     if (
-        not partial
-        or str(row.publication_id) != publication.publication_id
-        or publication.publication_id
-        == current_publication_id_for_hash(
-            publication.dataset_key, publication.publication_key, publication.publication_hash
-        )
+        str(row.publication_id) != publication.publication_id
+        or row.publication_hash != publication.publication_hash
+        or (publication.publication_id == full_id) != (publication.coverage.missing_count == 0)
         or row.state != PublicationState.PUBLISHED.value
         or row.members_sealed_at is not None
         or row.member_manifest_hash

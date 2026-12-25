@@ -6847,12 +6847,17 @@
         {
           "case": "fund_nav_unactivated_retry_no_writes",
           "test_file": "tests/unit/data_center/test_fund_nav_publication_sync.py",
-          "test_function": "test_partial_nav_unactivated_retry_never_advances_snapshot"
+          "test_function": "test_nav_unactivated_retry_never_advances_snapshot"
         },
         {
-          "case": "fund_nav_partial_recheck_locked_policy",
+          "case": "fund_nav_recheck_locked_policy",
           "test_file": "tests/unit/data_center/test_fund_nav_publication_sync.py",
-          "test_function": "test_fund_nav_partial_write_rechecks_policy_before_first_insert"
+          "test_function": "test_fund_nav_write_rechecks_policy_before_first_insert"
+        },
+        {
+          "case": "fund_nav_full_history_protected_on_change",
+          "test_file": "tests/unit/data_center/test_fund_nav_publication_sync.py",
+          "test_function": "test_full_nav_new_facts_supersede_without_rewriting_history"
         },
         {
           "case": "fund_nav_candidate_identity",
