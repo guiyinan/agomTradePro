@@ -113,8 +113,12 @@ S6 检查每项用例的直接所属套件时间，包括单独作为根节点�
 | `account-authority-shadow-postgres.xml` | 账户签发、读取与撤销 |
 | `account-authority-final-revalidation-postgres.xml` | 快照后变更、完整授权图复核、事务内写入和失败回滚 |
 | `publication-postgres.xml` | 三组数据在授权有效期内共同提交，另验跨库别名、预检后授权变化、审计回执缺失、写入后授权变化和提交前授权过期五种拒绝路径 |
+| `backfill-control-plane-postgres.xml` | 回填的首次执行、幂等重试、部分结果和估值来源 |
+| `financial-capacity-postgres.xml` | 财务容量任务的崩溃恢复、并发激活、审计回滚和范围导入 |
+| `financial-slice-sync-contracts.xml` | 供应商拒绝时不保留原件或审计行，证据拒绝或部分抓取失败时不写事实。三项用例均绑定本报告摘要 |
+| `ai-provider-plaintext-removal-postgres.xml` | AI 供应商凭据迁移及失败恢复 |
 
-财务容量任务与发布任务运行同一测试模块的不同用例。`financial-capacity-postgres.xml` 不能代替上述发布用例的原件。
+同一用例必须出现在运行它的指定报告中。发布与财务容量两步共用快照测试模块，只有工作流在两步都实际选取的范围导入和启动用例可以由其中任一份报告证明。额外用例仍可保留，不能抵消必需项缺失。
 通过后仍须另核生产组合、混合版本和实际写入边界。不可据此移除旧关系锁。
 
 抽样通过不能证明全市场覆盖率或完整 S6 已通过。正式候选仍需同 SHA 的五组 CI 和 official artifact，

@@ -366,7 +366,13 @@ def test_postgres_evidence_gate_uses_required_inventory_without_suite_counts() -
     assert all(filename in python_source for filename in artifact_junit_files)
 
 
-AUTHORITY_SUITES = {
+SUITES_BY_MODULE = {
+    "test_core_data_backfill_control_plane": "backfill-control-plane-postgres.xml",
+    "test_current_publication_staging": "backfill-control-plane-postgres.xml",
+    "test_ai_provider_plaintext_removal_migration": "ai-provider-plaintext-removal-postgres.xml",
+    "test_akshare_financial_capture": "financial-slice-sync-contracts.xml",
+    "test_financial_capacity_manifest": "financial-slice-sync-contracts.xml",
+    "test_financial_publication_capacity_workflow": "financial-slice-sync-contracts.xml",
     "test_owner_tenant_authority_v3_repository": "authority-lock-postgres.xml",
     "test_account_authority_generation_postgres": "account-authority-generation-postgres.xml",
     "test_owner_tenant_authority_v3_composition": "account-authority-shadow-postgres.xml",
@@ -410,6 +416,14 @@ def test_entire_generation_and_final_fence_matrix_is_required(module: str) -> No
         "test_production_authority_group_rejection_is_atomic[receipt]",
         "test_production_authority_group_rejection_is_atomic[late_drift]",
         "test_production_authority_group_rejection_is_atomic[expiry]",
+        "test_akshare_financial_capture_provider_failure_does_not_retain_any_artifact",
+        "test_akshare_financial_slice_sync_evidence_rejection_writes_zero_facts",
+        "test_akshare_financial_slice_sync_partial_provider_failure_writes_zero_facts",
+        "test_postgresql_backfill_first_run_and_same_parameter_retry_are_idempotent",
+        "test_failed_removal_preserves_schema_and_credential_values[plaintext]",
+        "test_financial_capacity_activation_audit_failure_rolls_back_pointer_and_outbox_postgresql",
+        "test_concurrent_group_activations_have_one_cas_winner",
+        "test_formal_start_consumes_verified_scope_import_atomically_postgresql",
     ],
 )
 def test_postgres_evidence_gate_requires_cases_in_release_suites(
@@ -417,7 +431,7 @@ def test_postgres_evidence_gate_requires_cases_in_release_suites(
     monkeypatch: pytest.MonkeyPatch,
     moved_case: str | None,
 ) -> None:
-    """Even an uploaded, green suite cannot substitute for the designated authority run."""
+    """Even an uploaded, green suite cannot substitute for the designated run."""
     python_source, artifact_junit_files = _evidence_gate_source()
     extra_case = "tests.extra.test_future_publication_case::test_added_case"
     required_postgresql_tests = _required_postgresql_tests()
@@ -433,13 +447,16 @@ def test_postgres_evidence_gate_requires_cases_in_release_suites(
         for identity in required_postgresql_tests:
             classname, name = identity.rsplit("::", 1)
             module = classname.rsplit(".", 1)[-1]
-            target = AUTHORITY_SUITES.get(module, "publication-postgres.xml")
+            target = SUITES_BY_MODULE.get(module, "publication-postgres.xml")
+            if module == "test_publication_read_snapshot_postgres" and "financial_capacity" in name:
+                target = "financial-capacity-postgres.xml"
             if name == moved_case:
-                target = (
-                    "financial-capacity-postgres.xml"
-                    if target == "publication-postgres.xml"
-                    else "publication-postgres.xml"
-                )
+                if name == "test_formal_start_consumes_verified_scope_import_atomically_postgresql":
+                    target = "backfill-control-plane-postgres.xml"
+                elif target == "publication-postgres.xml":
+                    target = "financial-capacity-postgres.xml"
+                else:
+                    target = "publication-postgres.xml"
             if filename == target:
                 identities.append(identity)
         case_elements = "".join(testcase(identity) for identity in identities)

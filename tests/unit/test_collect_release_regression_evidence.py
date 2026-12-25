@@ -536,6 +536,7 @@ def test_collector_report_satisfies_bundle_identity_contract(
         ("missing_locks", "REHEARSAL_GITHUB_ARTIFACT_INCOMPLETE"),
         ("missing_generation", "REHEARSAL_GITHUB_ARTIFACT_INCOMPLETE"),
         ("missing_final_rollback", "REHEARSAL_REQUIRED_TEST_MISSING"),
+        ("misplaced_zero_write", "REHEARSAL_REQUIRED_TEST_MISSING"),
         ("skip_generation", "REHEARSAL_JUNIT_NOT_GREEN"),
         ("stale_root_suite", "REHEARSAL_JUNIT_STALE"),
         ("undated_root_suite", "REHEARSAL_JUNIT_TIME_INVALID"),
@@ -576,6 +577,22 @@ def test_rejects_invalid_or_drifting_official_evidence(
             else "account-authority-generation-postgres.xml"
         )
         stub.__post_init__()
+    elif fault == "misplaced_zero_write":
+        source = "financial-slice-sync-contracts.xml"
+        target = "publication-postgres.xml"
+        financial = ElementTree.fromstring(stub.junit_files[source])
+        publication = ElementTree.fromstring(stub.junit_files[target])
+        proof = collector_sandbox.validator.FINANCIAL_ZERO_WRITE_PROOF_CASES[1]
+        for case in financial[0].findall("testcase"):
+            if f"{case.get('classname')}::{case.get('name')}" == proof:
+                financial[0].remove(case)
+                publication[0].append(case)
+                break
+        else:
+            pytest.fail("missing zero-write fixture")
+        stub.junit_files[source] = ElementTree.tostring(financial, encoding="utf-8")
+        stub.junit_files[target] = ElementTree.tostring(publication, encoding="utf-8")
+        stub.archive = stub.current_archive = _zip_bytes(stub.junit_files)
     elif fault == "missing_final_rollback":
         stub.omit_required_test = (
             "tests.component.account.test_account_authority_final_revalidator_v3_postgres"
@@ -629,6 +646,20 @@ def test_rejects_invalid_or_drifting_official_evidence(
     _assert_blocked(output_dir, capsys)
     blocked = json.loads((output_dir / "collection-blocked.json").read_text(encoding="utf-8"))
     assert blocked["error_code"] == expected_code
+
+
+@pytest.mark.parametrize("report", ["publication-postgres.xml", "financial-capacity-postgres.xml"])
+def test_shared_snapshot_case_is_valid_in_either_workflow_step(
+    collector_sandbox: CollectorSandbox, report: str
+) -> None:
+    validator = collector_sandbox.validator
+    roots = {name: ElementTree.Element("testsuite") for name in validator.REQUIRED_JUNIT_FILES}
+    classname = "tests.component.data_center.test_publication_read_snapshot_postgres"
+    name = "test_formal_start_consumes_verified_scope_import_atomically_postgresql"
+    identity = f"{classname}::{name}"
+    assert identity in validator.missing_required_postgresql_tests(roots)
+    ElementTree.SubElement(roots[report], "testcase", classname=classname, name=name)
+    assert identity not in validator.missing_required_postgresql_tests(roots)
 
 
 def test_existing_output_directory_is_rejected_without_network_reads(

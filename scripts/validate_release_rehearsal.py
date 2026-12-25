@@ -271,11 +271,30 @@ TENCENT_PROVIDER_FORMAT = "tencent_quote_batch.v1"
 QUOTE_FULL_DAY_SUSPENSION_REASON = "quote_full_day_suspension"
 REQUIRED_GITHUB_WORKFLOW = "Publication PostgreSQL contracts"
 REQUIRED_GITHUB_ARTIFACT = "publication-postgres-evidence"
-AUTHORITY_JUNIT_BY_CLASS = {
+REQUIRED_JUNIT_BY_CLASS = {
     "tests.component.account.test_owner_tenant_authority_v3_repository": "authority-lock-postgres.xml",
     "tests.component.account.test_account_authority_generation_postgres": "account-authority-generation-postgres.xml",
     "tests.component.account.test_owner_tenant_authority_v3_composition": "account-authority-shadow-postgres.xml",
     "tests.component.account.test_account_authority_final_revalidator_v3_postgres": "account-authority-final-revalidation-postgres.xml",
+    "tests.component.data_center.test_publication_fact_lock_postgres": "publication-postgres.xml",
+    "tests.component.data_center.test_financial_fact_repository_postgres_provenance": "publication-postgres.xml",
+    "tests.component.data_center.test_core_data_backfill_control_plane": "backfill-control-plane-postgres.xml",
+    "tests.component.data_center.test_current_publication_staging": "backfill-control-plane-postgres.xml",
+    "tests.component.test_ai_provider_plaintext_removal_migration": "ai-provider-plaintext-removal-postgres.xml",
+    "tests.unit.data_center.test_akshare_financial_capture": "financial-slice-sync-contracts.xml",
+    "tests.unit.data_center.test_financial_capacity_manifest": "financial-slice-sync-contracts.xml",
+    "tests.unit.data_center.test_financial_publication_capacity_workflow": "financial-slice-sync-contracts.xml",
+}
+# The capacity step also selects these cases from the general snapshot run.
+SHARED_SNAPSHOT_CASES = {
+    "test_formal_start_consumes_verified_scope_import_atomically_postgresql",
+    "test_formal_start_import_event_failure_rolls_back_all_rows_postgresql",
+    "test_formal_start_same_workflow_retry_reconciles_and_other_workflow_replay_is_blocked_postgresql",
+    "test_concurrent_formal_start_replay_has_one_postgresql_consumption_winner",
+    "test_financial_scope_import_locks_nullable_revocation_join_on_postgresql",
+    "test_formal_scope_import_authority_rechecks_real_postgresql_rows",
+    "test_formal_scope_import_authority_rejects_candidate_provider_and_universe_drift_postgresql",
+    "test_formal_scope_import_commit_unknown_after_commit_reads_back_exact_workflow_postgresql",
 }
 REQUIRED_JUNIT_FILES = {
     "authority-lock-postgres.xml",
@@ -2862,29 +2881,27 @@ def _validate_isolated_write(
                 _fail("REHEARSAL_WRITE_RECEIPT_MISMATCH")
 
 
+def _is_expected_junit(filename: str, classname: str, case_name: str) -> bool:
+    if classname != "tests.component.data_center.test_publication_read_snapshot_postgres":
+        return filename == REQUIRED_JUNIT_BY_CLASS.get(classname)
+    # The general step uses -k "not financial_capacity". Only the explicit
+    # overlap with the capacity step can attest a case in either report.
+    if filename == "financial-capacity-postgres.xml":
+        return "financial_capacity" in case_name or case_name in SHARED_SNAPSHOT_CASES
+    return filename == "publication-postgres.xml" and "financial_capacity" not in case_name
+
+
 def missing_required_postgresql_tests(junit_roots: dict[str, ET.Element]) -> set[str]:
-    """Return required test identities absent from the JUnit files consumed by S6."""
+    """Return required identities absent from their designated S6 reports."""
     if not REQUIRED_JUNIT_FILES <= junit_roots.keys():
         _fail("REHEARSAL_JUNIT_INVALID")
-    # Each authority job uses a distinct PostgreSQL setup. A green case from
-    # another job cannot attest that the intended concurrency scenario ran.
     observed: set[str] = set()
     for name in REQUIRED_JUNIT_FILES:
         for case in junit_roots[name].iterfind(".//testcase"):
             classname = case.get("classname", "")
             case_name = case.get("name", "")
-            expected = AUTHORITY_JUNIT_BY_CLASS.get(classname)
-            # Financial capacity runs the same module in a separate database job.
-            if (
-                classname == "tests.component.data_center.test_publication_read_snapshot_postgres"
-                and case_name.startswith("test_production_authority_")
-            ):
-                expected = "publication-postgres.xml"
-            if expected is not None and expected != name:
-                continue
-            if expected is None and name in AUTHORITY_JUNIT_BY_CLASS.values():
-                continue
-            observed.add(f"{classname}::{case_name}")
+            if _is_expected_junit(name, classname, case_name):
+                observed.add(f"{classname}::{case_name}")
     return set(REQUIRED_POSTGRESQL_TESTS) - observed
 
 
