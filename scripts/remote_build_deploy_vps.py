@@ -28,7 +28,7 @@ import time
 import zipfile
 from collections.abc import Callable, Iterable
 from concurrent.futures import Future, ThreadPoolExecutor
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, NoReturn, cast
 
@@ -989,8 +989,9 @@ def _validate_prebuilt_rehearsal_receipt(
     profile: str = "full-market",
     batch_scope_sha256: str | None = None,
     deployment_max_age_hours: float = 24.0,
-) -> None:
-    """Recheck the selected launcher-owned bundle graph and bind it to deployment inputs."""
+    checked_at: datetime | None = None,
+) -> datetime:
+    """Bind the validated evidence graph to this deployment and return its deadline."""
     try:
         receipt = verify_evidence_handoff_receipt(receipt_path)
     except (OSError, RehearsalBlocked, TypeError, ValueError) as exc:
@@ -1035,6 +1036,7 @@ def _validate_prebuilt_rehearsal_receipt(
             expected_github_repository=cast(str, receipt["github_repository"]),
             expected_github_run_id=cast(int, receipt["github_run_id"]),
             max_age_hours=min(deployment_max_age_hours, receipt_hours),
+            now=checked_at,
             profile=profile,
             expected_batch_scope_sha256=batch_scope_sha256,
         )
@@ -1048,6 +1050,17 @@ def _validate_prebuilt_rehearsal_receipt(
     ):
         raise ValueError("Independent release rehearsal validation failed")
 
+    raw_deadline = result.get("valid_until")
+    if not isinstance(raw_deadline, str):
+        raise ValueError("Missing release evidence deadline")
+    try:
+        deadline = datetime.fromisoformat(raw_deadline)
+    except ValueError as exc:
+        raise ValueError("Invalid release evidence deadline") from exc
+    if deadline.utcoffset() is None:
+        raise ValueError("Release evidence deadline requires a time zone")
+    return deadline
+
 
 def _first_batch_compatible_rollback_inputs(
     *,
@@ -1057,7 +1070,8 @@ def _first_batch_compatible_rollback_inputs(
     primary: dict[str, object],
     candidate_sha: str,
     deployment_max_age_hours: float,
-) -> tuple[dict[str, str], list[str]]:
+    checked_at: datetime | None = None,
+) -> tuple[dict[str, str], list[str], datetime]:
     """Bind the pilot's hash-linked standby proof to the writable recovery image."""
     bundle = Path(cast(str, primary["bundle_dir"])).resolve(strict=True)
     manifest_path = bundle / "release-rehearsal-manifest.json"
@@ -1071,7 +1085,7 @@ def _first_batch_compatible_rollback_inputs(
         or re.fullmatch(r"[0-9a-f]{64}", scope) is None
     ):
         raise ValueError("First-batch release scope is invalid")
-    _validate_prebuilt_rehearsal_receipt(
+    deadline = _validate_prebuilt_rehearsal_receipt(
         receipt_path=candidate_receipt,
         release_tag=cast(str, primary["release_tag"]),
         image_id=cast(str, primary["candidate_image_id"]),
@@ -1079,6 +1093,7 @@ def _first_batch_compatible_rollback_inputs(
         profile="first-financial-batch",
         batch_scope_sha256=scope,
         deployment_max_age_hours=deployment_max_age_hours,
+        checked_at=checked_at,
     )
 
     def read_report(root: Path, value: object) -> tuple[dict[str, object], Path]:
@@ -1148,12 +1163,16 @@ def _first_batch_compatible_rollback_inputs(
         raise ValueError("First-batch compatible rollback identity or migration plan is invalid")
     if hashlib.sha256(receipt_path.read_bytes()).hexdigest() != pinned_digest:
         raise ValueError("First-batch compatible rollback receipt changed during validation")
-    return {
-        "release_tag": standby_tag,
-        "source_commit": standby_sha,
-        "image_id": standby_image,
-        "receipt_sha256": pinned_digest,
-    }, cast(list[str], plan)
+    return (
+        {
+            "release_tag": standby_tag,
+            "source_commit": standby_sha,
+            "image_id": standby_image,
+            "receipt_sha256": pinned_digest,
+        },
+        cast(list[str], plan),
+        deadline,
+    )
 
 
 def _compatible_rollback_inputs(
@@ -1163,7 +1182,8 @@ def _compatible_rollback_inputs(
     candidate_receipt: Path,
     candidate_sha: str,
     deployment_max_age_hours: float,
-) -> tuple[dict[str, str], list[str]]:
+    checked_at: datetime | None = None,
+) -> tuple[dict[str, str], list[str], datetime]:
     """Validate the independent image and bind both rehearsals to the same schema transition."""
     if hashlib.sha256(receipt_path.read_bytes()).hexdigest() != pinned_digest:
         raise ValueError("Compatible rollback receipt digest mismatch")
@@ -1181,6 +1201,7 @@ def _compatible_rollback_inputs(
             primary=primary,
             candidate_sha=candidate_sha,
             deployment_max_age_hours=deployment_max_age_hours,
+            checked_at=checked_at,
         )
     fallback = verify_evidence_handoff_receipt(receipt_path)
     if (
@@ -1194,12 +1215,13 @@ def _compatible_rollback_inputs(
         )
     ):
         raise ValueError("Rollback requires an independently rehearsed, distinct release")
-    _validate_prebuilt_rehearsal_receipt(
+    deadline = _validate_prebuilt_rehearsal_receipt(
         receipt_path=receipt_path,
         release_tag=str(fallback["release_tag"]),
         image_id=str(fallback["candidate_image_id"]),
         rehearsal_sha256=str(fallback["manifest_sha256"]),
         deployment_max_age_hours=deployment_max_age_hours,
+        checked_at=checked_at,
     )
     plans: list[list[str]] = []
     for receipt in (primary, fallback):
@@ -1235,12 +1257,16 @@ def _compatible_rollback_inputs(
         raise ValueError("Rollback release has a different rehearsed migration plan")
     if hashlib.sha256(receipt_path.read_bytes()).hexdigest() != pinned_digest:
         raise ValueError("Compatible rollback receipt changed during validation")
-    return {
-        "release_tag": str(fallback["release_tag"]),
-        "source_commit": str(fallback["candidate_sha"]),
-        "image_id": str(fallback["candidate_image_id"]),
-        "receipt_sha256": pinned_digest,
-    }, plans[0]
+    return (
+        {
+            "release_tag": str(fallback["release_tag"]),
+            "source_commit": str(fallback["candidate_sha"]),
+            "image_id": str(fallback["candidate_image_id"]),
+            "receipt_sha256": pinned_digest,
+        },
+        plans[0],
+        deadline,
+    )
 
 
 def _build_prebuilt_verification_script() -> str:
@@ -3953,6 +3979,7 @@ def main() -> int:
                 f"actual={source_commit} expected={expected_source_commit}"
             )
     prebuilt = False
+    evidence_deadlines: list[datetime] = []
     if args.host is not None:
         try:
             prebuilt = _validate_prebuilt_deployment_inputs(
@@ -3963,7 +3990,7 @@ def main() -> int:
                 rehearsal_receipt=args.release_rehearsal_receipt,
             )
             if prebuilt:
-                _validate_prebuilt_rehearsal_receipt(
+                primary_deadline = _validate_prebuilt_rehearsal_receipt(
                     receipt_path=Path(args.release_rehearsal_receipt),
                     release_tag=args.prebuilt_release_tag,
                     image_id=args.prebuilt_image_id,
@@ -3972,6 +3999,7 @@ def main() -> int:
                     batch_scope_sha256=args.release_batch_scope_sha256 or None,
                     deployment_max_age_hours=args.release_rehearsal_max_age_hours,
                 )
+                evidence_deadlines.append(primary_deadline)
         except ValueError as exc:
             _die(str(exc))
     try:
@@ -4011,13 +4039,14 @@ def main() -> int:
         ):
             _die("Compatible rollback requires a backed-up, prebuilt PostgreSQL upgrade")
         try:
-            rollback_binding, atomic_plan = _compatible_rollback_inputs(
+            rollback_binding, atomic_plan, standby_deadline = _compatible_rollback_inputs(
                 receipt_path=Path(args.compatible_rollback_receipt),
                 pinned_digest=args.compatible_rollback_receipt_sha256,
                 candidate_receipt=Path(args.release_rehearsal_receipt),
                 candidate_sha=source_commit,
                 deployment_max_age_hours=args.release_rehearsal_max_age_hours,
             )
+            evidence_deadlines.append(standby_deadline)
         except (OSError, ValueError, KeyError, RehearsalBlocked) as exc:
             _die(f"Compatible rollback qualification failed: {exc}")
     try:
@@ -4146,11 +4175,11 @@ def main() -> int:
     except ValueError as exc:
         _die(str(exc))
 
-    def recheck_deployment_evidence() -> None:
-        """Revalidate both releases against current time and the original rollback binding."""
+    def recheck_deployment_evidence(checked_at: datetime) -> None:
+        """Validate both releases at one UTC instant and preserve the rollback binding."""
         try:
             if prebuilt:
-                _validate_prebuilt_rehearsal_receipt(
+                primary_deadline = _validate_prebuilt_rehearsal_receipt(
                     receipt_path=Path(args.release_rehearsal_receipt),
                     release_tag=args.prebuilt_release_tag,
                     image_id=args.prebuilt_image_id,
@@ -4158,21 +4187,25 @@ def main() -> int:
                     profile=args.release_rehearsal_profile,
                     batch_scope_sha256=args.release_batch_scope_sha256 or None,
                     deployment_max_age_hours=args.release_rehearsal_max_age_hours,
+                    checked_at=checked_at,
                 )
+                evidence_deadlines.append(primary_deadline)
             if rollback_binding:
-                rechecked = _compatible_rollback_inputs(
+                binding, plan, deadline = _compatible_rollback_inputs(
                     receipt_path=Path(args.compatible_rollback_receipt),
                     pinned_digest=args.compatible_rollback_receipt_sha256,
                     candidate_receipt=Path(args.release_rehearsal_receipt),
                     candidate_sha=source_commit,
                     deployment_max_age_hours=args.release_rehearsal_max_age_hours,
+                    checked_at=checked_at,
                 )
-                if rechecked != (rollback_binding, atomic_plan):
+                if (binding, plan) != (rollback_binding, atomic_plan):
                     raise ValueError("Compatible rollback inputs changed before deployment")
+                evidence_deadlines.append(deadline)
         except (OSError, ValueError, KeyError, RehearsalBlocked) as exc:
             _die(str(exc))
 
-    recheck_deployment_evidence()
+    recheck_deployment_evidence(datetime.now(UTC))
 
     try:
         domain = _normalize_domain(domain)
@@ -4392,7 +4425,8 @@ def main() -> int:
 
         if deploy_after_build:
             # Remote image verification and operator confirmation can outlive either receipt.
-            recheck_deployment_evidence()
+            recheck_started = datetime.now(UTC)
+            recheck_deployment_evidence(recheck_started)
             remote_deploy_script = _build_remote_deploy_script()
             deploy_env = {
                 "COMPATIBLE_ROLLBACK_BINDING": (
@@ -4452,6 +4486,12 @@ def main() -> int:
             )
             deploy_cmd = f"{deploy_exports} bash -lc {shlex.quote(remote_deploy_script)}"
             _info("Running remote deploy")
+            # A primary approval can expire during the standby check or command preparation.
+            send_time = datetime.now(UTC)
+            if send_time < recheck_started:
+                _die("Clock moved backwards during release verification")
+            if not evidence_deadlines or send_time >= min(evidence_deadlines):
+                _die("Release evidence expired before deployment")
             code, deploy_out, deploy_err = _run(ssh, deploy_cmd, timeout=args.timeout)
             if observed_rollback:
                 try:

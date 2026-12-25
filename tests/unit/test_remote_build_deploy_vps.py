@@ -12,6 +12,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any
@@ -538,18 +539,20 @@ def test_prebuilt_receipt_binds_bundle_to_exact_deployment_inputs(
 
     def fake_validator(**kwargs: object) -> dict[str, object]:
         validator_kwargs.update(kwargs)
-        return {"outcome": "success"}
+        return {"outcome": "success", "valid_until": "2026-12-25T14:00:00+08:00"}
 
     monkeypatch.setattr(remote_build_deploy_vps, "validate_release_rehearsal", fake_validator)
 
-    remote_build_deploy_vps._validate_prebuilt_rehearsal_receipt(
+    deadline = remote_build_deploy_vps._validate_prebuilt_rehearsal_receipt(
         receipt_path=tmp_path / "receipt.json",
         release_tag="20260925010101",
         image_id=image_id,
         rehearsal_sha256=digest,
         deployment_max_age_hours=requested,
+        checked_at=datetime(2026, 12, 25, tzinfo=UTC),
     )
 
+    assert deadline == datetime(2026, 12, 25, 6, tzinfo=UTC)
     assert validator_kwargs == {
         "manifest_path": tmp_path / "bundle" / "release-rehearsal-manifest.json",
         "expected_candidate": "c" * 40,
@@ -562,6 +565,7 @@ def test_prebuilt_receipt_binds_bundle_to_exact_deployment_inputs(
         "expected_github_repository": "example/repo",
         "expected_github_run_id": 123,
         "max_age_hours": effective,
+        "now": datetime(2026, 12, 25, tzinfo=UTC),
         "profile": "full-market",
         "expected_batch_scope_sha256": None,
     }
@@ -656,7 +660,7 @@ def test_first_batch_prebuilt_receipt_forwards_profile_and_scope(
 
     def fake_validator(**kwargs: object) -> dict[str, object]:
         validator_kwargs.update(kwargs)
-        return {"outcome": "success"}
+        return {"outcome": "success", "valid_until": "2026-12-25T14:00:00+08:00"}
 
     monkeypatch.setattr(remote_build_deploy_vps, "validate_release_rehearsal", fake_validator)
 
@@ -753,18 +757,20 @@ def test_first_batch_compatibility_proof_binds_writable_standby(
         ),
     )
     validated: list[dict[str, object]] = []
-    monkeypatch.setattr(
-        remote_build_deploy_vps,
-        "_validate_prebuilt_rehearsal_receipt",
-        lambda **kwargs: validated.append(kwargs),
-    )
 
-    binding, actual_plan = remote_build_deploy_vps._compatible_rollback_inputs(
+    def validate(**kwargs: object) -> datetime:
+        validated.append(kwargs)
+        return datetime(2026, 12, 25, tzinfo=UTC)
+
+    monkeypatch.setattr(remote_build_deploy_vps, "_validate_prebuilt_rehearsal_receipt", validate)
+
+    binding, actual_plan, deadline = remote_build_deploy_vps._compatible_rollback_inputs(
         receipt_path=bundle / "compatibility.json",
         pinned_digest=compatibility_digest,
         candidate_receipt=primary_receipt,
         candidate_sha=primary_sha,
         deployment_max_age_hours=6.5,
+        checked_at=datetime(2026, 12, 25, tzinfo=UTC),
     )
 
     assert binding == {
@@ -774,13 +780,16 @@ def test_first_batch_compatibility_proof_binds_writable_standby(
         "receipt_sha256": compatibility_digest,
     }
     assert actual_plan == plan
+    assert deadline == datetime(2026, 12, 25, tzinfo=UTC)
     assert validated[0]["deployment_max_age_hours"] == 6.5
+    assert validated[0]["checked_at"] == datetime(2026, 12, 25, tzinfo=UTC)
     assert validated[0]["profile"] == "first-financial-batch"
     assert validated[0]["batch_scope_sha256"] == scope
 
 
+@pytest.mark.parametrize("error", ["forged", "missing", "naive", "malformed"])
 def test_prebuilt_receipt_cannot_bypass_independent_validator(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, error: str
 ) -> None:
     image_id = "sha256:" + "a" * 64
     digest = "b" * 64
@@ -803,13 +812,20 @@ def test_prebuilt_receipt_cannot_bypass_independent_validator(
             "max_age_hours": 24.0,
         },
     )
-    monkeypatch.setattr(
-        remote_build_deploy_vps,
-        "validate_release_rehearsal",
-        lambda **_kwargs: (_ for _ in ()).throw(ValueError("forged evidence")),
-    )
 
-    with pytest.raises(ValueError, match="Independent release rehearsal validation failed"):
+    def invalid_result(**kwargs: object) -> dict[str, object]:
+        if error == "forged":
+            raise ValueError("forged evidence")
+        if error == "missing":
+            return {"outcome": "success"}
+        return {
+            "outcome": "success",
+            "valid_until": "2026-12-25T00:00:00" if error == "naive" else "invalid",
+        }
+
+    monkeypatch.setattr(remote_build_deploy_vps, "validate_release_rehearsal", invalid_result)
+    reason = "Independent release rehearsal validation failed" if error == "forged" else "deadline"
+    with pytest.raises(ValueError, match=reason):
         remote_build_deploy_vps._validate_prebuilt_rehearsal_receipt(
             receipt_path=tmp_path / "receipt.json",
             release_tag="20260925010101",
@@ -851,6 +867,7 @@ def test_partial_deployment_requires_explicit_disabled_financial_capability(
         "validate_release_rehearsal",
         lambda **kwargs: {
             "outcome": "partial",
+            "valid_until": "2026-12-25T14:00:00+08:00",
             "capabilities": {"market_refresh": True, "financial_refresh": False},
         },
     )
@@ -2770,8 +2787,14 @@ def test_normal_deploy_does_not_implicitly_select_observed_recovery() -> None:
 
 
 @pytest.mark.parametrize("explicit", [False, True])
+@pytest.mark.parametrize(
+    "failure", ["recheck", "primary", "standby", "unpaired", "backwards", "fresh"]
+)
 def test_deployment_age_rechecked_after_waiting_for_confirmation(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], explicit: bool
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    explicit: bool,
+    failure: str,
 ) -> None:
     """Expiry during confirmation must stop deployment even after the image matched."""
     builder = remote_build_deploy_vps
@@ -2799,6 +2822,8 @@ def test_deployment_age_rechecked_after_waiting_for_confirmation(
         "--preserve-data-center-catalog",
         "--prompt-before-deploy",
     ]
+    if failure == "unpaired":
+        del options[options.index("--compatible-rollback-receipt") : options.index("--action")]
     if explicit:
         options.extend(["--release-rehearsal-max-age-hours", "6.5"])
     monkeypatch.setattr(sys, "argv", options)
@@ -2810,6 +2835,19 @@ def test_deployment_age_rechecked_after_waiting_for_confirmation(
     monkeypatch.setattr(builder, "_remote_build_report_path", lambda *a: "/tmp/build.json")
     calls = []
     confirmed = False
+    instant = datetime(2026, 12, 25, 6, tzinfo=UTC)
+    start = instant
+    later = instant + timedelta(seconds=1)
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return instant.astimezone(tz)
+
+    monkeypatch.setattr(builder, "datetime", Clock)
+
+    class Sent(Exception):
+        pass
 
     def confirm(*args: object) -> bool:
         nonlocal confirmed
@@ -2817,27 +2855,56 @@ def test_deployment_age_rechecked_after_waiting_for_confirmation(
         return True
 
     def verify_image(*args: object, **kwargs: object) -> tuple[int, str, str]:
-        assert not confirmed, "deployment reached the remote host after expiry"
+        if confirmed:
+            assert failure == "fresh", "deployment reached the remote host after expiry"
+            raise Sent
         return 0, "BUILD_REPORT_PATH=/tmp/build.json", ""
 
-    def validate(**kwargs: object) -> None:
-        calls.append(("primary", kwargs.get("deployment_max_age_hours")))
-
-    def rollback(**kwargs: object) -> tuple[dict[str, str], list[str]]:
-        calls.append(("standby", kwargs.get("deployment_max_age_hours")))
+    def validate(**kwargs: object) -> datetime:
+        nonlocal instant
         if confirmed:
+            assert kwargs.get("checked_at") == start
+            # A transient forward jump cannot give the standby a later approval time.
+            if failure == "fresh":
+                instant = later + timedelta(seconds=10)
+        calls.append(("primary", kwargs.get("deployment_max_age_hours")))
+        return later if failure in ("primary", "unpaired") else later + timedelta(minutes=1)
+
+    def rollback(**kwargs: object) -> tuple[dict[str, str], list[str], datetime]:
+        nonlocal instant
+        if confirmed:
+            assert kwargs.get("checked_at") == start
+        calls.append(("standby", kwargs.get("deployment_max_age_hours")))
+        if confirmed and failure == "recheck":
             raise ValueError("standby expired")
-        return {"release_tag": "20260925010102"}, ["app.0001"]
+        if confirmed and failure == "primary":
+            instant = later
+        deadline = later if failure == "standby" else later + timedelta(minutes=1)
+        return {"release_tag": "20260925010102"}, ["app.0001"], deadline
+
+    def prepare() -> str:
+        nonlocal instant
+        instant = instant - timedelta(seconds=1) if failure == "backwards" else later
+        return "mock"
+
+    monkeypatch.setattr(builder, "_build_remote_deploy_script", prepare)
 
     monkeypatch.setattr(builder, "_run", verify_image)
     monkeypatch.setattr(builder, "_prompt_bool", confirm)
     monkeypatch.setattr(builder, "_validate_prebuilt_rehearsal_receipt", validate)
     monkeypatch.setattr(builder, "_compatible_rollback_inputs", rollback)
-    with pytest.raises(SystemExit):
+    with pytest.raises(Sent if failure == "fresh" else SystemExit):
         builder.main()
-    assert "standby expired" in capsys.readouterr().err
+    if failure != "fresh":
+        message = {"recheck": "standby expired", "backwards": "Clock moved backwards"}.get(
+            failure, "evidence expired"
+        )
+        assert message in capsys.readouterr().err
     limit = 6.5 if explicit else 24.0
-    assert calls == [("primary", limit), ("standby", limit)] * 3
+    expected = [("primary", limit)]
+    if failure != "unpaired":
+        expected.append(("standby", limit))
+    assert calls == expected * 3
 
 
 def test_main_rejects_candidate_drift_before_reading_deployment_inputs(

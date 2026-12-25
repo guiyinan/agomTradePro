@@ -107,6 +107,7 @@ def first_batch_graph_digest(
     filename: str,
     *,
     validity_deadlines: list[datetime] | None = None,
+    max_age: timedelta = timedelta(hours=24),
 ) -> str:
     """Recompute every listed artifact, including nested proofs and JUnit, without following links."""
     queue: list[tuple[str, str | None]] = [(filename, None)]
@@ -153,7 +154,7 @@ def first_batch_graph_digest(
             finished = datetime.fromisoformat(str(payload["finished_at"]))
             if finished.utcoffset() is None:
                 raise ValueError("FIRST_BATCH_TIME_INVALID")
-            validity_deadlines.append(finished + timedelta(hours=24))
+            validity_deadlines.append(finished + min(max_age, timedelta(hours=24)))
         for path, sha in references(payload):
             queue.append(((Path(relative).parent / path).as_posix(), sha))
     return hashlib.sha256(

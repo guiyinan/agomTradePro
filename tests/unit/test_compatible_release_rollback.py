@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 from copy import deepcopy
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -540,10 +541,12 @@ def test_bind_independently_validated_images_to_the_rehearsed_plan(
         }
     validated = []
 
-    def check(**kwargs: object) -> None:
+    def check(**kwargs: object) -> datetime:
+        assert kwargs["checked_at"] == datetime(2026, 12, 24, tzinfo=UTC)
         validated.append((kwargs["receipt_path"], kwargs["deployment_max_age_hours"]))
         if change == "expired":
             raise ValueError("expired")
+        return datetime(2026, 12, 25, tzinfo=UTC)
 
     monkeypatch.setattr(
         remote_build_deploy_vps, "verify_evidence_handoff_receipt", entries.__getitem__
@@ -552,6 +555,7 @@ def test_bind_independently_validated_images_to_the_rehearsed_plan(
     kwargs = {
         "candidate_receipt": paths[0],
         "deployment_max_age_hours": 6.5,
+        "checked_at": datetime(2026, 12, 24, tzinfo=UTC),
         "receipt_path": paths[1],
         "candidate_sha": "1" * 40,
         "pinned_digest": (
@@ -559,7 +563,8 @@ def test_bind_independently_validated_images_to_the_rehearsed_plan(
         ),
     }
     if change == "none":
-        binding, plan = remote_build_deploy_vps._compatible_rollback_inputs(**kwargs)
+        binding, plan, deadline = remote_build_deploy_vps._compatible_rollback_inputs(**kwargs)
+        assert deadline == datetime(2026, 12, 25, tzinfo=UTC)
         assert (
             binding["image_id"] == "sha256:" + "2" * 64
             and plan == ["app.0001"]

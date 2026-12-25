@@ -422,6 +422,7 @@ def test_pilot_rejects_failed_official_main_or_standby_ci(tmp_path, monkeypatch)
         "wrong_scope",
         "changed_graph",
         "overlong_approval",
+        "outlives_environment",
         "wrong_trial",
         "eleventh_security",
     ],
@@ -466,6 +467,9 @@ def test_production_admission_rechecks_validator_identity_expiry_and_graph(
     if failure == "eleventh_security":
         inputs.members += (SimpleNamespace(item=SimpleNamespace(asset_code="999999.SZ")),)
     expiry = NOW + timedelta(days=2) if failure == "overlong_approval" else NOW + timedelta(hours=1)
+    if failure == "outlives_environment":
+        # Later than the observation deadline but earlier than the report deadline.
+        expiry = NOW + timedelta(hours=23, minutes=48)
     if failure == "wrong_trial":
         trial_hash = "0" * 64
     with pytest.raises(DataValidationError, match="first-ten release"):
@@ -478,6 +482,8 @@ def test_production_admission_rechecks_validator_identity_expiry_and_graph(
             trial_sha256=trial_hash,
             expires_at=expiry,
         )
+    if failure == "outlives_environment":
+        assert len(seen) == 1
     if failure in {"wrong_trial", "overlong_approval", "eleventh_security"}:
         assert seen == []
 
@@ -576,6 +582,28 @@ def test_duplicate_json_and_traversal_artifacts_are_rejected(tmp_path):
         read_first_batch_json(tmp_path, "duplicate.json")
     with pytest.raises(ValueError):
         first_batch_reference(tmp_path, {"path": "../escape.json", "sha256": "0" * 64})
+
+
+@pytest.mark.parametrize("earliest", ["environment", "backup_restore"])
+def test_pilot_deadline_uses_requested_age_for_nested_evidence(tmp_path, monkeypatch, earliest):
+    manifest, options, validator, _ = _bundle(tmp_path, monkeypatch)
+    options["max_age_hours"] = 2
+    expected = NOW + timedelta(hours=1, minutes=45)
+    if earliest == "backup_restore":
+        payload = json.loads(manifest.read_bytes())
+        ref = next(r for r in payload["reports"] if r["kind"] == "first_financial_batch")
+        path = manifest.parent / ref["path"]
+        report = json.loads(path.read_bytes())
+        backup_path = path.parent / report["backup_restore"]["path"]
+        proof = json.loads(backup_path.read_bytes())
+        proof["started_at"] = (NOW - timedelta(minutes=55)).isoformat()
+        proof["finished_at"] = (NOW - timedelta(minutes=50)).isoformat()
+        report["backup_restore"]["sha256"] = _write(backup_path, proof)["sha256"]
+        ref["sha256"] = _write(path, report)["sha256"]
+        _write(manifest, payload)
+        expected = NOW + timedelta(hours=1, minutes=10)
+    result = validator.validate_release_rehearsal(**options)
+    assert datetime.fromisoformat(result["valid_until"]) == expected
 
 
 def test_pilot_validity_cannot_be_extended_by_a_fresh_outer_report(tmp_path, monkeypatch):

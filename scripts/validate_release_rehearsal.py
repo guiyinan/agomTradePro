@@ -573,7 +573,12 @@ def _load_github_run(repository: str, run_id: int) -> dict[str, Any]:
 
 
 def _load_github_junit_artifacts(
-    repository: str, run_id: int, expected_candidate: str
+    repository: str,
+    run_id: int,
+    expected_candidate: str,
+    *,
+    now: datetime | None = None,
+    validity_deadlines: list[datetime] | None = None,
 ) -> dict[str, bytes]:
     listing = _load_github_json(
         f"https://api.github.com/repos/{repository}/actions/runs/{run_id}/artifacts"
@@ -598,6 +603,13 @@ def _load_github_junit_artifacts(
         or workflow_run.get("head_sha") != expected_candidate
     ):
         _fail("REHEARSAL_GITHUB_ARTIFACT_CANDIDATE_MISMATCH")
+    # Retain the provider's own expiry when supplied, even for a currently live ZIP.
+    if artifact.get("expires_at") is not None:
+        expires_at = _parse_datetime(artifact["expires_at"], "REHEARSAL_GITHUB_ARTIFACT_INVALID")
+        if (now or datetime.now(UTC)) >= expires_at:
+            _fail("REHEARSAL_GITHUB_ARTIFACT_EXPIRED")
+        if validity_deadlines is not None:
+            validity_deadlines.append(expires_at)
     archive_url = artifact.get("archive_download_url")
     if not isinstance(archive_url, str) or not archive_url.startswith("https://api.github.com/"):
         _fail("REHEARSAL_GITHUB_ARTIFACT_INVALID")
@@ -781,6 +793,7 @@ def _validate_common_report(
     expected_provider_digest: str,
     now: datetime,
     max_age: timedelta,
+    validity_deadlines: list[datetime] | None = None,
 ) -> None:
     if report.get("schema") != REQUIRED_REPORT_SCHEMAS[kind]:
         _fail("REHEARSAL_REPORT_SCHEMA_INVALID")
@@ -823,6 +836,8 @@ def _validate_common_report(
         _fail("REHEARSAL_TIME_INVALID")
     if now - finished > max_age:
         _fail("REHEARSAL_EVIDENCE_STALE")
+    if validity_deadlines is not None:
+        validity_deadlines.append(finished + max_age)
 
 
 def _validate_stage_environment_matrix(
@@ -1038,6 +1053,7 @@ def _validate_financial_scope_authorization(
     migration_report: dict[str, Any],
     financial_slice_report: dict[str, Any],
     now: datetime,
+    validity_deadlines: list[datetime],
 ) -> None:
     """Bind the pre-egress owner event to the later full-scope source report."""
 
@@ -1121,6 +1137,7 @@ def _validate_financial_scope_authorization(
         or financial_slice_database.get("host") != database.get("host")
     ):
         _fail("REHEARSAL_FINANCIAL_SCOPE_AUTHORIZATION_SOURCE_MISMATCH")
+    validity_deadlines.append(expires_at)
 
 
 def _is_ip_address(value: object) -> bool:
@@ -2954,7 +2971,11 @@ def _validate_regression(
     if not isinstance(junit_artifacts, list) or len(junit_artifacts) != len(REQUIRED_JUNIT_FILES):
         _fail("REHEARSAL_JUNIT_INVALID")
     official_files = _load_github_junit_artifacts(
-        expected_github_repository, expected_github_run_id, expected_candidate
+        expected_github_repository,
+        expected_github_run_id,
+        expected_candidate,
+        now=now,
+        validity_deadlines=validity_deadlines,
     )
     roots: dict[str, ET.Element] = {}
     for junit in cast(list[object], junit_artifacts):
@@ -3010,6 +3031,7 @@ def _validate_financial_scope_capacity(
     frozen_provider_identities: tuple[dict[str, object], ...],
     now: datetime,
     max_age: timedelta,
+    validity_deadlines: list[datetime],
 ) -> None:
     """Verify the nested full-scope ledger and every encrypted capture artifact."""
 
@@ -3040,6 +3062,7 @@ def _validate_financial_scope_capacity(
     )
     if generated_at > now + timedelta(minutes=5) or now - generated_at > max_age:
         _fail("REHEARSAL_EVIDENCE_STALE")
+    earliest_capture = generated_at
     raw_items = (
         result.get("captures")
         if partial and isinstance(result, dict)
@@ -3060,6 +3083,7 @@ def _validate_financial_scope_capacity(
             )
             if completed_at > now + timedelta(minutes=5) or now - completed_at > max_age:
                 _fail("REHEARSAL_EVIDENCE_STALE")
+            earliest_capture = min(earliest_capture, completed_at)
     artifacts = source_report.get("encrypted_artifacts")
     artifact_root_name = source_report.get("artifact_root")
     if not isinstance(artifacts, list) or not isinstance(artifact_root_name, str):
@@ -3108,6 +3132,7 @@ def _validate_financial_scope_capacity(
     )
     if source_finished > now + timedelta(minutes=5) or now - source_finished > max_age:
         _fail("REHEARSAL_EVIDENCE_STALE")
+    validity_deadlines.append(min(earliest_capture, source_finished) + max_age)
     try:
         if partial:
             expected = build_financial_scope_partial_receipt(
@@ -3492,7 +3517,7 @@ def _validate_first_financial_batch(
         manifest = read_first_batch_json(base, manifest_path.name)
         codes = validate_first_batch_manifest(manifest)
         original_graph = first_batch_graph_digest(
-            base, manifest_path.name, validity_deadlines=validity_deadlines
+            base, manifest_path.name, validity_deadlines=validity_deadlines, max_age=max_age
         )
     except (OSError, ValueError) as exc:
         raise RehearsalValidationError("FIRST_BATCH_MANIFEST_OR_POLICY_INVALID") from exc
@@ -3658,6 +3683,7 @@ def _validate_first_financial_batch(
         )
         if observed_at > now + timedelta(minutes=5) or now - observed_at > max_age:
             _fail("FIRST_BATCH_ENVIRONMENT_OBSERVATIONS_STALE")
+        validity_deadlines.append(observed_at + max_age)
         migration = reports["isolated_database_migrations"]
         if (
             compatibility.get("migration_plan") != migration.get("pending_before")
@@ -3703,7 +3729,7 @@ def validate_release_rehearsal(
     profile: str = "full-market",
     expected_batch_scope_sha256: str | None = None,
 ) -> dict[str, object]:
-    """Validate four real evidence reports and return a safe release summary."""
+    """Validate the requested profile and report its earliest evidence deadline."""
     if COMMIT_PATTERN.fullmatch(expected_candidate) is None:
         _fail("REHEARSAL_EXPECTED_CANDIDATE_INVALID")
     try:
@@ -3802,6 +3828,7 @@ def validate_release_rehearsal(
     base = manifest_path.resolve().parent
     _validate_bundle_resources(base)
     loaded_reports: dict[str, dict[str, Any]] = {}
+    validity_deadlines: list[datetime] = []
     report_paths: dict[str, Path] = {}
     for kind in REQUIRED_REPORT_SCHEMAS:
         reference = references[kind]
@@ -3817,6 +3844,7 @@ def validate_release_rehearsal(
             expected_provider_digest=expected_provider_identities_sha256,
             now=observed_now,
             max_age=timedelta(hours=max_age_hours),
+            validity_deadlines=validity_deadlines,
         )
         loaded_reports[kind] = report
         report_paths[kind] = report_path
@@ -3889,6 +3917,7 @@ def validate_release_rehearsal(
         expected_github_run_id,
         observed_now,
         timedelta(hours=max_age_hours),
+        validity_deadlines,
     )
     _validate_akshare_financial_slice(
         loaded_reports["akshare_financial_slice"],
@@ -3907,6 +3936,7 @@ def validate_release_rehearsal(
         frozen_provider_identities=normalized_provider_identities,
         now=observed_now,
         max_age=timedelta(hours=max_age_hours),
+        validity_deadlines=validity_deadlines,
     )
     _validate_financial_scope_authorization(
         loaded_reports["financial_scope_authorization"],
@@ -3914,6 +3944,7 @@ def validate_release_rehearsal(
         migration_report=loaded_reports["isolated_database_migrations"],
         financial_slice_report=loaded_reports["akshare_financial_slice"],
         now=observed_now,
+        validity_deadlines=validity_deadlines,
     )
     _validate_stage_environment_preflight(
         loaded_reports["stage_environment_preflight"],
@@ -3940,6 +3971,7 @@ def validate_release_rehearsal(
         "provider_settings_raw_file_sha256": manifest_raw_settings_digest,
         "provider_settings_canonical_payload_sha256": manifest_canonical_settings_digest,
         "validated_reports": sorted(REQUIRED_REPORT_SCHEMAS),
+        "valid_until": min(validity_deadlines).isoformat(),
     }
 
 

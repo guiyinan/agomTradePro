@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
+import io
 import json
 import sys
 import urllib.request
+import zipfile
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -150,7 +152,8 @@ def _fake_github_run(repository: str, run_id: int) -> dict[str, Any]:
 
 
 validator._load_github_run = _fake_github_run
-validator._load_github_junit_artifacts = lambda _repository, _run_id, _candidate: dict(
+_load_official_junit = validator._load_github_junit_artifacts
+validator._load_github_junit_artifacts = lambda _repository, _run_id, _candidate, **_kwargs: dict(
     OFFICIAL_JUNIT_FILES
 )
 
@@ -1364,6 +1367,7 @@ def test_partial_financial_scope_keeps_market_gate_and_disables_financial_refres
     _write_json(manifest, payload)
     validated = _validate(manifest, now)
     assert validated["outcome"] == "partial"
+    assert validated["valid_until"] == (now + timedelta(hours=23)).isoformat()
     assert validated["capabilities"] == {"market_refresh": True, "financial_refresh": False}
     receipt["capabilities"]["financial_refresh"] = 0
     _replace_report(manifest, reports["financial_scope_capacity"], receipt)
@@ -1770,6 +1774,77 @@ def test_validator_cross_binds_authorization_database_identity(
         _validate(manifest, now)
 
     assert exc_info.value.code == "REHEARSAL_FINANCIAL_SCOPE_AUTHORIZATION_SOURCE_MISMATCH"
+
+
+@pytest.mark.parametrize("earliest", ["authorization", "response", "report", "github", "junit"])
+def test_market_deadline_tracks_earliest_validated_input(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, earliest: str
+) -> None:
+    now = datetime(2026, 9, 25, tzinfo=UTC)
+    manifest, reports = _build_evidence(tmp_path, now)
+    expected = now + timedelta(hours=23, minutes=30)  # First nested response.
+    if earliest == "authorization":
+        path = reports["financial_scope_authorization"]
+        report = json.loads(path.read_bytes())
+        expected = now + timedelta(seconds=1)
+        report["authorization"]["expires_at"] = expected.isoformat()
+        _replace_report(manifest, path, report)
+    elif earliest == "report":
+        path = reports["production_policy_parity"]
+        report = json.loads(path.read_bytes())
+        report["started_at"] = (now - timedelta(hours=4)).isoformat()
+        report["finished_at"] = (now - timedelta(hours=3)).isoformat()
+        expected = now + timedelta(hours=21)
+        _replace_report(manifest, path, report)
+    elif earliest == "github":
+        run = _fake_github_run(GITHUB_REPOSITORY, GITHUB_RUN_ID)
+        run["updated_at"] = (now - timedelta(hours=5)).isoformat()
+        expected = now + timedelta(hours=19)
+        monkeypatch.setattr(validator, "_load_github_run", lambda *_: run)
+    elif earliest == "junit":
+        path = reports["candidate_regression_evidence"]
+        report = json.loads(path.read_bytes())
+        artifact = report["junit_artifacts"][-1]
+        junit = tmp_path / artifact["path"]
+        raw = junit.read_bytes().replace(
+            (now - timedelta(minutes=2)).isoformat().encode(),
+            (now - timedelta(hours=6)).isoformat().encode(),
+        )
+        junit.write_bytes(raw)
+        OFFICIAL_JUNIT_FILES[junit.name] = raw
+        artifact["sha256"] = hashlib.sha256(raw).hexdigest()
+        _replace_report(manifest, path, report)
+        expected = now + timedelta(hours=18)
+    assert _validate(manifest, now)["valid_until"] == expected.isoformat()
+
+
+@pytest.mark.parametrize("expires_in", [0, 30])
+def test_market_artifact_deadline_cannot_be_extended_by_a_live_listing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, expires_in: int
+) -> None:
+    now = datetime(2026, 9, 25, tzinfo=UTC)
+    manifest, _ = _build_evidence(tmp_path, now)
+    deadline = now + timedelta(seconds=expires_in)
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as bundle:
+        for name, raw in OFFICIAL_JUNIT_FILES.items():
+            bundle.writestr(name, raw)
+    artifact = {
+        "name": validator.REQUIRED_GITHUB_ARTIFACT,
+        "expired": False,
+        "expires_at": deadline.isoformat(),
+        "workflow_run": {"id": GITHUB_RUN_ID, "head_sha": CANDIDATE},
+        "archive_download_url": "https://api.github.com/example/fixture",
+        "digest": "sha256:" + hashlib.sha256(archive.getvalue()).hexdigest(),
+    }
+    monkeypatch.setattr(validator, "_load_github_junit_artifacts", _load_official_junit)
+    monkeypatch.setattr(validator, "_load_github_json", lambda _: {"artifacts": [artifact]})
+    monkeypatch.setattr(validator, "_github_request_bytes", lambda *a, **kw: archive.getvalue())
+    if expires_in:
+        assert _validate(manifest, now)["valid_until"] == deadline.isoformat()
+    else:
+        with pytest.raises(validator.RehearsalValidationError, match="GITHUB_ARTIFACT_EXPIRED"):
+            _validate(manifest, now)
 
 
 def test_validator_rejects_expired_scope_authorization(tmp_path: Path) -> None:
