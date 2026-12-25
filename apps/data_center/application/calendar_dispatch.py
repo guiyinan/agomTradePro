@@ -1,0 +1,393 @@
+"""Opt-in correlation for one governed calendar capture, without granting authority."""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from datetime import date, datetime, time, timedelta, timezone
+from hashlib import sha256
+from threading import Lock
+from typing import Protocol
+from uuid import UUID
+
+from apps.data_center.domain.egress_routing import (
+    EgressRequestContext,
+    EgressRouteDecision,
+    EgressStrategy,
+    target_hostname,
+)
+from apps.data_center.domain.exchange_calendar import (
+    ExchangeCalendarSnapshot,
+    ExchangeCalendarSnapshotReference,
+    exchange_calendar_request_scope_hash,
+)
+from apps.data_center.domain.provider_response import (
+    ProviderResponseCapture,
+    ProviderResponseTransport,
+)
+from core.exceptions import DataFetchError
+
+
+def _blocked() -> DataFetchError:
+    return DataFetchError(
+        "Calendar request correlation failed", code="CALENDAR_DISPATCH_UNVERIFIED"
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class CalendarBinding:
+    """Independent pre-authorized scope for a single exchange and close window."""
+
+    day: date
+    binding_sha256: str
+    intent_sha256: str
+    exchange: str
+    start: date
+    end: date
+    context: EgressRequestContext = field(repr=False)
+
+    def __post_init__(self) -> None:
+        """Reject malformed claims before invoking the trusted intent owner."""
+        if (
+            any(type(v) is not date for v in (self.day, self.start, self.end))
+            or not self.start <= self.day <= self.end
+            or type(self.exchange) is not str
+            or self.exchange not in ("SSE", "SZSE")
+            or any(
+                type(v) is not str or not re.fullmatch("[0-9a-f]{64}", v)
+                for v in (self.binding_sha256, self.intent_sha256)
+            )
+            or type(self.context) is not EgressRequestContext
+            or self.context.dataset_key != "data_center.exchange_calendar_snapshot"
+            or self.context.deployment_region != "unknown"
+            or any(c in self.context.target_url for c in "?#@")
+        ):
+            raise _blocked()
+
+
+@dataclass(frozen=True, slots=True)
+class CalendarClaim:
+    """Actual egress ID plus the credential-free request scope."""
+
+    binding: CalendarBinding
+    request_id: UUID
+    request_scope_sha256: str
+
+
+@dataclass(frozen=True, slots=True)
+class CalendarAudit:
+    """A single unfiltered row selected by the original physical UUID."""
+
+    request_id: UUID
+    provider_id: int | None
+    dataset_key: str
+    target_host: str
+    deployment_region: str
+    rule_id: int | None
+    egress_id: int | None
+    attempt: int
+    outcome: str
+    error_code: str
+    created_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class CalendarPendingReadback:
+    """Provisional commit notification requiring independent raw and PID readback."""
+
+    key: CalendarClaim
+    snapshot: ExchangeCalendarSnapshotReference
+    body_sha256: str
+    completed_at: datetime
+    audited_at: datetime
+    recorded_at: datetime
+
+
+class CalendarIntentOwner(Protocol):
+    """An authenticated external controller, never implemented by the capture path."""
+
+    def bind_once(self, key: CalendarClaim) -> CalendarClaim:
+        """CAS an existing approved intent to the UUID durably, rejecting reuse."""
+        ...
+
+    def reopen(self, key: CalendarClaim) -> CalendarClaim:
+        """Revalidate the current authorized claim independently, including revocation."""
+        ...
+
+    def await_readback(self, record: CalendarPendingReadback) -> None:
+        """Keep the debit pending until independent verification, without retry."""
+        ...
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class CalendarHandoff:
+    """Ephemeral wire checks and a single callback for the pinned HTTP adapter."""
+
+    request_id: UUID
+    context: EgressRequestContext
+    body_digest: bytes
+    header_digest: bytes | None
+    authorize: Callable[[], None]
+
+    def verify(
+        self, request_id: UUID, method: str, url: str, body: bytes, api_key: str | None
+    ) -> None:
+        """Match the prepared SDK envelope before the last authority and clock sample."""
+        if (
+            type(request_id) is not UUID
+            or request_id != self.request_id
+            or method != "POST"
+            or url != self.context.target_url
+            or type(body) is not bytes
+            or sha256(body).digest() != self.body_digest
+            or (sha256(api_key.encode()).digest() if api_key is not None else None)
+            != self.header_digest
+        ):
+            raise _blocked()
+        self.authorize()
+
+
+class CalendarDispatch:
+    """One-shot, synchronous handoff. Only the outer controller owns durable state."""
+
+    def __init__(
+        self, binding: CalendarBinding, owner: CalendarIntentOwner, clock: Callable[[], datetime]
+    ) -> None:
+        if (
+            type(binding) is not CalendarBinding
+            or not callable(clock)
+            or not all(
+                callable(getattr(owner, k, None)) for k in ("bind_once", "reopen", "await_readback")
+            )
+        ):
+            raise _blocked()
+        self._binding = binding
+        self._owner = owner
+        self._clock = clock
+        self._last: datetime | None = None
+        self._claim: CalendarClaim | None = None
+        self._response: tuple[str, datetime] | None = None
+        self._pending: CalendarPendingReadback | None = None
+        self._lock = Lock()
+        self._state = "new"
+
+    def _consume(self, expected: str) -> None:
+        with self._lock:
+            if self._state != expected:
+                raise _blocked()
+            self._state = "spent"
+
+    def _sample(self, instant: datetime) -> None:
+        if type(instant) is not datetime or instant.utcoffset() != timedelta(0):
+            raise _blocked()
+        local = instant.astimezone(timezone(timedelta(hours=8)))
+        if (
+            local.date() != self._binding.day
+            or not time(18, 15) <= local.time() < time(23)
+            or (self._last is not None and instant < self._last)
+        ):
+            raise _blocked()
+        self._last = instant
+
+    def _current(self) -> CalendarClaim:
+        key = self._claim
+        if key is None:
+            raise _blocked()
+        observed = self._owner.reopen(key)
+        if type(observed) is not CalendarClaim or observed != key:
+            raise _blocked()
+        self._sample(self._clock())
+        return key
+
+    def require_scope(self, exchange: str, start: date, end: date) -> None:
+        """Compare the actual capture command before calling the client."""
+        b = self._binding
+        if self._state != "new" or (exchange, start, end) != (b.exchange, b.start, b.end):
+            raise _blocked()
+
+    def begin(
+        self,
+        context: EgressRequestContext,
+        route: EgressRouteDecision,
+        request_id: UUID,
+        *,
+        method: str,
+        params: Mapping[str, object] | None,
+        json_body: Mapping[str, object] | None,
+        max_attempts: int,
+        headers: Mapping[str, str] | None,
+        check_writer: Callable[[], None],
+    ) -> CalendarHandoff:
+        """Consume the one-shot handoff before releasing the only egress attempt."""
+        self._consume("new")
+        b = self._binding
+        expected = {
+            "exchange": b.exchange,
+            "start_date": b.start.strftime("%Y%m%d"),
+            "end_date": b.end.strftime("%Y%m%d"),
+        }
+        if (
+            context != b.context
+            or type(request_id) is not UUID
+            or request_id.version != 4
+            or route
+            != EgressRouteDecision(None, EgressStrategy.DIRECT, (None,), "no_matching_rule")
+            or method != "POST"
+            or params is not None
+            or max_attempts != 1
+            or type(json_body) is not dict
+            or set(json_body) != {"api_name", "fields", "params", "token"}
+            or json_body["api_name"] != "trade_cal"
+            or json_body["fields"] != "exchange,cal_date,is_open,pretrade_date"
+            or type(json_body["token"]) is not str
+            or not json_body["token"]
+            or type(json_body["params"]) is not dict
+            or json_body["params"] != expected
+        ):
+            raise _blocked()
+        if headers is not None and headers != {
+            "X-API-Key": json_body["token"],
+            "Accept-Encoding": "identity",
+        }:
+            raise _blocked()
+        # Match Requests' JSON bytes. Never retain the body, token or digest in the receipt.
+        wire = sha256(json.dumps(json_body, allow_nan=False).encode()).digest()
+        credential = sha256(headers["X-API-Key"].encode()).digest() if headers is not None else None
+        check_writer()
+        self._sample(self._clock())
+        key = CalendarClaim(
+            b, request_id, exchange_calendar_request_scope_hash(b.exchange, b.start, b.end)
+        )
+        bound = self._owner.bind_once(key)
+        if type(bound) is not CalendarClaim or bound != key:
+            raise _blocked()
+        self._claim = key
+        self._current()
+        self._state = "bound"
+        owner = self._owner
+
+        def authorize() -> None:
+            self._consume("bound")
+            self._sample(self._clock())
+            if self._owner is not owner or self._claim is not key or self._current() is not key:
+                raise _blocked()
+            check_writer()
+            self._sample(self._clock())
+            check_writer()
+            if self._owner is not owner or self._claim is not key:
+                raise _blocked()
+            self._state = "sent"
+
+        return CalendarHandoff(request_id, context, wire, credential, authorize)
+
+    def end_transport(self) -> None:
+        """Retire an unused callback on any transport exit, including pre-send failures."""
+        with self._lock:
+            if self._state == "bound":
+                self._state = "spent"
+
+    def received(self, request_id: UUID, capture: ProviderResponseCapture) -> None:
+        """Bind exact response bytes and acquisition time before raw retention."""
+        self._consume("sent")
+        if (
+            self._claim is None
+            or request_id != self._claim.request_id
+            or type(capture) is not ProviderResponseCapture
+            or capture.transport is not ProviderResponseTransport.EGRESS
+            or capture.status_code != 200
+            or not capture.payload_matches_body()
+        ):
+            raise _blocked()
+        capture.__post_init__()
+        self._sample(capture.response_completed_at)
+        self._current()
+        self._response = (capture.body_sha256, capture.response_completed_at)
+        self._state = "received"
+
+    def request_id(self) -> UUID:
+        """Select the writer's audit by the bound ID, never by time or outcome."""
+        if self._state != "received" or self._claim is None:
+            raise _blocked()
+        return self._claim.request_id
+
+    def inserted(self, snapshot: ExchangeCalendarSnapshot, rows: tuple[CalendarAudit, ...]) -> None:
+        """Accept only the repository's fresh insert branch in the outer transaction."""
+        self._consume("received")
+        key = self._claim
+        if (
+            key is None
+            or self._response is None
+            or len(rows) != 1
+            or type(snapshot) is not ExchangeCalendarSnapshot
+        ):
+            raise _blocked()
+        snapshot.__post_init__()
+        b = key.binding
+        ctx = b.context
+        raw = snapshot.raw_reference
+        row = rows[0]
+        if (
+            row
+            != CalendarAudit(
+                key.request_id,
+                ctx.provider_id,
+                ctx.dataset_key,
+                target_hostname(ctx.target_url),
+                ctx.deployment_region,
+                None,
+                None,
+                1,
+                "success",
+                "",
+                row.created_at,
+            )
+            or type(row) is not CalendarAudit
+            or type(row.attempt) is not int
+            or type(row.provider_id) is not int
+            or (snapshot.exchange, snapshot.coverage_start, snapshot.coverage_end)
+            != (b.exchange, b.start, b.end)
+            or UUID(snapshot.snapshot_id).version != 4
+            or UUID(snapshot.snapshot_id) == key.request_id
+            or raw.provider_name != "tushare"
+            or raw.dataset_key != ctx.dataset_key
+            or raw.transport != "egress"
+            or raw.request_scope_sha256 != key.request_scope_sha256
+            or raw.original_body_retained is not True
+            or (raw.body_sha256, raw.response_completed_at) != self._response
+            or snapshot.first_seen_at != raw.response_completed_at
+            or snapshot.source_published_at is not None
+            or type(row.created_at) is not datetime
+            or row.created_at.utcoffset() != timedelta(0)
+            or row.created_at < snapshot.first_seen_at
+            or row.created_at > snapshot.recorded_at
+        ):
+            raise _blocked()
+        self._sample(snapshot.recorded_at)
+        self._current()
+        self._pending = CalendarPendingReadback(
+            key,
+            snapshot.reference(),
+            raw.body_sha256,
+            snapshot.first_seen_at,
+            row.created_at,
+            snapshot.recorded_at,
+        )
+        self._state = "inserted"
+
+    def after_commit(self, reference: ExchangeCalendarSnapshotReference) -> Callable[[], None]:
+        """Return a callback solely for the composing transaction's on_commit hook."""
+        self._consume("inserted")
+        record = self._pending
+        if record is None or record.snapshot != reference:
+            raise _blocked()
+        self._current()
+        self._state = "pending"
+
+        def forward() -> None:
+            self._consume("pending")
+            self._current()
+            self._owner.await_readback(record)
+
+        return forward

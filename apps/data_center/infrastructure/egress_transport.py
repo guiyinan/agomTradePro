@@ -17,6 +17,7 @@ import requests
 from django.conf import settings as settings
 from django.core.cache import cache as cache
 
+from apps.data_center.application.calendar_dispatch import CalendarHandoff
 from apps.data_center.application.egress_service import (
     BoundProviderDispatch,
     EgressTransportResult,
@@ -259,6 +260,35 @@ class EgressHttpTransport:
         )
         return result, captured if isinstance(captured, ProviderResponseCapture) else None
 
+    def request_calendar_response(
+        self,
+        context: EgressRequestContext,
+        *,
+        request_id: UUID,
+        handoff: CalendarHandoff,
+        json_body: Mapping[str, object],
+        headers: Mapping[str, str] | None,
+    ) -> tuple[EgressTransportResult, ProviderResponseCapture | None]:
+        """Keep the original trade_cal UUID through resolution and HTTP preparation."""
+        if (
+            type(handoff) is not CalendarHandoff
+            or handoff.request_id != request_id
+            or handoff.context != context
+        ):
+            raise EgressRoutingError("calendar request changed")
+        result, captured = self._request_once(
+            context,
+            egress_id=None,
+            attempt=1,
+            method="POST",
+            json_body=json_body,
+            headers={**(headers or {}), "Accept-Encoding": "identity"},
+            max_response_bytes=self._max_response_bytes,
+            capture_provider_response=True,
+            calendar=(request_id, handoff),
+        )
+        return result, captured if isinstance(captured, ProviderResponseCapture) else None
+
     def request_provider_response(
         self,
         context: EgressRequestContext,
@@ -409,10 +439,21 @@ class EgressHttpTransport:
         financial_response_scope: FinancialResponseScope | None = None,
         capture_provider_response: bool = False,
         bound: tuple[UUID, BoundProviderDispatch] | None = None,
+        calendar: tuple[UUID, CalendarHandoff] | None = None,
         document_capture_request_id: UUID | None = None,
         document_capture_allowed_media_types: frozenset[str] | None = None,
     ) -> tuple[EgressTransportResult, object | None]:
         """Perform one request after target, circuit, and concurrency checks."""
+
+        if calendar is not None and (
+            bound is not None
+            or method != "POST"
+            or params is not None
+            or not capture_provider_response
+            or attempt != 1
+            or egress_id is not None
+        ):
+            raise EgressRoutingError("invalid calendar transport")
 
         normalized_method = str(method or "").strip().upper()
         if normalized_method not in {"GET", "POST"}:
@@ -540,7 +581,7 @@ class EgressHttpTransport:
         started = time.monotonic()
         session = requests.Session()
         session.trust_env = False
-        if bound is not None:
+        if bound is not None or calendar is not None:
             session.adapters.clear()
         session.mount(f"{target.scheme}://", target.adapter)
         if endpoint is not None:
@@ -551,6 +592,70 @@ class EgressHttpTransport:
             request_headers = dict(_EASTMONEY_HEADERS)
             request_headers.update(dict(headers or {}))
             request_headers["Host"] = target.host_header
+            if calendar is not None:
+                calendar_id, handoff = calendar
+                if (
+                    target.scheme != "https"
+                    or target.port != 443
+                    or type(target.adapter) is not PinnedAddressAdapter
+                    or target.host_header != target.hostname
+                    or target.adapter.before_send is not None
+                    or target.adapter.max_retries.total != 0
+                ):
+                    raise EgressRoutingError("invalid calendar endpoint")
+                request_headers.pop("Referer", None)
+                logical = urlsplit(context.target_url)
+                pinned = urlsplit(target.url)
+                if (
+                    logical.hostname != target.hostname
+                    or logical.scheme != target.scheme
+                    or logical.path != pinned.path
+                    or logical.query
+                    or logical.fragment
+                    or (logical.port or 443) != target.port
+                ):
+                    raise EgressRoutingError("calendar destination mismatch")
+                expected = pinned._replace(path=pinned.path or "/").geturl()
+
+                def verify_calendar(request: requests.PreparedRequest) -> None:
+                    body = request.body
+                    if (
+                        request.url != expected
+                        or request.method != "POST"
+                        or type(body) is not bytes
+                        or request.headers.get("Host") != target.hostname
+                        or request.headers.get("Accept-Encoding") != "identity"
+                        or request.headers.get("Content-Length") != str(len(body))
+                        or request.headers.get("Content-Type") != "application/json"
+                        or {key.lower() for key in request.headers}
+                        - {
+                            "accept",
+                            "user-agent",
+                            "accept-encoding",
+                            "connection",
+                            "host",
+                            "content-length",
+                            "content-type",
+                            "x-api-key",
+                        }
+                    ):
+                        raise EgressRoutingError("invalid calendar HTTP envelope")
+                    envelope = (request.method, request.url, tuple(request.headers.items()))
+                    handoff.verify(
+                        calendar_id,
+                        "POST",
+                        context.target_url,
+                        body,
+                        request.headers.get("X-API-Key"),
+                    )
+                    if request.body is not body or envelope != (
+                        request.method,
+                        request.url,
+                        tuple(request.headers.items()),
+                    ):
+                        raise EgressRoutingError("calendar request changed during authorization")
+
+                target.adapter.before_send = verify_calendar
             if bound is not None:
                 uid, dispatch = bound
                 if (

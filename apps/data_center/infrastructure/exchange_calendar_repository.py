@@ -9,6 +9,7 @@ from uuid import UUID, uuid4
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
+from apps.data_center.application.calendar_dispatch import CalendarAudit, CalendarDispatch
 from apps.data_center.application.exchange_calendar import (
     ExchangeCalendarSnapshotRepositoryPort,
 )
@@ -22,6 +23,7 @@ from apps.data_center.domain.exchange_calendar import (
     make_exchange_calendar_snapshot,
 )
 from apps.data_center.domain.raw_landing import RawPayload
+from apps.data_center.infrastructure.egress_models import EgressRequestAuditModel
 from apps.data_center.infrastructure.exchange_calendar_source_evidence import (
     candidate_from_retained_calendar_response,
 )
@@ -34,6 +36,15 @@ from core.exceptions import DataFetchError
 
 class DjangoExchangeCalendarSnapshotRepository(ExchangeCalendarSnapshotRepositoryPort):
     """Persist one immutable snapshot per verified RawPayload response."""
+
+    def __init__(self, *, calendar_dispatch: CalendarDispatch | None = None) -> None:
+        self._calendar_dispatch = calendar_dispatch
+
+    def _require_replay_allowed(self) -> None:
+        if self._calendar_dispatch is not None:
+            raise DataFetchError(
+                "Calendar capture requires a new snapshot", code="CALENDAR_DISPATCH_REPLAY"
+            )
 
     @transaction.atomic
     def save(self, candidate: ExchangeCalendarSnapshotCandidate) -> ExchangeCalendarSnapshot:
@@ -63,6 +74,7 @@ class DjangoExchangeCalendarSnapshotRepository(ExchangeCalendarSnapshotRepositor
             .first()
         )
         if existing is not None:
+            self._require_replay_allowed()
             persisted = self._to_domain(existing)
             if persisted.candidate != candidate:
                 raise DataFetchError(
@@ -91,6 +103,7 @@ class DjangoExchangeCalendarSnapshotRepository(ExchangeCalendarSnapshotRepositor
                     **fields,
                 )
         except IntegrityError as exc:
+            self._require_replay_allowed()
             replay = (
                 ExchangeCalendarSnapshotFactModel._default_manager.select_related("raw_payload")
                 .filter(raw_payload_id=raw_model.pk)
@@ -108,7 +121,39 @@ class DjangoExchangeCalendarSnapshotRepository(ExchangeCalendarSnapshotRepositor
                     code="EXCHANGE_CALENDAR_SNAPSHOT_IMMUTABLE_CONFLICT",
                 ) from exc
             return persisted
-        return self._to_domain(model)
+        dispatch = self._calendar_dispatch
+        if dispatch is None:
+            return self._to_domain(model)
+        persisted = self._to_domain(
+            ExchangeCalendarSnapshotFactModel._default_manager.using("default")
+            .select_related("raw_payload")
+            .get(pk=model.pk)
+        )
+        if persisted != snapshot:
+            raise DataFetchError("Calendar insert mismatch", code="CALENDAR_DISPATCH_UNVERIFIED")
+        rows = EgressRequestAuditModel._default_manager.using("default").filter(
+            request_id=dispatch.request_id()
+        )[:2]
+        dispatch.inserted(
+            persisted,
+            tuple(
+                CalendarAudit(
+                    row.request_id,
+                    row.provider_id,
+                    row.dataset_key,
+                    row.target_host,
+                    row.deployment_region,
+                    row.rule_id,
+                    row.egress_id,
+                    row.attempt,
+                    row.outcome,
+                    row.error_code,
+                    row.created_at,
+                )
+                for row in rows
+            ),
+        )
+        return persisted
 
     @transaction.atomic
     def get_exact(

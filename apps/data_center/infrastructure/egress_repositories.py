@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from django.db import DatabaseError, router, transaction
+from django.db.backends.base.base import BaseDatabaseWrapper
 from psycopg import Connection
 from psycopg import Error as PsycopgError
 from psycopg.pq import TransactionStatus
@@ -181,8 +182,104 @@ class _IndependentAuditBinding:
             ) from exc
 
 
+class CalendarAtomicScope:
+    """Distinguish successive uses of the same Django Atomic object without querying PG."""
+
+    def __init__(self, db: BaseDatabaseWrapper) -> None:
+        if (
+            getattr(db, "commit_on_exit", None) is not True
+            or db.in_atomic_block is not True
+            or db.needs_rollback is not False
+        ):
+            raise DataFetchError(
+                "Calendar outer transaction required", code="CALENDAR_DISPATCH_UNVERIFIED"
+            )
+
+        def marker() -> None:
+            # No receipt or side effect. Django drops this on rollback or drains it on commit.
+            return None
+
+        self._marker = marker
+        db.on_commit(marker)
+
+    def active(self, db: BaseDatabaseWrapper) -> bool:
+        """Require this registration to still belong to the live caller transaction."""
+        return (
+            getattr(db, "commit_on_exit", None) is True
+            and db.in_atomic_block is True
+            and db.needs_rollback is False
+            and any(entry[1] is self._marker for entry in db.run_on_commit)
+        )
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class _CalendarAuditBinding:
+    """The calendar writer must stay in its existing PostgreSQL atomic block."""
+
+    driver: object
+    outer: object
+    inner: object
+    scope: CalendarAtomicScope
+
+    def assert_current(self) -> None:
+        """Reject session, routing, transaction or rollback drift without a SQL probe."""
+        try:
+            db = transaction.get_connection(using="default")
+            driver = self.driver
+            if (
+                router.db_for_write(EgressRequestAuditModel) != "default"
+                or router.db_for_read(EgressRequestAuditModel) != "default"
+                or db.alias != "default"
+                or db.vendor != "postgresql"
+                or db.in_atomic_block is not True
+                or not self.scope.active(db)
+                or db.needs_rollback is not False
+                or db.closed_in_transaction is not False
+                or not db.atomic_blocks
+                or db.atomic_blocks[0] is not self.outer
+                or db.atomic_blocks[-1] is not self.inner
+                or not isinstance(driver, Connection)
+                or db.connection is not driver
+                or driver.closed is not False
+                or driver.broken is not False
+                or db.get_autocommit() is not False
+                or driver.autocommit is not False
+                or driver.read_only is True
+                or driver.info.transaction_status is not TransactionStatus.INTRANS
+                or db.connection is not driver
+            ):
+                raise DataFetchError(
+                    "Calendar writer transaction changed", code="CALENDAR_DISPATCH_UNVERIFIED"
+                )
+        except (
+            DatabaseError,
+            PsycopgError,
+            AttributeError,
+            RuntimeError,
+            TypeError,
+            ValueError,
+            OSError,
+        ) as exc:
+            raise DataFetchError(
+                "Calendar writer unavailable", code="CALENDAR_DISPATCH_UNVERIFIED"
+            ) from exc
+
+
 class EgressAuditRepository:
     """Write bounded request-attempt evidence without persisting URLs or secrets."""
+
+    def prepare_calendar(self) -> AuditWriteBinding:
+        """Pin the active calendar transaction, keeping ordinary and listing writes separate."""
+        db = transaction.get_connection(using="default")
+        if not db.atomic_blocks:
+            raise DataFetchError(
+                "Calendar transaction missing", code="CALENDAR_DISPATCH_UNVERIFIED"
+            )
+        fence = _CalendarAuditBinding(
+            db.connection, db.atomic_blocks[0], db.atomic_blocks[-1], CalendarAtomicScope(db)
+        )
+        fence.assert_current()
+        return fence
 
     def prepare_confirmed(self) -> AuditWriteBinding:
         """Pin the existing writer connection. No SQL, reconnect, cursor or transaction."""
@@ -282,4 +379,4 @@ class EgressAuditRepository:
             )
 
 
-__all__ = ["EgressAuditRepository", "EgressRoutingRuleRepository"]
+__all__ = ["CalendarAtomicScope", "EgressAuditRepository", "EgressRoutingRuleRepository"]

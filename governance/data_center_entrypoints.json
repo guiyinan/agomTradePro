@@ -5471,7 +5471,7 @@
     },
     {
       "category": "current_data_surface",
-      "evidence": "governed current-data contract; source_files=9",
+      "evidence": "governed current-data contract; source_files=13",
       "id": "current_data_surface:governance/current_data_contracts.json:data_center.exchange_calendar_reference:Exact unpublished exchange-calendar reference and next-session lookup; no current or execution authority",
       "locator": "Exact unpublished exchange-calendar reference and next-session lookup; no current or execution authority",
       "path": "governance/current_data_contracts.json",

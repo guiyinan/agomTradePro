@@ -12460,6 +12460,10 @@
       "id": "data_center.exchange_calendar_reference",
       "surface": "Exact unpublished exchange-calendar reference and next-session lookup; no current or execution authority",
       "source_files": [
+        "apps/data_center/application/calendar_dispatch.py",
+        "apps/data_center/application/egress_service.py",
+        "apps/data_center/infrastructure/egress_transport.py",
+        "apps/data_center/infrastructure/egress_repositories.py",
         "apps/data_center/domain/exchange_calendar.py",
         "apps/data_center/application/exchange_calendar.py",
         "apps/data_center/infrastructure/exchange_calendar_source_evidence.py",
@@ -12471,6 +12475,21 @@
         "apps/data_center/infrastructure/tushare_client.py"
       ],
       "required_markers": {
+        "apps/data_center/application/calendar_dispatch.py": [
+          "class CalendarDispatch:",
+          "self._owner.bind_once(key)",
+          "self._owner.await_readback(record)"
+        ],
+        "apps/data_center/application/egress_service.py": [
+          "if dispatch is not None and calendar_dispatch is not None:"
+        ],
+        "apps/data_center/infrastructure/egress_transport.py": [
+          "type(handoff) is not CalendarHandoff"
+        ],
+        "apps/data_center/infrastructure/egress_repositories.py": [
+          "class _CalendarAuditBinding:",
+          "TransactionStatus.INTRANS"
+        ],
         "apps/data_center/domain/exchange_calendar.py": [
           "\"publication_status\": \"unpublished\"",
           "\"must_not_use_for_decision\": True",
@@ -12516,6 +12535,41 @@
         ]
       },
       "required_tests": [
+        {
+          "case": "calendar_dispatch_uuid",
+          "test_file": "tests/unit/data_center/test_calendar_dispatch.py",
+          "test_function": "test_sdk_threads_service_uuid_before_single_attempt"
+        },
+        {
+          "case": "calendar_dispatch_revoke",
+          "test_file": "tests/unit/data_center/test_calendar_dispatch.py",
+          "test_function": "test_dns_revoked"
+        },
+        {
+          "case": "calendar_dispatch_window",
+          "test_file": "tests/unit/data_center/test_calendar_dispatch.py",
+          "test_function": "test_dns_window_closed"
+        },
+        {
+          "case": "calendar_dispatch_pending",
+          "test_file": "tests/unit/data_center/test_calendar_dispatch.py",
+          "test_function": "test_only_commit_callback_can_forward_insert"
+        },
+        {
+          "case": "calendar_dispatch_outer_commit",
+          "test_file": "tests/unit/data_center/test_calendar_dispatch.py",
+          "test_function": "test_django_calendar_transaction_ownership"
+        },
+        {
+          "case": "calendar_dispatch_connection",
+          "test_file": "tests/unit/data_center/test_calendar_dispatch.py",
+          "test_function": "test_calendar_writer_requires_the_original_live_transaction"
+        },
+        {
+          "case": "calendar_dispatch_commit",
+          "test_file": "tests/component/data_center/test_calendar_snapshot_capture_composition.py",
+          "test_function": "test_calendar_dispatch_requires_insert_audit_and_outer_commit"
+        },
         {
           "case": "retained_http_to_exact_fact_preserves_clock_and_reference_only_capability",
           "test_file": "tests/component/data_center/test_exchange_calendar_http_workflow.py",

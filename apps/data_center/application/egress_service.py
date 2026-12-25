@@ -5,12 +5,14 @@ from __future__ import annotations
 import logging
 from _thread import LockType, allocate_lock
 from collections.abc import Callable, Mapping
+from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Protocol, cast, runtime_checkable
 from uuid import UUID, uuid4
 
 from apps.data_center.application import egress_ports
+from apps.data_center.application.calendar_dispatch import CalendarDispatch, CalendarHandoff
 from apps.data_center.application.egress_ports import (
     EgressDiagnosticAttempt,
     EgressDiagnosticReport,
@@ -372,6 +374,108 @@ class BoundProviderTransport(Protocol):
         ...
 
 
+@runtime_checkable
+class CalendarAuditWriter(EgressAuditWriterProtocol, Protocol):
+    """Opt-in writer that remains inside the caller's authorized transaction."""
+
+    def prepare_calendar(self) -> AuditWriteBinding:
+        """Fence the active transaction without opening another connection."""
+        ...
+
+
+@runtime_checkable
+class CalendarTransport(Protocol):
+    """No fallback to the ordinary transport that discards request identity."""
+
+    def request_calendar_response(
+        self,
+        context: EgressRequestContext,
+        *,
+        request_id: UUID,
+        handoff: CalendarHandoff,
+        json_body: Mapping[str, object],
+        headers: Mapping[str, str] | None,
+    ) -> tuple[EgressTransportResult, ProviderResponseCapture | None]:
+        """Call the pinned adapter once after final request checks."""
+        ...
+
+
+def _calendar_response(
+    context: EgressRequestContext,
+    route: EgressRouteDecision,
+    request_id: UUID,
+    transport: EgressTransportProtocol,
+    calendar: CalendarDispatch,
+    method: str,
+    params: Mapping[str, object] | None,
+    json_body: Mapping[str, object] | None,
+    headers: Mapping[str, str] | None,
+    max_attempts: int,
+) -> ProviderResponseCapture:
+    writer = _audit_writer
+    if (
+        type(calendar) is not CalendarDispatch
+        or not isinstance(writer, CalendarAuditWriter)
+        or not isinstance(transport, CalendarTransport)
+        or type(json_body) is not dict
+    ):
+        raise DataFetchError(
+            "Calendar capabilities unavailable", code="CALENDAR_DISPATCH_UNVERIFIED"
+        )
+    original_record = writer.record
+    fence = writer.prepare_calendar()
+    if not isinstance(fence, AuditWriteBinding):
+        raise DataFetchError(
+            "Calendar transaction unavailable", code="CALENDAR_DISPATCH_UNVERIFIED"
+        )
+
+    def check_writer() -> None:
+        fence.assert_current()
+        if (
+            _audit_writer is not writer
+            or _transport is not transport
+            or not callable(getattr(writer, "record", None))
+            or writer.record != original_record
+        ):
+            raise DataFetchError("Calendar writer changed", code="CALENDAR_DISPATCH_UNVERIFIED")
+
+    body = deepcopy(json_body)
+    frozen_headers = dict(headers) if headers is not None else None
+    handoff = calendar.begin(
+        context,
+        route,
+        request_id,
+        method=method,
+        params=params,
+        json_body=body,
+        max_attempts=max_attempts,
+        headers=frozen_headers,
+        check_writer=check_writer,
+    )
+    try:
+        result, capture = transport.request_calendar_response(
+            context, request_id=request_id, handoff=handoff, json_body=body, headers=frozen_headers
+        )
+    finally:
+        calendar.end_transport()
+    check_writer()
+    _record_attempt(context, route, request_id, _diagnostic_attempt(result, 1, None))
+    check_writer()
+    if (
+        result.outcome != "success"
+        or type(capture) is not ProviderResponseCapture
+        or result.status_code != capture.status_code
+        or result.error_code
+        or result.retryable
+    ):
+        raise DataFetchError(
+            "Calendar transport failed", code=result.error_code or "CALENDAR_DISPATCH_UNVERIFIED"
+        )
+    calendar.received(request_id, capture)
+    check_writer()
+    return capture
+
+
 def execute_provider_response_request(
     context: EgressRequestContext,
     *,
@@ -380,6 +484,7 @@ def execute_provider_response_request(
     json_body: Mapping[str, object] | None = None,
     headers: Mapping[str, str] | None = None,
     max_attempts: int = 2,
+    calendar_dispatch: CalendarDispatch | None = None,
     dispatch: BoundProviderDispatch | None = None,
 ) -> ProviderResponseCapture:
     """Capture one exact non-financial provider response through governed egress."""
@@ -395,6 +500,8 @@ def execute_provider_response_request(
     transport = _transport
     if transport is None:
         raise DataFetchError("出网传输尚未配置。", code="EGRESS_TRANSPORT_UNAVAILABLE")
+    if dispatch is not None and calendar_dispatch is not None:
+        raise EgressRoutingError("ambiguous request ownership")
     route = preview_route(context)
     if dispatch is not None:
         writer = _audit_writer
@@ -452,6 +559,19 @@ def execute_provider_response_request(
         dispatch.check_writer()
         return capture
     request_id = uuid4()
+    if calendar_dispatch is not None:
+        return _calendar_response(
+            context,
+            route,
+            request_id,
+            transport,
+            calendar_dispatch,
+            method,
+            params,
+            json_body,
+            headers,
+            max_attempts,
+        )
     last = EgressTransportResult(
         outcome="blocked",
         error_code="EGRESS_NO_CANDIDATE",

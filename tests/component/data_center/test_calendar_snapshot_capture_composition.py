@@ -7,10 +7,13 @@ from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
 from types import SimpleNamespace
 from unittest.mock import Mock
+from uuid import uuid4
 
 import pytest
-from django.db import transaction
+import requests
+from django.db import connection, transaction
 from django.test import override_settings
+from django.utils import timezone
 
 from apps.config_center.models import ConfigCenterSecretModel
 from apps.data_center import calendar_snapshot_capture_composition as composition
@@ -19,12 +22,19 @@ from apps.data_center.application.calendar_capture_configuration import (
     CALENDAR_CAPTURE_VALIDATOR_KEY,
     CalendarCaptureConfigurationError,
 )
+from apps.data_center.application.calendar_dispatch import CalendarBinding, CalendarDispatch
 from apps.data_center.application.calendar_publication_operations import (
     CaptureExchangeCalendarSnapshotIntent,
 )
 from apps.data_center.calendar_snapshot_capture_composition import compose_calendar_snapshot_capture
+from apps.data_center.domain.egress_routing import EgressRequestContext
 from apps.data_center.domain.entities import ProviderConfig
-from apps.data_center.infrastructure import egress_transport, tushare_client
+from apps.data_center.infrastructure import (
+    egress_target,
+    egress_transport,
+    provider_response_capture,
+    tushare_client,
+)
 from apps.data_center.infrastructure.calendar_capture_configuration_repository import (
     DjangoCalendarCaptureConfigurationRepository,
 )
@@ -37,6 +47,7 @@ from apps.data_center.infrastructure.egress_models import (
     EgressRequestAuditModel,
     EgressRoutingRuleModel,
 )
+from apps.data_center.infrastructure.egress_repositories import EgressAuditRepository
 from apps.data_center.infrastructure.fact_and_operational_models import (
     ExchangeCalendarSnapshotFactModel,
     RawPayloadModel,
@@ -45,6 +56,7 @@ from apps.data_center.infrastructure.fact_and_operational_models import (
 from apps.data_center.infrastructure.models import ProviderConfigModel
 from apps.data_center.infrastructure.provider_state_repositories import ProviderConfigRepository
 from apps.data_center.infrastructure.tushare_client import TUSHARE_REQUEST_MODE_UNIFIED_RELAY
+from core.exceptions import DataFetchError
 from shared.config.secrets import AppSecrets, DataSourceSecrets
 from tests.support.isolated_schema import isolated_schema
 from tests.unit.data_center.test_tushare_provider_response_capture import _Response, _Session
@@ -407,3 +419,93 @@ def test_configuration_repository_rejects_non_integer_provider_id() -> None:
             repository.get_provider_config(True, using="default")
 
     assert raised.value.code == "CALENDAR_CAPTURE_PROVIDER_ID_INVALID"
+
+
+@pytest.mark.parametrize("scenario", ("commit", "rollback", "missing_audit", "duplicate_audit"))
+def test_calendar_dispatch_requires_insert_audit_and_outer_commit(
+    monkeypatch: pytest.MonkeyPatch, scenario: str
+) -> None:
+    """Exercise the real writer on PG and reject other backends before any attempt."""
+    with override_settings(AGOMTRADEPRO_ENCRYPTION_KEY=uuid4().hex):
+        mode = tushare_client.TUSHARE_REQUEST_MODE_SDK_PATH
+        monkeypatch.setattr(composition, "get_secrets", lambda: _central_secrets(request_mode=mode))
+        (provider_id,) = _write_runtime_configuration(request_mode=mode)
+        monkeypatch.setattr(egress_target, "_resolve_hostname", lambda *a, **kw: ("93.184.216.34",))
+        state = Mock(shared_state_unavailable=lambda: False, circuit_open=lambda key: False)
+        state.acquire.return_value = True
+        monkeypatch.setattr(egress_transport, "_shared_state", state)
+        owner = Mock()
+        owner.bind_once.side_effect = lambda key: key
+        owner.reopen.side_effect = lambda key: key
+
+        def respond(*args: object, **kwargs: object) -> requests.Response:
+            owner.bind_once.assert_called_once()
+            reply = requests.Response()
+            reply.status_code = 200
+            reply.headers["Content-Type"] = "application/json"
+            reply.raw = SimpleNamespace(
+                stream=lambda *a, **kw: iter((_calendar_body(),)), close=lambda: None
+            )
+            return reply
+
+        send = Mock(side_effect=respond)
+        monkeypatch.setattr(requests.adapters.HTTPAdapter, "send", send)
+        start = date(2026, 10, 15)
+        day = date(2026, 10, 16)
+        observed = datetime(2026, 10, 16, 11, tzinfo=UTC)
+        intent = CaptureExchangeCalendarSnapshotIntent("SSE", start, day)
+        ctx = EgressRequestContext(provider_id, DATASET_KEY, HTTP_URL, "unknown")
+        flow = CalendarDispatch(
+            CalendarBinding(day, "2" * 64, "3" * 64, "SSE", start, day, ctx),
+            owner,
+            lambda: observed,
+        )
+        with transaction.atomic():
+            if connection.vendor != "postgresql":
+                with pytest.raises(CalendarCaptureConfigurationError) as exc:
+                    compose_calendar_snapshot_capture(
+                        known_at=datetime.now(UTC), calendar_dispatch=flow
+                    )
+                assert exc.value.code == "CALENDAR_DISPATCH_UNVERIFIED"
+                send.assert_not_called()
+                return
+            configured = compose_calendar_snapshot_capture(
+                known_at=datetime.now(UTC), calendar_dispatch=flow
+            )
+            monkeypatch.setattr(
+                provider_response_capture, "datetime", SimpleNamespace(now=lambda tz: observed)
+            )
+            monkeypatch.setattr(timezone, "now", lambda: observed)
+            if scenario in ("missing_audit", "duplicate_audit"):
+                write = EgressAuditRepository.record
+
+                def record(writer: EgressAuditRepository, **kwargs: object) -> None:
+                    if scenario == "duplicate_audit":
+                        write(writer, **kwargs)
+                        write(writer, **kwargs)
+
+                monkeypatch.setattr(EgressAuditRepository, "record", record)
+                with pytest.raises(DataFetchError) as err:
+                    configured.execute(intent)
+                assert err.value.code == "CALENDAR_DISPATCH_UNVERIFIED"
+            else:
+                result = configured.execute(intent)
+                if scenario == "rollback":
+                    transaction.set_rollback(True)
+            owner.await_readback.assert_not_called()
+        send.assert_called_once()
+        if scenario != "commit":
+            owner.await_readback.assert_not_called()
+            assert not ExchangeCalendarSnapshotFactModel.objects.exists()
+            assert not RawPayloadModel.objects.exists()
+            return
+        owner.await_readback.assert_called_once()
+        pending = owner.await_readback.call_args.args[0]
+        assert pending.key == owner.bind_once.call_args.args[0]
+        assert pending.key.request_id == EgressRequestAuditModel.objects.get().request_id
+        assert pending.snapshot == result.snapshot_reference
+        assert pending.snapshot.snapshot_id == str(
+            ExchangeCalendarSnapshotFactModel.objects.get().snapshot_id
+        )
+        assert pending.body_sha256 == sha256(_calendar_body()).hexdigest()
+        assert pending.completed_at == pending.audited_at == pending.recorded_at == observed

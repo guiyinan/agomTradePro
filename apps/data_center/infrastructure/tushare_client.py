@@ -19,6 +19,7 @@ from importlib import import_module
 from typing import Any, Protocol, cast
 from uuid import UUID, uuid4
 
+from apps.data_center.application.calendar_dispatch import CalendarDispatch
 from apps.data_center.application.financial_response_artifact import (
     RetainedFinancialResponsePayload,
 )
@@ -41,7 +42,7 @@ from apps.data_center.infrastructure.tushare_transport_config import (
 from apps.data_center.infrastructure.tushare_transport_config import (
     validate_tushare_request_mode as _validated_request_mode,
 )
-from core.exceptions import TushareError
+from core.exceptions import DataFetchError, TushareError
 from shared.config.secrets import get_secrets
 from shared.config.tushare import (
     TUSHARE_REQUEST_MODE_REST_PATH,
@@ -441,6 +442,7 @@ class _UnifiedRelayClient:
         self._provider_id = provider_id
         self._deployment_region = deployment_region.strip() or "unknown"
         self._dataset_key = dataset_key.strip()
+        self._calendar_dispatch: CalendarDispatch | None = None
         self._financial_response_handler = financial_response_handler
         self._provider_response_handler = provider_response_handler
         if (
@@ -647,7 +649,14 @@ class _UnifiedRelayClient:
                 api_name=api_name,
             )
         if self._provider_response_capture_enabled(api_name):
-            return execute_provider_response_request(
+            capture_request = (
+                execute_provider_response_request
+                if self._calendar_dispatch is None
+                else partial(
+                    execute_provider_response_request, calendar_dispatch=self._calendar_dispatch
+                )
+            )
+            return capture_request(
                 context,
                 method=method,
                 params=params,
@@ -833,6 +842,7 @@ class _RoutedSdkClient(_UnifiedRelayClient):
         provider_id: int,
         deployment_region: str,
         dataset_key: str,
+        calendar_dispatch: CalendarDispatch | None = None,
         legacy_bypass_url: str | None = None,
         financial_response_handler: TushareFinancialResponseHandler | None = None,
         provider_response_handler: TushareProviderResponseHandler | None = None,
@@ -852,6 +862,7 @@ class _RoutedSdkClient(_UnifiedRelayClient):
         )
         self._sdk_client = sdk_client
         self._legacy_bypass_url = legacy_bypass_url
+        self._calendar_dispatch = calendar_dispatch
 
     def query(self, api_name: str, fields: str = "", **params: object) -> PandasDataFrame:
         """Preserve the SDK URL/body contract while routing explicitly selected reads."""
@@ -870,6 +881,12 @@ class _RoutedSdkClient(_UnifiedRelayClient):
             and self._legacy_bypass_url is not None
             and self._provider_response_handler is not None
         )
+        if self._calendar_dispatch is not None and (
+            not retained_calendar
+            or self._provider_id is None
+            or self._provider_capture_max_attempts != 1
+        ):
+            raise DataFetchError("Calendar SDK path mismatch", code="CALENDAR_DISPATCH_UNVERIFIED")
         if not retained_calendar and not self._should_use_egress(target_url, api_name=api_name):
             if self._requires_financial_response_capture(api_name):
                 raise TushareError(
@@ -974,6 +991,7 @@ def create_tushare_pro_client(
     financial_response_handler: TushareFinancialResponseHandler | None = None,
     provider_response_handler: TushareProviderResponseHandler | None = None,
     capture_provider_responses: bool = False,
+    calendar_dispatch: CalendarDispatch | None = None,
     provider_capture_max_attempts: int = 2,
 ) -> object:
     """Create a configured Tushare Pro client inside the Data Center boundary."""
@@ -983,6 +1001,16 @@ def create_tushare_pro_client(
         http_url=http_url,
         request_mode=request_mode,
     )
+    if calendar_dispatch is not None and (
+        settings.request_mode != TUSHARE_REQUEST_MODE_SDK_PATH
+        or not settings.http_url
+        or provider_id is None
+        or provider_response_handler is None
+        or provider_capture_max_attempts != 1
+        or financial_response_handler is not None
+        or _FULL_MARKET_RESPONSE_CACHE.get() is not None
+    ):
+        raise DataFetchError("Calendar SDK path mismatch", code="CALENDAR_DISPATCH_UNVERIFIED")
     if not settings.token:
         raise ValueError("Tushare token 未配置")
     if (
@@ -1036,6 +1064,7 @@ def create_tushare_pro_client(
         token=settings.token,
         http_url=sdk_url,
         legacy_bypass_url=settings.http_url,
+        calendar_dispatch=calendar_dispatch,
         provider_id=provider_id,
         deployment_region=deployment_region,
         dataset_key=dataset_key,

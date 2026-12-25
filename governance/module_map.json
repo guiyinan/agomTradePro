@@ -4294,6 +4294,15 @@
           "CreateCalendarCatalogBootstrapUseCase",
           "validate_calendar_catalog_bootstrap_rows"
         ],
+        "application/calendar_dispatch.py": [
+          "CalendarAudit",
+          "CalendarBinding",
+          "CalendarClaim",
+          "CalendarDispatch",
+          "CalendarHandoff",
+          "CalendarIntentOwner",
+          "CalendarPendingReadback"
+        ],
         "application/calendar_formal_publication_audit_port.py": [
           "CalendarFormalPublicationAuditPort"
         ],
@@ -4595,6 +4604,8 @@
         "application/egress_service.py": [
           "BoundProviderDispatch",
           "BoundProviderTransport",
+          "CalendarAuditWriter",
+          "CalendarTransport",
           "FinancialResponseRequestFailed",
           "configure_egress_audit_writer",
           "configure_egress_rule_repository",
@@ -6032,7 +6043,7 @@
         ]
       },
       "layers": {
-        "application": 216,
+        "application": 217,
         "domain": 76,
         "infrastructure": 339,
         "interface": 36,
