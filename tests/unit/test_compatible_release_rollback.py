@@ -247,6 +247,93 @@ def test_recovery_rejects_different_database_with_matching_migrations(
         recovery.select_release(record, {**record["before"], "oid": 777})
 
 
+@pytest.mark.parametrize("source", ["before", "pending", "original", "committed"])
+def test_recovery_rejects_duplicate_migration_entries(
+    record: recovery.Recovery, source: str
+) -> None:
+    actual = deepcopy(record["before"])
+    if source == "committed":
+        actual["migrations"].extend(record["pending"])
+    entries = {
+        "before": record["before"]["migrations"],
+        "pending": record["pending"],
+        "original": actual["migrations"],
+        "committed": actual["migrations"],
+    }[source]
+    entries.append(entries[-1])
+    with pytest.raises(ValueError, match="Duplicate migration"):
+        recovery.select_release(record, actual)
+
+
+def test_ledger_preserves_and_rejects_duplicate_database_rows(
+    record: recovery.Recovery, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    row = deepcopy(record["before"])
+    row["migrations"].append(row["migrations"][0])
+
+    def read(argv: list[str], *, input_text: str) -> str:
+        assert "postgres" in argv and "LOCK TABLE public.django_migrations" in input_text
+        assert "DISTINCT" not in input_text.upper()
+        return json.dumps(row)
+
+    monkeypatch.setattr(recovery, "_run", read)
+    with pytest.raises(ValueError, match="Duplicate migration"):
+        recovery._ledger(tmp_path)
+
+
+def test_recovery_still_rejects_empty_transition(record: recovery.Recovery) -> None:
+    record["pending"] = []
+    with pytest.raises(ValueError, match="Invalid rehearsed migration transition"):
+        recovery.select_release(record, record["before"])
+
+
+@pytest.mark.parametrize("invalid", [None, "a.0001", [None], [""], ["  "], [["a.0001"]]])
+def test_recovery_rejects_malformed_entries(invalid: object) -> None:
+    with pytest.raises(ValueError, match="Invalid migration entries"):
+        recovery._migration_names(invalid)
+
+
+def test_recovery_rejects_empty_baseline(record: recovery.Recovery) -> None:
+    record["before"]["migrations"] = []
+    with pytest.raises(ValueError, match="Invalid rehearsed migration transition"):
+        recovery.select_release(record, record["before"])
+
+
+@pytest.mark.parametrize("invalid", ["duplicate", "blank", "already_applied"])
+def test_invalid_calendar_plan_stops_before_runtime_changes(
+    record: recovery.Recovery, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, invalid: str
+) -> None:
+    renewal = "data_center.0119_szse_calendar_renewal"
+    pending = [renewal, {"duplicate": renewal, "blank": "", "already_applied": "a.0001"}[invalid]]
+    binding = {**record["compatible"], "receipt_sha256": record["receipt_sha256"]}
+    monkeypatch.setenv("COMPATIBLE_ROLLBACK_BINDING", json.dumps(binding))
+    monkeypatch.setenv("AGOM_ATOMIC_UPGRADE_PLAN", json.dumps(pending))
+    current = tmp_path / "current"
+    (tmp_path / ".postgres-migration-complete").touch()
+    original, primary, standby = (tmp_path / tag for tag in ("original", "primary", "standby"))
+    identities = {
+        original: record["original"],
+        primary: record["candidate"],
+        standby: record["compatible"],
+    }
+    monkeypatch.setattr(Path, "is_symlink", lambda p: p == current)
+    monkeypatch.setattr(Path, "resolve", lambda p, **kw: original if p == current else p)
+    monkeypatch.setattr(
+        recovery, "_release_path", lambda root, tag: original if tag == "original" else standby
+    )
+    monkeypatch.setattr(recovery, "_identity", identities.__getitem__)
+    monkeypatch.setattr(recovery, "_verify_predeploy_backup", lambda *args: tmp_path)
+    monkeypatch.setattr(recovery, "_ledger", lambda release: record["before"])
+
+    def unexpected(*args: object, **kwargs: object) -> None:
+        pytest.fail("Invalid plan reached runtime checks or changed a file")
+
+    for name in ("_check_runtime_database", "_replace", "_stage_runtime", "_switch"):
+        monkeypatch.setattr(recovery, name, unexpected)
+    with pytest.raises(ValueError, match="Duplicate migration|Invalid migration|Invalid rehearsed"):
+        recovery._prepare(tmp_path, primary, tmp_path / "state")
+
+
 @pytest.mark.parametrize(
     ("applied", "columns", "blocked"),
     [

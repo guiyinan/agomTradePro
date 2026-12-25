@@ -65,7 +65,7 @@ SELECT json_build_object(
  'database', current_database(),
  'oid', (SELECT oid::bigint FROM pg_database WHERE datname = current_database()),
  'migrations', (SELECT json_agg(label ORDER BY label)
-                FROM (SELECT DISTINCT app || '.' || name AS label FROM public.django_migrations) m)
+                FROM (SELECT app || '.' || name AS label FROM public.django_migrations) m)
 )
 """
 
@@ -149,6 +149,15 @@ def _compose(release: Path, *args: str) -> list[str]:
     ]
 
 
+def _migration_names(entries: object) -> set[str]:
+    if not isinstance(entries, list) or not all(isinstance(x, str) and x.strip() for x in entries):
+        raise ValueError("Invalid migration entries")
+    names = set(entries)
+    if len(names) != len(entries):
+        raise ValueError("Duplicate migration entries")
+    return names
+
+
 def _ledger(release: Path) -> Ledger:
     result = _run(
         _compose(
@@ -165,7 +174,7 @@ def _ledger(release: Path) -> Ledger:
         + ";\nCOMMIT;\n",
     )
     row = json.loads(result)
-    if not isinstance(row.get("migrations"), list) or not row["migrations"]:
+    if not _migration_names(row.get("migrations")):
         raise ValueError("Missing PostgreSQL migration ledger")
     return cast(Ledger, row)
 
@@ -179,11 +188,11 @@ def select_release(record: Recovery, actual: Ledger) -> Release:
         before["oid"],
     ):
         raise ValueError("Recovery database identity changed")
-    old = set(before["migrations"])
-    added = set(record["pending"])
-    if not added or old & added:
+    old = _migration_names(before["migrations"])
+    added = _migration_names(record["pending"])
+    if not old or not added or old & added:
         raise ValueError("Invalid rehearsed migration transition")
-    seen = set(actual["migrations"])
+    seen = _migration_names(actual["migrations"])
     if seen == old:
         return record["original"]
     if seen == old | added:
@@ -381,7 +390,7 @@ def _verify_predeploy_backup(root: Path, tag: str) -> Path:
 def _prepare(root: Path, primary: Path, state: Path) -> tuple[str, int, str]:
     binding = json.loads(os.environ["COMPATIBLE_ROLLBACK_BINDING"])
     pending = json.loads(os.environ["AGOM_ATOMIC_UPGRADE_PLAN"])
-    if not isinstance(pending, list) or not pending or any(not isinstance(x, str) for x in pending):
+    if not isinstance(pending, list) or not _migration_names(pending):
         raise ValueError("Missing rehearsed migration plan")
     fallback = _release_path(root, binding["release_tag"])
     current_link = root / "current"
@@ -399,6 +408,8 @@ def _prepare(root: Path, primary: Path, state: Path) -> tuple[str, int, str]:
     ):
         raise ValueError("Independent standby identity mismatch")
     before = _ledger(previous)
+    if not before["migrations"] or not set(before["migrations"]).isdisjoint(pending):
+        raise ValueError("Invalid rehearsed migration transition")
     server_address = _check_runtime_database(primary, before)
     services = []
     for service in APPLICATION_SERVICES:

@@ -355,7 +355,14 @@ Current release:
 
 - `/opt/agomtradepro/current`
 
-Rollback approach:
+For a schema-selected upgrade, use the bound recovery record. Preserve the
+running PostgreSQL and Redis services. Compare the database identity and
+every migration row with the original ledger and the rehearsed transition.
+Duplicate labels in any of these inputs stop recovery. Investigate the raw
+rows before retrying. Never delete rows or deduplicate the ledger to force
+a match. The current transition requires a nonempty migration plan.
+
+The following stack restart applies only to a generic bundle rollback:
 
 1. Stop current stack.
 2. Switch `current` to a previous release directory.
