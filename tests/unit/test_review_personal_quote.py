@@ -754,3 +754,12 @@ def test_close_stage_rejects_invalid_scope_before_issuing_identity(failure):
             writer=Mock(database_alias="default"),
         ).execute(bodies)
     issuer.issue.assert_not_called()
+
+
+def test_quote_readback_rejects_normalized_clock_text(monkeypatch: pytest.MonkeyPatch) -> None:
+    cap = _capture(_ROW)
+    snapshot = _published(monkeypatch, cap, metadata={"observed_at": "2026-12-17T15:00:00+07:60"})
+    with pytest.raises(ValueError):
+        verify_close_quote_readback(
+            snapshot, cap, _receipt(cap), _binding(), cutoff=_CUTOFF, calendar=_calendar()
+        )

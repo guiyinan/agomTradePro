@@ -13,6 +13,7 @@ from fractions import Fraction
 from apps.data_center.application.formal_exchange_calendar_publication import (
     CurrentPublishedExchangeCalendar,
 )
+from apps.data_center.application.personal_research_nav_group import parse_nav_evidence_timestamp
 from apps.data_center.domain.enums import AssetType, MarketExchange
 from apps.data_center.domain.market_time import (
     cn_market_date_from_observation,
@@ -44,9 +45,9 @@ def _require(condition: bool, reason: str) -> None:
 def _instant(value: object) -> datetime:
     if not isinstance(value, str):
         raise ValueError("valuation_clock_missing")
-    stamp = datetime.fromisoformat(value)
-    _require(stamp.utcoffset() is not None, "valuation_clock_naive")
-    return stamp
+    if re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?", value, re.ASCII):
+        raise ValueError("valuation_clock_naive")
+    return parse_nav_evidence_timestamp(value)
 
 
 def _compare(row: Mapping[str, object], key: str, raw: object, multiplier: int = 1) -> None:

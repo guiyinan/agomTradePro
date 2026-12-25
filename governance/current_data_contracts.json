@@ -6059,6 +6059,21 @@
           "test_function": "test_session_price_readback_uses_audited_volume_and_turnover"
         },
         {
+          "case": "daily_bar_clock_text",
+          "test_file": "tests/unit/test_review_personal_etf_close.py",
+          "test_function": "test_bar_readback_rejects_normalized_clock_text"
+        },
+        {
+          "case": "daily_quote_clock_text",
+          "test_file": "tests/unit/test_review_personal_quote.py",
+          "test_function": "test_quote_readback_rejects_normalized_clock_text"
+        },
+        {
+          "case": "daily_valuation_clock_text",
+          "test_file": "tests/unit/test_review_personal_valuation.py",
+          "test_function": "test_valuation_readback_rejects_normalized_clock_text"
+        },
+        {
           "case": "daily_stock_source_exceeds_frozen_scope",
           "test_file": "tests/unit/test_review_personal_etf_close.py",
           "test_function": "test_daily_stock_batch_with_beijing_rows_keeps_sh_sz_targets"
@@ -7470,6 +7485,16 @@
           "case": "fund_nav_daily_research_independent_read",
           "test_file": "tests/unit/test_review_personal_etf_close.py",
           "test_function": "test_research_nav_requires_a_bound_clock_and_exact_original"
+        },
+        {
+          "case": "fund_nav_original_clock_text",
+          "test_file": "tests/unit/test_review_personal_etf_close.py",
+          "test_function": "test_nav_readback_rejects_normalized_clock_text"
+        },
+        {
+          "case": "fund_nav_exact_offsets",
+          "test_file": "tests/unit/test_review_personal_etf_close.py",
+          "test_function": "test_nav_readback_accepts_exact_clock_offsets"
         },
         {
           "case": "fund_nav_daily_calendar_binding",

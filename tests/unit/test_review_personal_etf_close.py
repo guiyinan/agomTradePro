@@ -534,3 +534,52 @@ def test_daily_stock_batch_checks_every_identity_before_selecting(fault: str) ->
         verify_daily_bar_readback(
             _bar_snapshot(kind="stock"), expected, body=body, cutoff=_END, calendar=_calendar()
         )
+
+
+@pytest.mark.parametrize(
+    "stamp",
+    [
+        "2026-12-17T17:00:00+07:60",
+        "2026-12-17T09:00:00-00:00",
+        "2026-12-18T00:00:00+15:00",
+        "2026-12-16T18:59:00-14:01",
+        "2026-12-17T09:00:00.0000001Z",
+        "2026-12-17T09:00:00+00:00:00",
+        "2026-12-17T09:00:00",
+    ],
+)
+def test_nav_readback_rejects_normalized_clock_text(stamp: str) -> None:
+    original = _nav_original()
+    payload = _nav_payload(original)
+    rows = payload["nav_data"]
+    assert isinstance(rows, list)
+    rows[0]["available_at"] = stamp
+    with pytest.raises(ValueError):
+        verify_etf_nav_readback(payload, original, cutoff=_END, calendar=_calendar())
+
+
+@pytest.mark.parametrize(
+    "stamp",
+    [
+        "2026-12-17T09:00:00Z",
+        "2026-12-17T09:00:00.000000+00:00",
+        "2026-12-17T23:00:00+14:00",
+        "2026-12-16T19:00:00-14:00",
+        "2026-12-17T14:45:00+05:45",
+    ],
+)
+def test_nav_readback_accepts_exact_clock_offsets(stamp: str) -> None:
+    original = _nav_original()
+    payload = _nav_payload(original)
+    rows = payload["nav_data"]
+    assert isinstance(rows, list)
+    rows[0]["available_at"] = stamp
+    verify_etf_nav_readback(payload, original, cutoff=_END, calendar=_calendar())
+
+
+def test_bar_readback_rejects_normalized_clock_text() -> None:
+    snapshot = _bar_snapshot(gate={"observed_at": "2026-12-17T15:00:00+07:60"})
+    with pytest.raises(ValueError):
+        verify_daily_bar_readback(
+            snapshot, _bar_expected(), body=_body(_ROW), cutoff=_END, calendar=_calendar()
+        )

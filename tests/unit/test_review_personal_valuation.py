@@ -291,3 +291,9 @@ def test_valuation_rechecks_current_calendar_dataset_and_open_session() -> None:
             verify_valuation_readback(
                 _snapshot(), EXPECTED, body=BODY, calendar=calendar, cutoff=CUTOFF
             )
+
+
+def test_valuation_readback_rejects_normalized_clock_text() -> None:
+    snapshot = _snapshot(changes={"available_at": "2026-10-27T17:00:00+07:60"})
+    with pytest.raises(ValueError):
+        verify_valuation_readback(snapshot, EXPECTED, body=BODY, calendar=_session(), cutoff=CUTOFF)

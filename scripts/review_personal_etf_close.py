@@ -21,6 +21,7 @@ from apps.data_center.application.calendar_catalog_bootstrap import CALENDAR_DAT
 from apps.data_center.application.formal_exchange_calendar_publication import (
     CurrentPublishedExchangeCalendar,
 )
+from apps.data_center.application.personal_research_nav_group import parse_nav_evidence_timestamp
 from apps.data_center.application.price_response_capture import (
     ExactPriceBarValues,
     _exact_price_values_from_row,
@@ -75,9 +76,8 @@ def _require(condition: bool) -> None:
 def _instant(value: object) -> datetime:
     if not isinstance(value, str):
         raise ValueError("Missing daily evidence clock")
-    stamp = datetime.fromisoformat(value)
-    _require(stamp.utcoffset() is not None)
-    return stamp
+    # A permissive parser can normalize invalid offsets or discard fractional digits.
+    return parse_nav_evidence_timestamp(value)
 
 
 def _verify_session(
