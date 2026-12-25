@@ -136,6 +136,19 @@ class RenewedSystemAuditAuthority:
             raise ValueError("renewed validity is not the minimum source validity")
 
 
+def check_activation_window(
+    *, observed_at: datetime, checked_at: datetime, valid_until: datetime, minimum_window: timedelta
+) -> None:
+    """Check the original expiry again after configuration locks, before transaction exit."""
+    _aware(observed_at, "pre-activation clock")
+    _aware(checked_at, "post-activation clock")
+    _aware(valid_until, "authority expiry")
+    if type(minimum_window) is not timedelta or minimum_window <= timedelta(0):
+        raise ValueError("authority window must be positive")
+    if checked_at < observed_at or valid_until - checked_at < minimum_window:
+        raise ValueError("authority activation window unavailable")
+
+
 class ActorAuthorityCapturePort(Protocol):
     """Capture one fresh actor source from server-owned upstream facts."""
 
@@ -182,7 +195,9 @@ class RenewSystemAuditAuthority:
         self._owner_factory = owner_factory
         self._clock = clock
 
-    def execute(self, request: SystemAuditAuthorityRenewalRequest) -> RenewedSystemAuditAuthority:
+    def execute(
+        self, request: SystemAuditAuthorityRenewalRequest, *, preflight_at: datetime | None = None
+    ) -> RenewedSystemAuditAuthority:
         """Capture, append, and validate one exact authority bundle.
 
         The caller owns the surrounding database transaction.  If the later
@@ -193,12 +208,19 @@ class RenewSystemAuditAuthority:
         if type(request) is not SystemAuditAuthorityRenewalRequest:
             raise TypeError("request must be an exact renewal request")
         request.__post_init__()
+        started_at = _aware(self._clock(), "actor capture start")
+        if preflight_at is not None and started_at < _aware(preflight_at, "renewal preflight"):
+            raise SystemAuditAuthorityRenewalUnavailable("authority_clock_regressed")
         actor = self._capture(request.actor_capture)
         actor_observed_at = _aware(self._clock(), "actor renewal clock")
+        if actor_observed_at < started_at:
+            raise SystemAuditAuthorityRenewalUnavailable("authority_clock_regressed")
         if not actor.is_temporally_current_at(actor_observed_at):
             raise SystemAuditAuthorityRenewalUnavailable("actor_authority_not_current")
         scope = self._successor(request.owner_successor, actor)
         renewed_at = _aware(self._clock(), "renewal clock")
+        if renewed_at < actor_observed_at:
+            raise SystemAuditAuthorityRenewalUnavailable("authority_clock_regressed")
         if scope.status != "active" or not scope.is_current_at(renewed_at):
             raise SystemAuditAuthorityRenewalUnavailable("owner_authority_not_current")
         valid_until = system_audit_authority_valid_until(actor, scope)
@@ -281,5 +303,6 @@ __all__ = [
     "RenewedSystemAuditAuthority",
     "SystemAuditAuthorityRenewalRequest",
     "SystemAuditAuthorityRenewalUnavailable",
+    "check_activation_window",
     "system_audit_authority_valid_until",
 ]

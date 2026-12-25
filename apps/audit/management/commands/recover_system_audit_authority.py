@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from django.core.management.base import BaseCommand, CommandError, CommandParser
-from django.db import DatabaseError, transaction
+from django.db import DatabaseError
 from django.utils import timezone
 
 from apps.account.account_actor_authority_capture_composition import (
@@ -67,6 +67,7 @@ from apps.audit.application.system_audit_authority_provider import (
     SystemAuditAuthorityBundleSelector,
 )
 from apps.audit.application.system_audit_authority_renewal import (
+    check_activation_window,
     system_audit_authority_valid_until,
 )
 from apps.audit.application.system_audit_authority_schema import (
@@ -75,6 +76,9 @@ from apps.audit.application.system_audit_authority_schema import (
 from apps.audit.infrastructure.system_audit_authority_recovery_request import (
     SystemAuditAuthorityRecoveryInput,
     parse_system_audit_authority_recovery_request,
+)
+from apps.audit.infrastructure.system_audit_authority_transaction import (
+    authority_activation_transaction,
 )
 from core.exceptions import AgomTradeProException
 
@@ -135,12 +139,14 @@ class Command(BaseCommand):
             )
             return
         try:
-            with transaction.atomic(using="default"):
+            with authority_activation_transaction():
                 preflight = _preflight_recovery(request)
                 if preflight.block_reason_code is not None:
                     self._write(_blocked_payload("execute", preflight.block_reason_code))
                     return
-                result = _execute_recovery(request, preflight.predecessor)
+                result = _execute_recovery(
+                    request, preflight.predecessor, preflight_at=preflight.observed_at
+                )
         except (AgomTradeProException, DatabaseError, OSError, TypeError, ValueError) as error:
             del error
             self._write(_blocked_payload("execute", "recovery_transaction_rejected"))
@@ -157,6 +163,7 @@ class _RecoveryPreflight:
 
     predecessor: AccountOwnerAssignmentEvidenceV5
     block_reason_code: str | None
+    observed_at: datetime
 
 
 def _blocked_payload(mode: str, reason_code: str) -> dict[str, object]:
@@ -231,18 +238,23 @@ def _preflight_recovery(request: SystemAuditAuthorityRecoveryInput) -> _Recovery
         reason_code = "recovery_identity_conflict"
     else:
         reason_code = None
-    return _RecoveryPreflight(predecessor, reason_code)
+    return _RecoveryPreflight(predecessor, reason_code, as_of)
 
 
 def _execute_recovery(
     request: SystemAuditAuthorityRecoveryInput,
     predecessor: AccountOwnerAssignmentEvidenceV5,
+    *,
+    preflight_at: datetime,
 ) -> dict[str, object]:
     """Append the assignment and authority successors, then activate Audit."""
 
     base = request.renewal
     previous = predecessor
-    if timezone.now() < previous.valid_until:
+    expiry_checked_at = timezone.now()
+    if expiry_checked_at < preflight_at:
+        raise ValueError("recovery clock regressed after preflight")
+    if expiry_checked_at < previous.valid_until:
         raise ValueError("predecessor assignment has not expired")
 
     actor = build_account_actor_authority_capture(
@@ -254,6 +266,10 @@ def _execute_recovery(
         raise TypeError("captured actor authority is invalid")
 
     now = timezone.now()
+    if now < expiry_checked_at:
+        raise ValueError("recovery clock regressed during capture")
+    if not actor.is_temporally_current_at(now):
+        raise ValueError("captured actor is not current at receipt issuance")
     previous_receipt = previous.subject.receipt
     receipt = replace(
         previous_receipt,
@@ -277,11 +293,14 @@ def _execute_recovery(
             predecessor=previous_receipt,
         )
     )
+    requested_at = timezone.now()
+    if requested_at < now:
+        raise ValueError("recovery clock regressed during issuance")
     subject = _subject(
         receipt=receipt,
         subject_id=request.subject_id,
         subject_version=request.subject_version,
-        requested_at=timezone.now(),
+        requested_at=requested_at,
     )
     subject = RegisterAccountOwnerAssignmentSubjectV5(
         DjangoAccountOwnerAssignmentSubjectV5Repository(using=base.database_alias)
@@ -326,8 +345,17 @@ def _execute_recovery(
         )
     )
     observed_at = timezone.now()
+    if observed_at < requested_at:
+        raise ValueError("recovery clock regressed during approval")
     if scope.assignment != evidence:
         raise ValueError("recovered authority references a different assignment")
+    if (
+        not actor.is_temporally_current_at(observed_at)
+        or scope.status != "active"
+        or not scope.is_current_at(observed_at)
+        or not evidence.is_current_at(observed_at)
+    ):
+        raise ValueError("recovered authority is not current")
     valid_until = system_audit_authority_valid_until(actor, scope)
     if valid_until < observed_at + base.renewal.minimum_window:
         raise ValueError("recovered authority validity window is too short")
@@ -341,6 +369,12 @@ def _execute_recovery(
         scope_schema=SYSTEM_AUDIT_SCOPE_SCHEMA_V3,
     )
     profile = _activate_runtime_successor(request, selector)
+    check_activation_window(
+        observed_at=observed_at,
+        checked_at=timezone.now(),
+        valid_until=valid_until,
+        minimum_window=base.renewal.minimum_window,
+    )
     return {
         "authority_persisted": True,
         "runtime_enabled": True,

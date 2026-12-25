@@ -51,7 +51,9 @@ Execution performs the following steps in one PostgreSQL transaction:
 2. append the owner/tenant Authority V3 successor with predecessor CAS;
 3. revalidate the actor/scope identity and minimum validity window;
 4. publish a Config Center successor with `mode=required`, `outbox_enabled=true`,
-   and the exact V3 selector.
+   and the exact V3 selector
+5. read the server clock again after activation returns and validate the
+   remaining window before leaving the command transaction.
 
 The active profile and snapshot IDs, versions, and hashes are mandatory for
 execution.  A changed predecessor, expired upstream source, missing Evidence
@@ -59,11 +61,30 @@ V5, or insufficient validity window returns a stable `blocked` result and
 rolls back the authority writes.  Existing authority rows are never extended
 or edited in place.
 
+Both execute paths require an independent transaction on the default database.
+Run them outside any caller-managed transaction, with autocommit enabled and
+an idle PostgreSQL connection. A pending rollback prevents a success result.
+Both commands compare the server clock used for the identity preflight
+with the clock before capture and check again when capture returns.
+If profile activation waits for a lock, its recorded timestamp can precede
+the wait. Both commands recheck the original expiry against a fresh server
+clock after activation. A backwards clock or less than the requested window
+aborts the transaction. Exact equality satisfies this check. Workloads may
+require more time under their own rules.
+
 For both commands, the minimum window and the returned `authority_valid_until`
 use the earliest expiry of the actor, the V3 decision and its exact V5
 assignment. V5 includes the subject and approval limits. After activation,
 independently read the current heads, effective policy and live runtime.
+Recovery requires a current actor before issuing the receipt.
+It also checks the issued actor, scope and assignment against the
+server clock before activation. A future record cannot authorize the switch.
 The reported expiry is an upper bound. Revocation can end access earlier.
+The final check precedes commit. Verify the actual remaining time independently
+from a separate connection after commit, including the active V5 assignment.
+The scheduled guard measures `seconds_remaining` on the previous lease before
+renewal. Do not use it as evidence of the new window. If commit acknowledgement
+is missing, reconcile the durable heads and configuration before any further action.
 
 When Evidence V5 itself has expired, use the recovery entry point:
 

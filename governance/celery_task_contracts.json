@@ -160,6 +160,10 @@
         "complete_failure": {
           "test_file": "tests/unit/audit/test_system_audit_authority_renewal_guard.py",
           "test_function": "test_guard_blocks_invalid_renewal_result"
+        },
+        "zero_output": {
+          "test_file": "tests/component/audit/test_system_audit_activation_window.py",
+          "test_function": "test_guard_blocks_late_activation_without_stored_output"
         }
       }
     },

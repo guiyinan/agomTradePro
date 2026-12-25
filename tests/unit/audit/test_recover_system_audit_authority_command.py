@@ -214,7 +214,7 @@ def test_occupied_identity_blocks_before_actor_capture_and_writes(
         evidence=evidence,
         authority=authority,
     )
-    monkeypatch.setattr(recovery_command.transaction, "atomic", lambda **_kwargs: nullcontext())
+    monkeypatch.setattr(recovery_command, "authority_activation_transaction", nullcontext)
 
     actor_captures: list[str] = []
     writes: list[str] = []
@@ -302,10 +302,12 @@ def test_available_execute_passes_preflight_predecessor_to_writer(
     request_path = tmp_path / "recovery.json"
     request_path.write_text(json.dumps(_recovery_request()), encoding="utf-8")
     _install_readers(monkeypatch)
-    monkeypatch.setattr(recovery_command.transaction, "atomic", lambda **_kwargs: nullcontext())
+    monkeypatch.setattr(recovery_command, "authority_activation_transaction", nullcontext)
     calls: list[tuple[object, object]] = []
 
-    def execute_recovery(request: object, predecessor: object) -> dict[str, object]:
+    def execute_recovery(
+        request: object, predecessor: object, *, preflight_at: object
+    ) -> dict[str, object]:
         calls.append((request, predecessor))
         return {"authority_persisted": True, "runtime_enabled": True}
 

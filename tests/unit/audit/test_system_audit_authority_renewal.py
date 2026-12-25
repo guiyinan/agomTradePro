@@ -218,15 +218,24 @@ def test_recovery_rejects_unexpired_assignment_before_capture(monkeypatch):
     capture = Mock(side_effect=AssertionError("no capture while V5 is valid"))
     monkeypatch.setattr(recovery_command, "build_account_actor_authority_capture", capture)
     with pytest.raises(ValueError, match="assignment.*expired"):
-        recovery_command._execute_recovery(request, scope.assignment)
+        recovery_command._execute_recovery(
+            request, scope.assignment, preflight_at=scope.recorded_at
+        )
     capture.assert_not_called()
 
 
-@pytest.mark.parametrize("case", ["exact", "short", "different"])
+@pytest.mark.parametrize(
+    "case", ["exact", "short", "different", "future_scope", "future_actor", "late_actor"]
+)
 def test_recovery_respects_the_assignment_window(monkeypatch, case):
     scope = _authority()
     actor = _actor_for(scope)
     now = scope.recorded_at
+    later = now + timedelta(microseconds=1)
+    if case == "future_scope":
+        scope = replace(scope, recorded_at=later, identity_hash="", content_hash="")
+    if case in {"future_actor", "late_actor"}:
+        actor = _actor_for(_authority(approved_at=later, recorded_at=later))
     old = replace(
         scope.assignment,
         approval_valid_until=now,
@@ -239,8 +248,15 @@ def test_recovery_respects_the_assignment_window(monkeypatch, case):
     payload["renewal"]["minimum_window_seconds"] = int(remaining.total_seconds()) + int(
         case == "short"
     )
+    if case == "late_actor":
+        payload["renewal"]["minimum_window_seconds"] -= 1
     request = parse_system_audit_authority_recovery_request(json.dumps(payload).encode())
-    monkeypatch.setattr(recovery_command.timezone, "now", lambda: now)
+    if case == "late_actor":
+        # The receipt and subject predate the actor, but approval sees it as current.
+        ticks = iter([now, now, now, later, later])
+        monkeypatch.setattr(recovery_command, "timezone", SimpleNamespace(now=lambda: next(ticks)))
+    else:
+        monkeypatch.setattr(recovery_command.timezone, "now", lambda: now)
     monkeypatch.setattr(
         recovery_command,
         "build_account_actor_authority_capture",
@@ -268,12 +284,20 @@ def test_recovery_respects_the_assignment_window(monkeypatch, case):
     activate = Mock(return_value={})
     monkeypatch.setattr(recovery_command, "_activate_runtime_successor", activate)
     if case != "exact":
-        reason = "different assignment" if case == "different" else "validity window is too short"
+        reason = {
+            "different": "different assignment",
+            "short": "validity window is too short",
+            "future_scope": "not current",
+            "future_actor": "not current",
+            "late_actor": "not current",
+        }[case]
         with pytest.raises(ValueError, match=reason):
-            recovery_command._execute_recovery(request, old)
+            recovery_command._execute_recovery(request, old, preflight_at=now)
+        if case in {"future_actor", "late_actor"}:
+            recovery_command.IssueAccountOwnerAssignmentProvenanceReceiptV5.assert_not_called()
         activate.assert_not_called()
     else:
-        result = recovery_command._execute_recovery(request, old)
+        result = recovery_command._execute_recovery(request, old, preflight_at=now)
         assert result["authority_valid_until"] == scope.assignment.valid_until.isoformat()
         activate.assert_called_once()
 
@@ -440,7 +464,7 @@ def test_consumed_renewal_envelope_blocks_before_actor_capture_or_write(
     request_path = tmp_path / "renewal.json"
     request_path.write_text(json.dumps(_bound_request()), encoding="utf-8")
     _install_authority_reader(monkeypatch, winner=object())
-    monkeypatch.setattr(renewal_command.transaction, "atomic", lambda **_kwargs: nullcontext())
+    monkeypatch.setattr(renewal_command, "authority_activation_transaction", nullcontext)
     actor_captures: list[str] = []
 
     def fail_if_captured(**_kwargs: object) -> None:
@@ -462,3 +486,66 @@ def test_consumed_renewal_envelope_blocks_before_actor_capture_or_write(
     assert outputs[0]["mode"] == ("execute" if execute else "dry_run")
     assert outputs[0]["block_reason_code"] == "authority_renewal_envelope_consumed"
     assert actor_captures == []
+
+
+@pytest.mark.parametrize("mode", ["renewal", "recovery"])
+def test_clock_regression_after_identity_preflight_stops_before_capture(
+    monkeypatch, tmp_path, mode
+):
+    from tests.unit.audit import test_recover_system_audit_authority_command as fixtures
+
+    now = _authority().recorded_at
+    preflight = now + timedelta(microseconds=1)
+    ticks = iter([preflight, now])
+    if mode == "renewal":
+        module = renewal_command
+        payload = _bound_request()
+        _install_authority_reader(
+            monkeypatch,
+            head=SimpleNamespace(
+                authority=SimpleNamespace(authority_version="v3.1", content_hash="a" * 64)
+            ),
+        )
+    else:
+        module = recovery_command
+        payload = fixtures._recovery_request()
+        fixtures._install_readers(monkeypatch)
+        monkeypatch.setattr(fixtures._PREDECESSOR, "valid_until", now, raising=False)
+
+    path = tmp_path / "request.json"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    monkeypatch.setattr(module, "timezone", SimpleNamespace(now=lambda: next(ticks)))
+    monkeypatch.setattr(module, "authority_activation_transaction", nullcontext)
+    capture = Mock(side_effect=AssertionError("capture after preflight clock regression"))
+    monkeypatch.setattr(
+        module, "build_account_actor_authority_capture", Mock(return_value=Mock(execute=capture))
+    )
+    if mode == "renewal":
+        monkeypatch.setattr(module, "_OwnerFactory", Mock())
+    outputs = []
+    command = module.Command()
+    monkeypatch.setattr(command, "_write", outputs.append)
+    command.handle(input=str(path), execute=True)
+    capture.assert_not_called()
+    assert next(ticks, None) is None
+    assert outputs[0]["outcome"] == "blocked"
+    assert outputs[0]["authority_persisted"] is False
+    assert outputs[0]["runtime_enabled"] is False
+
+
+def test_clock_regression_during_actor_capture_prevents_successor():
+    scope = _successor(_authority())
+    now = scope.recorded_at
+    times = iter([now + timedelta(microseconds=1), now])
+    factory = Mock()
+    factory.build.side_effect = AssertionError("successor after capture clock regression")
+    service = RenewSystemAuditAuthority(
+        actor_capture=Mock(execute=Mock(return_value=_actor_for(scope))),
+        owner_factory=factory,
+        clock=lambda: next(times),
+    )
+    request = parse_system_audit_authority_renewal_request(json.dumps(_request()).encode())
+    with pytest.raises(SystemAuditAuthorityRenewalUnavailable) as caught:
+        service.execute(request.renewal)
+    assert caught.value.reason_code == "authority_clock_regressed"
+    factory.build.assert_not_called()

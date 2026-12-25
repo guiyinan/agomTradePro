@@ -2748,6 +2748,7 @@
           "RenewedSystemAuditAuthority",
           "SystemAuditAuthorityRenewalRequest",
           "SystemAuditAuthorityRenewalUnavailable",
+          "check_activation_window",
           "system_audit_authority_valid_until"
         ],
         "application/system_audit_authority_renewal_guard.py": [
@@ -2884,7 +2885,7 @@
       "layers": {
         "application": 42,
         "domain": 12,
-        "infrastructure": 29,
+        "infrastructure": 30,
         "interface": 15,
         "management": 9,
         "root": 12,

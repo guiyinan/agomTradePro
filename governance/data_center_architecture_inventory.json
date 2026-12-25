@@ -39,7 +39,7 @@
   "counts": {
     "approved_non_data_http_imports": 5,
     "cross_app_orm_imports": 47,
-    "current_surface_references": 8096,
+    "current_surface_references": 8098,
     "data_write_task_decorators": 66,
     "direct_data_center_imports_outside_data_center": 0,
     "external_http_imports_for_review": 0,
@@ -7517,6 +7517,14 @@
     {
       "path": "apps/audit/management/commands/recover_system_audit_authority.py",
       "text": "current_physical_source_content_hash=current.source_content_hash,"
+    },
+    {
+      "path": "apps/audit/management/commands/recover_system_audit_authority.py",
+      "text": "raise ValueError(\"captured actor is not current at receipt issuance\")"
+    },
+    {
+      "path": "apps/audit/management/commands/recover_system_audit_authority.py",
+      "text": "raise ValueError(\"recovered authority is not current\")"
     },
     {
       "path": "apps/audit/management/commands/validate_high_frequency_indicators.py",

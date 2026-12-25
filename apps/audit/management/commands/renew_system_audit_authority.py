@@ -5,12 +5,13 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 from importlib import import_module
 from pathlib import Path
 from typing import Any, cast
 
 from django.core.management.base import BaseCommand, CommandError, CommandParser
-from django.db import DatabaseError, transaction
+from django.db import DatabaseError
 from django.utils import timezone
 
 from apps.account.account_actor_authority_capture_composition import (
@@ -32,11 +33,15 @@ from apps.audit.application.system_audit_authority_provider import (
 from apps.audit.application.system_audit_authority_renewal import (
     RenewSystemAuditAuthority,
     SystemAuditAuthorityRenewalUnavailable,
+    check_activation_window,
 )
 from apps.audit.infrastructure.system_audit_authority_renewal_request import (
     RenewalProfileInput,
     SystemAuditAuthorityRenewalInput,
     parse_system_audit_authority_renewal_request,
+)
+from apps.audit.infrastructure.system_audit_authority_transaction import (
+    authority_activation_transaction,
 )
 from core.exceptions import AgomTradeProException
 
@@ -129,7 +134,7 @@ class Command(BaseCommand):
         if request.database_alias != "default":
             raise CommandError("System Audit renewal currently requires the default database alias")
         try:
-            with transaction.atomic(using=request.database_alias):
+            with authority_activation_transaction():
                 preflight = _preflight_renewal(request)
                 if preflight.block_reason_code is not None:
                     self._write(_blocked_payload("execute", preflight.block_reason_code))
@@ -144,9 +149,15 @@ class Command(BaseCommand):
                     owner_factory=_OwnerFactory(request),
                     clock=timezone.now,
                 )
-                renewed = renewal.execute(request.renewal)
+                renewed = renewal.execute(request.renewal, preflight_at=preflight.observed_at)
                 selector = _selector_payload(renewed.selector)
                 profile = _activate_runtime_successor(request.profile, selector)
+                check_activation_window(
+                    observed_at=renewed.renewed_at,
+                    checked_at=timezone.now(),
+                    valid_until=renewed.valid_until,
+                    minimum_window=request.renewal.minimum_window,
+                )
         except SystemAuditAuthorityRenewalUnavailable as error:
             self._write(
                 {
@@ -200,6 +211,7 @@ class _RenewalPreflight:
     """Carry one stable blocker from the read-only Authority V3 checks."""
 
     block_reason_code: str | None
+    observed_at: datetime
 
 
 def _blocked_payload(mode: str, reason_code: str) -> dict[str, object]:
@@ -226,15 +238,15 @@ def _preflight_renewal(request: SystemAuditAuthorityRenewalInput) -> _RenewalPre
         as_of=as_of,
     )
     if winner is not None:
-        return _RenewalPreflight("authority_renewal_envelope_consumed")
+        return _RenewalPreflight("authority_renewal_envelope_consumed", as_of)
     head = repository.get_head(authority_id=command.authority_id, as_of=as_of)
     if (
         head is None
         or head.authority.authority_version != command.predecessor_version
         or head.authority.content_hash != command.expected_predecessor_content_hash
     ):
-        return _RenewalPreflight("authority_renewal_predecessor_changed")
-    return _RenewalPreflight(None)
+        return _RenewalPreflight("authority_renewal_predecessor_changed", as_of)
+    return _RenewalPreflight(None, as_of)
 
 
 def _require_execution_bindings(request: SystemAuditAuthorityRenewalInput) -> None:
