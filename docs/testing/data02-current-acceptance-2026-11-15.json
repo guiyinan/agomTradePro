@@ -23029,6 +23029,29 @@
       "days_credited": 0,
       "data02_exit_met": false,
       "data03_started": false
+    },
+    "dec25_scheduled_close_stop": {
+      "session_date": "2026-12-25",
+      "status": "scheduled_offline_stop_before_claim",
+      "heartbeat_turn_id": "01a2acb5-e047-7b82-a5b3-f59f4eb99d78",
+      "scheduled_at_local": "2026-12-25T18:15:00+08:00",
+      "triggered_at_utc": "2026-12-25T10:18:50.297Z",
+      "checked_at_utc": "2026-12-25T10:19:19.293820+00:00",
+      "completed_at_utc": "2026-12-25T10:19:32Z",
+      "registry_at_check": "2026-12-25.v741",
+      "basis": "The original weekday close heartbeat checked dec24_calendar_direct_audit_block and dec25_restricted_pool_authorization offline. The earlier manual check is excluded.",
+      "finding": "The pinned 1989146cb direct sdk_path reproduction had two snapshots and zero egress audit rows. No independent handoff proved the fix was serving or a verified Dec 25 binding existed. No live state was inferred.",
+      "daily_intents": "No dated directory under daily59, luna507/runs or luna511/runs, no same-day binding or new top-level working files at the check.",
+      "claims": 0,
+      "vps_access": false,
+      "backups_created": 0,
+      "new_supplier_requests": 0,
+      "production_data_writes": 0,
+      "days_credited": 0,
+      "consecutive_valid_sessions": 0,
+      "next": "No Dec 25 replay. Retain the original close and separate audit renewal tasks. Recheck deployed fix and same-day binding before a future claim.",
+      "data02_exit_met": false,
+      "data03_started": false
     }
   }
 }
