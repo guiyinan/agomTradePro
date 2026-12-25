@@ -46,6 +46,7 @@ from apps.research.application.evidence_scope_source_v1_provider import (
 )
 from apps.research.domain.evidence_contracts import ArtifactRef, EvidenceOperatorSpec
 from apps.research.domain.evidence_scope_source_v1 import EvidenceScopeSourceV1
+from apps.research.evidence_operator_spec_lifecycle_composition import lock_evidence_operator_spec
 from apps.research.infrastructure.evidence_operator_spec_definition_provider import (
     DjangoEvidenceOperatorSpecDefinitionProvider,
 )
@@ -240,6 +241,7 @@ def append_research_definition(
     store = _build_evidence_store(using=using)
     try:
         with store.atomic():
+            lock_evidence_operator_spec(operator_id=command.operator_id, using=using)
             now = timezone.now()
             existing = DjangoEvidenceOperatorSpecDefinitionProvider(using=using).get_exact(
                 operator_id=command.operator_id,
@@ -264,16 +266,20 @@ def change_definition_grant(
     binding: ReadBinding, *, revoke_hash: str | None, using: str
 ) -> EvidenceScopeSourceV1:
     """Translate a concurrent append into a closed application outcome."""
+    from django.db import transaction
+
     from apps.research.infrastructure.evidence_scope_source_v1_repository import (
         EvidenceScopeSourceV1Conflict,
     )
 
     try:
-        return change_read_scope(
-            make_evidence_scope_source_v1_lifecycle_repository(using=using),
-            binding,
-            revoke_hash=revoke_hash,
-        )
+        with transaction.atomic(using=using):
+            lock_evidence_operator_spec(operator_id=binding.artifact.artifact_id, using=using)
+            return change_read_scope(
+                make_evidence_scope_source_v1_lifecycle_repository(using=using),
+                binding,
+                revoke_hash=revoke_hash,
+            )
     except EvidenceScopeSourceV1Conflict as exc:
         raise EvidenceOperatorSpecConflict("Grant changed") from exc
 

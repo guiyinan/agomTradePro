@@ -207,6 +207,9 @@ class EvidenceOperatorSpecApprovalRepository(Protocol):
     def now(self) -> datetime:
         """Return the authoritative Risk Center server clock."""
 
+    def lock_operator(self, operator_id: str) -> None:
+        """Serialize mutations for one operator within the current transaction."""
+
     def get_subject_winner(
         self,
         *,
@@ -290,6 +293,7 @@ class RegisterEvidenceOperatorSpecApprovalSubject:
                 "operator specification subject registration requires a human staff actor"
             )
         with self._repository.atomic():
+            self._repository.lock_operator(command.operator_id)
             recorded_at = self._repository.now()
             _require_aware(recorded_at, "Risk Center server clock")
             if command.as_of > recorded_at:
@@ -302,22 +306,24 @@ class RegisterEvidenceOperatorSpecApprovalSubject:
                 subject_version=command.subject_version,
                 as_of=recorded_at,
             )
+            read_at = self._require_current_definition(recorded_at, first_definition)
             final_definition = self._read_definition(command)
             if first_definition != final_definition:
                 raise EvidenceOperatorSpecApprovalCorruption(
                     "operator specification definition changed during subject registration"
                 )
+            checked_at = self._require_current_definition(read_at, final_definition)
             if winner is not None:
                 self._require_replay(
                     winner,
                     definition=final_definition,
                     command=command,
                 )
+                if not winner.is_valid_at(checked_at):
+                    raise EvidenceOperatorSpecApprovalUnavailable(
+                        "operator specification approval subject expired"
+                    )
                 return winner
-            if not final_definition.is_valid_at(recorded_at):
-                raise EvidenceOperatorSpecApprovalUnavailable(
-                    "operator specification definition expired before subject registration"
-                )
             candidate = EvidenceOperatorSpecApprovalSubject.create(
                 subject_id=command.subject_id,
                 subject_version=command.subject_version,
@@ -333,11 +339,25 @@ class RegisterEvidenceOperatorSpecApprovalSubject:
                 candidate,
                 recorded_at=recorded_at,
             )
+            self._require_current_definition(checked_at, final_definition)
             if persisted != candidate:
                 raise EvidenceOperatorSpecApprovalConflict(
                     "concurrent approval subject first winner differs from requested subject"
                 )
             return persisted
+
+    def _require_current_definition(
+        self,
+        not_before: datetime,
+        definition: EvidenceOperatorSpecApprovalDefinition,
+    ) -> datetime:
+        now = self._repository.now()
+        _require_aware(now, "Risk Center server clock")
+        if now < not_before or not definition.is_valid_at(now):
+            raise EvidenceOperatorSpecApprovalUnavailable(
+                "operator specification definition expired before subject registration"
+            )
+        return now
 
     def _read_definition(
         self,
@@ -412,13 +432,14 @@ class ApproveEvidenceOperatorSpec:
                 "operator specification approval requires a human staff actor"
             )
         with self._repository.atomic():
+            first_subject = self._read_subject(command)
+            self._repository.lock_operator(first_subject.operator_id)
             recorded_at = self._repository.now()
             _require_aware(recorded_at, "Risk Center server clock")
             if command.as_of > recorded_at:
                 raise EvidenceOperatorSpecApprovalUnavailable(
                     "future approval as_of is not permitted"
                 )
-            first_subject = self._read_subject(command)
             subject_winner = self._repository.get_subject_winner(
                 subject_id=command.subject_id,
                 subject_version=command.subject_version,
@@ -429,6 +450,12 @@ class ApproveEvidenceOperatorSpec:
                 approval_version=command.approval_version,
                 as_of=recorded_at,
             )
+            read_at = self._repository.now()
+            _require_aware(read_at, "Risk Center server clock")
+            if read_at < recorded_at or not first_subject.is_valid_at(read_at):
+                raise EvidenceOperatorSpecApprovalUnavailable(
+                    "operator specification approval subject expired before approval"
+                )
             final_subject = self._read_subject(command)
             if first_subject != final_subject:
                 raise EvidenceOperatorSpecApprovalCorruption(
@@ -437,6 +464,12 @@ class ApproveEvidenceOperatorSpec:
             if subject_winner is not None and subject_winner != final_subject:
                 raise EvidenceOperatorSpecApprovalConflict(
                     "approval subject identity already has a different first winner"
+                )
+            checked_at = self._repository.now()
+            _require_aware(checked_at, "Risk Center server clock")
+            if checked_at < read_at or not final_subject.is_valid_at(checked_at):
+                raise EvidenceOperatorSpecApprovalUnavailable(
+                    "operator specification approval subject expired before approval"
                 )
             if approval_winner is not None:
                 if (
@@ -447,10 +480,6 @@ class ApproveEvidenceOperatorSpec:
                         "approval identity already has a different first winner"
                     )
                 return approval_winner
-            if not final_subject.is_valid_at(recorded_at):
-                raise EvidenceOperatorSpecApprovalUnavailable(
-                    "operator specification approval subject expired before approval"
-                )
             candidate = EvidenceOperatorSpecApprovalRecord.create(
                 approval_id=command.approval_id,
                 approval_version=command.approval_version,
@@ -459,7 +488,23 @@ class ApproveEvidenceOperatorSpec:
                 issued_at=recorded_at,
             )
             persisted = self._repository.append(candidate, recorded_at=recorded_at)
-            if persisted != candidate:
+            finished_at = self._repository.now()
+            _require_aware(finished_at, "Risk Center server clock")
+            if finished_at < checked_at or not final_subject.is_valid_at(finished_at):
+                raise EvidenceOperatorSpecApprovalUnavailable(
+                    "operator specification approval subject expired before approval"
+                )
+            if (
+                not final_subject.requested_at <= persisted.issued_at <= finished_at
+                or persisted
+                != EvidenceOperatorSpecApprovalRecord.create(
+                    approval_id=command.approval_id,
+                    approval_version=command.approval_version,
+                    subject=final_subject,
+                    approved_by=self._actor,
+                    issued_at=persisted.issued_at,
+                )
+            ):
                 raise EvidenceOperatorSpecApprovalConflict(
                     "concurrent approval first winner differs from requested record"
                 )

@@ -149,6 +149,10 @@ class _Store:
         self.atomic_entries += 1
         yield
 
+    def lock_operator(self, operator_id: str) -> None:
+        """Record the in-memory serialization boundary for this test."""
+        del operator_id
+
     def now(self) -> datetime:
         return self.clock
 

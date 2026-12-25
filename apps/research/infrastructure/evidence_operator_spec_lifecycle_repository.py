@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import Protocol
 
-from django.db import IntegrityError, transaction
+from django.db import DatabaseError, IntegrityError, connections, transaction
 from django.db.models import Q
 from django.utils import timezone
 
@@ -37,6 +37,10 @@ from apps.research.infrastructure.evidence_operator_spec_lifecycle_codec import 
 from apps.research.infrastructure.evidence_operator_spec_lifecycle_models import (
     ActivatedEvidenceOperatorSpecModel,
     EvidenceOperatorSpecApprovalReceiptModel,
+)
+from shared.infrastructure.postgres_advisory_lock import (
+    ScopedAdvisoryLockKey,
+    derive_scoped_advisory_lock_id,
 )
 
 
@@ -85,6 +89,29 @@ class DjangoEvidenceOperatorSpecLifecycleRepository:
         if value.tzinfo is None or value.utcoffset() is None:
             raise EvidenceOperatorSpecCorruption("Research operator spec clock is naive")
         return value
+
+    def lock_operator(self, operator_id: str) -> None:
+        """Serialize all operator writes until the outer transaction ends."""
+
+        connection = connections[self._using]
+        if not connection.in_atomic_block:
+            raise EvidenceOperatorSpecUnavailable("operator lock requires an active transaction")
+        if connection.vendor == "sqlite":
+            # SQLite is supported for sequential local tests only.
+            return
+        if connection.vendor != "postgresql":
+            raise EvidenceOperatorSpecUnavailable("operator lock requires PostgreSQL")
+        key = ScopedAdvisoryLockKey(domain="evidence.operator-spec", components=(operator_id,))
+        try:
+            with transaction.atomic(using=self._using), connection.cursor() as cursor:
+                cursor.execute("SHOW transaction_isolation")
+                if cursor.fetchone() != ("read committed",):
+                    raise EvidenceOperatorSpecUnavailable("operator lock requires READ COMMITTED")
+                cursor.execute(
+                    "SELECT pg_advisory_xact_lock(%s)", [derive_scoped_advisory_lock_id(key)]
+                )
+        except DatabaseError as exc:
+            raise EvidenceOperatorSpecUnavailable("operator lock is unavailable") from exc
 
     def get_exact(
         self,
@@ -208,6 +235,7 @@ class DjangoEvidenceOperatorSpecLifecycleRepository:
     ) -> ActivatedEvidenceOperatorSpec:
         """Append receipt plus activation under exact claims or recover a winner."""
 
+        self.lock_operator(record.operator_spec.operator_id)
         approval_values = _approval_values(record.approval, record.recorded_at)
         activation_values = _activation_values(record)
         try:

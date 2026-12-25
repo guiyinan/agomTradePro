@@ -50,10 +50,12 @@ from apps.research.domain.evidence_scope_source_v1 import EvidenceScopeSourceV1
 from apps.research.evidence_composition import (
     append_research_definition,
     change_definition_grant,
+    read_evidence_scope_source_head,
 )
 from apps.research.evidence_operator_spec_lifecycle_composition import (
     active_definition,
     build_evidence_operator_spec_definition_provider,
+    lock_evidence_operator_spec,
     read_definition_activation,
 )
 from apps.risk_center.application.evidence_operator_spec_approval import (
@@ -122,12 +124,19 @@ def _approval_source_errors() -> Iterator[None]:
         raise EvidenceOperatorSpecApprovalUnavailable("Approval source unavailable") from exc
 
 
+def _fence_time(not_before: datetime | None = None) -> datetime:
+    now = timezone.now()
+    if timezone.is_naive(now) or (not_before is not None and now < not_before):
+        raise EvidenceOperatorSpecUnavailable("Server clock moved backwards")
+    return now
+
+
 def _owner(
     user: object,
     using: str,
     operation: Callable[[CurrentOwnerTenantAuthorityV3], _T],
     *,
-    before_commit: Callable[[_T], None] | None = None,
+    before_commit: Callable[[_T, datetime], tuple[datetime, datetime]] | None = None,
 ) -> _T:
     # Keep an outer savepoint: with_current discards the result on late drift.
     # Such a discard must roll back *every* inner insert as well.
@@ -141,11 +150,15 @@ def _owner(
         if authority is None:
             raise EvidenceOperatorSpecUnavailable("Owner unavailable")
         with transaction.atomic(using=using):
+            started_at = _fence_time() if before_commit is not None else None
             result = authority.facade.with_current(authority.command, operation)
             if result is None or _selector() != selector:
                 raise EvidenceOperatorSpecUnavailable("Owner source changed")
             if before_commit is not None:
-                before_commit(result)
+                checked_at = _fence_time(started_at)
+                last_at, valid_until = before_commit(result, checked_at)
+                if _fence_time(last_at) >= valid_until:
+                    raise EvidenceOperatorSpecUnavailable("Authority expired before commit")
             return result
 
 
@@ -385,17 +398,24 @@ def _register_owner_only(user: object, command: SubmitDefinition, using: str) ->
         subject = _risk(authenticated_user=user, using=using).register_subject.execute(registration)
         return Submission(spec, subject), current
 
-    def verify(pair: tuple[Submission, CurrentOwnerTenantAuthorityV3]) -> None:
+    def verify(
+        pair: tuple[Submission, CurrentOwnerTenantAuthorityV3], not_before: datetime
+    ) -> tuple[datetime, datetime]:
+        checked_at = _fence_time(not_before)
         submission, current = pair
         spec, subject = submission.spec, submission.subject
         _, binding = _owner_registration_binding(spec, current, user, using)
+        now = _fence_time(checked_at)
         if (
-            subject.subject_id != _owner_subject_id(binding, spec)
+            now >= current.valid_until
+            or now >= spec.valid_until
+            or subject.subject_id != _owner_subject_id(binding, spec)
             or subject.subject_version != spec.operator_version
             or subject.requested_by.user_id != current.authentication.user_id
-            or not subject.is_valid_at(timezone.now())
+            or not subject.is_valid_at(now)
         ):
             raise EvidenceOperatorSpecUnavailable("Registration no longer current")
+        return now, min(current.valid_until, spec.valid_until, subject.valid_until)
 
     try:
         return _owner(user, using, register, before_commit=verify)[0]
@@ -448,9 +468,14 @@ def submit_definition(
 
 
 def _checked(
-    current: CurrentOwnerTenantAuthorityV3, subject_id: str, subject_version: str, using: str
+    current: CurrentOwnerTenantAuthorityV3,
+    subject_id: str,
+    subject_version: str,
+    using: str,
+    *,
+    as_of: datetime | None = None,
 ) -> Submission:
-    now = timezone.now()
+    now = as_of if as_of is not None else timezone.now()
     subject = build_evidence_operator_spec_approval_repository(using=using).get_subject_winner(
         subject_id=subject_id, subject_version=subject_version, as_of=now
     )
@@ -542,19 +567,49 @@ class _Approve:
     ) -> EvidenceOperatorSpecApprovalRecord:
         """Verify the authenticated Owner and source again before Risk commits."""
 
-        def approve(current: CurrentOwnerTenantAuthorityV3) -> EvidenceOperatorSpecApprovalRecord:
+        def approve(
+            current: CurrentOwnerTenantAuthorityV3,
+        ) -> tuple[EvidenceOperatorSpecApprovalRecord, CurrentOwnerTenantAuthorityV3]:
             submission = _checked(current, command.subject_id, command.subject_version, self.using)
             record = _risk(authenticated_user=self.user, using=self.using).approve.execute(command)
-            _catalog_lifetime(submission.spec, self.using)
             if (
                 record.subject != submission.subject
                 or record.approved_by.user_id != current.authentication.user_id
             ):
                 raise EvidenceOperatorSpecApprovalUnavailable("Approval mismatch")
-            return record
+            return record, current
+
+        def verify(
+            pair: tuple[EvidenceOperatorSpecApprovalRecord, CurrentOwnerTenantAuthorityV3],
+            not_before: datetime,
+        ) -> tuple[datetime, datetime]:
+            checked_at = _fence_time(not_before)
+            record, current = pair
+            submission = _checked(
+                current, command.subject_id, command.subject_version, self.using, as_of=checked_at
+            )
+            _catalog_lifetime(submission.spec, self.using)
+            stored = build_evidence_operator_spec_approval_repository(
+                using=self.using
+            ).get_exact_by_hash(
+                approval_id=record.approval_id,
+                approval_version=record.approval_version,
+                expected_content_hash=record.content_hash,
+                as_of=checked_at,
+            )
+            now = _fence_time(checked_at)
+            if (
+                stored != record
+                or record.subject != submission.subject
+                or record.approved_by.user_id != current.authentication.user_id
+                or now >= current.valid_until
+                or not record.is_valid_at(now)
+            ):
+                raise EvidenceOperatorSpecApprovalUnavailable("Approval no longer current")
+            return now, min(current.valid_until, record.valid_until, submission.spec.valid_until)
 
         with _approval_source_errors():
-            return _owner(self.user, self.using, approve)
+            return _owner(self.user, self.using, approve, before_commit=verify)[0]
 
 
 @dataclass(frozen=True, slots=True)
@@ -586,7 +641,13 @@ def activate_operator_spec(
 ) -> ActivatedEvidenceOperatorSpec:
     """Activate only the authenticated Owner's exact independent approval."""
 
-    def activate(current: CurrentOwnerTenantAuthorityV3) -> ActivatedEvidenceOperatorSpec:
+    def activate(
+        current: CurrentOwnerTenantAuthorityV3,
+    ) -> tuple[
+        ActivatedEvidenceOperatorSpec,
+        CurrentOwnerTenantAuthorityV3,
+        EvidenceOperatorSpecApprovalRecord,
+    ]:
         record = build_evidence_operator_spec_approval_repository(using=using).get_approval_winner(
             approval_id=approval_id, approval_version=approval_version, as_of=as_of
         )
@@ -600,7 +661,7 @@ def activate_operator_spec(
             submission.spec.operator_version,
         ):
             raise EvidenceOperatorSpecUnavailable("Subject unavailable")
-        return _activate(
+        activation = _activate(
             operator_id=operator_id,
             operator_version=operator_version,
             approval_id=approval_id,
@@ -608,8 +669,51 @@ def activate_operator_spec(
             as_of=as_of,
             using=using,
         )
+        return activation, current, record
 
-    return _owner(authenticated_user, using, activate)
+    def verify(
+        result: tuple[
+            ActivatedEvidenceOperatorSpec,
+            CurrentOwnerTenantAuthorityV3,
+            EvidenceOperatorSpecApprovalRecord,
+        ],
+        not_before: datetime,
+    ) -> tuple[datetime, datetime]:
+        checked_at = _fence_time(not_before)
+        activation, current, record = result
+        submission = _checked(
+            current,
+            record.subject.subject_id,
+            record.subject.subject_version,
+            using,
+            as_of=checked_at,
+        )
+        _catalog_lifetime(submission.spec, using)
+        stored = build_evidence_operator_spec_approval_repository(using=using).get_exact_by_hash(
+            approval_id=record.approval_id,
+            approval_version=record.approval_version,
+            expected_content_hash=record.content_hash,
+            as_of=checked_at,
+        )
+        head = active_definition(operator_id=operator_id, as_of=checked_at, using=using)
+        now = _fence_time(checked_at)
+        if (
+            stored != record
+            or record.subject != submission.subject
+            or record.approved_by.user_id != current.authentication.user_id
+            or activation.approval.owner_record_hash != record.content_hash
+            or activation.operator_spec != submission.spec
+            or head != activation
+            or now >= current.valid_until
+            or not record.is_valid_at(now)
+            or not activation.is_active_at(now)
+        ):
+            raise EvidenceOperatorSpecUnavailable("Activation no longer current")
+        return now, min(
+            current.valid_until, record.valid_until, activation.operator_spec.valid_until
+        )
+
+    return _owner(authenticated_user, using, activate, before_commit=verify)[0]
 
 
 def change_operator_access(
@@ -623,7 +727,10 @@ def change_operator_access(
 ) -> EvidenceScopeSourceV1:
     """Bind grant or terminal revocation to an approved activation and current Owner."""
 
-    def issue(current: CurrentOwnerTenantAuthorityV3) -> EvidenceScopeSourceV1:
+    def issue(
+        current: CurrentOwnerTenantAuthorityV3,
+    ) -> tuple[EvidenceScopeSourceV1, CurrentOwnerTenantAuthorityV3, ActivatedEvidenceOperatorSpec]:
+        lock_evidence_operator_spec(operator_id=operator_id, using=using)
         active = active_definition(operator_id=operator_id, as_of=timezone.now(), using=using)
         if (
             active.operator_spec.operator_version != operator_version
@@ -655,6 +762,39 @@ def change_operator_access(
             raise EvidenceOperatorSpecConflict("Scope unavailable") from exc
         if active_definition(operator_id=operator_id, as_of=timezone.now(), using=using) != active:
             raise EvidenceOperatorSpecConflict("Activation changed")
-        return result
+        return result, current, active
 
-    return _owner(authenticated_user, using, issue)
+    def verify_grant(
+        result: tuple[
+            EvidenceScopeSourceV1, CurrentOwnerTenantAuthorityV3, ActivatedEvidenceOperatorSpec
+        ],
+        not_before: datetime,
+    ) -> tuple[datetime, datetime]:
+        checked_at = _fence_time(not_before)
+        source, current, active = result
+        head = active_definition(operator_id=operator_id, as_of=checked_at, using=using)
+        scope = read_evidence_scope_source_head(
+            source_id=source.source_id, as_of=checked_at, using=using
+        )
+        now = _fence_time(checked_at)
+        if (
+            head != active
+            or scope != source
+            or now >= current.valid_until
+            or not active.is_active_at(now)
+            or not reads.operator_read_binding(current, active).matches(source, now)
+        ):
+            raise EvidenceOperatorSpecUnavailable("Grant no longer current")
+        return now, min(
+            current.valid_until,
+            source.valid_until,
+            active.operator_spec.valid_until,
+            active.approval.valid_until,
+        )
+
+    return _owner(
+        authenticated_user,
+        using,
+        issue,
+        before_commit=verify_grant if revoke_hash is None else None,
+    )[0]

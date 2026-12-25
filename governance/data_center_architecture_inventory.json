@@ -39,7 +39,7 @@
   "counts": {
     "approved_non_data_http_imports": 5,
     "cross_app_orm_imports": 47,
-    "current_surface_references": 8028,
+    "current_surface_references": 8054,
     "data_write_task_decorators": 66,
     "direct_data_center_imports_outside_data_center": 0,
     "external_http_imports_for_review": 0,
@@ -21044,7 +21044,19 @@
     },
     {
       "path": "apps/research/application/evidence_operator_spec_lifecycle.py",
+      "text": "\"\"\"Serialize mutations for one operator within the current transaction.\"\"\""
+    },
+    {
+      "path": "apps/research/application/evidence_operator_spec_lifecycle.py",
       "text": "\"operator specification does not supersede the exact current head\""
+    },
+    {
+      "path": "apps/research/application/evidence_operator_spec_lifecycle.py",
+      "text": "\"operator specification winner is no longer the current head\""
+    },
+    {
+      "path": "apps/research/application/evidence_operator_spec_lifecycle.py",
+      "text": "\"operator specification winner is no longer the current head\""
     },
     {
       "path": "apps/research/application/evidence_reads.py",
@@ -22441,6 +22453,10 @@
     {
       "path": "apps/risk_center/application/config_summary_service.py",
       "text": "\"summary\": {"
+    },
+    {
+      "path": "apps/risk_center/application/evidence_operator_spec_approval.py",
+      "text": "\"\"\"Serialize mutations for one operator within the current transaction.\"\"\""
     },
     {
       "path": "apps/risk_center/application/execution_submission_v2.py",
@@ -31360,7 +31376,15 @@
     },
     {
       "path": "core/integration/evidence_definition_workflow.py",
+      "text": "activation, current, record = result"
+    },
+    {
+      "path": "core/integration/evidence_definition_workflow.py",
       "text": "binding = reads.operator_read_binding(current, active)"
+    },
+    {
+      "path": "core/integration/evidence_definition_workflow.py",
+      "text": "current, command.subject_id, command.subject_version, self.using, as_of=checked_at"
     },
     {
       "path": "core/integration/evidence_definition_workflow.py",
@@ -31368,7 +31392,15 @@
     },
     {
       "path": "core/integration/evidence_definition_workflow.py",
-      "text": "current: CurrentOwnerTenantAuthorityV3, subject_id: str, subject_version: str, using: str"
+      "text": "current,"
+    },
+    {
+      "path": "core/integration/evidence_definition_workflow.py",
+      "text": "current.valid_until, record.valid_until, activation.operator_spec.valid_until"
+    },
+    {
+      "path": "core/integration/evidence_definition_workflow.py",
+      "text": "current.valid_until,"
     },
     {
       "path": "core/integration/evidence_definition_workflow.py",
@@ -31380,15 +31412,19 @@
     },
     {
       "path": "core/integration/evidence_definition_workflow.py",
-      "text": "def activate(current: CurrentOwnerTenantAuthorityV3) -> ActivatedEvidenceOperatorSpec:"
+      "text": "current: CurrentOwnerTenantAuthorityV3,"
     },
     {
       "path": "core/integration/evidence_definition_workflow.py",
-      "text": "def approve(current: CurrentOwnerTenantAuthorityV3) -> EvidenceOperatorSpecApprovalRecord:"
+      "text": "current: CurrentOwnerTenantAuthorityV3,"
     },
     {
       "path": "core/integration/evidence_definition_workflow.py",
-      "text": "def issue(current: CurrentOwnerTenantAuthorityV3) -> EvidenceScopeSourceV1:"
+      "text": "current: CurrentOwnerTenantAuthorityV3,"
+    },
+    {
+      "path": "core/integration/evidence_definition_workflow.py",
+      "text": "current: CurrentOwnerTenantAuthorityV3,"
     },
     {
       "path": "core/integration/evidence_definition_workflow.py",
@@ -31408,6 +31444,10 @@
     },
     {
       "path": "core/integration/evidence_definition_workflow.py",
+      "text": "now >= current.valid_until"
+    },
+    {
+      "path": "core/integration/evidence_definition_workflow.py",
       "text": "or current.authentication.user_id != getattr(user, \"pk\", None)"
     },
     {
@@ -31416,7 +31456,31 @@
     },
     {
       "path": "core/integration/evidence_definition_workflow.py",
+      "text": "or not reads.operator_read_binding(current, active).matches(source, now)"
+    },
+    {
+      "path": "core/integration/evidence_definition_workflow.py",
+      "text": "or now >= current.valid_until"
+    },
+    {
+      "path": "core/integration/evidence_definition_workflow.py",
+      "text": "or now >= current.valid_until"
+    },
+    {
+      "path": "core/integration/evidence_definition_workflow.py",
+      "text": "or now >= current.valid_until"
+    },
+    {
+      "path": "core/integration/evidence_definition_workflow.py",
       "text": "or now >= min(deadline, current.valid_until)"
+    },
+    {
+      "path": "core/integration/evidence_definition_workflow.py",
+      "text": "or record.approved_by.user_id != current.authentication.user_id"
+    },
+    {
+      "path": "core/integration/evidence_definition_workflow.py",
+      "text": "or record.approved_by.user_id != current.authentication.user_id"
     },
     {
       "path": "core/integration/evidence_definition_workflow.py",
@@ -31448,6 +31512,18 @@
     },
     {
       "path": "core/integration/evidence_definition_workflow.py",
+      "text": "raise EvidenceOperatorSpecApprovalUnavailable(\"Approval no longer current\")"
+    },
+    {
+      "path": "core/integration/evidence_definition_workflow.py",
+      "text": "raise EvidenceOperatorSpecUnavailable(\"Activation no longer current\")"
+    },
+    {
+      "path": "core/integration/evidence_definition_workflow.py",
+      "text": "raise EvidenceOperatorSpecUnavailable(\"Grant no longer current\")"
+    },
+    {
+      "path": "core/integration/evidence_definition_workflow.py",
       "text": "raise EvidenceOperatorSpecUnavailable(\"No current server selector\") from exc"
     },
     {
@@ -31460,7 +31536,35 @@
     },
     {
       "path": "core/integration/evidence_definition_workflow.py",
+      "text": "record, current = pair"
+    },
+    {
+      "path": "core/integration/evidence_definition_workflow.py",
       "text": "return Submission(spec, subject), current"
+    },
+    {
+      "path": "core/integration/evidence_definition_workflow.py",
+      "text": "return activation, current, record"
+    },
+    {
+      "path": "core/integration/evidence_definition_workflow.py",
+      "text": "return now, min(current.valid_until, record.valid_until, submission.spec.valid_until)"
+    },
+    {
+      "path": "core/integration/evidence_definition_workflow.py",
+      "text": "return now, min(current.valid_until, spec.valid_until, subject.valid_until)"
+    },
+    {
+      "path": "core/integration/evidence_definition_workflow.py",
+      "text": "return record, current"
+    },
+    {
+      "path": "core/integration/evidence_definition_workflow.py",
+      "text": "return result, current, active"
+    },
+    {
+      "path": "core/integration/evidence_definition_workflow.py",
+      "text": "source, current, active = result"
     },
     {
       "path": "core/integration/evidence_definition_workflow.py",

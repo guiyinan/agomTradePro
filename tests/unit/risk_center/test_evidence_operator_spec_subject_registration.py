@@ -81,6 +81,10 @@ class MemoryRepository:
     def atomic(self) -> nullcontext[None]:
         return nullcontext()
 
+    def lock_operator(self, operator_id: str) -> None:
+        """Record the in-memory serialization boundary for this test."""
+        del operator_id
+
     def now(self) -> datetime:
         return RECORDED_AT
 

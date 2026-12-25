@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import Protocol
 
-from django.db import IntegrityError, transaction
+from django.db import DatabaseError, IntegrityError, connections, transaction
 from django.db.models import Q
 from django.utils import timezone
 
@@ -37,6 +37,10 @@ from apps.risk_center.infrastructure.evidence_operator_spec_approval_models impo
     EvidenceOperatorSpecApprovalSubjectModel,
     _activate_evidence_operator_spec_approval_uow,
     _claim_evidence_operator_spec_approval_insert,
+)
+from shared.infrastructure.postgres_advisory_lock import (
+    ScopedAdvisoryLockKey,
+    derive_scoped_advisory_lock_id,
 )
 
 
@@ -90,6 +94,33 @@ class DjangoEvidenceOperatorSpecApprovalRepository:
                 "Risk Center Evidence operator spec approval clock is naive"
             )
         return value
+
+    def lock_operator(self, operator_id: str) -> None:
+        """Serialize all operator writes until the outer transaction ends."""
+
+        connection = connections[self._using]
+        if not connection.in_atomic_block:
+            raise EvidenceOperatorSpecApprovalUnavailable(
+                "operator lock requires an active transaction"
+            )
+        if connection.vendor == "sqlite":
+            # SQLite is supported for sequential local tests only.
+            return
+        if connection.vendor != "postgresql":
+            raise EvidenceOperatorSpecApprovalUnavailable("operator lock requires PostgreSQL")
+        key = ScopedAdvisoryLockKey(domain="evidence.operator-spec", components=(operator_id,))
+        try:
+            with transaction.atomic(using=self._using), connection.cursor() as cursor:
+                cursor.execute("SHOW transaction_isolation")
+                if cursor.fetchone() != ("read committed",):
+                    raise EvidenceOperatorSpecApprovalUnavailable(
+                        "operator lock requires READ COMMITTED"
+                    )
+                cursor.execute(
+                    "SELECT pg_advisory_xact_lock(%s)", [derive_scoped_advisory_lock_id(key)]
+                )
+        except DatabaseError as exc:
+            raise EvidenceOperatorSpecApprovalUnavailable("operator lock is unavailable") from exc
 
     def get_subject_winner(
         self,
@@ -175,6 +206,7 @@ class DjangoEvidenceOperatorSpecApprovalRepository:
             raise EvidenceOperatorSpecApprovalConflict(
                 "approval record must use the authoritative transaction clock"
             )
+        self.lock_operator(approval.subject.operator_id)
         approval_values = _approval_values(approval, recorded_at=recorded_at)
         try:
             with transaction.atomic(using=self._using):
@@ -192,9 +224,16 @@ class DjangoEvidenceOperatorSpecApprovalRepository:
                     ):
                         subject_model.save(force_insert=True, using=self._using)
                 elif subject_model.recorded_at > recorded_at:
-                    raise EvidenceOperatorSpecApprovalConflict(
-                        "approval subject was not knowable at the approval clock"
+                    winner = self.get_approval_winner(
+                        approval_id=approval.approval_id,
+                        approval_version=approval.approval_version,
+                        as_of=self.now(),
                     )
+                    if winner is None:
+                        raise EvidenceOperatorSpecApprovalConflict(
+                            "approval subject was not knowable at the approval clock"
+                        )
+                    return winner
                 approval_values_with_fk: dict[str, object] = {
                     **approval_values,
                     "subject_id": subject_model.pk,
@@ -236,6 +275,7 @@ class DjangoEvidenceOperatorSpecApprovalRepository:
     ) -> EvidenceOperatorSpecApprovalSubject:
         """Append a separately registered subject or return its exact winner."""
 
+        self.lock_operator(subject.operator_id)
         if recorded_at != subject.requested_at:
             raise EvidenceOperatorSpecApprovalConflict(
                 "approval subject must use the authoritative registration clock"

@@ -17,6 +17,10 @@ from urllib.parse import unquote, urlsplit
 import django
 import pytest
 
+# Django must initialize before importing model modules.
+# ruff: noqa: E402
+
+
 os.environ.setdefault(
     "DJANGO_SETTINGS_MODULE",
     "tests.settings_evidence_scope_source_v1_postgres",
@@ -243,8 +247,8 @@ class _RaceProbe:
         with self._lock:
             self.head_hashes.append(None if value is None else value.content_hash)
 
-    def append_gate(self, record: ActivatedEvidenceOperatorSpec) -> None:
-        """Wait for the second transaction after capturing this backend PID."""
+    def lock_gate(self) -> None:
+        """Align two backends before either acquires the operator lock."""
 
         with connections["default"].cursor() as cursor:
             cursor.execute("SELECT pg_backend_pid()")
@@ -253,8 +257,12 @@ class _RaceProbe:
             raise AssertionError("PostgreSQL did not return a backend PID")
         with self._lock:
             self.backend_pids.append(int(row[0]))
-            self.records.append(record)
         self.barrier.wait(timeout=30)
+
+    def record(self, record: ActivatedEvidenceOperatorSpec) -> None:
+        """Record the sole successful append under the operator lock."""
+        with self._lock:
+            self.records.append(record)
 
 
 class _BarrierRepository(DjangoEvidenceOperatorSpecLifecycleRepository):
@@ -263,6 +271,15 @@ class _BarrierRepository(DjangoEvidenceOperatorSpecLifecycleRepository):
     def __init__(self, probe: _RaceProbe, *, clock: lifecycle._Clock) -> None:
         super().__init__(clock=clock)
         self._probe = probe
+        self._gated = False
+        self._head_seen = False
+
+    def lock_operator(self, operator_id: str) -> None:
+        """Synchronize before the first acquisition, including reentrant calls."""
+        if not self._gated:
+            self._gated = True
+            self._probe.lock_gate()
+        super().lock_operator(operator_id)
 
     def get_head(
         self,
@@ -273,16 +290,18 @@ class _BarrierRepository(DjangoEvidenceOperatorSpecLifecycleRepository):
         """Record the real head before the synchronized append attempt."""
 
         value = super().get_head(operator_id=operator_id, as_of=as_of)
-        self._probe.head(value)
+        if not self._head_seen:
+            self._head_seen = True
+            self._probe.head(value)
         return value
 
     def append_graph(
         self,
         record: ActivatedEvidenceOperatorSpec,
     ) -> ActivatedEvidenceOperatorSpec:
-        """Synchronize both transactions, then use production append behavior."""
+        """Record the winner and use production append behavior."""
 
-        self._probe.append_gate(record)
+        self._probe.record(record)
         return super().append_graph(record)
 
 
@@ -328,7 +347,7 @@ def _assert_two_backends(probe: _RaceProbe) -> None:
 
     assert len(probe.backend_pids) == 2
     assert len(set(probe.backend_pids)) == 2
-    assert len(probe.records) == 2
+    assert len(probe.records) == 1
     assert len(probe.head_hashes) == 2
 
 
@@ -364,7 +383,8 @@ def test_same_request_race_is_idempotent() -> None:
     results = _race((definition, approval), (definition, approval), probe, NOW)
 
     _assert_two_backends(probe)
-    assert probe.head_hashes == [None, None]
+    assert probe.head_hashes[0] is None
+    assert probe.head_hashes[1] is not None
     assert {status for status, _ in results} == {"activated"}
     assert results[0][1] == results[1][1]
     assert EvidenceOperatorSpecApprovalReceiptModel._default_manager.count() == 1
@@ -390,7 +410,8 @@ def test_different_approvals_race_for_empty_head_with_one_winner() -> None:
     results = _race(first_pair, second_pair, probe, NOW)
 
     _assert_two_backends(probe)
-    assert probe.head_hashes == [None, None]
+    assert probe.head_hashes[0] is None
+    assert probe.head_hashes[1] is not None
     assert sorted(status for status, _ in results) == ["activated", "conflict"]
     winner_hash = next(content_hash for status, content_hash in results if status == "activated")
     repository = DjangoEvidenceOperatorSpecLifecycleRepository(clock=lifecycle._Clock(NOW))
@@ -426,7 +447,8 @@ def test_competing_successors_from_same_head_leave_one_complete_chain() -> None:
     )
 
     _assert_two_backends(probe)
-    assert probe.head_hashes == [root.content_hash, root.content_hash]
+    assert probe.head_hashes[0] == root.content_hash
+    assert probe.head_hashes[1] != root.content_hash
     assert {record.definition.supersedes_activation_hash for record in probe.records} == {
         root.content_hash,
     }

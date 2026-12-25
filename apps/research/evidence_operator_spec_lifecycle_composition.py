@@ -55,6 +55,11 @@ def build_django_evidence_operator_spec_runtime(
     )
 
 
+def lock_evidence_operator_spec(*, operator_id: str, using: str) -> None:
+    """Hold the operator transaction lock through the enclosing commit."""
+    DjangoEvidenceOperatorSpecLifecycleRepository(using=using).lock_operator(operator_id)
+
+
 def read_definition_activation(
     *, operator_id: str, operator_version: str, as_of: datetime, using: str
 ) -> ActivatedEvidenceOperatorSpec | None:
@@ -84,6 +89,7 @@ def build_evidence_operator_spec_definition_provider(
 
 __all__ = [
     "DjangoEvidenceOperatorSpecRuntime",
+    "lock_evidence_operator_spec",
     "build_django_evidence_operator_spec_runtime",
     "build_evidence_operator_spec_definition_provider",
 ]

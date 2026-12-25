@@ -194,6 +194,9 @@ class EvidenceOperatorSpecActivationStore(Protocol):
     def now(self) -> datetime:
         """Return the authoritative Research server clock."""
 
+    def lock_operator(self, operator_id: str) -> None:
+        """Serialize mutations for one operator within the current transaction."""
+
     def get_exact(
         self,
         *,
@@ -261,6 +264,7 @@ class ActivateEvidenceOperatorSpec:
         """Activate from IDs only, with final provider rereads before append."""
 
         with self._store.atomic():
+            self._store.lock_operator(command.operator_id)
             recorded_at = self._store.now()
             _require_aware(recorded_at, "Research server clock")
             if command.as_of > recorded_at:
@@ -276,18 +280,29 @@ class ActivateEvidenceOperatorSpec:
                 operator_version=command.operator_version,
                 as_of=recorded_at,
             )
+            read_at = self._require_current_time(recorded_at, first_definition, first_approval)
             final_definition = self._read_definition(command)
             final_approval = self._read_approval(command, final_definition)
             if first_definition != final_definition or first_approval != final_approval:
                 raise EvidenceOperatorSpecCorruption(
                     "operator specification owner graph changed during activation"
                 )
+            spec = final_definition.operator_spec
+            checked_at = self._require_current_time(read_at, final_definition, final_approval)
             receipt = final_approval.to_receipt()
             if winner is not None:
                 if winner.definition != final_definition or winner.approval != receipt:
                     raise EvidenceOperatorSpecConflict(
                         "operator specification identity already has a different winner"
                     )
+                current_head = self._store.get_head(
+                    operator_id=command.operator_id, as_of=checked_at
+                )
+                if current_head != winner:
+                    raise EvidenceOperatorSpecConflict(
+                        "operator specification winner is no longer the current head"
+                    )
+                self._require_current_time(checked_at, final_definition, final_approval)
                 return winner
             self._require_supersession(final_definition, head)
             record = ActivatedEvidenceOperatorSpec.create(
@@ -296,11 +311,43 @@ class ActivateEvidenceOperatorSpec:
                 recorded_at=recorded_at,
             )
             persisted = self._store.append_graph(record)
-            if persisted != record:
+            checked_at = self._require_current_time(checked_at, final_definition, final_approval)
+            earliest = max(spec.activated_at, final_approval.issued_at)
+            if (
+                not earliest <= persisted.recorded_at <= checked_at
+                or persisted
+                != ActivatedEvidenceOperatorSpec.create(
+                    definition=final_definition,
+                    approval=receipt,
+                    recorded_at=persisted.recorded_at,
+                )
+            ):
                 raise EvidenceOperatorSpecConflict(
                     "concurrent operator specification winner differs from requested graph"
                 )
+            current_head = self._store.get_head(operator_id=command.operator_id, as_of=checked_at)
+            if current_head != persisted:
+                raise EvidenceOperatorSpecConflict(
+                    "operator specification winner is no longer the current head"
+                )
+            self._require_current_time(checked_at, final_definition, final_approval)
             return persisted
+
+    def _require_current_time(
+        self,
+        not_before: datetime,
+        definition: EvidenceOperatorSpecDefinition,
+        approval: EvidenceOperatorSpecOwnerApproval,
+    ) -> datetime:
+        now = self._store.now()
+        _require_aware(now, "Research server clock")
+        spec = definition.operator_spec
+        if now < not_before or not (
+            spec.activated_at <= not_before <= now < spec.valid_until
+            and approval.issued_at <= not_before <= now < approval.valid_until
+        ):
+            raise EvidenceOperatorSpecUnavailable("operator specification or approval expired")
+        return now
 
     def _read_definition(
         self,
