@@ -541,7 +541,7 @@ def test_bind_independently_validated_images_to_the_rehearsed_plan(
     validated = []
 
     def check(**kwargs: object) -> None:
-        validated.append(kwargs["receipt_path"])
+        validated.append((kwargs["receipt_path"], kwargs["deployment_max_age_hours"]))
         if change == "expired":
             raise ValueError("expired")
 
@@ -551,6 +551,7 @@ def test_bind_independently_validated_images_to_the_rehearsed_plan(
     monkeypatch.setattr(remote_build_deploy_vps, "_validate_prebuilt_rehearsal_receipt", check)
     kwargs = {
         "candidate_receipt": paths[0],
+        "deployment_max_age_hours": 6.5,
         "receipt_path": paths[1],
         "candidate_sha": "1" * 40,
         "pinned_digest": (
@@ -562,7 +563,7 @@ def test_bind_independently_validated_images_to_the_rehearsed_plan(
         assert (
             binding["image_id"] == "sha256:" + "2" * 64
             and plan == ["app.0001"]
-            and validated == [paths[1]]
+            and validated == [(paths[1], 6.5)]
         )
     else:
         with pytest.raises(ValueError):

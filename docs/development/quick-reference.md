@@ -250,6 +250,7 @@ exec 3<&-
 - 若旧应用在迁移后无法读写，生产升级须为备用镜像单独取得 S6 回执。在常规 prebuilt 参数之外，
   为 `scripts/deploy-vps.ps1` 提供 `-CompatibleRollbackReceipt` 和该文件的 `-CompatibleRollbackReceiptSha256`。
   两份回执分别绑定不同提交、镜像和 CI，迁移清单须一致。先在隔离 PostgreSQL 验证候选与备用镜像能交叉读写已提交的数据。
+  部署时用 `-RehearsalMaxAgeHours`（Python 入口为 `--release-rehearsal-max-age-hours`）指定证据有效期，默认 24 小时，范围为 0.25 至 168 小时。主备分别取部署参数与各自 S6 回执中的较短期限。首批十只的两项上限均不得超过 24 小时。远端镜像核验和可选的人工确认结束后，脚本在下发部署命令前再次复验，过期即停止。仅构建模式不能通过确认提示转入部署。
   当 `decision_rhythm.0017` 待应用且在服模型缺少 `candidate_recommendation_ids` 时，旧镜像无法插入迁移后的执行关联行。升级预检会拦截未绑定兼容回退的操作。演练时应核对存量行、双向新增和更新、候选列表与确认字段，并验证迁移提交前后选择的恢复镜像。
   首批十只改用 `-ReleaseRehearsalProfile first-financial-batch`、`-RehearsalBatchScopeSha256`，并把首批 manifest 已绑定的兼容性证明及其 SHA-256 传给相同回退参数；不伪造第二份全市场 S6 回执。
   生产迁移使用单事务，提交前回到原应用，提交后启用已验收的备用镜像。两条路径均使用原生产库。

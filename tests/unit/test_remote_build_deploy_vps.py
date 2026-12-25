@@ -502,8 +502,16 @@ def test_deploy_capable_remote_run_accepts_exact_prebuilt_rehearsal_identity() -
     )
 
 
+@pytest.mark.parametrize(
+    ("recorded", "requested", "effective"),
+    [(72, 24, 24), (12, 24, 12), (168, 48, 48), (1, 0.25, 0.25), (0.1, 24, 0.1)],
+)
 def test_prebuilt_receipt_binds_bundle_to_exact_deployment_inputs(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    recorded: float,
+    requested: float,
+    effective: float,
 ) -> None:
     image_id = "sha256:" + "a" * 64
     digest = "b" * 64
@@ -524,7 +532,7 @@ def test_prebuilt_receipt_binds_bundle_to_exact_deployment_inputs(
             "provider_settings_canonical_payload_sha256": "8" * 64,
             "github_repository": "example/repo",
             "github_run_id": 123,
-            "max_age_hours": 24.0,
+            "max_age_hours": recorded,
         },
     )
 
@@ -539,6 +547,7 @@ def test_prebuilt_receipt_binds_bundle_to_exact_deployment_inputs(
         release_tag="20260925010101",
         image_id=image_id,
         rehearsal_sha256=digest,
+        deployment_max_age_hours=requested,
     )
 
     assert validator_kwargs == {
@@ -552,7 +561,7 @@ def test_prebuilt_receipt_binds_bundle_to_exact_deployment_inputs(
         "expected_candidate_image_id": image_id,
         "expected_github_repository": "example/repo",
         "expected_github_run_id": 123,
-        "max_age_hours": 24.0,
+        "max_age_hours": effective,
         "profile": "full-market",
         "expected_batch_scope_sha256": None,
     }
@@ -563,6 +572,52 @@ def test_prebuilt_receipt_binds_bundle_to_exact_deployment_inputs(
             release_tag="20260925010102",
             image_id=image_id,
             rehearsal_sha256=digest,
+        )
+
+
+@pytest.mark.parametrize(
+    ("recorded", "requested", "profile"),
+    [
+        (True, 24, "full-market"),
+        ("12", 24, "full-market"),
+        (None, 24, "full-market"),
+        (0, 24, "full-market"),
+        (169, 24, "full-market"),
+        (float("inf"), 24, "full-market"),
+        (float("nan"), 24, "full-market"),
+        (24, float("nan"), "full-market"),
+        (24, 0.1, "full-market"),
+        (24, 169, "full-market"),
+        (25, 12, "first-financial-batch"),
+        (12, 25, "first-financial-batch"),
+    ],
+)
+def test_rehearsal_age_rejects_invalid_limits_before_taking_minimum(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    recorded: object,
+    requested: float,
+    profile: str,
+) -> None:
+    receipt = {
+        "release_tag": "20260925010101",
+        "candidate_image_id": "sha256:" + "a" * 64,
+        "manifest_sha256": "b" * 64,
+        "provider_settings_raw_file_sha256": "9" * 64,
+        "provider_settings_canonical_payload_sha256": "8" * 64,
+        "max_age_hours": recorded,
+    }
+    monkeypatch.setattr(
+        remote_build_deploy_vps, "verify_evidence_handoff_receipt", lambda _: receipt
+    )
+    with pytest.raises(ValueError, match="age"):
+        remote_build_deploy_vps._validate_prebuilt_rehearsal_receipt(
+            receipt_path=tmp_path / "receipt.json",
+            release_tag="20260925010101",
+            image_id="sha256:" + "a" * 64,
+            rehearsal_sha256="b" * 64,
+            profile=profile,
+            deployment_max_age_hours=requested,
         )
 
 
@@ -709,6 +764,7 @@ def test_first_batch_compatibility_proof_binds_writable_standby(
         pinned_digest=compatibility_digest,
         candidate_receipt=primary_receipt,
         candidate_sha=primary_sha,
+        deployment_max_age_hours=6.5,
     )
 
     assert binding == {
@@ -718,6 +774,7 @@ def test_first_batch_compatibility_proof_binds_writable_standby(
         "receipt_sha256": compatibility_digest,
     }
     assert actual_plan == plan
+    assert validated[0]["deployment_max_age_hours"] == 6.5
     assert validated[0]["profile"] == "first-financial-batch"
     assert validated[0]["batch_scope_sha256"] == scope
 
@@ -1788,6 +1845,8 @@ def test_one_click_deploy_requires_explicit_release_rehearsal_inputs() -> None:
     assert "'--prebuilt-image-id', $PrebuiltImageId" in wrapper
     assert "'--release-rehearsal-sha256', $rehearsalManifestHash" in wrapper
     assert "[ValidateSet('full-market', 'first-financial-batch')]" in wrapper
+    assert "'--max-age-hours', $ageHours" in wrapper
+    assert "'--release-rehearsal-max-age-hours', $ageHours" in wrapper
     assert "'--profile', $ReleaseRehearsalProfile" in wrapper
     assert "'--expected-batch-scope-sha256', $RehearsalBatchScopeSha256" in wrapper
     assert "'--release-rehearsal-profile', $ReleaseRehearsalProfile" in wrapper
@@ -1838,6 +1897,7 @@ def test_remote_builder_reuses_only_the_rehearsed_prebuilt_image() -> None:
     assert 'ap.add_argument("--release-batch-scope-sha256"' in source
     assert source.count("profile=args.release_rehearsal_profile") == 2
     assert source.count("batch_scope_sha256=args.release_batch_scope_sha256 or None") == 2
+    assert "if deploy_after_build and args.prompt_before_deploy:" in source
     assert "Prebuilt candidate validation failed" in source
     assert "actual_image_id != expected_image_id" in source
     assert "actual_revision != source_commit" in source
@@ -2707,6 +2767,77 @@ def test_normal_deploy_does_not_implicitly_select_observed_recovery() -> None:
             preserve_catalog=False,
         )
     )
+
+
+@pytest.mark.parametrize("explicit", [False, True])
+def test_deployment_age_rechecked_after_waiting_for_confirmation(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], explicit: bool
+) -> None:
+    """Expiry during confirmation must stop deployment even after the image matched."""
+    builder = remote_build_deploy_vps
+    options = [
+        "builder",
+        "--host",
+        "vps.invalid",
+        "--user",
+        "test",
+        "--git-clone",
+        "--prebuilt-release-tag",
+        "20260925010101",
+        "--prebuilt-image-id",
+        "sha256:" + "1" * 64,
+        "--release-rehearsal-sha256",
+        "a" * 64,
+        "--release-rehearsal-receipt",
+        "primary.json",
+        "--compatible-rollback-receipt",
+        "standby.json",
+        "--compatible-rollback-receipt-sha256",
+        "b" * 64,
+        "--action",
+        "upgrade",
+        "--preserve-data-center-catalog",
+        "--prompt-before-deploy",
+    ]
+    if explicit:
+        options.extend(["--release-rehearsal-max-age-hours", "6.5"])
+    monkeypatch.setattr(sys, "argv", options)
+    monkeypatch.setenv("AGOM_VPS_PASS", "test")
+    monkeypatch.setattr(builder.subprocess, "check_output", lambda *a, **kw: "1" * 40)
+    monkeypatch.setattr(builder, "_validate_ssh_credentials", lambda **kw: None)
+    monkeypatch.setattr(builder, "_check_remote_dependencies", lambda **kw: None)
+    monkeypatch.setattr(builder, "_ssh_connect", lambda **kw: SimpleNamespace(close=lambda: None))
+    monkeypatch.setattr(builder, "_remote_build_report_path", lambda *a: "/tmp/build.json")
+    calls = []
+    confirmed = False
+
+    def confirm(*args: object) -> bool:
+        nonlocal confirmed
+        confirmed = True
+        return True
+
+    def verify_image(*args: object, **kwargs: object) -> tuple[int, str, str]:
+        assert not confirmed, "deployment reached the remote host after expiry"
+        return 0, "BUILD_REPORT_PATH=/tmp/build.json", ""
+
+    def validate(**kwargs: object) -> None:
+        calls.append(("primary", kwargs.get("deployment_max_age_hours")))
+
+    def rollback(**kwargs: object) -> tuple[dict[str, str], list[str]]:
+        calls.append(("standby", kwargs.get("deployment_max_age_hours")))
+        if confirmed:
+            raise ValueError("standby expired")
+        return {"release_tag": "20260925010102"}, ["app.0001"]
+
+    monkeypatch.setattr(builder, "_run", verify_image)
+    monkeypatch.setattr(builder, "_prompt_bool", confirm)
+    monkeypatch.setattr(builder, "_validate_prebuilt_rehearsal_receipt", validate)
+    monkeypatch.setattr(builder, "_compatible_rollback_inputs", rollback)
+    with pytest.raises(SystemExit):
+        builder.main()
+    assert "standby expired" in capsys.readouterr().err
+    limit = 6.5 if explicit else 24.0
+    assert calls == [("primary", limit), ("standby", limit)] * 3
 
 
 def test_main_rejects_candidate_drift_before_reading_deployment_inputs(

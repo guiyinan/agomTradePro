@@ -170,6 +170,7 @@ if ($rehearsalReceiptItem.PSIsContainer -or $rehearsalReceiptItem.LinkType) {
 }
 $rehearsalManifestHashBefore = (Get-FileHash -LiteralPath $ReleaseRehearsalManifest -Algorithm SHA256).Hash.ToLowerInvariant()
 $rehearsalValidator = Join-Path $PSScriptRoot "validate_release_rehearsal.py"
+$ageHours = $RehearsalMaxAgeHours.ToString("R", [System.Globalization.CultureInfo]::InvariantCulture)
 $rehearsalArgs = @(
     $rehearsalValidator,
     '--manifest', $ReleaseRehearsalManifest,
@@ -181,7 +182,7 @@ $rehearsalArgs = @(
     '--expected-candidate-image-id', $PrebuiltImageId,
     '--expected-github-repository', $GitHubRepository,
     '--expected-github-run-id', "$GitHubRunId",
-    '--max-age-hours', "$RehearsalMaxAgeHours"
+    '--max-age-hours', $ageHours
 )
 $rehearsalArgs += $providerSettingsDigestValidatorArgs
 if ($RehearsalBatchScopeSha256) {
@@ -279,6 +280,7 @@ try {
         '--release-rehearsal-sha256', $rehearsalManifestHash,
         '--release-rehearsal-receipt', $ReleaseRehearsalReceipt,
         '--release-rehearsal-profile', $ReleaseRehearsalProfile,
+        '--release-rehearsal-max-age-hours', $ageHours,
         '--allowed-hosts', $AllowedHosts,
         '--timeout', "$BuildTimeoutSeconds"
     )

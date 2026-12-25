@@ -988,6 +988,7 @@ def _validate_prebuilt_rehearsal_receipt(
     rehearsal_sha256: str,
     profile: str = "full-market",
     batch_scope_sha256: str | None = None,
+    deployment_max_age_hours: float = 24.0,
 ) -> None:
     """Recheck the selected launcher-owned bundle graph and bind it to deployment inputs."""
     try:
@@ -1000,6 +1001,17 @@ def _validate_prebuilt_rehearsal_receipt(
         or receipt.get("manifest_sha256") != rehearsal_sha256
     ):
         raise ValueError("Release rehearsal receipt identity does not match deployment inputs")
+    receipt_hours = receipt.get("max_age_hours")
+    # Check both limits before narrowing so min() cannot hide invalid values.
+    upper_bound = 24 if profile == "first-financial-batch" else 168
+    if (
+        not isinstance(receipt_hours, (int, float))
+        or isinstance(receipt_hours, bool)
+        or not 0 < receipt_hours <= upper_bound
+        or isinstance(deployment_max_age_hours, bool)
+        or not 0.25 <= deployment_max_age_hours <= upper_bound
+    ):
+        raise ValueError("Invalid rehearsal evidence age limit")
     settings_raw_digest = receipt.get("provider_settings_raw_file_sha256")
     settings_canonical_digest = receipt.get("provider_settings_canonical_payload_sha256")
     if (
@@ -1022,7 +1034,7 @@ def _validate_prebuilt_rehearsal_receipt(
             expected_candidate_image_id=image_id,
             expected_github_repository=cast(str, receipt["github_repository"]),
             expected_github_run_id=cast(int, receipt["github_run_id"]),
-            max_age_hours=float(cast(float, receipt["max_age_hours"])),
+            max_age_hours=min(deployment_max_age_hours, receipt_hours),
             profile=profile,
             expected_batch_scope_sha256=batch_scope_sha256,
         )
@@ -1044,6 +1056,7 @@ def _first_batch_compatible_rollback_inputs(
     candidate_receipt: Path,
     primary: dict[str, object],
     candidate_sha: str,
+    deployment_max_age_hours: float,
 ) -> tuple[dict[str, str], list[str]]:
     """Bind the pilot's hash-linked standby proof to the writable recovery image."""
     bundle = Path(cast(str, primary["bundle_dir"])).resolve(strict=True)
@@ -1065,6 +1078,7 @@ def _first_batch_compatible_rollback_inputs(
         rehearsal_sha256=cast(str, primary["manifest_sha256"]),
         profile="first-financial-batch",
         batch_scope_sha256=scope,
+        deployment_max_age_hours=deployment_max_age_hours,
     )
 
     def read_report(root: Path, value: object) -> tuple[dict[str, object], Path]:
@@ -1143,7 +1157,12 @@ def _first_batch_compatible_rollback_inputs(
 
 
 def _compatible_rollback_inputs(
-    *, receipt_path: Path, pinned_digest: str, candidate_receipt: Path, candidate_sha: str
+    *,
+    receipt_path: Path,
+    pinned_digest: str,
+    candidate_receipt: Path,
+    candidate_sha: str,
+    deployment_max_age_hours: float,
 ) -> tuple[dict[str, str], list[str]]:
     """Validate the independent image and bind both rehearsals to the same schema transition."""
     if hashlib.sha256(receipt_path.read_bytes()).hexdigest() != pinned_digest:
@@ -1161,6 +1180,7 @@ def _compatible_rollback_inputs(
             candidate_receipt=candidate_receipt,
             primary=primary,
             candidate_sha=candidate_sha,
+            deployment_max_age_hours=deployment_max_age_hours,
         )
     fallback = verify_evidence_handoff_receipt(receipt_path)
     if (
@@ -1179,6 +1199,7 @@ def _compatible_rollback_inputs(
         release_tag=str(fallback["release_tag"]),
         image_id=str(fallback["candidate_image_id"]),
         rehearsal_sha256=str(fallback["manifest_sha256"]),
+        deployment_max_age_hours=deployment_max_age_hours,
     )
     plans: list[list[str]] = []
     for receipt in (primary, fallback):
@@ -3890,6 +3911,7 @@ def main() -> int:
     ap.add_argument("--prebuilt-image-id", default="")
     ap.add_argument("--release-rehearsal-sha256", default="")
     ap.add_argument("--release-rehearsal-receipt", default="")
+    ap.add_argument("--release-rehearsal-max-age-hours", type=float, default=24.0)
     ap.add_argument(
         "--release-rehearsal-profile",
         choices=("full-market", "first-financial-batch"),
@@ -3948,6 +3970,7 @@ def main() -> int:
                     rehearsal_sha256=args.release_rehearsal_sha256,
                     profile=args.release_rehearsal_profile,
                     batch_scope_sha256=args.release_batch_scope_sha256 or None,
+                    deployment_max_age_hours=args.release_rehearsal_max_age_hours,
                 )
         except ValueError as exc:
             _die(str(exc))
@@ -3993,6 +4016,7 @@ def main() -> int:
                 pinned_digest=args.compatible_rollback_receipt_sha256,
                 candidate_receipt=Path(args.release_rehearsal_receipt),
                 candidate_sha=source_commit,
+                deployment_max_age_hours=args.release_rehearsal_max_age_hours,
             )
         except (OSError, ValueError, KeyError, RehearsalBlocked) as exc:
             _die(f"Compatible rollback qualification failed: {exc}")
@@ -4119,26 +4143,36 @@ def main() -> int:
             rehearsal_sha256=args.release_rehearsal_sha256,
             rehearsal_receipt=args.release_rehearsal_receipt,
         )
-        if prebuilt:
-            _validate_prebuilt_rehearsal_receipt(
-                receipt_path=Path(args.release_rehearsal_receipt),
-                release_tag=args.prebuilt_release_tag,
-                image_id=args.prebuilt_image_id,
-                rehearsal_sha256=args.release_rehearsal_sha256,
-                profile=args.release_rehearsal_profile,
-                batch_scope_sha256=args.release_batch_scope_sha256 or None,
-            )
-        if rollback_binding:
-            rechecked = _compatible_rollback_inputs(
-                receipt_path=Path(args.compatible_rollback_receipt),
-                pinned_digest=args.compatible_rollback_receipt_sha256,
-                candidate_receipt=Path(args.release_rehearsal_receipt),
-                candidate_sha=source_commit,
-            )
-            if rechecked != (rollback_binding, atomic_plan):
-                raise ValueError("Compatible rollback inputs changed before deployment")
     except ValueError as exc:
         _die(str(exc))
+
+    def recheck_deployment_evidence() -> None:
+        """Revalidate both releases against current time and the original rollback binding."""
+        try:
+            if prebuilt:
+                _validate_prebuilt_rehearsal_receipt(
+                    receipt_path=Path(args.release_rehearsal_receipt),
+                    release_tag=args.prebuilt_release_tag,
+                    image_id=args.prebuilt_image_id,
+                    rehearsal_sha256=args.release_rehearsal_sha256,
+                    profile=args.release_rehearsal_profile,
+                    batch_scope_sha256=args.release_batch_scope_sha256 or None,
+                    deployment_max_age_hours=args.release_rehearsal_max_age_hours,
+                )
+            if rollback_binding:
+                rechecked = _compatible_rollback_inputs(
+                    receipt_path=Path(args.compatible_rollback_receipt),
+                    pinned_digest=args.compatible_rollback_receipt_sha256,
+                    candidate_receipt=Path(args.release_rehearsal_receipt),
+                    candidate_sha=source_commit,
+                    deployment_max_age_hours=args.release_rehearsal_max_age_hours,
+                )
+                if rechecked != (rollback_binding, atomic_plan):
+                    raise ValueError("Compatible rollback inputs changed before deployment")
+        except (OSError, ValueError, KeyError, RehearsalBlocked) as exc:
+            _die(str(exc))
+
+    recheck_deployment_evidence()
 
     try:
         domain = _normalize_domain(domain)
@@ -4353,10 +4387,12 @@ def main() -> int:
                 sqlite_file=sqlite_file,
             )
 
-        if args.prompt_before_deploy:
+        if deploy_after_build and args.prompt_before_deploy:
             deploy_after_build = _prompt_bool("Remote build completed. Deploy to VPS now?", False)
 
         if deploy_after_build:
+            # Remote image verification and operator confirmation can outlive either receipt.
+            recheck_deployment_evidence()
             remote_deploy_script = _build_remote_deploy_script()
             deploy_env = {
                 "COMPATIBLE_ROLLBACK_BINDING": (
