@@ -75,6 +75,15 @@ from apps.data_center.application.financial_scope_capacity_receipt import (
     canonical_sha256,
     validate_financial_scope_capacity_receipt,
 )
+from apps.data_center.application.financial_scope_s6_authorization import (
+    S6_PERSONAL_SYSTEM_RECORDER,
+    S6_SCOPE_AUTHORIZATION_LIFETIME,
+    build_s6_personal_system_authorization_record,
+)
+from apps.data_center.domain.financial_scope_discovery import (
+    FinancialScopeDiscoveryBinding,
+    FinancialScopeDiscoveryError,
+)
 from shared.release_rehearsal_file_io import RehearsalFileReadError, read_regular_file
 
 ASSET_CODE_PATTERN = re.compile(r"[0-9]{6}\.(?:SH|SZ|BJ)")
@@ -1049,7 +1058,8 @@ def _validate_isolated_database_migrations(report: dict[str, Any]) -> None:
 def _validate_financial_scope_authorization(
     report: dict[str, Any],
     *,
-    scope_report_path: Path,
+    source: dict[str, Any],
+    expected_release_asset_codes: tuple[str, ...],
     migration_report: dict[str, Any],
     financial_slice_report: dict[str, Any],
     now: datetime,
@@ -1072,7 +1082,7 @@ def _validate_financial_scope_authorization(
         or SHA256_PATTERN.fullmatch(str(database.get("isolation_attestation_sha256") or "")) is None
         or not isinstance(authorization, dict)
         or authorization.get("mode") != "personal_system_owner"
-        or authorization.get("recorded_by") != "s6.personal-system-operator"
+        or authorization.get("recorded_by") != S6_PERSONAL_SYSTEM_RECORDER
         or not isinstance(authorization.get("approved_by"), str)
         or not authorization.get("approved_by")
         or not isinstance(authorization.get("approval_id"), str)
@@ -1110,13 +1120,39 @@ def _validate_financial_scope_authorization(
         authorization.get("expires_at"),
         "REHEARSAL_FINANCIAL_SCOPE_AUTHORIZATION_INVALID",
     )
-    if expires_at <= approved_at or approved_at > now or now >= expires_at:
-        _fail("REHEARSAL_FINANCIAL_SCOPE_AUTHORIZATION_INVALID")
-    source = _read_json(
-        scope_report_path.parent / "financial-scope-discovery.json",
-        "REHEARSAL_FINANCIAL_SCOPE_AUTHORIZATION_SOURCE_INVALID",
-        maximum=64 * 1024 * 1024,
-    )
+    invalid = "REHEARSAL_FINANCIAL_SCOPE_AUTHORIZATION_INVALID"
+    authorization_finished = _parse_datetime(report.get("finished_at"), invalid)
+    started = _parse_datetime(source.get("started_at"), invalid)
+    finished = _parse_datetime(source.get("finished_at"), invalid)
+    if (
+        not approved_at <= now < expires_at
+        or expires_at - approved_at > S6_SCOPE_AUTHORIZATION_LIFETIME
+        or not approved_at <= authorization_finished <= started <= finished < expires_at
+    ):
+        _fail(invalid)
+    # Reconstruct the S6 issuer's exact intent, then the record including its receipt.
+    # These fingerprints do not replace the live owner event or revocation check.
+    try:
+        owner, record = build_s6_personal_system_authorization_record(
+            binding=FinancialScopeDiscoveryBinding(
+                candidate_sha=report["candidate_sha"], **binding
+            ),
+            asset_codes=expected_release_asset_codes,
+            approved_by=authorization["approved_by"],
+            approval_id=authorization["approval_id"],
+            event_id=authorization["owner_event_id"],
+            approved_at=approved_at,
+            expires_at=expires_at,
+        )
+    except (FinancialScopeDiscoveryError, TypeError):
+        _fail(invalid)
+    if (
+        owner.receipt_sha256 != authorization["approval_receipt_sha256"]
+        or canonical_sha256(record) != authorization["record_sha256"]
+        or canonical_sha256(record["universe"]) != canonical_sha256(universe)
+        or canonical_sha256(record["budget"]) != canonical_sha256(budget)
+    ):
+        _fail(invalid)
     source_authorization = source.get("authorization")
     source_binding = source.get("binding")
     source_database = source.get("database")
@@ -3032,8 +3068,8 @@ def _validate_financial_scope_capacity(
     now: datetime,
     max_age: timedelta,
     validity_deadlines: list[datetime],
-) -> None:
-    """Verify the nested full-scope ledger and every encrypted capture artifact."""
+) -> dict[str, Any]:
+    """Verify the nested ledger and return the same source for owner-event checks."""
 
     source_ref = report.get("scope_report")
     if (
@@ -3150,7 +3186,7 @@ def _validate_financial_scope_capacity(
                 or report.get("candidate_image_id") != expected_image_id
             ):
                 _fail("S6_FINANCIAL_SCOPE_PARTIAL_INVALID")
-            return
+            return source_report
         validate_financial_scope_capacity_receipt(
             receipt=report,
             scope_report=source_report,
@@ -3165,6 +3201,7 @@ def _validate_financial_scope_capacity(
         )
     except FinancialScopeCapacityReceiptError as exc:
         _fail(exc.code)
+    return source_report
 
 
 def _validate_akshare_financial_slice(
@@ -3924,7 +3961,8 @@ def validate_release_rehearsal(
         regression_report=loaded_reports["candidate_regression_evidence"],
         expected_date=expected_target_date,
     )
-    _validate_financial_scope_capacity(
+    scope_codes = tuple(cast(list[str], release_universe["asset_codes"]))
+    scope_source = _validate_financial_scope_capacity(
         loaded_reports["financial_scope_capacity"],
         report_paths["financial_scope_capacity"],
         expected_candidate=expected_candidate,
@@ -3932,7 +3970,7 @@ def validate_release_rehearsal(
         expected_date=expected_target_date,
         expected_universe=expected_universe_sha256,
         expected_provider_digest=expected_provider_identities_sha256,
-        expected_release_asset_codes=tuple(cast(list[str], release_universe["asset_codes"])),
+        expected_release_asset_codes=scope_codes,
         frozen_provider_identities=normalized_provider_identities,
         now=observed_now,
         max_age=timedelta(hours=max_age_hours),
@@ -3940,7 +3978,8 @@ def validate_release_rehearsal(
     )
     _validate_financial_scope_authorization(
         loaded_reports["financial_scope_authorization"],
-        scope_report_path=report_paths["financial_scope_capacity"],
+        source=scope_source,
+        expected_release_asset_codes=scope_codes,
         migration_report=loaded_reports["isolated_database_migrations"],
         financial_slice_report=loaded_reports["akshare_financial_slice"],
         now=observed_now,

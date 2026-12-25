@@ -8,7 +8,7 @@ import os
 import re
 import sys
 from argparse import ArgumentParser
-from datetime import UTC, date, timedelta
+from datetime import UTC, date
 from pathlib import Path
 from typing import Protocol, cast
 from uuid import uuid4
@@ -21,6 +21,7 @@ from django.utils import timezone
 
 from apps.data_center.application.financial_scope_s6_authorization import (
     S6_PERSONAL_SYSTEM_RECORDER,
+    S6_SCOPE_AUTHORIZATION_LIFETIME,
     build_s6_personal_system_authorization_record,
 )
 from apps.data_center.composition import preflight_financial_capacity_isolation
@@ -56,7 +57,6 @@ _COMMIT = re.compile(r"^[0-9a-f]{40}$")
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _IMAGE_ID = re.compile(r"^sha256:[0-9a-f]{64}$")
 _MAX_PASSWORD_BYTES = 1024
-_AUTHORIZATION_LIFETIME = timedelta(hours=24)
 
 
 class _AuthenticatedOwner(Protocol):
@@ -195,7 +195,7 @@ class Command(BaseCommand):
                     approval_id=f"s6-scope-discovery:{uuid4()}",
                     event_id=f"s6-scope-discovery-owner:{uuid4()}",
                     approved_at=observed_at,
-                    expires_at=observed_at + _AUTHORIZATION_LIFETIME,
+                    expires_at=observed_at + S6_SCOPE_AUTHORIZATION_LIFETIME,
                 )
                 record_sha256 = _canonical_sha256(payload)
                 with transaction.atomic():

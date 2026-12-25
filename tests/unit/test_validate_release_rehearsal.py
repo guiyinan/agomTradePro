@@ -18,7 +18,12 @@ import pytest
 from apps.data_center.application.financial_scope_capacity_receipt import (
     build_financial_scope_capacity_receipt,
     build_financial_scope_partial_receipt,
+    canonical_sha256,
 )
+from apps.data_center.application.financial_scope_s6_authorization import (
+    build_s6_personal_system_authorization_record,
+)
+from apps.data_center.domain.financial_scope_discovery import FinancialScopeDiscoveryBinding
 from shared.release_rehearsal_stage_environment import CATEGORIES as STAGE_ENVIRONMENT_CATEGORIES
 from shared.release_rehearsal_stage_environment import (
     CONTRACT_STAGES as STAGE_ENVIRONMENT_CONTRACT_STAGES,
@@ -245,11 +250,44 @@ def _common(kind: str, now: datetime) -> dict[str, Any]:
     }
 
 
+def _scope_owner_event(
+    source: dict[str, Any], approved_at: datetime, expires_at: datetime
+) -> dict[str, object]:
+    """Issue an actual owner record for the fixture's frozen provider and asset list."""
+    owner, record = build_s6_personal_system_authorization_record(
+        binding=FinancialScopeDiscoveryBinding(candidate_sha=CANDIDATE, **source["binding"]),
+        asset_codes=tuple(ASSET_CODES),
+        approved_by="admin",
+        approval_id="scope-approval-1",
+        event_id="scope-event-1",
+        approved_at=approved_at,
+        expires_at=expires_at,
+    )
+    source["authorization"] = {
+        "approval_id": owner.approval_id,
+        "owner_event_id": owner.event_id,
+        "owner_receipt_sha256": owner.receipt_sha256,
+    }
+    return {
+        "mode": "personal_system_owner",
+        "approval_id": owner.approval_id,
+        "owner_event_id": owner.event_id,
+        "approved_by": owner.approved_by,
+        "recorded_by": owner.recorded_by,
+        "approval_receipt_sha256": owner.receipt_sha256,
+        "record_sha256": canonical_sha256(record),
+        "approved_at": approved_at.isoformat(),
+        "expires_at": expires_at.isoformat(),
+    }
+
+
 def _build_evidence(
     tmp_path: Path,
     now: datetime,
     *,
     out_of_target_response_code: str | None = None,
+    approval_offset: timedelta = timedelta(hours=-1),
+    owner_lifetime: timedelta = timedelta(hours=24),
 ) -> tuple[Path, dict[str, Path]]:
     tmp_path.mkdir(parents=True, exist_ok=True)
     unit_contract_path = tmp_path / "unit-contract.json"
@@ -1142,21 +1180,31 @@ def _build_evidence(
         frozen_provider_identities=tuple(PROVIDERS),
         now=now,
     )
-    financial_scope_capacity_digest = hashlib.sha256(
-        financial_scope_capacity_path.read_bytes()
-    ).hexdigest()
+    scope_path = financial_scope_capacity_path.parent / "financial-scope-discovery.json"
+    scope_source = json.loads(scope_path.read_bytes())
+    approved_at = now + approval_offset
+    event = _scope_owner_event(scope_source, approved_at, approved_at + owner_lifetime)
+    candidate = scope_source["result"]["candidate_manifest"]
+    candidate["discovery_authorization"] = scope_source["authorization"]
+    candidate.pop("manifest_sha256")
+    candidate["manifest_sha256"] = canonical_sha256(candidate)
+    scope_source["result"]["candidate"]["manifest_sha256"] = candidate["manifest_sha256"]
+    capacity = build_financial_scope_capacity_receipt(
+        scope_report=scope_source,
+        scope_report_sha256=_write_json(scope_path, scope_source),
+        target_trade_date=TARGET_DATE,
+        release_universe_sha256=UNIVERSE,
+        provider_identities_sha256=PROVIDER_DIGEST,
+        expected_release_asset_codes=tuple(ASSET_CODES),
+        frozen_provider_identities=tuple(PROVIDERS),
+    )
     reports["financial_scope_capacity"] = financial_scope_capacity_path
     references.append(
         {
             "kind": "financial_scope_capacity",
             "path": financial_scope_capacity_path.relative_to(tmp_path).as_posix(),
-            "sha256": financial_scope_capacity_digest,
+            "sha256": _write_json(financial_scope_capacity_path, capacity),
         }
-    )
-    scope_source = json.loads(
-        (financial_scope_capacity_path.parent / "financial-scope-discovery.json").read_text(
-            encoding="utf-8"
-        )
     )
     financial_scope_authorization = {
         "schema": "release.financial-scope-authorization.v1",
@@ -1169,20 +1217,10 @@ def _build_evidence(
         "target_trade_date": TARGET_DATE,
         "universe_sha256": UNIVERSE,
         "provider_identities_sha256": PROVIDER_DIGEST,
-        "started_at": "2026-09-24T23:40:00+00:00",
-        "finished_at": "2026-09-24T23:41:00+00:00",
+        "started_at": (approved_at - timedelta(seconds=1)).isoformat(),
+        "finished_at": approved_at.isoformat(),
         "database": scope_source["database"],
-        "authorization": {
-            "mode": "personal_system_owner",
-            "approval_id": "scope-approval-1",
-            "owner_event_id": "scope-event-1",
-            "approved_by": "admin",
-            "recorded_by": "s6.personal-system-operator",
-            "approval_receipt_sha256": "4" * 64,
-            "record_sha256": "8" * 64,
-            "approved_at": "2026-09-24T23:40:00+00:00",
-            "expires_at": "2026-09-25T23:40:00+00:00",
-        },
+        "authorization": event,
         "binding": scope_source["binding"],
         "universe": {"asset_count": len(ASSET_CODES), "sha256": UNIVERSE},
         "budget": {
@@ -1348,6 +1386,7 @@ def test_partial_financial_scope_keeps_market_gate_and_disables_financial_refres
         }
         for artifact in remaining
     ]
+    event = _scope_owner_event(source, now - timedelta(hours=1), now + timedelta(hours=23))
     source_digest = _write_json(scope_path, source)
     receipt = build_financial_scope_partial_receipt(
         scope_report=source,
@@ -1361,6 +1400,7 @@ def test_partial_financial_scope_keeps_market_gate_and_disables_financial_refres
     _replace_report(manifest, reports["financial_scope_capacity"], receipt)
     authorization = json.loads(reports["financial_scope_authorization"].read_text(encoding="utf-8"))
     authorization["binding"] = source["binding"]
+    authorization["authorization"] = event
     _replace_report(manifest, reports["financial_scope_authorization"], authorization)
     payload = json.loads(manifest.read_text(encoding="utf-8"))
     payload["capabilities"] = {"market_refresh": True, "financial_refresh": False}
@@ -1369,6 +1409,12 @@ def test_partial_financial_scope_keeps_market_gate_and_disables_financial_refres
     assert validated["outcome"] == "partial"
     assert validated["valid_until"] == (now + timedelta(hours=23)).isoformat()
     assert validated["capabilities"] == {"market_refresh": True, "financial_refresh": False}
+    authorization["authorization"]["approved_by"] = "another-owner"
+    _replace_report(manifest, reports["financial_scope_authorization"], authorization)
+    with pytest.raises(validator.RehearsalValidationError, match="FINANCIAL_SCOPE_AUTHORIZATION"):
+        _validate(manifest, now)
+    authorization["authorization"]["approved_by"] = "admin"
+    _replace_report(manifest, reports["financial_scope_authorization"], authorization)
     receipt["capabilities"]["financial_refresh"] = 0
     _replace_report(manifest, reports["financial_scope_capacity"], receipt)
     with pytest.raises(
@@ -1781,14 +1827,21 @@ def test_market_deadline_tracks_earliest_validated_input(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, earliest: str
 ) -> None:
     now = datetime(2026, 9, 25, tzinfo=UTC)
-    manifest, reports = _build_evidence(tmp_path, now)
-    expected = now + timedelta(hours=23, minutes=30)  # First nested response.
-    if earliest == "authorization":
-        path = reports["financial_scope_authorization"]
-        report = json.loads(path.read_bytes())
-        expected = now + timedelta(seconds=1)
-        report["authorization"]["expires_at"] = expected.isoformat()
-        _replace_report(manifest, path, report)
+    lifetime = timedelta(hours=1, seconds=1) if earliest == "authorization" else timedelta(hours=24)
+    manifest, reports = _build_evidence(tmp_path, now, owner_lifetime=lifetime)
+    expected = now - timedelta(hours=1) + lifetime
+    if earliest == "response":
+        # Approval precedes capture, so its deadline now wins. Still verify the nested deadline.
+        original = validator._validate_financial_scope_capacity
+
+        def observe(*args: Any, **kwargs: Any) -> Any:
+            deadlines = kwargs["validity_deadlines"]
+            start = len(deadlines)
+            result = original(*args, **kwargs)
+            assert deadlines[start:] == [now + timedelta(hours=23, minutes=30)]
+            return result
+
+        monkeypatch.setattr(validator, "_validate_financial_scope_capacity", observe)
     elif earliest == "report":
         path = reports["production_policy_parity"]
         report = json.loads(path.read_bytes())
@@ -1845,6 +1898,43 @@ def test_market_artifact_deadline_cannot_be_extended_by_a_live_listing(
     else:
         with pytest.raises(validator.RehearsalValidationError, match="GITHUB_ARTIFACT_EXPIRED"):
             _validate(manifest, now)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("approved_by", "different-owner"),
+        ("record_sha256", "d" * 64),
+        ("approved_at", "2026-09-24T22:59:59+00:00"),
+        ("expires_at", "2026-09-25T22:59:59+00:00"),
+    ],
+)
+def test_scope_owner_event_requires_matching_record(tmp_path: Path, field: str, value: str) -> None:
+    now = datetime(2026, 9, 25, tzinfo=UTC)
+    manifest, reports = _build_evidence(tmp_path, now)
+    path = reports["financial_scope_authorization"]
+    report = json.loads(path.read_bytes())
+    report["authorization"][field] = value
+    _replace_report(manifest, path, report)
+    with pytest.raises(validator.RehearsalValidationError, match="FINANCIAL_SCOPE_AUTHORIZATION"):
+        _validate(manifest, now)
+
+
+@pytest.mark.parametrize(
+    ("offset", "lifetime"),
+    [
+        (timedelta(hours=-1, microseconds=1), timedelta(hours=24)),
+        (timedelta(minutes=-20), timedelta(hours=24)),
+        (timedelta(hours=-1), timedelta(hours=24, microseconds=1)),
+    ],
+)
+def test_scope_owner_event_must_precede_capture_and_respect_issuer_lifetime(
+    tmp_path: Path, offset: timedelta, lifetime: timedelta
+) -> None:
+    now = datetime(2026, 9, 25, tzinfo=UTC)
+    manifest, _ = _build_evidence(tmp_path, now, approval_offset=offset, owner_lifetime=lifetime)
+    with pytest.raises(validator.RehearsalValidationError, match="FINANCIAL_SCOPE_AUTHORIZATION"):
+        _validate(manifest, now)
 
 
 def test_validator_rejects_expired_scope_authorization(tmp_path: Path) -> None:

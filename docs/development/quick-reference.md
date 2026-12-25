@@ -229,6 +229,11 @@ exec 3<&-
   也不替代生产 `data_owner`、独立 reviewer 或生产 owner ceiling；市场容量报告和 N=1 财报 slice 都不能替代它。该阶段把同一
   宿主 output 目录额外绑定到候选容器 `/tmp` 下的专用 stage 路径，并固定 `TMPDIR=/tmp`；artifact root 必须位于该临时根下；runner 仍从原 stage output 读取、密封并打包
   相同 inode。路径或隔离数据库契约不符会以稳定的 raw-artifact 阻断码失败关闭，不得把普通 stage mount 放宽成通用 artifact root。
+- 全市场 S6 校验完整或部分财务范围报告时，使用同一份已核验的来源报告。校验器按隔离库原始授权的候选、批准人、事件、
+  数据源绑定、证券全集、预算与有效期，复算批准回执及登记记录的摘要。原始授权报告须在范围采集开始前或同时完成，
+  采集结束和正式校验均须早于授权截止时间。该路径的签发上限为 24 小时。恢复演练保留首次授权报告，
+  不用复核时钟重置期限。其他格式的手工授权记录不能直接替代 S6 签发记录。摘要只能证明输入一致，
+  仍须按原流程回读隔离库中的批准事件并核实撤销状态。单独的财务切片继续使用自身的准入条件。
 - 将全新 S6 release bundle 复制到生产受控入口后，可用
   `python manage.py import_financial_scope_capacity_receipt --bundle-dir <release-root> --actor <superuser>`
   只读重验候选、provider/universe、完整 hash/artifact graph 和生产双人 review/owner ceiling，并追加一条 production import ledger；

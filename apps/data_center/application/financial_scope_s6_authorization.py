@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from apps.data_center.application.financial_scope_discovery_governance import (
     parse_financial_scope_discovery_authorization,
@@ -15,6 +15,7 @@ from apps.data_center.domain.financial_scope_discovery import (
     universe_sha256,
 )
 
+S6_SCOPE_AUTHORIZATION_LIFETIME = timedelta(hours=24)
 S6_PERSONAL_SYSTEM_RECORDER = "s6.personal-system-operator"
 _AUTHORIZATION_SCHEMA = "data-center.financial-scope-discovery-authorization.v1"
 _REQUESTS_PER_ASSET = 2
@@ -87,5 +88,6 @@ def build_s6_personal_system_authorization_record(
 
 __all__ = [
     "S6_PERSONAL_SYSTEM_RECORDER",
+    "S6_SCOPE_AUTHORIZATION_LIFETIME",
     "build_s6_personal_system_authorization_record",
 ]
