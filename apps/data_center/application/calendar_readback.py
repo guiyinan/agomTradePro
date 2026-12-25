@@ -18,6 +18,7 @@ from apps.data_center.domain.exchange_calendar import (
     exchange_calendar_request_scope_hash,
 )
 from apps.data_center.domain.formal_exchange_calendar_publication import (
+    CalendarPublicationPointerExpectation,
     exchange_calendar_publication_key,
 )
 from apps.data_center.domain.raw_audit_manifest import CURRENT_MARKET_PUBLICATION_DATASETS
@@ -131,6 +132,16 @@ def validate_calendar_pointers(pointers: tuple[CalendarPointer, ...]) -> None:
         key = (p.dataset_key, p.publication_key)
         if key in seen or (p.publication_key != "current" and key not in calendars):
             raise ValueError("calendar pointer scope")
+        if key in calendars:
+            CalendarPublicationPointerExpectation(
+                dataset_key=p.dataset_key,
+                publication_key=p.publication_key,
+                pointer_id=str(p.pointer_id),
+                publication_id=str(p.publication_id),
+                publication_hash=p.publication_hash,
+                activation_id=p.activation_id,
+                updated_at=p.updated_at,
+            )
         seen.add(key)
     if len({p.pointer_id for p in pointers}) != len(seen) or len(
         {p.publication_id for p in pointers}

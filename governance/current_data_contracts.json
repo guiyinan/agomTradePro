@@ -12545,7 +12545,8 @@
         "apps/data_center/application/calendar_readback.py": [
           "def validate_calendar_seal(",
           "def validate_readback_time(",
-          "len(pin.attempts) != 2"
+          "len(pin.attempts) != 2",
+          "CalendarPublicationPointerExpectation("
         ],
         "apps/data_center/infrastructure/calendar_egress_readback.py": [
           "def observe_calendar_pair(",
@@ -12668,6 +12669,16 @@
           "case": "calendar_readback_reused",
           "test_file": "tests/unit/data_center/test_calendar_egress_readback.py",
           "test_function": "test_distinct_scope_cannot_reuse_one_identity"
+        },
+        {
+          "case": "calendar_readback_token",
+          "test_file": "tests/unit/data_center/test_calendar_egress_readback.py",
+          "test_function": "test_calendar_activation_rejected_even_when_pin_and_row_agree"
+        },
+        {
+          "case": "calendar_readback_ordinary",
+          "test_file": "tests/unit/data_center/test_calendar_egress_readback.py",
+          "test_function": "test_calendar_boundary_and_ordinary_current_activation_have_distinct_rules"
         }
       ]
     },

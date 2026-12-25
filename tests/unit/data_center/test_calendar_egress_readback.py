@@ -282,3 +282,37 @@ def test_newer_head_than_original_binding_rejected():
     pin = replace(pin, pointers=(replace(head, updated_at=NOW + timedelta(microseconds=1)), *rest))
     with pytest.raises(ValueError):
         _check(pin, _rows(pin))
+
+
+@pytest.mark.parametrize("exchange", ["SSE", "SZSE"])
+@pytest.mark.parametrize("token", ["bad token", "-prefix", "a/b", "a" * 301])
+def test_calendar_activation_rejected_even_when_pin_and_row_agree(
+    exchange: str, token: str
+) -> None:
+    pin = _seal()
+    pointers = tuple(
+        (
+            replace(p, activation_id=token)
+            if p.publication_key == f"exchange-calendar:{exchange}"
+            else p
+        )
+        for p in pin.pointers
+    )
+    altered = replace(pin, pointers=pointers)
+    with pytest.raises(ValueError):
+        _check(altered, _rows(altered))
+
+
+def test_calendar_boundary_and_ordinary_current_activation_have_distinct_rules() -> None:
+    pin = _seal()
+    pointers = tuple(
+        replace(
+            p,
+            activation_id=(
+                "market batch 1" if p.publication_key == "current" else "A._:-" + "0" * 295
+            ),
+        )
+        for p in pin.pointers
+    )
+    altered = replace(pin, pointers=pointers)
+    _check(altered, _rows(altered))
