@@ -481,3 +481,65 @@ def test_domain_contract_rejects_actor_subject_and_record_substitution() -> None
 def test_commands_are_frozen(value: object) -> None:
     with pytest.raises((AttributeError, TypeError)):
         value.as_of = RECORDED_AT
+
+
+def test_personal_approval_requires_live_mandate_and_exact_actor():
+    from apps.risk_center.domain.evidence_operator_spec_approval import (
+        PERSONAL_DISPLAY_VERSION,
+        PersonalDisplayAuthority,
+    )
+
+    actor = _approver(actor_id="django-user:41")
+    mandate = PersonalDisplayAuthority(41, HASH_A, HASH_B, RECORDED_AT + timedelta(minutes=5))
+    fields = {
+        "subject_id": mandate.subject_id,
+        "subject_version": PERSONAL_DISPLAY_VERSION,
+        "operator_id": "equity.valuation_percentile_history",
+        "operator_version": PERSONAL_DISPLAY_VERSION,
+        "definition_hash": HASH_A,
+        "supersedes_activation_hash": None,
+        "requested_by": actor,
+        "requested_at": REQUESTED_AT,
+        "valid_until": REQUESTED_AT + timedelta(hours=720),
+    }
+    subject = EvidenceOperatorSpecApprovalSubject.create(**fields)
+
+    def approve(authority, who=actor, **changes):
+        return EvidenceOperatorSpecApprovalRecord.create(
+            approval_id="test-personal",
+            approval_version="1",
+            subject=EvidenceOperatorSpecApprovalSubject.create(**(fields | changes)),
+            approved_by=who,
+            issued_at=RECORDED_AT,
+            personal_authority=authority,
+        )
+
+    record = approve(mandate)
+    assert record.subject == subject
+    assert (
+        decode_evidence_operator_spec_approval_record(
+            encode_evidence_operator_spec_approval_record(record)
+        )
+        == record
+    )
+    for authority in [
+        None,
+        replace(mandate, owner_user_id=42),
+        replace(mandate, scope_hash=HASH_B),
+        replace(mandate, mandate_hash=HASH_A),
+        replace(mandate, valid_until=RECORDED_AT),
+    ]:
+        with pytest.raises(ValueError):
+            approve(authority)
+    for changes in [
+        {"operator_version": "v2"},
+        {"operator_id": "other"},
+        {"supersedes_activation_hash": HASH_B},
+        {"valid_until": fields["valid_until"] + timedelta(seconds=1)},
+        {"subject_id": "owner-display:" + HASH_A},
+    ]:
+        with pytest.raises(ValueError):
+            approve(mandate, **changes)
+    for other in [_approver(actor_id="django-user:42", user_id=42), _approver(actor_id="alias")]:
+        with pytest.raises(ValueError):
+            approve(mandate, who=other)

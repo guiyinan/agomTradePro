@@ -91,17 +91,18 @@ def _submitted_spec(monkeypatch, requester):
     monkeypatch.setattr(workflow, "_selector", lambda: selector)
     monkeypatch.setattr(workflow, "_submission_selector", lambda user, using: selector)
 
-    def owner(user, using, operation):
-        if user.username != "reviewer":
+    def request_authority(*, authenticated_user, selector, using):
+        if authenticated_user.username != "reviewer":
             raise EvidenceOperatorSpecUnavailable("Wrong Owner")
-        return operation(
-            SimpleNamespace(
-                authentication=SimpleNamespace(user_id=user.pk),
-                authority=SimpleNamespace(content_hash=selector.scope_content_hash),
-            )
+        current = SimpleNamespace(
+            authentication=SimpleNamespace(user_id=authenticated_user.pk),
+            authority=SimpleNamespace(content_hash=selector.scope_content_hash),
+            valid_until=timezone.now() + timedelta(hours=1),
         )
+        facade = SimpleNamespace(with_current=lambda command, operation: operation(current))
+        return SimpleNamespace(facade=facade, command=object())
 
-    monkeypatch.setattr(workflow, "_owner", owner)
+    monkeypatch.setattr(workflow.reads, "_request_authority", request_authority)
     return workflow.submit_definition(
         authenticated_user=requester,
         command=SubmitDefinition(

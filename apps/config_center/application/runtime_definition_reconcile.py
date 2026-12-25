@@ -650,8 +650,8 @@ DEFAULT_RUNTIME_DEFINITIONS: tuple[RuntimeConfigDefinition, ...] = (
         value_type=RuntimeValueType.TYPED_JSON,
         criticality=RuntimeConfigCriticality.NORMAL,
         reload_mode=RuntimeConfigReloadMode.NEXT_TASK,
-        description="Time-limited Owner registration exceptions keyed by display contract digest.",
-        user_impact="Removal blocks registration and replay. No approval or access is granted.",
+        description="Owner registration receipts or exact personal display mandates keyed by contract digest.",
+        user_impact="No automatic approval or access. Withdrawal blocks personal approval, new grants and display.",
     ),
     RuntimeConfigDefinition(
         key="audit.system_event.authority_selector",

@@ -5,16 +5,18 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass
-from datetime import UTC, datetime
-from enum import Enum
+from datetime import UTC, datetime, timedelta
+from enum import Enum, StrEnum
 
 EVIDENCE_OPERATOR_SPEC_APPROVAL_OWNER = "risk_center"
 EVIDENCE_OPERATOR_SPEC_APPROVAL_CAPABILITY = "evidence_operator_spec_activation"
 
 
-class EvidenceOperatorSpecApprovalActorKind(str, Enum):
+class EvidenceOperatorSpecApprovalActorKind(StrEnum):
     """Trusted server-side actor classifications for this approval capability."""
 
+    # Preserve existing audit labels as well as the canonical string values.
+    __str__ = Enum.__str__
     HUMAN = "human"
     AI = "ai"
     SERVICE = "service"
@@ -258,11 +260,77 @@ class EvidenceOperatorSpecApprovalSubject:
         if self.content_hash != expected:
             raise ValueError("approval subject content_hash is invalid")
 
+    def bound_to_personal_scope(self, scope_hash: str) -> bool:
+        """Check the immutable Owner scope even if the live mandate was withdrawn."""
+        _require_hash(scope_hash, "scope_hash")
+        return _personal_subject(self) and self.subject_id.startswith(
+            _personal_scope_prefix(scope_hash)
+        )
+
     def is_valid_at(self, as_of: datetime) -> bool:
         """Return whether the subject may be approved at an aware cutoff."""
 
         _require_aware(as_of, "as_of")
         return self.requested_at <= as_of < self.valid_until
+
+
+# Identity of the single approved contract, not a general self-approval mode.
+PERSONAL_DISPLAY_VERSION = "v1-00f91206c20f98adb4f393b49d1dee842d10956429dfbd3382768345ba0aa73f"
+_PERSONAL_PREFIX = "personal-display-v1:"
+
+
+def _personal_scope_prefix(scope_hash: str) -> str:
+    return _PERSONAL_PREFIX + _canonical_hash({"personal_display_scope": scope_hash}) + ":"
+
+
+@dataclass(frozen=True)
+class PersonalDisplayAuthority:
+    """One current V3 Owner and the sealed, purpose-specific Config Center mandate."""
+
+    owner_user_id: int
+    scope_hash: str
+    mandate_hash: str
+    valid_until: datetime
+
+    def __post_init__(self) -> None:
+        _require_user_id(self.owner_user_id, "owner")
+        _require_hash(self.scope_hash, "scope_hash")
+        _require_hash(self.mandate_hash, "mandate_hash")
+        _require_aware(self.valid_until, "valid_until")
+
+    @property
+    def subject_id(self) -> str:
+        """Keep the scope independently identifiable for revocation after withdrawal."""
+        return _personal_scope_prefix(self.scope_hash) + self.mandate_hash
+
+    def matches(self, subject: EvidenceOperatorSpecApprovalSubject, at: datetime) -> bool:
+        """Require both the original human and the exact current, unexpired mandate."""
+        return (
+            subject.subject_id == self.subject_id
+            and subject.requested_by.user_id == self.owner_user_id
+            and subject.is_valid_at(at)
+            and at < self.valid_until
+            and _personal_subject(subject)
+        )
+
+
+def _personal_subject(subject: EvidenceOperatorSpecApprovalSubject) -> bool:
+    if not subject.subject_id.startswith(_PERSONAL_PREFIX):
+        return False
+    fields = subject.subject_id.removeprefix(_PERSONAL_PREFIX).split(":")
+    if len(fields) != 2:
+        return False
+    for digest in fields:
+        _require_hash(digest, "personal binding")
+    actor = subject.requested_by
+    return (
+        subject.operator_id == "equity.valuation_percentile_history"
+        and subject.operator_version == subject.subject_version == PERSONAL_DISPLAY_VERSION
+        and subject.supersedes_activation_hash is None
+        and actor.is_human_staff
+        and actor.actor_id == f"django-user:{actor.user_id}"
+        and subject.valid_until - subject.requested_at <= timedelta(hours=720)
+    )
 
 
 def _approval_payload(
@@ -311,8 +379,14 @@ class EvidenceOperatorSpecApprovalRecord:
         subject: EvidenceOperatorSpecApprovalSubject,
         approved_by: EvidenceOperatorSpecApprovalActor,
         issued_at: datetime,
+        personal_authority: PersonalDisplayAuthority | None = None,
     ) -> EvidenceOperatorSpecApprovalRecord:
-        """Create a fixed-authority approval after human/non-self checks."""
+        """Require live server authority for a personal approval, even on an exact subject."""
+        if subject.subject_id.startswith(_PERSONAL_PREFIX) or personal_authority is not None:
+            if not isinstance(
+                personal_authority, PersonalDisplayAuthority
+            ) or not personal_authority.matches(subject, issued_at):
+                raise ValueError("personal approval authority unavailable")
 
         value = cls(
             owner=EVIDENCE_OPERATOR_SPEC_APPROVAL_OWNER,
@@ -359,10 +433,14 @@ class EvidenceOperatorSpecApprovalRecord:
         EvidenceOperatorSpecApprovalActor.__post_init__(self.approved_by)
         if not self.approved_by.is_human_staff:
             raise ValueError("approval requires a human staff actor")
-        if self.approved_by.actor_id == self.subject.requested_by.actor_id:
-            raise ValueError("self approval is forbidden")
-        requester_user_id = self.subject.requested_by.user_id
-        if requester_user_id is not None and self.approved_by.user_id == requester_user_id:
+        requester = self.subject.requested_by
+        if self.subject.subject_id.startswith(_PERSONAL_PREFIX):
+            if not _personal_subject(self.subject) or self.approved_by != requester:
+                raise ValueError("invalid personal display approval")
+        elif (
+            self.approved_by.actor_id == requester.actor_id
+            or self.approved_by.user_id == requester.user_id
+        ):
             raise ValueError("self approval is forbidden")
         _require_aware(self.issued_at, "issued_at")
         _require_aware(self.valid_until, "valid_until")
@@ -396,6 +474,8 @@ class EvidenceOperatorSpecApprovalRecord:
 __all__ = [
     "EVIDENCE_OPERATOR_SPEC_APPROVAL_CAPABILITY",
     "EVIDENCE_OPERATOR_SPEC_APPROVAL_OWNER",
+    "PERSONAL_DISPLAY_VERSION",
+    "PersonalDisplayAuthority",
     "EvidenceOperatorSpecApprovalActor",
     "EvidenceOperatorSpecApprovalActorKind",
     "EvidenceOperatorSpecApprovalRecord",

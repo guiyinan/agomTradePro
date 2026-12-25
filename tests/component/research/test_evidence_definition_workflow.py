@@ -87,6 +87,8 @@ def catalog_submission(db, monkeypatch):
 
     return SimpleNamespace(
         post=post,
+        client=client,
+        csrf=csrf,
         body=body,
         loader=loader,
         rows=rows,
@@ -774,3 +776,197 @@ def test_definition_actions_deny_authority_failures_without_exposing_source(
         else:
             expected = "integrity_failure" if status == 503 else "action_unavailable"
         assert response.json()["code"] == "operator_spec_" + expected
+
+
+def _personal_contract(c):
+    from pathlib import Path
+
+    plan = (
+        Path(__file__).resolve().parents[3]
+        / "docs/plans/evidence-governance-and-decision-hard-gate-remediation-plan-2026-08-12.md"
+    )
+    entry = (
+        plan.read_text(encoding="utf-8")
+        .split("#### 2026-12-23 EVID-01 个股估值历史分位首版")[1]
+        .split("```json")[1]
+        .split("```")[0]
+    )
+    data = json.loads(entry)
+    version = (
+        "v1-"
+        + hashlib.sha256(
+            json.dumps(data, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
+        ).hexdigest()
+    )
+    c.catalog = {version: data}
+    c.body = {key: value for key, value in data.items() if key != "contract"} | {
+        "operator_version": version
+    }
+    c.grants = {version: c.entry | {"purpose": "personal_owner_display_lifecycle_v1"}}
+
+
+def test_personal_owner_exact_v1_review_approval_and_retry(owner_request):
+    from apps.config_center.infrastructure.models import RuntimeConfigProfileModel
+
+    c = owner_request
+    _personal_contract(c)
+    _persist_catalog(c.catalog, grants=c.grants)
+    assert c.post(c.body | {"owner_registration_only": True}).status_code == 409
+    assert c.post(c.body | {"research_family": "other"}).status_code == 409
+    assert c.rows() == ([], [])
+    response = c.post(c.body)
+    assert response.status_code == 201
+    reg = response.json()["data"]
+    assert reg["subject_id"].startswith("personal-display-v1:")
+    assert c.post(c.body).json() == response.json()
+    spec = reg["definition"]
+    assert datetime.fromisoformat(spec["valid_until"]) - datetime.fromisoformat(
+        spec["activated_at"]
+    ) == timedelta(hours=720)
+    subject = {name: reg[name] for name in ("subject_id", "subject_version")}
+
+    def submit(action, payload):
+        prefix = "api_risk_center:" if action == "approve" else "api_research:"
+        return c.client.post(
+            reverse(prefix + "evidence-operator-spec-" + action),
+            payload,
+            content_type="application/json",
+            HTTP_X_CSRFTOKEN=c.csrf,
+        )
+
+    assert submit("review", subject).json()["data"] == reg
+    request = subject | {"approval_id": "test-personal", "approval_version": "1"}
+    assert submit("approve", request | {"approved_by": reg["requested_by"]}).status_code == 400
+    approved = submit("approve", request)
+    assert approved.status_code == 201
+    record = approved.json()["data"]
+    assert record["approved_by"] == reg["requested_by"]
+    assert record["subject_hash"] == reg["subject_hash"]
+    assert submit("approve", request).json() == approved.json()
+    RuntimeConfigProfileModel._default_manager.filter(status="active").update(status="retired")
+    assert submit("approve", request).status_code == 409
+    assert submit("review", subject).status_code == 409
+    assert c.post(c.body).status_code == 409
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "policy_content_hash",
+        "scope_content_hash",
+        "actor_content_hash",
+        "purpose",
+        "expired",
+        "extra",
+        "version",
+    ],
+)
+def test_personal_owner_rejects_unbound_or_broadened_approval(owner_request, change):
+    c = owner_request
+    if change == "version":
+        c.entry["purpose"] = "personal_owner_display_lifecycle_v1"
+    else:
+        _personal_contract(c)
+        grant = c.grants[c.body["operator_version"]]
+        if change == "expired":
+            grant["valid_until"] = timezone.now().isoformat()
+        elif change == "purpose":
+            grant["purpose"] = "owner_display_registration_only_v1"
+        else:
+            grant[change] = "f" * 64
+    _persist_catalog(c.catalog, grants=c.grants)
+    assert c.post(c.body).status_code == 409
+    assert c.rows() == ([], [])
+
+
+@pytest.mark.parametrize("withdrawal", ["remove", "replace", "expire"])
+def test_personal_mandate_withdrawal_denies_display_but_not_revoke(
+    owner_request, monkeypatch, withdrawal
+):
+    from apps.research.application.evidence_operator_spec_lifecycle import (
+        EvidenceOperatorSpecUnavailable,
+    )
+    from core.exceptions import InvalidInputError
+    from core.integration import evidence_definition_workflow as workflow
+    from core.integration import evidence_valuation_display as display
+
+    c = owner_request
+    _personal_contract(c)
+    _persist_catalog(c.catalog, grants=c.grants)
+    current = c.current
+    auth = current.authority
+    auth.owner_id = "owner"
+    auth.actor_id = "actor"
+    auth.account_id = "account"
+    auth.tenant_id = "tenant"
+    auth.valid_until = current.valid_until
+    auth.assignment = SimpleNamespace(valid_until=current.valid_until)
+    auth.policy.valid_until = current.valid_until
+    reg = c.post(c.body).json()["data"]
+    subject = {key: reg[key] for key in ("subject_id", "subject_version")}
+    approval = {"approval_id": "withdraw-test", "approval_version": "1"}
+    response = c.client.post(
+        reverse("api_risk_center:evidence-operator-spec-approve"),
+        subject | approval,
+        content_type="application/json",
+        HTTP_X_CSRFTOKEN=c.csrf,
+    )
+    assert response.status_code == 201
+    identity = {key: c.body[key] for key in ("operator_id", "operator_version")}
+    active = workflow.activate_operator_spec(
+        authenticated_user=c.user, **identity, **approval, as_of=timezone.now()
+    )
+
+    def access(revoke_hash=None):
+        return workflow.change_operator_access(
+            authenticated_user=c.user,
+            **identity,
+            activation_hash=active.content_hash,
+            revoke_hash=revoke_hash,
+        )
+
+    grant = access()
+    spec = active.operator_spec
+    cutoff = timezone.now() - timedelta(days=1)
+    query = display.DisplayQuery("600519.SH", "eastmoney", cutoff, spec.operator_version, 1)
+    pins = SimpleNamespace(
+        query=query,
+        grant_hash=grant.content_hash,
+        activation_hash=active.content_hash,
+        operator_id=spec.operator_id,
+        expires_at=grant.valid_until,
+    )
+    assert display._check_grant(current, active, pins) == grant.valid_until
+    # Only change the mandate. The metadata grant, selector, approval and activation stay valid.
+    stored = workflow._catalog_snapshot((workflow._CONTRACTS, workflow._REGISTRATIONS))
+    grants = {}
+    if withdrawal != "remove":
+        delta = timedelta(minutes=20 if withdrawal == "replace" else -1)
+        grants = {
+            name: entry | {"valid_until": (timezone.now() + delta).isoformat()}
+            for name, entry in c.grants.items()
+        }
+    values = dict(stored.snapshot.resolved_values)
+    values[workflow._REGISTRATIONS] = grants
+    values[display._KEY] = pins
+    catalog = SimpleNamespace(snapshot=SimpleNamespace(resolved_values=values))
+    monkeypatch.setattr(workflow, "_catalog_snapshot", lambda keys: catalog)
+    monkeypatch.setattr(display, "_pins", lambda value: value)
+    monkeypatch.setattr(display.reads, "read_owner_scoped_operator_spec", lambda **kwargs: spec)
+    factory = Mock(side_effect=AssertionError("No valuation lookup after withdrawal"))
+    monkeypatch.setattr(display, "get_equity_valuation_repair_config_repository", factory)
+    with pytest.raises(EvidenceOperatorSpecUnavailable):
+        display._check_grant(current, active, pins)
+    with pytest.raises(InvalidInputError):
+        display.read_valuation_display(authenticated_user=c.user, query=query)
+    factory.assert_not_called()
+    with pytest.raises(EvidenceOperatorSpecUnavailable):
+        access()
+    assert (
+        workflow.read_evidence_scope_source_head(
+            source_id=grant.source_id, as_of=timezone.now(), using="default"
+        )
+        == grant
+    )
+    revoked = access(grant.content_hash)
+    assert revoked.status == "revoked" and access(grant.content_hash) == revoked

@@ -1,11 +1,11 @@
-"""Compose Research submissions, independent Risk approval and current Owner V3 grants."""
+"""Compose Research submissions, scoped Risk approvals and current Owner V3 grants."""
 
 from __future__ import annotations
 
 import json
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from hashlib import sha256
 from typing import TypeVar
@@ -66,8 +66,10 @@ from apps.risk_center.application.evidence_operator_spec_approval import (
     RegisterEvidenceOperatorSpecApprovalSubjectCommand,
 )
 from apps.risk_center.domain.evidence_operator_spec_approval import (
+    PERSONAL_DISPLAY_VERSION,
     EvidenceOperatorSpecApprovalRecord,
     EvidenceOperatorSpecApprovalSubject,
+    PersonalDisplayAuthority,
 )
 from apps.risk_center.evidence_operator_spec_approval_composition import (
     build_evidence_operator_spec_approval_repository,
@@ -263,7 +265,7 @@ def _author(user: object) -> None:
         raise ResearchAuthorRequired("Research author required")
 
 
-def _submission_selector(user: object, using: str) -> SystemAuditAuthorityBundleSelector:
+def _submission_owner(using: str) -> tuple[SystemAuditAuthorityBundleSelector, int]:
     selector = _selector()
     with _research_source_errors():
         owner = read_provisional_owner_tenant_authority_v3(
@@ -272,11 +274,14 @@ def _submission_selector(user: object, using: str) -> SystemAuditAuthorityBundle
             expected_content_hash=selector.scope_content_hash,
             using=using,
         )
-    if (
-        owner is None
-        or not owner.is_current_at(timezone.now())
-        or owner.actor_user_id == getattr(user, "pk", None)
-    ):
+    if owner is None or not owner.is_current_at(timezone.now()):
+        raise EvidenceOperatorSpecUnavailable("Current Owner required")
+    return selector, owner.actor_user_id
+
+
+def _submission_selector(user: object, using: str) -> SystemAuditAuthorityBundleSelector:
+    selector, owner_id = _submission_owner(using)
+    if owner_id == getattr(user, "pk", None):
         raise EvidenceOperatorSpecUnavailable("Independent Owner required")
     return selector
 
@@ -308,14 +313,17 @@ class Submission:
 
     spec: EvidenceOperatorSpec
     subject: EvidenceOperatorSpecApprovalSubject
+    personal: PersonalDisplayAuthority | None = None
 
 
 def _owner_registration_binding(
     definition: SubmitDefinition | EvidenceOperatorSpec,
     current: CurrentOwnerTenantAuthorityV3,
-    user: object,
+    user_id: object,
     using: str,
-) -> tuple[timedelta, str]:
+    *,
+    personal: bool,
+) -> tuple[timedelta, str | PersonalDisplayAuthority]:
     """Bind registration to one current actor, scope, policy and public configuration."""
     version = definition.operator_version
     if using != "default" or not is_catalog_version(version):
@@ -325,6 +333,8 @@ def _owner_registration_binding(
         raise EvidenceOperatorSpecUnavailable("Owner registration not configured")
     values = source.snapshot.resolved_values
     lifetime = _display_lifetime(definition, values.get(_CONTRACTS))
+    if personal and (version != PERSONAL_DISPLAY_VERSION or lifetime != timedelta(hours=720)):
+        raise EvidenceOperatorSpecUnavailable("Personal approval requires the exact display v1")
     grants = values.get(_REGISTRATIONS)
     grant = grants.get(version) if isinstance(grants, dict) else None
     raw = grant.get("valid_until") if isinstance(grant, dict) else None
@@ -337,7 +347,11 @@ def _owner_registration_binding(
     selector = _selector()
     policy = current.authority.policy
     expected = {
-        "purpose": "owner_display_registration_only_v1",
+        "purpose": (
+            "personal_owner_display_lifecycle_v1"
+            if personal
+            else "owner_display_registration_only_v1"
+        ),
         "scope_content_hash": current.authority.content_hash,
         "actor_content_hash": selector.actor_content_hash,
         "policy_content_hash": policy.content_hash,
@@ -347,12 +361,20 @@ def _owner_registration_binding(
     if (
         grant != expected
         or selector.scope_content_hash != current.authority.content_hash
-        or current.authentication.user_id != getattr(user, "pk", None)
+        or current.authentication.user_id != user_id
         or current.authentication.user_id != policy.owner_user_id
         or timezone.is_naive(deadline)
         or now >= min(deadline, current.valid_until)
     ):
         raise EvidenceOperatorSpecUnavailable("Owner registration unavailable")
+    if personal:
+        # Publishing verified facts changes the snapshot, but must not replace the mandate.
+        return lifetime, PersonalDisplayAuthority(
+            current.authentication.user_id,
+            current.authority.content_hash,
+            sha256(_canonical({"version": version, "mandate": expected})).hexdigest(),
+            deadline,
+        )
     binding = {
         "version": version,
         "exception": expected,
@@ -364,18 +386,24 @@ def _owner_registration_binding(
     return lifetime, sha256(_canonical(binding)).hexdigest()
 
 
-def _owner_subject_id(binding: str, spec: EvidenceOperatorSpec) -> str:
+def _owner_subject_id(binding: str | PersonalDisplayAuthority, spec: EvidenceOperatorSpec) -> str:
+    if isinstance(binding, PersonalDisplayAuthority):
+        return binding.subject_id
     # Disjoint from _subject_id even if an independent Owner is appointed later.
     return "owner-display:" + sha256((binding + ":" + spec.content_hash).encode()).hexdigest()
 
 
-def _register_owner_only(user: object, command: SubmitDefinition, using: str) -> Submission:
-    """Seal a registration receipt only, inaccessible to independent approval and activation."""
+def _register_owner(
+    user: object, command: SubmitDefinition, using: str, *, personal: bool
+) -> Submission:
+    """Registration-only receipts and personal mandates never share a subject."""
 
     def register(
         current: CurrentOwnerTenantAuthorityV3,
     ) -> tuple[Submission, CurrentOwnerTenantAuthorityV3]:
-        lifetime, binding = _owner_registration_binding(command, current, user, using)
+        lifetime, binding = _owner_registration_binding(
+            command, current, getattr(user, "pk", None), using, personal=personal
+        )
         spec, created = append_research_definition(command, using=using, catalog_lifetime=lifetime)
         registration = RegisterEvidenceOperatorSpecApprovalSubjectCommand(
             subject_id=_owner_subject_id(binding, spec),
@@ -404,7 +432,9 @@ def _register_owner_only(user: object, command: SubmitDefinition, using: str) ->
         checked_at = _fence_time(not_before)
         submission, current = pair
         spec, subject = submission.spec, submission.subject
-        _, binding = _owner_registration_binding(spec, current, user, using)
+        _, binding = _owner_registration_binding(
+            spec, current, getattr(user, "pk", None), using, personal=personal
+        )
         now = _fence_time(checked_at)
         if (
             now >= current.valid_until
@@ -415,7 +445,10 @@ def _register_owner_only(user: object, command: SubmitDefinition, using: str) ->
             or not subject.is_valid_at(now)
         ):
             raise EvidenceOperatorSpecUnavailable("Registration no longer current")
-        return now, min(current.valid_until, spec.valid_until, subject.valid_until)
+        deadline = min(current.valid_until, spec.valid_until, subject.valid_until)
+        if isinstance(binding, PersonalDisplayAuthority):
+            deadline = min(deadline, binding.valid_until)
+        return now, deadline
 
     try:
         return _owner(user, using, register, before_commit=verify)[0]
@@ -435,7 +468,11 @@ def submit_definition(
     if type(owner_registration_only) is not bool:
         raise EvidenceOperatorSpecUnavailable("Invalid registration mode")
     if owner_registration_only:
-        return _register_owner_only(authenticated_user, command, using)
+        return _register_owner(authenticated_user, command, using, personal=False)
+    if command.operator_version == PERSONAL_DISPLAY_VERSION and _submission_owner(using)[
+        1
+    ] == getattr(authenticated_user, "pk", None):
+        return _register_owner(authenticated_user, command, using, personal=True)
     with transaction.atomic(using=using):
         selector = _submission_selector(authenticated_user, using)
         spec, created = append_research_definition(
@@ -479,30 +516,38 @@ def _checked(
     subject = build_evidence_operator_spec_approval_repository(using=using).get_subject_winner(
         subject_id=subject_id, subject_version=subject_version, as_of=now
     )
-    if (
-        subject is None
-        or not subject.is_valid_at(now)
-        or subject.requested_by.user_id == current.authentication.user_id
-    ):
-        raise EvidenceOperatorSpecUnavailable("Independent review unavailable")
+    if subject is None or subject.subject_id != subject_id or not subject.is_valid_at(now):
+        raise EvidenceOperatorSpecUnavailable("Review unavailable")
     definition = build_evidence_operator_spec_definition_provider(using=using).get_exact(
         operator_id=subject.operator_id, operator_version=subject.operator_version, as_of=now
     )
     if (
         definition is None
         or definition.content_hash != subject.definition_hash
-        or subject_id != _subject_id(current.authority.content_hash, definition.operator_spec)
         or subject_version != subject.operator_version
+        or subject_version != subject.subject_version
     ):
         raise EvidenceOperatorSpecUnavailable("Definition unavailable")
-    _catalog_lifetime(definition.operator_spec, using)
-    return Submission(definition.operator_spec, subject)
+    spec = definition.operator_spec
+    if subject.requested_by.user_id == current.authentication.user_id:
+        _, mandate = _owner_registration_binding(
+            spec, current, current.authentication.user_id, using, personal=True
+        )
+        if not isinstance(mandate, PersonalDisplayAuthority) or not mandate.matches(
+            subject, timezone.now()
+        ):
+            raise EvidenceOperatorSpecUnavailable("No matching personal approval authority")
+        return Submission(spec, subject, mandate)
+    if subject_id != _subject_id(current.authority.content_hash, spec):
+        raise EvidenceOperatorSpecUnavailable("Independent subject unavailable")
+    _catalog_lifetime(spec, using)
+    return Submission(spec, subject)
 
 
 def review_submission(
     *, authenticated_user: object, subject_id: str, subject_version: str, using: str = "default"
 ) -> Submission:
-    """Allow only the bound independent Owner to inspect an unactivated proposal."""
+    """Allow only the bound Owner to inspect an unactivated proposal."""
 
     def review(current: CurrentOwnerTenantAuthorityV3) -> Submission:
         submission = _checked(current, subject_id, subject_version, using)
@@ -571,7 +616,11 @@ class _Approve:
             current: CurrentOwnerTenantAuthorityV3,
         ) -> tuple[EvidenceOperatorSpecApprovalRecord, CurrentOwnerTenantAuthorityV3]:
             submission = _checked(current, command.subject_id, command.subject_version, self.using)
-            record = _risk(authenticated_user=self.user, using=self.using).approve.execute(command)
+            writer = _risk(authenticated_user=self.user, using=self.using).approve
+            if submission.personal is None:
+                record = writer.execute(command)
+            else:
+                record = writer.execute(command, personal_authority=submission.personal)
             if (
                 record.subject != submission.subject
                 or record.approved_by.user_id != current.authentication.user_id
@@ -606,7 +655,10 @@ class _Approve:
                 or not record.is_valid_at(now)
             ):
                 raise EvidenceOperatorSpecApprovalUnavailable("Approval no longer current")
-            return now, min(current.valid_until, record.valid_until, submission.spec.valid_until)
+            deadline = min(current.valid_until, record.valid_until, submission.spec.valid_until)
+            if submission.personal is not None:
+                deadline = min(deadline, submission.personal.valid_until)
+            return now, deadline
 
         with _approval_source_errors():
             return _owner(self.user, self.using, approve, before_commit=verify)[0]
@@ -639,7 +691,7 @@ def activate_operator_spec(
     as_of: datetime,
     using: str = "default",
 ) -> ActivatedEvidenceOperatorSpec:
-    """Activate only the authenticated Owner's exact independent approval."""
+    """Activate only the authenticated Owner's exact verified approval."""
 
     def activate(
         current: CurrentOwnerTenantAuthorityV3,
@@ -709,9 +761,12 @@ def activate_operator_spec(
             or not activation.is_active_at(now)
         ):
             raise EvidenceOperatorSpecUnavailable("Activation no longer current")
-        return now, min(
+        deadline = min(
             current.valid_until, record.valid_until, activation.operator_spec.valid_until
         )
+        if submission.personal is not None:
+            deadline = min(deadline, submission.personal.valid_until)
+        return now, deadline
 
     return _owner(authenticated_user, using, activate, before_commit=verify)[0]
 
@@ -729,7 +784,12 @@ def change_operator_access(
 
     def issue(
         current: CurrentOwnerTenantAuthorityV3,
-    ) -> tuple[EvidenceScopeSourceV1, CurrentOwnerTenantAuthorityV3, ActivatedEvidenceOperatorSpec]:
+    ) -> tuple[
+        EvidenceScopeSourceV1,
+        CurrentOwnerTenantAuthorityV3,
+        ActivatedEvidenceOperatorSpec,
+        Submission | None,
+    ]:
         lock_evidence_operator_spec(operator_id=operator_id, using=using)
         active = active_definition(operator_id=operator_id, as_of=timezone.now(), using=using)
         if (
@@ -744,14 +804,36 @@ def change_operator_access(
             expected_content_hash=receipt.owner_record_hash,
             as_of=timezone.now(),
         )
+        if source is None or source.approved_by.user_id != current.authentication.user_id:
+            raise EvidenceOperatorSpecUnavailable("Approval no longer matches")
+        subject = source.subject
+        binding = reads.operator_read_binding(current, active)
+        verified = None
         if (
-            source is None
-            or source.approved_by.user_id != current.authentication.user_id
-            or source.subject.subject_id
-            != _subject_id(current.authority.content_hash, active.operator_spec)
+            active.operator_spec.operator_version == PERSONAL_DISPLAY_VERSION
+            and subject.requested_by == source.approved_by
+        ):
+            if (
+                not subject.bound_to_personal_scope(current.authority.content_hash)
+                or subject.definition_hash != active.definition.content_hash
+            ):
+                raise EvidenceOperatorSpecUnavailable("Wrong personal approval scope")
+            # Withdrawal must still allow terminal revocation by that same Owner.
+            if revoke_hash is None:
+                verified = _checked(current, subject.subject_id, subject.subject_version, using)
+                if (
+                    verified.personal is None
+                    or verified.spec != active.operator_spec
+                    or verified.subject != subject
+                ):
+                    raise EvidenceOperatorSpecUnavailable("Owner approval unavailable")
+                binding = replace(
+                    binding, valid_until=min(binding.valid_until, verified.personal.valid_until)
+                )
+        elif subject.subject_id != _subject_id(
+            current.authority.content_hash, active.operator_spec
         ):
             raise EvidenceOperatorSpecUnavailable("Approval no longer matches")
-        binding = reads.operator_read_binding(current, active)
         try:
             result = change_definition_grant(
                 binding,
@@ -762,16 +844,31 @@ def change_operator_access(
             raise EvidenceOperatorSpecConflict("Scope unavailable") from exc
         if active_definition(operator_id=operator_id, as_of=timezone.now(), using=using) != active:
             raise EvidenceOperatorSpecConflict("Activation changed")
-        return result, current, active
+        return result, current, active, verified
 
     def verify_grant(
         result: tuple[
-            EvidenceScopeSourceV1, CurrentOwnerTenantAuthorityV3, ActivatedEvidenceOperatorSpec
+            EvidenceScopeSourceV1,
+            CurrentOwnerTenantAuthorityV3,
+            ActivatedEvidenceOperatorSpec,
+            Submission | None,
         ],
         not_before: datetime,
     ) -> tuple[datetime, datetime]:
         checked_at = _fence_time(not_before)
-        source, current, active = result
+        source, current, active, verified = result
+        if (
+            verified is not None
+            and _checked(
+                current,
+                verified.subject.subject_id,
+                verified.subject.subject_version,
+                using,
+                as_of=checked_at,
+            )
+            != verified
+        ):
+            raise EvidenceOperatorSpecUnavailable("Owner mandate changed")
         head = active_definition(operator_id=operator_id, as_of=checked_at, using=using)
         scope = read_evidence_scope_source_head(
             source_id=source.source_id, as_of=checked_at, using=using

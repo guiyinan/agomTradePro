@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-25.v741",
+  "version": "2026-12-25.v742",
   "updated_at": "2026-12-25",
   "execution_focus": {
     "unit_id": "DATA-18",
@@ -582,7 +582,7 @@
           "EVID-06",
           "EVID-07"
         ],
-        "exit_gate": "Exact user, tenant and owner authority is mandatory and fail-closed at every production Evidence read and approval composition boundary. Prove genuine user/tenant/owner/account scope, current-source and revocation behavior in the actual candidate composition, with independent review and Owner sign-off; a valid audit lease alone does not satisfy this gate. Prepare inputs during DATA-02 closure under docs/plans/release-blocker-closure-execution-plan-2026-08-29.md §3.",
+        "exit_gate": "Exact user, tenant and owner authority is mandatory and fail-closed at every production Evidence read and approval composition boundary. Prove genuine user/tenant/owner/account scope, current-source and revocation behavior in the actual candidate composition, with independent review and Owner sign-off. For the exact personal equity.valuation_percentile_history v1 defined in the Evidence plan on 2026-12-23 only, the 2026-12-25 Owner decision permits the same authenticated Owner to submit, review, approve, activate, grant, verify and revoke without a second reviewer. Retain separate audited actions, the 720-hour non-renewable term, verified display-only facts and Owner sign-off. A valid audit lease alone does not satisfy this gate. Prepare inputs during DATA-02 closure under docs/plans/release-blocker-closure-execution-plan-2026-08-29.md §3.",
         "evidence_collection": {
           "auto_collect": [
             "Revalidate the deployed candidate, migration state and all canonical owner, tenant, authority and Evidence ledgers using read-only candidate-bound probes. Current 891c40c57 read-only head preflight at 2026-09-15T19:21:47.921543Z found four historical AuthorityV3 roots with matching V5 parent links but zero current heads: root, EvidenceV5, ReceiptV5 and actor-source all expired; policy alone remained current. See docs/deployment/evid01-current-candidate-v3-v5-head-readonly-preflight-2026-09-15-891c40c57.json with SHA-256 b9ff857c33bcf8f914828af68efe72c21926ab218a7d21c53cbfb82dcdbd2ddf. Do not treat the historical rows as current authority or synthesize validity/approval.",
@@ -620,7 +620,7 @@
             "Create, supersede or revoke a real production owner/tenant authority root or execute any production database write used by the acceptance harness."
           ],
           "human_or_external_required": [
-            "An independent authorized owner or admin approves the real root, and owner/reviewer sign the production acceptance package."
+            "Keep the existing real authority root approval requirements. The Owner signs the production acceptance package. A separate reviewer is required except for the scoped personal display v1 exception in the exit gate."
           ]
         }
       },

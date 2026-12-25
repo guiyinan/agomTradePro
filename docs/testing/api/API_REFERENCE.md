@@ -46,13 +46,15 @@ AgomTradePro 提供完整的 RESTful API，支持个人投研平台的全部功�
 
 普通登记的 201 返回定义与待审对象，登记后仍需独立审批。400 表示字段不符合契约，403 表示登录、权限或 CSRF 校验失败，409 表示当前来源不可用、版本不匹配或登记冲突，503 表示来源完整性等服务异常。
 
+个人项目的「个股估值历史分位」首版由服务器核验当前 Owner、登记权限、精确定义和专项授权。按普通请求提交，不传 `owner_registration_only`。成功的个人闭环对象以 `personal-display-v1:` 开头。首次登记起算 720 小时，重试不延期。由同一 Owner 分别复核、审批、激活、授权、查看和撤销。仍须逐步使用已认证的员工会话，写操作须有 CSRF。其他定义仍需独立审批。详见[个人 Owner 验收范围](../../plans/evidence-governance-and-decision-hard-gate-remediation-plan-2026-08-12.md#2026-12-25-个人-owner-闭环)。
+
 仅需留存单人登记记录时，可对上述摘要版本显式传入 JSON 布尔值 `owner_registration_only: true`。服务器须另有当前有效、逐版本绑定的单人例外。201 返回的 `subject_id` 以 `owner-display:` 开头，仅表示登记成功。此版本不能转为普通待审对象，不能凭此审批、激活、读取或执行。重试使用原请求，授权撤回、到期或快照更换后原回执不能重绑。省略此字段或传入 `false` 均走普通登记，失败时不会切换模式。
 
 ### 读取定义与估值历史分位
 
 使用 `GET /api/research/evidence/operator-specs/{operator_id}/versions/{operator_version}/` 读取指定定义。查询参数 `expected_content_hash` 为 64 位小写十六进制内容摘要，`as_of` 为带时区的定义查询时点，不能晚于当前时间。省略 `view` 时只返回定义。
 
-需要查看历史分位时，当前 Owner 须用员工登录会话显式传入 `view=valuation_percentile_history`。不得附带 Token 或内部签名。首版需由具备权限的另一位员工登记，经 Owner 审批和激活后另行授权读取。服务端配置固定标的、来源和事实截止时点，客户端不能覆盖。
+需要查看历史分位时，当前 Owner 须用员工登录会话显式传入 `view=valuation_percentile_history`。不得附带 Token 或内部签名。普通流程由另一位有权限的员工登记。匹配本次专项授权时，可由同一 Owner 登记和审批。两种流程均须激活后另行授权读取。服务端配置固定标的、来源和事实截止时点，客户端不能覆盖。
 
 成功时，200 响应在原定义字段之外附加 `valuation_percentile_history`。其中 `as_of` 是事实截止时点，`data_through` 是最后一个交易日，`expires_at` 是读取期限。`points` 按交易日递增，分位值单位为百分数，范围 0 至 100，缺失的市盈率分位返回 `null`。这些数据仅供展示，禁止用于决策或交易。显式展示响应不得缓存。
 

@@ -11,6 +11,7 @@ from apps.risk_center.domain.evidence_operator_spec_approval import (
     EvidenceOperatorSpecApprovalActor,
     EvidenceOperatorSpecApprovalRecord,
     EvidenceOperatorSpecApprovalSubject,
+    PersonalDisplayAuthority,
 )
 
 
@@ -424,6 +425,8 @@ class ApproveEvidenceOperatorSpec:
     def execute(
         self,
         command: ApproveEvidenceOperatorSpecCommand,
+        *,
+        personal_authority: PersonalDisplayAuthority | None = None,
     ) -> EvidenceOperatorSpecApprovalRecord:
         """Seal one first-winner approval after final trusted-subject reread."""
 
@@ -471,6 +474,13 @@ class ApproveEvidenceOperatorSpec:
                 raise EvidenceOperatorSpecApprovalUnavailable(
                     "operator specification approval subject expired before approval"
                 )
+            if self._actor == final_subject.requested_by or personal_authority is not None:
+                if (
+                    personal_authority is None
+                    or self._actor != final_subject.requested_by
+                    or not personal_authority.matches(final_subject, checked_at)
+                ):
+                    raise EvidenceOperatorSpecApprovalUnavailable("Personal approval unavailable")
             if approval_winner is not None:
                 if (
                     approval_winner.subject != final_subject
@@ -486,11 +496,19 @@ class ApproveEvidenceOperatorSpec:
                 subject=final_subject,
                 approved_by=self._actor,
                 issued_at=recorded_at,
+                personal_authority=personal_authority,
             )
             persisted = self._repository.append(candidate, recorded_at=recorded_at)
             finished_at = self._repository.now()
             _require_aware(finished_at, "Risk Center server clock")
-            if finished_at < checked_at or not final_subject.is_valid_at(finished_at):
+            if (
+                finished_at < checked_at
+                or not final_subject.is_valid_at(finished_at)
+                or (
+                    personal_authority is not None
+                    and not personal_authority.matches(final_subject, finished_at)
+                )
+            ):
                 raise EvidenceOperatorSpecApprovalUnavailable(
                     "operator specification approval subject expired before approval"
                 )
@@ -503,6 +521,7 @@ class ApproveEvidenceOperatorSpec:
                     subject=final_subject,
                     approved_by=self._actor,
                     issued_at=persisted.issued_at,
+                    personal_authority=personal_authority,
                 )
             ):
                 raise EvidenceOperatorSpecApprovalConflict(
