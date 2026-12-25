@@ -22946,6 +22946,51 @@
       "execution_authorized_by_record": false,
       "data02_exit_met": false,
       "data03_started": false
+    },
+    "dec25_membership_reconciliation": {
+      "checked_at_utc": "2026-12-25T07:14:42.650766+00:00",
+      "observed_at": "2026-12-23 10:22:01.764820+00:00",
+      "production_candidate_at_observation": "1989146cb66491e62695b59a48a83e7f6f94c2f0",
+      "status": "blocked_historical_inventory_only",
+      "securities": 24,
+      "required_cells": 442,
+      "minimum_missing_by_membership": 260,
+      "disjoint_cells": {
+        "no_exact_history": 97,
+        "prior_period_only": 140,
+        "published_stale": 182,
+        "stored_not_published": 23
+      },
+      "breakdown": [
+        "97 cells without exact facts: nine ETF quotes (18), seven ETF daily bars (49), ten NAVs (30).",
+        "140 financial cells: all 14 equities end at June 30. No required September 30 period or financial publication.",
+        "23 ETF cells stored but unpublished: one December 23 quote (2), three July 3 bars (21).",
+        "182 stale published equity cells: quotes (28), daily bars (98), valuations (56). All latest members date to September 30. Newer stored rows do not prove publication."
+      ],
+      "recovery": {
+        "source": "joint-1225-1022/l1-restore/index.json",
+        "sha256": "3be7036039bfc6d57514cde0551a48c7d610ffdb56b6fa4813823d9fee0427e0",
+        "restore_candidate": "7c8f46bae7cace7337b8d21c99b8df957773fd1e",
+        "separate_partial_read_candidate": "00779d62a8c521fbc4ae82a89d9836caeddea7b2",
+        "scope": "Existing Dec 14 backup restore and separate blocked 24-member readback only. Dec 23 was not restored. The two dumps share the same three publication pointers and referenced keys and digests. No cross-candidate acceptance."
+      },
+      "evidence": {
+        "relative_to_tmp": "data02-1225-membership-review/gaps.json",
+        "sha256": "e073f31032ab4137c191307307cf8cbcbb2fd7f0c067ab40e96a2288e08c765d",
+        "command": "python -B -X utf8 ledger.py",
+        "script_sha256": "70a0cf99535172a9ef6b70c196fe70e50a5016bc069f2e6c035342975a627092",
+        "checks": "26 restore review artifacts verified. Reconciled the sealed Dec 23 read-only inventory with the frozen pool and field definitions over 442 distinct security/field pairs."
+      },
+      "next_step": "Check authorized deployed calendar audit fix, fresh binding, lease and quotas before the original close task acts. Cross-year calendar cap 12 including the pilot pair through Jan 8. Only Dec 25 permits a new backup strictly under 3600 seconds, otherwise strictly under 1800. Verify current market facts and timestamps, independently qualify Q3 and both post-close issuer lists. Recheck exact members through the research reader.",
+      "qualified_cells_proven": 0,
+      "new_restore": false,
+      "new_supplier_requests": 0,
+      "production_data_writes": 0,
+      "days_credited": 0,
+      "consecutive_valid_sessions": 0,
+      "market_current_changed": false,
+      "data02_exit_met": false,
+      "data03_started": false
     }
   }
 }
