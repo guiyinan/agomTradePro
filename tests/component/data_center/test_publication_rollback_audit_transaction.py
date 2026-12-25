@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 
 from apps.audit.application.data_publication_rollback_audit import (
     AppendDataPublicationRollbackAuditObservationUseCase,
@@ -25,20 +28,31 @@ from apps.data_center.application.control_plane import (
     RollbackCanonicalPublicationUseCase,
     publication_rollback_evidence_content_hash,
 )
+from apps.data_center.application.publication_sync import PublishFundNavBatchUseCase
+from apps.data_center.domain.contracts import DatasetKey, PublicationPolicy
 from apps.data_center.domain.control_plane import (
     CanonicalPublication,
     CoverageSnapshot,
     PublicationMember,
+    PublicationRollback,
     PublicationState,
 )
+from apps.data_center.domain.entities import FundNavFact
 from apps.data_center.infrastructure.audited_sync_runtime import (
     DjangoDataCenterSyncUnitOfWork,
 )
+from apps.data_center.infrastructure.catalog_models import DatasetPublicationPolicyModel
 from apps.data_center.infrastructure.control_plane_repositories import (
     CanonicalPublicationRepository,
 )
+from apps.data_center.infrastructure.fund_nav_repository import FundNavRepository
+from apps.data_center.infrastructure.models import FundNavFactModel
+from apps.data_center.infrastructure.publication_policy_repository import (
+    PublicationPolicyRepository,
+)
 from apps.data_center.infrastructure.publication_rollback_models import (
     CanonicalPublicationModel,
+    CanonicalPublicationPointerModel,
     CoverageSnapshotModel,
     PublicationMemberModel,
     PublicationRollbackModel,
@@ -137,11 +151,15 @@ def _setup() -> tuple[
     )
     repository.publish_with_members(target, target_members)
     repository.publish_with_members(current, current_members)
+    return _rollback_use_case(repository), repository, target, current
+
+
+def _rollback_use_case(repository):
     audit_writer = AppendDataPublicationRollbackAuditObservationUseCase(
         DjangoSystemAuditEventOutboxCoordinator(),
         _ScopeProvider(),
     )
-    use_case = RollbackCanonicalPublicationUseCase(
+    return RollbackCanonicalPublicationUseCase(
         repository,
         audit_writer=audit_writer,
         unit_of_work=DjangoDataCenterSyncUnitOfWork(
@@ -150,7 +168,6 @@ def _setup() -> tuple[
         ),
         clock=_Clock(),
     )
-    return use_case, repository, target, current
 
 
 def test_rollback_event_binds_exact_evidence_and_exact_retry_is_idempotent() -> None:
@@ -233,3 +250,142 @@ def test_outbox_failure_rolls_back_publications_and_rollback_row(
     assert PublicationRollbackModel._default_manager.count() == 0
     assert SystemAuditEventModel._default_manager.count() == 0
     assert SystemAuditOutboxModel._default_manager.count() == 0
+
+
+@pytest.fixture
+def nav_schema():
+    with isolated_schema(
+        (DatasetPublicationPolicyModel, FundNavFactModel, CanonicalPublicationPointerModel)
+    ):
+        yield
+
+
+def _nav_setup(*, version="legacy", revised=False):
+    policies = PublicationPolicyRepository()
+    policies.save(
+        PublicationPolicy(
+            dataset=DatasetKey("fund.nav", "1.0", "1.0"),
+            minimum_coverage_ratio=1.0,
+            allow_partial=False,
+            conflict_action="block",
+            required_evidence=("source", "observed_at", "payload_hash"),
+            retention_days=1825,
+            policy_version=version,
+        )
+    )
+    repo = CanonicalPublicationRepository()
+    facts = FundNavRepository()
+    publish = PublishFundNavBatchUseCase(
+        fact_repository=facts,
+        publication_repository=repo,
+        policy_repository=policies,
+    )
+    fetched = NOW - timedelta(days=2)
+    first = FundNavFact(
+        fund_code="F000002",
+        nav_date=fetched.date() - timedelta(days=1),
+        nav=1.234,
+        source="fixture",
+        fetched_at=fetched,
+    )
+    second = replace(first, fund_code="F000001")
+    replacement = replace(first, nav=1.245) if revised else replace(first, nav_date=fetched.date())
+    facts.bulk_upsert([first, second] if revised else [first, second, replacement])
+    FundNavFactModel.objects.filter(source="fixture").update(fetched_at=fetched)
+    target = publish.execute(
+        [first, second],
+        provider_name="fixture",
+        published_at=NOW - timedelta(hours=2),
+        run_id=str(uuid4()),
+    )
+    if revised:
+        facts.bulk_upsert([replacement])
+    current = publish.execute(
+        [replacement],
+        provider_name="fixture",
+        published_at=NOW - timedelta(hours=1),
+        run_id=str(uuid4()),
+    )
+    args = {
+        "target_publication_id": target.publication_id,
+        "rollback_id": str(uuid4()),
+        "reason": "restore prior NAV",
+        "operator": "operator-1",
+        "observed_at": NOW,
+    }
+    return repo, first, current, args
+
+
+def _nav_rows():
+    return [
+        list(m.objects.order_by("pk").values())
+        for m in (*SCHEMA_MODELS, CanonicalPublicationPointerModel, FundNavFactModel)
+    ]
+
+
+@pytest.mark.usefixtures("nav_schema")
+@pytest.mark.parametrize("audited", [False, True])
+@pytest.mark.parametrize(
+    "damage",
+    ["revision", "missing", "member", "digest", "header", "dataset", "missing_member", "pk"],
+)
+def test_nav_rollback_rejects_unverifiable_target(audited, damage):
+    repo, first, current, args = _nav_setup(revised=damage == "revision")
+    target_id = args["target_publication_id"]
+    member = PublicationMemberModel.objects.filter(
+        publication_id=target_id, natural_key__startswith=first.fund_code
+    )
+    if damage == "missing":
+        FundNavFactModel.objects.filter(pk=member.get().fact_pk).delete()
+    elif damage == "member":
+        member.update(source_record_id="wrong-source-record")
+    elif damage == "missing_member":
+        member.delete()
+    elif damage == "pk":
+        member.update(fact_pk="01")
+    elif damage == "digest":
+        member.update(fact_content_hash="b" * 64)
+    elif damage == "dataset":
+        member.update(dataset_key="equity.price.bar")
+    elif damage == "header":
+        CanonicalPublicationModel.objects.filter(publication_id=target_id).update(
+            publication_hash="b" * 64
+        )
+    before = _nav_rows()
+    with pytest.raises(ValueError, match="fund_nav_rollback_evidence_mismatch"):
+        if audited:
+            _rollback_use_case(repo).execute(**args)
+        else:
+            repo.rollback(PublicationRollback(**args))
+    assert _nav_rows() == before
+    assert repo.get_by_id(current.publication_id) == current
+    assert repo.get_by_id(target_id).state is PublicationState.SUPERSEDED
+    assert repo.get_rollback_by_id(args["rollback_id"]) is None
+
+
+@pytest.mark.usefixtures("nav_schema")
+@pytest.mark.parametrize("version", ["legacy", "nav-v2"])
+def test_nav_rollback_rechecks_exact_replay_and_batches_facts(monkeypatch, version):
+    repo, first, current, args = _nav_setup(version=version)
+    use = _rollback_use_case(repo)
+    with monkeypatch.context() as patch:
+        patch.setattr(connection.features, "max_query_params", 1)
+        with CaptureQueriesContext(connection) as queries:
+            restored = use.execute(**args)
+    assert restored.publication_id == args["target_publication_id"]
+    assert repo.get_by_id(current.publication_id).state is PublicationState.SUPERSEDED
+    assert repo.get_current("fund.nav", "current") is None
+    assert not CanonicalPublicationPointerModel.objects.exists()
+    assert repo.get_as_of("fund.nav", "current", NOW) == restored
+    assert SystemAuditEventModel.objects.count() == SystemAuditOutboxModel.objects.count() == 1
+    original = _nav_rows()
+    with CaptureQueriesContext(connection) as replay_queries:
+        assert use.execute(**args) == restored
+    assert _nav_rows() == original
+    FundNavRepository().bulk_upsert([replace(first, nav=1.246)])
+    before = _nav_rows()
+    with pytest.raises(ValueError, match="fund_nav_rollback_evidence_mismatch"):
+        use.execute(**args)
+    assert _nav_rows() == before
+    assert sum('FROM "data_center_fund_nav_fact"' in q["sql"] for q in queries) == 2
+    assert sum('FROM "data_center_fund_nav_fact"' in q["sql"] for q in replay_queries) == 1

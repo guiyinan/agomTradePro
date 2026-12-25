@@ -6860,6 +6860,16 @@
           "test_function": "test_full_nav_new_facts_supersede_without_rewriting_history"
         },
         {
+          "case": "fund_nav_rollback_rejects_changed_or_missing_facts",
+          "test_file": "tests/component/data_center/test_publication_rollback_audit_transaction.py",
+          "test_function": "test_nav_rollback_rejects_unverifiable_target"
+        },
+        {
+          "case": "fund_nav_rollback_replay_rechecks_frozen_members",
+          "test_file": "tests/component/data_center/test_publication_rollback_audit_transaction.py",
+          "test_function": "test_nav_rollback_rechecks_exact_replay_and_batches_facts"
+        },
+        {
           "case": "fund_nav_candidate_identity",
           "test_file": "tests/unit/data_center/test_fund_nav_publication_sync.py",
           "test_function": "test_fund_nav_rejects_unbound_publication_candidates"

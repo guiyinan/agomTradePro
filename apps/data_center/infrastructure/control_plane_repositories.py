@@ -48,6 +48,7 @@ from .models import (
 from .publication_member_store import (
     add_immutable_publication_member,
     guard_nav_slot,
+    lock_rollback_target,
     publication_fact_content_hashes,
     require_generic_publication_writer,
 )
@@ -842,11 +843,7 @@ class CanonicalPublicationRepository:
             return self._replay_existing_rollback(existing_rollback, rollback)
 
         target_id = _uuid(rollback.target_publication_id)
-        target = (
-            CanonicalPublicationModel._default_manager.select_for_update()
-            .filter(publication_id=target_id)
-            .first()
-        )
+        target = lock_rollback_target(target_id)
         if target is None:
             raise ValueError("Rollback target publication does not exist")
         if target.dataset_key == "equity.price.limit":
@@ -930,11 +927,7 @@ class CanonicalPublicationRepository:
             )
         ):
             raise ValueError("publication rollback identity already contains different evidence")
-        target = (
-            CanonicalPublicationModel._default_manager.select_for_update()
-            .filter(publication_id=persisted.target_publication_id)
-            .first()
-        )
+        target = lock_rollback_target(persisted.target_publication_id)
         previous = (
             CanonicalPublicationModel._default_manager.select_for_update()
             .filter(publication_id=persisted.previous_publication_id)

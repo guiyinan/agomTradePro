@@ -9,7 +9,11 @@ from uuid import UUID
 
 from django.db import models, transaction
 
-from apps.data_center.application.publication_utils import current_publication_id_for_hash
+from apps.data_center.application.publication_utils import (
+    current_publication_id_for_hash,
+    member_reference,
+    publication_hash,
+)
 from apps.data_center.domain.control_plane import (
     CanonicalPublication,
     PublicationMember,
@@ -121,6 +125,49 @@ def guard_nav_slot(
     if policy is not None:
         validate_publication_evidence(policy, members, published_at=row.published_at)
     return original
+
+
+def lock_rollback_target(target_id: UUID) -> CanonicalPublicationModel | None:
+    """Lock a rollback target and prove NAV facts on both restore and replay."""
+    headers = CanonicalPublicationModel._default_manager.select_for_update().filter(
+        publication_id=target_id
+    )
+    other = headers.exclude(dataset_key="fund.nav").first()
+    if other is not None:
+        return other
+
+    # Match the NAV writer's fact -> header -> member lock order. Discover
+    # keys without locks, then reject any change while waiting for the facts.
+    rows = PublicationMemberModel._default_manager.filter(publication_id=target_id).order_by(
+        "member_id"
+    )
+    try:
+        members = tuple(row.to_domain() for row in rows)
+        if any(member.dataset_key != "fund.nav" for member in members):
+            raise ValueError("Unexpected rollback member dataset")
+        hashes = publication_fact_content_hashes(members, lock_rows=True)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("fund_nav_rollback_evidence_mismatch") from exc
+
+    target = headers.filter(dataset_key="fund.nav").first()
+    if target is None:
+        return None
+    if (
+        not members
+        or len(members) != target.member_count
+        or len(hashes) != len(members)
+        or any(hashes.get((m.fact_table, m.fact_pk)) != m.fact_content_hash for m in members)
+        or tuple(row.to_domain() for row in rows.select_for_update()) != members
+    ):
+        raise ValueError("fund_nav_rollback_evidence_mismatch")
+    references = [member_reference(m) for m in sorted(members, key=lambda m: m.natural_key)]
+    version = target.policy_version
+    digest = publication_hash(
+        references, policy_identity=version if version.startswith("p2:") else None
+    )
+    if target.scope_blocks or target.publication_hash != digest:
+        raise ValueError("fund_nav_rollback_evidence_mismatch")
+    return target
 
 
 def require_generic_publication_writer(dataset_key: str) -> None:
