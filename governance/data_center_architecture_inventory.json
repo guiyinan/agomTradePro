@@ -39,7 +39,7 @@
   "counts": {
     "approved_non_data_http_imports": 5,
     "cross_app_orm_imports": 47,
-    "current_surface_references": 8063,
+    "current_surface_references": 8085,
     "data_write_task_decorators": 66,
     "direct_data_center_imports_outside_data_center": 0,
     "external_http_imports_for_review": 0,
@@ -10745,6 +10745,94 @@
     {
       "path": "apps/data_center/application/on_demand.py",
       "text": "source=latest.source or None,"
+    },
+    {
+      "path": "apps/data_center/application/personal_research_nav_execution.py",
+      "text": "\"\"\"Current Account authority bound to this operation and transaction.\"\"\""
+    },
+    {
+      "path": "apps/data_center/application/personal_research_nav_execution.py",
+      "text": "\"\"\"The current pointer and verified last edge of its journal.\"\"\""
+    },
+    {
+      "path": "apps/data_center/application/personal_research_nav_execution.py",
+      "text": "\"\"\"Verify the current transaction clock and reject backdating or clock regression."
+    },
+    {
+      "path": "apps/data_center/application/personal_research_nav_execution.py",
+      "text": "\"current publication is not the verified active group\","
+    },
+    {
+      "path": "apps/data_center/application/personal_research_nav_execution.py",
+      "text": "\"current publication is not the verified active group\","
+    },
+    {
+      "path": "apps/data_center/application/personal_research_nav_execution.py",
+      "text": "_validate_pointer(head.current)"
+    },
+    {
+      "path": "apps/data_center/application/personal_research_nav_execution.py",
+      "text": "and head.current.publication is not None,"
+    },
+    {
+      "path": "apps/data_center/application/personal_research_nav_execution.py",
+      "text": "and request.operation_id != head.current.epoch"
+    },
+    {
+      "path": "apps/data_center/application/personal_research_nav_execution.py",
+      "text": "before=head.current,"
+    },
+    {
+      "path": "apps/data_center/application/personal_research_nav_execution.py",
+      "text": "current: NavPointer"
+    },
+    {
+      "path": "apps/data_center/application/personal_research_nav_execution.py",
+      "text": "current_group = head.current.publication"
+    },
+    {
+      "path": "apps/data_center/application/personal_research_nav_execution.py",
+      "text": "edge.after == head.current"
+    },
+    {
+      "path": "apps/data_center/application/personal_research_nav_execution.py",
+      "text": "evidence cannot inherit the current approval or cross the frozen pool."
+    },
+    {
+      "path": "apps/data_center/application/personal_research_nav_execution.py",
+      "text": "head.current == NavPointer(None, None) and head.journal_hash == \"\","
+    },
+    {
+      "path": "apps/data_center/application/personal_research_nav_execution.py",
+      "text": "head.current.publication is None"
+    },
+    {
+      "path": "apps/data_center/application/personal_research_nav_execution.py",
+      "text": "head.current.publication,"
+    },
+    {
+      "path": "apps/data_center/application/personal_research_nav_execution.py",
+      "text": "if edge is None or head.current.publication is None:"
+    },
+    {
+      "path": "apps/data_center/application/personal_research_nav_execution.py",
+      "text": "if head.current.publication is not None and request.action is NavExecutionAction.ACTIVATE:"
+    },
+    {
+      "path": "apps/data_center/application/personal_research_nav_execution.py",
+      "text": "known_publications = (head.current.publication,) + ("
+    },
+    {
+      "path": "apps/data_center/application/personal_research_nav_execution.py",
+      "text": "or target.publication_id != head.current.publication.publication_id"
+    },
+    {
+      "path": "apps/data_center/application/personal_research_nav_execution.py",
+      "text": "request.expected == head.current"
+    },
+    {
+      "path": "apps/data_center/application/personal_research_nav_execution.py",
+      "text": "scope, None, binding, connection, head.current.publication, \"published\""
     },
     {
       "path": "apps/data_center/application/price_limit_capture.py",
