@@ -9771,11 +9771,11 @@
       "text": "\"\"\"Result of one current-valuation batch sync.\"\"\""
     },
     {
-      "path": "apps/data_center/application/egress_service.py",
+      "path": "apps/data_center/application/egress_ports.py",
       "text": "\"\"\"Authenticate the current actor and reopen the exact live approval on a trusted clock.\"\"\""
     },
     {
-      "path": "apps/data_center/application/egress_service.py",
+      "path": "apps/data_center/application/egress_ports.py",
       "text": "\"\"\"One challenge-bound independent read of the actor and current authorization.\"\"\""
     },
     {
@@ -13371,47 +13371,47 @@
       "text": "summary[\"published_latest_date\"] = latest_value.isoformat()"
     },
     {
-      "path": "apps/data_center/infrastructure/egress_transport.py",
+      "path": "apps/data_center/infrastructure/egress_transport_state.py",
       "text": "\"\"\"Return whether the latest acquire failed closed for missing Redis.\"\"\""
     },
     {
-      "path": "apps/data_center/infrastructure/egress_transport.py",
+      "path": "apps/data_center/infrastructure/egress_transport_state.py",
       "text": "current = self._local_counts.get(key, 0)"
     },
     {
-      "path": "apps/data_center/infrastructure/egress_transport.py",
+      "path": "apps/data_center/infrastructure/egress_transport_state.py",
       "text": "current = self._local_counts.get(key, 0)"
     },
     {
-      "path": "apps/data_center/infrastructure/egress_transport.py",
+      "path": "apps/data_center/infrastructure/egress_transport_state.py",
       "text": "if current <= 1 then redis.call('DEL', KEYS[1]); return 0 end"
     },
     {
-      "path": "apps/data_center/infrastructure/egress_transport.py",
+      "path": "apps/data_center/infrastructure/egress_transport_state.py",
       "text": "if current <= 1:"
     },
     {
-      "path": "apps/data_center/infrastructure/egress_transport.py",
+      "path": "apps/data_center/infrastructure/egress_transport_state.py",
       "text": "if current >= limit then return 0 end"
     },
     {
-      "path": "apps/data_center/infrastructure/egress_transport.py",
+      "path": "apps/data_center/infrastructure/egress_transport_state.py",
       "text": "if current >= limit:"
     },
     {
-      "path": "apps/data_center/infrastructure/egress_transport.py",
+      "path": "apps/data_center/infrastructure/egress_transport_state.py",
       "text": "local current = tonumber(redis.call('GET', KEYS[1]) or '0')"
     },
     {
-      "path": "apps/data_center/infrastructure/egress_transport.py",
+      "path": "apps/data_center/infrastructure/egress_transport_state.py",
       "text": "local current = tonumber(redis.call('GET', KEYS[1]) or '0')"
     },
     {
-      "path": "apps/data_center/infrastructure/egress_transport.py",
+      "path": "apps/data_center/infrastructure/egress_transport_state.py",
       "text": "self._local_counts[key] = current + 1"
     },
     {
-      "path": "apps/data_center/infrastructure/egress_transport.py",
+      "path": "apps/data_center/infrastructure/egress_transport_state.py",
       "text": "self._local_counts[key] = current - 1"
     },
     {

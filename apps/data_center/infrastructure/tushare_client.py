@@ -7,7 +7,6 @@ relay.  The shared package no longer owns financial-provider transport.
 from __future__ import annotations
 
 import logging
-import os
 import re
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
@@ -18,7 +17,6 @@ from functools import partial
 from hashlib import sha256
 from importlib import import_module
 from typing import Any, Protocol, cast
-from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 from apps.data_center.application.financial_response_artifact import (
@@ -33,6 +31,15 @@ from apps.data_center.infrastructure.tushare_response_capture_support import (
     TushareResponseEvidence,
     build_tushare_response_evidence,
     capture_direct_provider_response,
+)
+from apps.data_center.infrastructure.tushare_transport_config import (
+    append_tushare_endpoint_to_no_proxy,
+)
+from apps.data_center.infrastructure.tushare_transport_config import (
+    validate_tushare_http_url as _validated_http_url,
+)
+from apps.data_center.infrastructure.tushare_transport_config import (
+    validate_tushare_request_mode as _validated_request_mode,
 )
 from core.exceptions import TushareError
 from shared.config.secrets import get_secrets
@@ -389,44 +396,6 @@ def resolve_tushare_runtime_settings(
     )
 
 
-def _validated_request_mode(request_mode: str | None) -> TushareRequestMode:
-    """Return one supported Tushare transport mode."""
-
-    normalized = (request_mode or TUSHARE_REQUEST_MODE_SDK_PATH).strip().lower()
-    if normalized == TUSHARE_REQUEST_MODE_SDK_PATH:
-        return TUSHARE_REQUEST_MODE_SDK_PATH
-    if normalized == TUSHARE_REQUEST_MODE_UNIFIED_RELAY:
-        return TUSHARE_REQUEST_MODE_UNIFIED_RELAY
-    if normalized == TUSHARE_REQUEST_MODE_REST_PATH:
-        return TUSHARE_REQUEST_MODE_REST_PATH
-    raise ValueError("Tushare request mode is unsupported")
-
-
-def _validated_http_url(http_url: str | None) -> str | None:
-    """Return one credential-free HTTP(S) endpoint URL."""
-
-    normalized = (http_url or "").strip()
-    if not normalized:
-        return None
-    if len(normalized) > 2048 or any(ord(char) < 32 for char in normalized):
-        raise ValueError("Tushare HTTP URL has invalid format")
-    parsed = urlsplit(normalized)
-    try:
-        _ = parsed.port
-    except ValueError as exc:
-        raise ValueError("Tushare HTTP URL has invalid format") from exc
-    if (
-        parsed.scheme not in {"http", "https"}
-        or not parsed.hostname
-        or parsed.username is not None
-        or parsed.password is not None
-        or parsed.query
-        or parsed.fragment
-    ):
-        raise ValueError("Tushare HTTP URL has invalid format")
-    return normalized
-
-
 def configure_tushare_pro_client(pro: object, http_url: str | None) -> object:
     """Apply custom DataApi HTTP URL to an existing Tushare Pro client."""
 
@@ -437,29 +406,9 @@ def configure_tushare_pro_client(pro: object, http_url: str | None) -> object:
 
 
 def _append_custom_endpoint_to_no_proxy(http_url: str | None) -> None:
-    """Bypass process proxies for one validated custom Tushare endpoint host.
+    """Validate a custom endpoint before applying its host-scoped proxy bypass."""
 
-    The Tushare SDK delegates transport to ``requests``.  Some production
-    environments inject HTTP(S) proxy variables, so the custom endpoint must
-    be present in both conventional NO_PROXY spellings before the SDK module
-    is imported.  The bypass is deliberately host-scoped instead of disabling
-    proxy handling for unrelated outbound services in the process.
-    """
-
-    normalized_http_url = _validated_http_url(http_url)
-    if not normalized_http_url:
-        return
-    hostname = urlsplit(normalized_http_url).hostname
-    if not hostname:
-        return
-    for variable_name in ("NO_PROXY", "no_proxy"):
-        current_entries = [
-            entry.strip() for entry in os.environ.get(variable_name, "").split(",") if entry.strip()
-        ]
-        normalized_entries = {entry.casefold() for entry in current_entries}
-        if "*" in normalized_entries or hostname.casefold() in normalized_entries:
-            continue
-        os.environ[variable_name] = ",".join([*current_entries, hostname])
+    append_tushare_endpoint_to_no_proxy(_validated_http_url(http_url))
 
 
 def _create_requests_session() -> Any:

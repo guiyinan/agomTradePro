@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import re
 from _thread import LockType, allocate_lock
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
@@ -11,6 +10,20 @@ from datetime import UTC, datetime, timedelta
 from typing import Protocol, cast, runtime_checkable
 from uuid import UUID, uuid4
 
+from apps.data_center.application import egress_ports
+from apps.data_center.application.egress_ports import (
+    EgressDiagnosticAttempt,
+    EgressDiagnosticReport,
+    EgressRuleRepositoryProtocol,
+    EgressTransportProtocol,
+    EgressTransportResult,
+    FinancialResponseCaptureProtocol,
+    FinancialResponseValidationResult,
+    FinancialResponseValidatorProtocol,
+    ProviderDocumentResponseTransportProtocol,
+    _diagnostic_attempt,
+)
+from apps.data_center.application.egress_rule_input import _build_rule
 from apps.data_center.application.financial_response_attempt_budget import (
     FinancialResponseAttemptBudget,
 )
@@ -25,7 +38,6 @@ from apps.data_center.domain.egress_routing import (
 )
 from apps.data_center.domain.financial_response_evidence import (
     FinancialRequestScope,
-    FinancialResponseEvidence,
     FinancialResponseScope,
 )
 from apps.data_center.domain.provider_document_response import (
@@ -51,201 +63,15 @@ from core.integration.config_center_egress import update_egress_endpoint as _con
 
 logger = logging.getLogger(__name__)
 
-
-class EgressRuleRepositoryProtocol(Protocol):
-    """Application port implemented by Data Center rule persistence."""
-
-    def list(self, *, include_disabled: bool = True) -> tuple[EgressRouteRule, ...]:
-        """List route rules."""
-        ...
-
-    def get(self, rule_id: int) -> EgressRouteRule | None:
-        """Read one route rule."""
-        ...
-
-    def create(self, rule: EgressRouteRule) -> EgressRouteRule:
-        """Create one route rule."""
-        ...
-
-    def update(self, rule_id: int, rule: EgressRouteRule) -> EgressRouteRule | None:
-        """Update one route rule."""
-        ...
-
-
-class EgressAuditWriterProtocol(Protocol):
-    """Application port for redacted transport attempt audit evidence."""
-
-    def record(
-        self,
-        *,
-        request_id: UUID,
-        provider_id: int | None,
-        dataset_key: str,
-        target_host: str,
-        deployment_region: str,
-        rule_id: int | None,
-        egress_id: int | None,
-        attempt: int,
-        outcome: str,
-        error_code: str = "",
-        latency_ms: float | None = None,
-    ) -> None:
-        """Persist one redacted attempt."""
-        ...
-
-
-@dataclass(frozen=True, slots=True)
-class EgressTransportResult:
-    """Normalized result returned by one bounded HTTP transport attempt."""
-
-    outcome: str
-    error_code: str = ""
-    message: str = ""
-    status_code: int | None = None
-    latency_ms: float | None = None
-    observed_ip: str | None = None
-    retryable: bool = False
-
-
-class EgressTransportProtocol(Protocol):
-    """Transport port used by diagnostics and provider adapters."""
-
-    def request(
-        self,
-        context: EgressRequestContext,
-        *,
-        egress_id: int | None,
-        request_id: UUID,
-        attempt: int,
-    ) -> EgressTransportResult:
-        """Issue one allowlisted, bounded idempotent request."""
-        ...
-
-    def probe_endpoint(
-        self,
-        context: EgressRequestContext,
-        *,
-        egress_id: int | None,
-        request_id: UUID,
-        attempt: int,
-    ) -> EgressTransportResult:
-        """Test a configured endpoint without enabling production traffic."""
-        ...
-
-    def request_payload(
-        self,
-        context: EgressRequestContext,
-        *,
-        egress_id: int | None,
-        request_id: UUID,
-        attempt: int,
-        method: str,
-        params: Mapping[str, object] | None,
-        json_body: Mapping[str, object] | None,
-        headers: Mapping[str, str] | None,
-        expect_json: bool,
-    ) -> tuple[EgressTransportResult, object | None]:
-        """Return one bounded provider response at the external JSON boundary."""
-        ...
-
-    def request_financial_response(
-        self,
-        context: EgressRequestContext,
-        *,
-        egress_id: int | None,
-        request_id: UUID,
-        attempt: int,
-        method: str,
-        params: Mapping[str, object] | None,
-        json_body: Mapping[str, object] | None,
-        headers: Mapping[str, str] | None,
-        request_scope: FinancialRequestScope,
-        response_scope: FinancialResponseScope,
-    ) -> tuple[EgressTransportResult, FinancialResponseCaptureProtocol | None]:
-        """Return one response whose exact bytes were captured before decoding."""
-        ...
-
-    def request_provider_response(
-        self,
-        context: EgressRequestContext,
-        *,
-        egress_id: int | None,
-        request_id: UUID,
-        attempt: int,
-        method: str,
-        params: Mapping[str, object] | None,
-        json_body: Mapping[str, object] | None,
-        headers: Mapping[str, str] | None,
-    ) -> tuple[EgressTransportResult, ProviderResponseCapture | None]:
-        """Return exact JSON body bytes for one non-financial provider response."""
-        ...
-
-
-class ProviderDocumentResponseTransportProtocol(Protocol):
-    """Optional raw-document capability for configured governed transports."""
-
-    def request_provider_document_response(
-        self,
-        context: EgressRequestContext,
-        *,
-        egress_id: int | None,
-        request_id: UUID,
-        attempt: int,
-        max_bytes: int,
-        allowed_media_types: frozenset[str],
-    ) -> tuple[EgressTransportResult, ProviderDocumentResponseCapture | None]:
-        """Capture exact identity-encoded bytes from one routed GET request."""
-        ...
-
-
-class FinancialResponseCaptureProtocol(Protocol):
-    """Typed transport projection for an exact financial response capture."""
-
-    @property
-    def payload(self) -> object:
-        """Return the decoded provider payload without allowing mutation."""
-        ...
-
-    @property
-    def evidence(self) -> FinancialResponseEvidence:
-        """Return the immutable transport evidence projection."""
-        ...
-
-    @property
-    def raw_body(self) -> bytes:
-        """Return the exact captured bytes without allowing replacement."""
-        ...
-
-    @property
-    def physical_request_attempts(self) -> int:
-        """Return routed transport attempts used to obtain this response."""
-        ...
-
-
-@dataclass(frozen=True, slots=True)
-class FinancialResponseValidationResult:
-    """Sanitized provider-specific validation decision for captured bytes."""
-
-    accepted: bool
-    retryable: bool = False
-
-
-class FinancialResponseValidatorProtocol(Protocol):
-    """Validate captured bytes before the routed request is accepted."""
-
-    def __call__(self, raw_body: bytes) -> FinancialResponseValidationResult:
-        """Return a bounded decision without exposing provider response content."""
-        ...
-
-
-@dataclass(frozen=True, slots=True)
-class FinancialResponseCaptureResult:
-    """Exact response projection plus the number of routed physical attempts."""
-
-    payload: object
-    evidence: FinancialResponseEvidence
-    raw_body: bytes
-    physical_request_attempts: int
+# Keep explicit imports compatible without expanding the wildcard API.
+AuditWriteBinding = egress_ports.AuditWriteBinding
+CommittedAttempt = egress_ports.CommittedAttempt
+ConfirmedAuditWriter = egress_ports.ConfirmedAuditWriter
+DispatchAuthority = egress_ports.DispatchAuthority
+DispatchGrant = egress_ports.DispatchGrant
+DispatchObservation = egress_ports.DispatchObservation
+EgressAuditWriterProtocol = egress_ports.EgressAuditWriterProtocol
+FinancialResponseCaptureResult = egress_ports.FinancialResponseCaptureResult
 
 
 class FinancialResponseRequestFailed(DataFetchError):
@@ -256,60 +82,6 @@ class FinancialResponseRequestFailed(DataFetchError):
 
         super().__init__(message, code=code)
         self.observed_attempts = observed_attempts
-
-
-@dataclass(frozen=True, slots=True)
-class EgressDiagnosticAttempt:
-    """Public projection of a single egress attempt."""
-
-    attempt: int
-    egress_id: int | None
-    outcome: str
-    error_code: str
-    message: str
-    status_code: int | None
-    latency_ms: float | None
-    observed_ip: str | None
-
-    def to_dict(self) -> dict[str, object]:
-        """Return safe attempt evidence."""
-
-        return {
-            "attempt": self.attempt,
-            "egress_id": self.egress_id,
-            "outcome": self.outcome,
-            "error_code": self.error_code,
-            "message": self.message,
-            "status_code": self.status_code,
-            "latency_ms": self.latency_ms,
-            "observed_ip": self.observed_ip,
-        }
-
-
-@dataclass(frozen=True, slots=True)
-class EgressDiagnosticReport:
-    """Public outcome for a bounded route diagnostic."""
-
-    outcome: str
-    error_code: str
-    message: str
-    request_id: str
-    route: EgressRouteDecision
-    attempts: tuple[EgressDiagnosticAttempt, ...]
-    checked_at: str
-
-    def to_dict(self) -> dict[str, object]:
-        """Return diagnostic evidence without credentials or raw URLs."""
-
-        return {
-            "outcome": self.outcome,
-            "error_code": self.error_code,
-            "message": self.message,
-            "request_id": self.request_id,
-            "route": self.route.to_dict(),
-            "attempts": [attempt.to_dict() for attempt in self.attempts],
-            "checked_at": self.checked_at,
-        }
 
 
 _rule_repository: EgressRuleRepositoryProtocol | None = None
@@ -462,96 +234,6 @@ def execute_provider_request(
     raise DataFetchError(
         last.message or "出网请求失败。", code=last.error_code or "EGRESS_TRANSPORT_FAILED"
     )
-
-
-@dataclass(frozen=True, slots=True, repr=False)
-class DispatchGrant:
-    """Approved action identity from the independent controller, never a grant issuer."""
-
-    purpose: str
-    actor_sha256: str
-    approval_sha256: str
-    binding_sha256: str
-    revision: int
-    valid_from: datetime
-    valid_until: datetime
-
-    def __post_init__(self) -> None:
-        """Validate the typed identity before using it in a request commitment."""
-        if (
-            self.purpose != "issuer_listing_dispatch"
-            or any(
-                type(digest) is not str or not re.fullmatch("[0-9a-f]{64}", digest)
-                for digest in (self.actor_sha256, self.approval_sha256, self.binding_sha256)
-            )
-            or type(self.revision) is not int
-            or self.revision < 1
-            or any(
-                type(t) is not datetime or t.utcoffset() != timedelta(0)
-                for t in (self.valid_from, self.valid_until)
-            )
-            or self.valid_from >= self.valid_until
-        ):
-            raise EgressRoutingError("invalid dispatch authority")
-
-
-@dataclass(frozen=True, slots=True, repr=False)
-class DispatchObservation:
-    """One challenge-bound independent read of the actor and current authorization."""
-
-    grant: DispatchGrant
-    request_id: UUID
-    commitment: str
-    challenge: UUID
-    observed_at: datetime
-    revoked: bool
-
-
-class DispatchAuthority(Protocol):
-    """Trusted, uncached authority port for this operation only."""
-
-    def read_current(
-        self, *, request_id: UUID, commitment: str, challenge: UUID, purpose: str
-    ) -> DispatchObservation:
-        """Authenticate the current actor and reopen the exact live approval on a trusted clock."""
-        ...
-
-
-@dataclass(frozen=True, slots=True)
-class CommittedAttempt:
-    """Identity returned only after the writer has confirmed its outer commit."""
-
-    request_id: UUID
-    row_id: int
-
-
-@runtime_checkable
-class AuditWriteBinding(Protocol):
-    """A connection fence supplied by the configured independent audit writer."""
-
-    def assert_current(self) -> None:
-        """Reject changed identity or non-independent transaction state without a probe."""
-        ...
-
-
-@runtime_checkable
-class ConfirmedAuditWriter(EgressAuditWriterProtocol, Protocol):
-    """Independent opt-in capability, never a fallback to ordinary record()."""
-
-    def prepare_confirmed(self) -> AuditWriteBinding:
-        """Check and bind the already authenticated writer before starting the transport."""
-        ...
-
-    def record_confirmed(
-        self,
-        *,
-        binding: AuditWriteBinding,
-        request_id: UUID,
-        context: EgressRequestContext,
-        result: EgressTransportResult,
-    ) -> CommittedAttempt:
-        """Persist the sole direct attempt and confirm its database identity."""
-        ...
 
 
 def _dispatch_now() -> datetime:
@@ -1049,22 +731,6 @@ def _financial_attempt_candidates(
     return candidates
 
 
-def _diagnostic_attempt(
-    result: EgressTransportResult, number: int, egress_id: int | None
-) -> EgressDiagnosticAttempt:
-    """Project a sanitized transport result into common audit evidence."""
-    return EgressDiagnosticAttempt(
-        attempt=number,
-        egress_id=egress_id,
-        outcome=result.outcome,
-        error_code=result.error_code,
-        message=result.message,
-        status_code=result.status_code,
-        latency_ms=result.latency_ms,
-        observed_ip=result.observed_ip,
-    )
-
-
 def diagnose_route(context: EgressRequestContext) -> EgressDiagnosticReport:
     """Run bounded attempts only when a persisted rule explicitly allows the target."""
 
@@ -1257,59 +923,6 @@ def _record_attempt(
         logger.warning("Failed to write egress audit evidence: %s", type(exc).__name__)
 
 
-def _build_rule(
-    payload: Mapping[str, object],
-    *,
-    rule_id: int | None,
-    existing: EgressRouteRule | None,
-) -> EgressRouteRule:
-    """Build a typed rule from create or partial-update input."""
-
-    def value(key: str, default: object) -> object:
-        return payload[key] if key in payload else default
-
-    provider_id = _int(
-        value("provider_id", existing.provider_id if existing else None), "provider_id"
-    )
-    dataset_key = _text(
-        value("dataset_key", existing.dataset_key if existing else ""), "dataset_key"
-    )
-    domain_pattern = _text(
-        value("domain_pattern", existing.domain_pattern if existing else ""), "domain_pattern"
-    )
-    deployment_region = _text(
-        value("deployment_region", existing.deployment_region if existing else ""),
-        "deployment_region",
-    )
-    raw_strategy = value("strategy", existing.strategy.value if existing else None)
-    if not isinstance(raw_strategy, str):
-        raise EgressRoutingError("strategy is required", code="EGRESS_STRATEGY_REQUIRED")
-    try:
-        strategy = EgressStrategy(raw_strategy.strip().lower())
-    except ValueError as exc:
-        raise EgressRoutingError("invalid egress strategy") from exc
-    if strategy is EgressStrategy.DIRECT:
-        fixed_egress_id = None
-    else:
-        fixed_egress_id = _optional_int(
-            value("fixed_egress_id", existing.fixed_egress_id if existing else None),
-            "fixed_egress_id",
-        )
-    priority = _int(value("priority", existing.priority if existing else 100), "priority")
-    enabled = _bool(value("enabled", existing.enabled if existing else False), "enabled")
-    return EgressRouteRule(
-        rule_id=rule_id,
-        provider_id=provider_id,
-        dataset_key=dataset_key,
-        domain_pattern=domain_pattern,
-        deployment_region=deployment_region,
-        strategy=strategy,
-        fixed_egress_id=fixed_egress_id,
-        priority=priority,
-        enabled=enabled,
-    )
-
-
 def _validate_endpoint_reference(rule: EgressRouteRule) -> None:
     """Require a configured, enabled endpoint for fixed strategies."""
 
@@ -1334,40 +947,6 @@ def _validate_rule_set(rules: tuple[EgressRouteRule, ...]) -> None:
     from apps.data_center.domain.egress_routing import validate_rule_set
 
     validate_rule_set(rules)
-
-
-def _int(value: object, key: str) -> int:
-    """Narrow a positive integer payload field."""
-
-    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
-        raise EgressRoutingError(
-            f"{key} must be a positive integer", code="EGRESS_INVALID_CONFIGURATION"
-        )
-    return value
-
-
-def _optional_int(value: object, key: str) -> int | None:
-    """Narrow an optional positive integer payload field."""
-
-    if value is None:
-        return None
-    return _int(value, key)
-
-
-def _text(value: object, key: str) -> str:
-    """Narrow a required text payload field."""
-
-    if not isinstance(value, str) or not value.strip():
-        raise EgressRoutingError(f"{key} is required", code="EGRESS_INVALID_CONFIGURATION")
-    return value.strip()
-
-
-def _bool(value: object, key: str) -> bool:
-    """Narrow a boolean payload field."""
-
-    if not isinstance(value, bool):
-        raise EgressRoutingError(f"{key} must be boolean", code="EGRESS_INVALID_CONFIGURATION")
-    return value
 
 
 __all__ = [

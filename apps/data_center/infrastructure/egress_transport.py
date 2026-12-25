@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
-import threading
+import threading as threading
 import time
 from collections.abc import Mapping
 from datetime import date
@@ -14,8 +14,8 @@ from uuid import UUID
 
 import pandas as pd  # type: ignore[import-untyped]
 import requests
-from django.conf import settings
-from django.core.cache import cache
+from django.conf import settings as settings
+from django.core.cache import cache as cache
 
 from apps.data_center.application.egress_service import (
     BoundProviderDispatch,
@@ -46,6 +46,15 @@ from apps.data_center.infrastructure.egress_target import (
 )
 from apps.data_center.infrastructure.egress_target import (
     prepare_public_target as _validate_public_target,
+)
+from apps.data_center.infrastructure.egress_transport_payload import (
+    _decode_eastmoney_payload as _decode_eastmoney_payload,
+)
+from apps.data_center.infrastructure.egress_transport_state import (
+    _RequestBackendState as _RequestBackendState,
+)
+from apps.data_center.infrastructure.egress_transport_state import (
+    _SharedEgressState as _SharedEgressState,
 )
 from apps.data_center.infrastructure.financial_response_capture import (
     CapturedFinancialResponse,
@@ -85,165 +94,6 @@ _EASTMONEY_BASE_PARAMS = {
     "fields2": "f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61,f116",
     "ut": "7eea3edcaed734bea9cbfc24409ed989",
 }
-
-
-class _RequestBackendState(threading.local):
-    """Keep failure classifications local to the synchronous request thread."""
-
-    def __init__(self) -> None:
-        self.backend_unavailable = False
-        self.cache_unavailable = False
-
-
-class _SharedEgressState:
-    """Use Redis atomics in production and a bounded local fallback in tests.
-
-    Production workers must share the limiter state.  A local counter is only
-    suitable for development and tests because each worker would otherwise
-    get its own independent concurrency budget.
-    """
-
-    _acquire_script = """
-    local current = tonumber(redis.call('GET', KEYS[1]) or '0')
-    local limit = tonumber(ARGV[1])
-    if current >= limit then return 0 end
-    redis.call('INCR', KEYS[1])
-    redis.call('EXPIRE', KEYS[1], ARGV[2])
-    return 1
-    """
-    _release_script = """
-    local current = tonumber(redis.call('GET', KEYS[1]) or '0')
-    if current <= 1 then redis.call('DEL', KEYS[1]); return 0 end
-    return redis.call('DECR', KEYS[1])
-    """
-
-    def __init__(self) -> None:
-        self._redis: Any | None = None
-        self._redis_checked = False
-        self._local_counts: dict[str, int] = {}
-        self._lock = threading.Lock()
-        self._request_state = _RequestBackendState()
-
-    def acquire(self, key: str, limit: int, *, ttl_seconds: int = 90) -> bool:
-        """Acquire one shared endpoint slot."""
-
-        self._request_state.backend_unavailable = False
-        redis_client = self._redis_client()
-        if redis_client is not None:
-            try:
-                return bool(redis_client.eval(self._acquire_script, 1, key, limit, ttl_seconds))
-            except Exception as exc:
-                logger.warning("egress Redis limiter unavailable: %s", type(exc).__name__)
-                if self._requires_shared_state():
-                    self._request_state.backend_unavailable = True
-                    return False
-        elif self._requires_shared_state():
-            logger.error("egress Redis limiter is required but unavailable")
-            self._request_state.backend_unavailable = True
-            return False
-        with self._lock:
-            current = self._local_counts.get(key, 0)
-            if current >= limit:
-                return False
-            self._local_counts[key] = current + 1
-            return True
-
-    def backend_unavailable(self) -> bool:
-        """Return whether the latest acquire failed closed for missing Redis."""
-
-        return self._request_state.backend_unavailable
-
-    def release(self, key: str) -> None:
-        """Release one shared endpoint slot."""
-
-        redis_client = self._redis_client()
-        if redis_client is not None:
-            try:
-                redis_client.eval(self._release_script, 1, key)
-                return
-            except Exception as exc:
-                logger.warning("egress Redis limiter release unavailable: %s", type(exc).__name__)
-                if self._requires_shared_state():
-                    return
-        elif self._requires_shared_state():
-            return
-        with self._lock:
-            current = self._local_counts.get(key, 0)
-            if current <= 1:
-                self._local_counts.pop(key, None)
-            else:
-                self._local_counts[key] = current - 1
-
-    def circuit_open(self, key: str) -> bool:
-        """Return whether a shared circuit is currently open."""
-
-        self._request_state.cache_unavailable = False
-        self._request_state.backend_unavailable = False
-        try:
-            return bool(cache.get(f"{key}:open"))
-        except Exception as exc:
-            logger.warning("egress circuit read unavailable: %s", type(exc).__name__)
-            if self._requires_shared_state():
-                self._request_state.cache_unavailable = True
-            return False
-
-    def shared_state_unavailable(self) -> bool:
-        """Return whether a production request must fail closed for shared state."""
-
-        return self._requires_shared_state() and (
-            self._request_state.backend_unavailable or self._request_state.cache_unavailable
-        )
-
-    def failure(self, key: str, *, threshold: int = 3, ttl_seconds: int = 300) -> None:
-        """Record one failure and open the shared circuit at the threshold."""
-
-        failure_key = f"{key}:failures"
-        try:
-            if not cache.add(failure_key, 1, timeout=ttl_seconds):
-                cache.incr(failure_key)
-            failures = int(cache.get(failure_key, 0) or 0)
-            if failures >= threshold:
-                cache.set(f"{key}:open", 1, timeout=ttl_seconds)
-        except Exception as exc:
-            logger.warning("egress circuit failure state unavailable: %s", type(exc).__name__)
-            if self._requires_shared_state():
-                self._request_state.cache_unavailable = True
-
-    def success(self, key: str) -> None:
-        """Clear shared failure state after a successful request."""
-
-        try:
-            cache.delete(f"{key}:failures")
-            cache.delete(f"{key}:open")
-        except Exception as exc:
-            logger.warning("egress circuit success state unavailable: %s", type(exc).__name__)
-            if self._requires_shared_state():
-                self._request_state.cache_unavailable = True
-
-    def _redis_client(self) -> Any | None:
-        """Build one optional Redis client from the configured cache URL."""
-
-        if self._redis_checked:
-            return self._redis
-        self._redis_checked = True
-        redis_url = str(getattr(settings, "REDIS_URL", "") or "").strip()
-        if not redis_url.startswith(("redis://", "rediss://")):
-            return None
-        try:
-            import redis
-
-            self._redis = redis.Redis.from_url(
-                redis_url, socket_timeout=1, socket_connect_timeout=1
-            )
-        except (ImportError, TypeError, ValueError):
-            self._redis = None
-        return self._redis
-
-    @staticmethod
-    def _requires_shared_state() -> bool:
-        """Require Redis in production while keeping local development usable."""
-
-        return not bool(getattr(settings, "DEBUG", True))
 
 
 _shared_state = _SharedEgressState()
@@ -1058,82 +908,6 @@ def _financial_capture_error_result(
         ),
         None,
     )
-
-
-def _decode_eastmoney_payload(payload: object | None, symbol: str) -> pd.DataFrame:
-    """Decode only the documented kline fields into AKShare-compatible columns."""
-
-    if not isinstance(payload, dict):
-        raise ValueError("payload_not_object")
-    data = payload.get("data")
-    if data is None:
-        return pd.DataFrame()
-    if not isinstance(data, dict):
-        raise TypeError("data_not_object")
-    klines = data.get("klines")
-    if not klines:
-        return pd.DataFrame()
-    if not isinstance(klines, list):
-        raise TypeError("klines_not_list")
-    rows: list[list[str]] = []
-    for item in klines:
-        if not isinstance(item, str) or not item:
-            continue
-        fields = item.split(",")
-        # EastMoney may append an undocumented field when ``f116`` is
-        # requested.  The AKShare-compatible schema consumes the stable first
-        # eleven kline fields and deliberately ignores that optional suffix.
-        if len(fields) < 11:
-            raise ValueError("kline_row_has_too_few_fields")
-        rows.append(fields[:11])
-    frame = pd.DataFrame(rows)
-    if frame.empty:
-        return frame
-    frame["股票代码"] = symbol
-    frame.columns = [
-        "日期",
-        "开盘",
-        "收盘",
-        "最高",
-        "最低",
-        "成交量",
-        "成交额",
-        "振幅",
-        "涨跌幅",
-        "涨跌额",
-        "换手率",
-        "股票代码",
-    ]
-    frame["日期"] = pd.to_datetime(frame["日期"], errors="coerce").dt.date
-    for field in (
-        "开盘",
-        "收盘",
-        "最高",
-        "最低",
-        "成交量",
-        "成交额",
-        "振幅",
-        "涨跌幅",
-        "涨跌额",
-        "换手率",
-    ):
-        frame[field] = pd.to_numeric(frame[field], errors="coerce")
-    return frame[
-        [
-            "日期",
-            "股票代码",
-            "开盘",
-            "收盘",
-            "最高",
-            "最低",
-            "成交量",
-            "成交额",
-            "振幅",
-            "涨跌幅",
-            "涨跌额",
-            "换手率",
-        ]
-    ]
 
 
 def _proxy_url(endpoint: EgressEndpoint) -> str:

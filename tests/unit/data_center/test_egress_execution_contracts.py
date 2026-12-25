@@ -27,6 +27,36 @@ from apps.data_center.domain.provider_response import ProviderResponseTransport
 from core.exceptions import DataFetchError
 
 
+def test_existing_service_exports_share_the_original_transport_contracts() -> None:
+    from apps.data_center.application import egress_ports
+
+    assert service.AuditWriteBinding is egress_ports.AuditWriteBinding
+    assert service.CommittedAttempt is egress_ports.CommittedAttempt
+    assert service.ConfirmedAuditWriter is egress_ports.ConfirmedAuditWriter
+    assert service.DispatchAuthority is egress_ports.DispatchAuthority
+    assert service.DispatchGrant is egress_ports.DispatchGrant
+    assert service.DispatchObservation is egress_ports.DispatchObservation
+    assert service.EgressDiagnosticAttempt is egress_ports.EgressDiagnosticAttempt
+    assert service.EgressDiagnosticReport is egress_ports.EgressDiagnosticReport
+    assert service.EgressRuleRepositoryProtocol is egress_ports.EgressRuleRepositoryProtocol
+    assert service.EgressAuditWriterProtocol is egress_ports.EgressAuditWriterProtocol
+    assert service.EgressTransportResult is egress_ports.EgressTransportResult
+    assert service.EgressTransportProtocol is egress_ports.EgressTransportProtocol
+    assert (
+        service.ProviderDocumentResponseTransportProtocol
+        is egress_ports.ProviderDocumentResponseTransportProtocol
+    )
+    assert service.FinancialResponseCaptureProtocol is egress_ports.FinancialResponseCaptureProtocol
+    assert (
+        service.FinancialResponseValidationResult is egress_ports.FinancialResponseValidationResult
+    )
+    assert (
+        service.FinancialResponseValidatorProtocol
+        is egress_ports.FinancialResponseValidatorProtocol
+    )
+    assert service.FinancialResponseCaptureResult is egress_ports.FinancialResponseCaptureResult
+
+
 @pytest.fixture
 def routed(monkeypatch):
     rule = EgressRouteRule(
