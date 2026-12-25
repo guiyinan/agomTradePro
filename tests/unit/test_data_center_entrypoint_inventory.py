@@ -188,6 +188,7 @@ def test_data_center_script_imports_remain_candidate_review_after_registration(
     assert [entry["path"] for entry in candidate_script_entries] == [
         "scripts/build_first_financial_batch_report.py",
         "scripts/build_release_rehearsal_manifest.py",
+        "scripts/decode_research_nav_primary.py",
         "scripts/prepare_financial_hundred_scope.py",
         "scripts/prepare_s6_candidate_source_snapshot.py",
         "scripts/reconcile_financial_issuer_holds.py",
@@ -201,6 +202,8 @@ def test_data_center_script_imports_remain_candidate_review_after_registration(
         "scripts/review_personal_etf_close.py",
         "scripts/review_personal_financial.py",
         "scripts/review_personal_l1.py",
+        "scripts/review_personal_listing_binding.py",
+        "scripts/review_personal_listing_transport.py",
         "scripts/review_personal_quote.py",
         "scripts/review_personal_valuation.py",
         "scripts/review_personal_window.py",
@@ -210,6 +213,16 @@ def test_data_center_script_imports_remain_candidate_review_after_registration(
         "scripts/screen_financial_expansion.py",
         "scripts/validate_release_rehearsal.py",
     ]
+    for path in (
+        "scripts/decode_research_nav_primary.py",
+        "scripts/review_personal_listing_binding.py",
+        "scripts/review_personal_listing_transport.py",
+    ):
+        assert not _script_imports(ROOT / path)
+        assert not any(
+            entry["path"] == path and entry["category"] == "operational_script"
+            for entry in payload["entries"]
+        )
     for path in (
         "scripts/prepare_financial_hundred_scope.py",
         "scripts/reconcile_financial_issuer_holds.py",

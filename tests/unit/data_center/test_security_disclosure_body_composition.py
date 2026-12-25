@@ -2,7 +2,7 @@
 
 import hashlib
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
@@ -99,3 +99,43 @@ def test_original_body_reader_does_not_create_an_absent_store(tmp_path: Path) ->
     absent = tmp_path / "absent"
     assert not composition.verify_security_disclosure_original_body(event, body_store_root=absent)
     assert not absent.exists()
+
+
+def test_retained_listing_rows_preserve_native_identity_without_capture(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tests.unit.data_center.test_official_szse_announcement_listing import _official_rows
+
+    def reject_network(*args: object, **kwargs: object) -> None:
+        pytest.fail("reading retained rows must not contact the exchange")
+
+    monkeypatch.setattr("requests.Session.request", reject_network)
+    rows = tuple(_official_rows())
+    start, end = date(2026, 9, 17), date(2026, 9, 19)
+    entries = composition.decode_szse_listing_rows(
+        rows, security_code="002727", start_on=start, end_on=end
+    )
+    assert tuple(e.published_on for e in entries) == (start, end)
+    assert [e.announcement_id for e in entries] == [r["annId"] for r in rows]
+    assert [e.listing_id for e in entries] == [r["id"] for r in rows]
+    assert [e.raw_publish_time for e in entries] == [r["publishTime"] for r in rows]
+    assert entries[0].source_document_id != entries[0].listing_id
+
+
+def test_retained_listing_rows_require_exact_scope_and_distinct_native_ids() -> None:
+    from tests.unit.data_center.test_official_szse_announcement_listing import _official_rows
+
+    a, b = _official_rows()
+    start, end = date(2026, 9, 17), date(2026, 9, 19)
+    for rows in (
+        (),
+        (a, dict(b, id=a["id"])),
+        (a, dict(b, attachPath=a["attachPath"])),
+        (a, dict(b, annId=True)),
+        (a, dict(b, secCode=["000000"])),
+        (a, dict(b, publishTime="2026-09-20 00:00:00")),
+    ):
+        with pytest.raises(ValueError):
+            composition.decode_szse_listing_rows(
+                rows, security_code="002727", start_on=start, end_on=end
+            )

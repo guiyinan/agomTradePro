@@ -2,15 +2,22 @@
 
 from __future__ import annotations
 
+import re
+from datetime import date
 from pathlib import Path
 
 from apps.data_center.domain.security_disclosure_event import (
     SecurityDisclosureEvent,
     SecurityDisclosureEventType,
     SecurityDisclosureExchange,
+    SecurityDisclosureListingEntry,
     SecurityDisclosureSource,
 )
 from apps.data_center.domain.szse_rights_terms import SzseRightsCompletionTerms
+from apps.data_center.infrastructure.official_szse_announcement_listing import (
+    OfficialSzseListingError,
+    _entry_from_json,
+)
 from apps.data_center.infrastructure.official_szse_pdf_capture import (
     CapturedOfficialSzsePdf,
     OfficialDisclosureCaptureError,
@@ -18,6 +25,34 @@ from apps.data_center.infrastructure.official_szse_pdf_capture import (
     extract_szse_rights_completion,
     verify_szse_pdf_security_code,
 )
+
+
+def decode_szse_listing_rows(
+    rows: tuple[object, ...], *, security_code: str, start_on: date, end_on: date
+) -> tuple[SecurityDisclosureListingEntry, ...]:
+    """Decode retained SZSE rows in source order without fetching or attesting coverage."""
+    if (
+        type(rows) is not tuple
+        or not rows
+        or type(security_code) is not str
+        or re.fullmatch(r"[0-9]{6}", security_code) is None
+        or type(start_on) is not date
+        or type(end_on) is not date
+        or start_on > end_on
+    ):
+        raise ValueError("SZSE listing scope")
+    try:
+        entries = tuple(
+            _entry_from_json(row, security_code=security_code, start_on=start_on, end_on=end_on)
+            for row in rows
+        )
+    except OfficialSzseListingError as exc:
+        raise ValueError("SZSE original row") from exc
+    if len({e.listing_id for e in entries}) != len(entries) or len(
+        {e.source_document_id for e in entries}
+    ) != len(entries):
+        raise ValueError("SZSE duplicate native reference")
+    return entries
 
 
 def security_disclosure_window_pdf_store_root(body_store_root: Path) -> Path:

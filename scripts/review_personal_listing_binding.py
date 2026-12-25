@@ -18,6 +18,7 @@ from apps.data_center.application.personal_research_nav_group import parse_nav_e
 from apps.data_center.domain.enums import FinancialPeriodType, MarketExchange
 from apps.data_center.domain.financial_market_dates import MarketFiling
 from apps.data_center.domain.security_disclosure_event import SecurityDisclosureListingEntry
+from apps.data_center.security_disclosure_body_composition import decode_szse_listing_rows
 from scripts.review_personal_financial import (
     FinancialAmendmentReview,
     IssuerListingPass,
@@ -89,22 +90,8 @@ def _map_body(
     if asset.endswith(".SH"):
         notices = tuple(row for group in raw for row in _sse_group(group, asset[:6], end))
     else:
-        from apps.data_center.infrastructure.official_szse_announcement_listing import (
-            OfficialSzseListingError,
-            _entry_from_json,
-        )
-
-        try:
-            entries = tuple(
-                _entry_from_json(row, security_code=asset[:6], start_on=_START, end_on=end)
-                for row in raw
-            )
-        except OfficialSzseListingError as exc:
-            raise ValueError("SZSE original row") from exc
-        _need(
-            len({e.listing_id for e in entries}) == len(entries)
-            and len({e.source_document_id for e in entries}) == len(entries),
-            "SZSE duplicate native reference",
+        entries = decode_szse_listing_rows(
+            tuple(raw), security_code=asset[:6], start_on=_START, end_on=end
         )
         notices = tuple(
             IssuerNotice(str(e.announcement_id), e.title, e.published_on, e.source_url)
