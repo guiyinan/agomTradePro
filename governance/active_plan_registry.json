@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-25.v740",
+  "version": "2026-12-25.v741",
   "updated_at": "2026-12-25",
   "execution_focus": {
     "unit_id": "DATA-18",
@@ -983,7 +983,8 @@
             "See current_personal_daily_research_l1.dec23_controller_recheck in docs/testing/data02-current-acceptance-2026-11-15.json. The original seven deployment blobs and both strengthened local comparators were verified independently. All 14 offline entries passed. No live claim or day credit.",
             "See current_personal_daily_research_l1.dec23_close_preflight_and_calendar_stop in docs/testing/data02-current-acceptance-2026-11-15.json. Verified fresh backup and read-only metadata. Outer calendar preflight stopped before capture. Zero new requests or day credit. Dec 24 remains offline only. The measured 30-minute timing risk and Dec 26 audit boundary require revalidation.",
             "See current_personal_daily_research_l1.dec24_backup_window in docs/testing/data02-current-acceptance-2026-11-15.json. The Dec 24 backup must be less than 3600 seconds old. Existing calendar expiry, lease, claim and budget checks remain in force. Offline verification only.",
-            "See current_personal_daily_research_l1.dec25_membership_reconciliation in docs/testing/data02-current-acceptance-2026-11-15.json. The Dec 23 inventory has 260 missing and 182 stale published cells. No day credited. Retain the original calendar audit stop and separate candidate checks."
+            "See current_personal_daily_research_l1.dec25_membership_reconciliation in docs/testing/data02-current-acceptance-2026-11-15.json. The Dec 23 inventory has 260 missing and 182 stale published cells. No day credited. Retain the original calendar audit stop and separate candidate checks.",
+            "See current_personal_daily_research_l1.dec25_restricted_pool_authorization in docs/testing/data02-current-acceptance-2026-11-15.json. Owner approved bounded supplementary evidence and isolated research-pool writes only. Original close task retains exclusive execution. Deployment, binding, source, audit, rollback and metering gates remain blocking until proved. No execution or day credit."
           ],
           "authorization_required": [
             "Start, retry or alter a production backfill, delete/correct production rows or change governed tolerances."

@@ -22991,6 +22991,44 @@
       "market_current_changed": false,
       "data02_exit_met": false,
       "data03_started": false
+    },
+    "dec25_restricted_pool_authorization": {
+      "checked_at_utc": "2026-12-25T07:26:52.103709+00:00",
+      "status": "authorization_recorded_execution_blocked",
+      "owner_reply": "同意按上述方案补证和受限写入，保留所有安全检查。",
+      "authority": "Owner via six-workstream coordination, verified against the active original weekday 18:15 Asia/Shanghai task. No new trigger.",
+      "task_sha256_at_readback": "888246470f3e6dda049c41f38238a1d9f3051866f521f5f7dd683eb1525ee792",
+      "scope": "Frozen independent 24-member research pool only. One isolated pilot followed by five qualifying consecutive real trading days. Additional authority limited to 2027-01-08 前. Do not assume inclusion of the boundary day. No backdating.",
+      "requests": {
+        "exchange_corrections": {
+          "issuers": 14,
+          "passes": 2,
+          "per_round": 28,
+          "total": 168
+        },
+        "etf_release_clocks": {
+          "missing_only": true,
+          "per_round": 10,
+          "total": 60,
+          "charge": "actual physical batches"
+        },
+        "controls": "Existing plan or free sources. Record each intent before dispatch. Unresolved attempts reserve budget and stop reconciliation until accounted for. No retry, extra page, attachment, or transfer. Preserve separate calendar 12 through Jan 8 and market 432 budgets, including prior debits and original per-round caps."
+      },
+      "write_ceiling": {
+        "q3_fields_cumulative": 140,
+        "per_trading_day": 72,
+        "quote": 24,
+        "daily_bar": 24,
+        "valuation": 14,
+        "nav": 10
+      },
+      "limits": "Supplement to read-only instructions solely for gated writes in this independent pool. Keep raw audits separately. Verify same keys for exact reuse, stop on any conflict. No legacy writer, old sealed entrypoint, global current change, trading, overwrite or deletion. No general production or release authority.",
+      "before_execution": "Notify first. Preserve original protected windows, deployed audit fix, same-day identity and binding, lease, backup, source eligibility, verification, approval, metering, independent rollback and independent readback. No claim or requests with missing proof. Authorization alone grants no day or coverage.",
+      "new_requests": 0,
+      "new_writes": 0,
+      "days_credited": 0,
+      "data02_exit_met": false,
+      "data03_started": false
     }
   }
 }
