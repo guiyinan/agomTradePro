@@ -474,13 +474,17 @@ class ApproveEvidenceOperatorSpec:
                 raise EvidenceOperatorSpecApprovalUnavailable(
                     "operator specification approval subject expired before approval"
                 )
-            if self._actor == final_subject.requested_by or personal_authority is not None:
+            if final_subject.requires_personal_authority:
                 if (
-                    personal_authority is None
+                    not isinstance(personal_authority, PersonalDisplayAuthority)
                     or self._actor != final_subject.requested_by
                     or not personal_authority.matches(final_subject, checked_at)
                 ):
                     raise EvidenceOperatorSpecApprovalUnavailable("Personal approval unavailable")
+            elif final_subject.is_self_approval_by(self._actor):
+                raise EvidenceOperatorSpecApprovalConflict("self approval is forbidden")
+            elif personal_authority is not None:
+                raise EvidenceOperatorSpecApprovalUnavailable("Personal approval unavailable")
             if approval_winner is not None:
                 if (
                     approval_winner.subject != final_subject

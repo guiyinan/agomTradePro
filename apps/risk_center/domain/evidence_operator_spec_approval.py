@@ -260,6 +260,17 @@ class EvidenceOperatorSpecApprovalSubject:
         if self.content_hash != expected:
             raise ValueError("approval subject content_hash is invalid")
 
+    @property
+    def requires_personal_authority(self) -> bool:
+        """Reserve even malformed personal identifiers for strict mandate validation."""
+        return self.subject_id.startswith(_PERSONAL_PREFIX)
+
+    def is_self_approval_by(self, actor: EvidenceOperatorSpecApprovalActor) -> bool:
+        """Match either server identity of the requester against a staff approver."""
+        return actor.actor_id == self.requested_by.actor_id or (
+            actor.user_id is not None and actor.user_id == self.requested_by.user_id
+        )
+
     def bound_to_personal_scope(self, scope_hash: str) -> bool:
         """Check the immutable Owner scope even if the live mandate was withdrawn."""
         _require_hash(scope_hash, "scope_hash")
@@ -315,7 +326,7 @@ class PersonalDisplayAuthority:
 
 
 def _personal_subject(subject: EvidenceOperatorSpecApprovalSubject) -> bool:
-    if not subject.subject_id.startswith(_PERSONAL_PREFIX):
+    if not subject.requires_personal_authority:
         return False
     fields = subject.subject_id.removeprefix(_PERSONAL_PREFIX).split(":")
     if len(fields) != 2:
@@ -382,7 +393,7 @@ class EvidenceOperatorSpecApprovalRecord:
         personal_authority: PersonalDisplayAuthority | None = None,
     ) -> EvidenceOperatorSpecApprovalRecord:
         """Require live server authority for a personal approval, even on an exact subject."""
-        if subject.subject_id.startswith(_PERSONAL_PREFIX) or personal_authority is not None:
+        if subject.requires_personal_authority or personal_authority is not None:
             if not isinstance(
                 personal_authority, PersonalDisplayAuthority
             ) or not personal_authority.matches(subject, issued_at):
@@ -434,13 +445,10 @@ class EvidenceOperatorSpecApprovalRecord:
         if not self.approved_by.is_human_staff:
             raise ValueError("approval requires a human staff actor")
         requester = self.subject.requested_by
-        if self.subject.subject_id.startswith(_PERSONAL_PREFIX):
+        if self.subject.requires_personal_authority:
             if not _personal_subject(self.subject) or self.approved_by != requester:
                 raise ValueError("invalid personal display approval")
-        elif (
-            self.approved_by.actor_id == requester.actor_id
-            or self.approved_by.user_id == requester.user_id
-        ):
+        elif self.subject.is_self_approval_by(self.approved_by):
             raise ValueError("self approval is forbidden")
         _require_aware(self.issued_at, "issued_at")
         _require_aware(self.valid_until, "valid_until")

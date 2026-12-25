@@ -543,3 +543,78 @@ def test_personal_approval_requires_live_mandate_and_exact_actor():
     for other in [_approver(actor_id="django-user:42", user_id=42), _approver(actor_id="alias")]:
         with pytest.raises(ValueError):
             approve(mandate, who=other)
+
+
+@pytest.mark.parametrize("replay", [False, True])
+@pytest.mark.parametrize(
+    "actor",
+    [
+        _approver(actor_id="requester", user_id=42),
+        _approver(actor_id="requester", user_id=43),
+        _approver(actor_id="alias", user_id=42),
+    ],
+    ids=["both", "actor-id-only", "user-id-only"],
+)
+def test_ordinary_identity_collision_precedes_winner_replay(
+    actor: EvidenceOperatorSpecApprovalActor, replay: bool
+) -> None:
+    subject = _subject(requester=_approver(actor_id="requester", user_id=42))
+    repository = MemoryRepository()
+    if replay:
+        _use_case(SubjectProvider([subject, subject]), repository).execute(_command())
+    before = list(repository.appended)
+    with pytest.raises(EvidenceOperatorSpecApprovalConflict, match="self approval"):
+        _use_case(SubjectProvider([subject, subject]), repository, actor=actor).execute(_command())
+    assert repository.appended == before
+
+
+def test_personal_winner_requires_current_authority_and_original_validity() -> None:
+    from apps.risk_center.domain.evidence_operator_spec_approval import (
+        PERSONAL_DISPLAY_VERSION,
+        PersonalDisplayAuthority,
+    )
+
+    owner = _approver(actor_id="django-user:41")
+    deadline = REQUESTED_AT + timedelta(hours=720)
+    mandate = PersonalDisplayAuthority(41, HASH_A, HASH_B, deadline + timedelta(days=1))
+    subject = EvidenceOperatorSpecApprovalSubject.create(
+        subject_id=mandate.subject_id,
+        subject_version=PERSONAL_DISPLAY_VERSION,
+        operator_id="equity.valuation_percentile_history",
+        operator_version=PERSONAL_DISPLAY_VERSION,
+        definition_hash=HASH_A,
+        supersedes_activation_hash=None,
+        requested_by=owner,
+        requested_at=REQUESTED_AT,
+        valid_until=deadline,
+    )
+    command = replace(
+        _command(), subject_id=subject.subject_id, subject_version=subject.subject_version
+    )
+    repository = MemoryRepository()
+
+    def approve(
+        authority: PersonalDisplayAuthority | None, actor: EvidenceOperatorSpecApprovalActor = owner
+    ) -> EvidenceOperatorSpecApprovalRecord:
+        return _use_case(SubjectProvider([subject, subject]), repository, actor=actor).execute(
+            command, personal_authority=authority
+        )
+
+    with pytest.raises(EvidenceOperatorSpecApprovalUnavailable, match="Personal approval"):
+        approve(None)
+    first = approve(mandate)
+    assert first.valid_until == deadline
+    assert approve(mandate) == first
+    for unavailable in (
+        None,
+        replace(mandate, valid_until=RECORDED_AT),
+        replace(mandate, mandate_hash=HASH_A),
+    ):
+        with pytest.raises(EvidenceOperatorSpecApprovalUnavailable, match="Personal approval"):
+            approve(unavailable)
+    with pytest.raises(EvidenceOperatorSpecApprovalUnavailable, match="Personal approval"):
+        approve(mandate, _approver(actor_id="alias"))
+    repository.clock = deadline
+    with pytest.raises(EvidenceOperatorSpecApprovalUnavailable, match="subject expired"):
+        approve(mandate)
+    assert repository.appended == [first]
