@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, replace
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from hashlib import sha256
 
 from django.utils import timezone
@@ -27,9 +27,14 @@ from apps.equity.application.verified_valuation_display import (
     DisplayBinding,
     DisplayQuery,
 )
+from apps.equity.domain.services_valuation_repair import (
+    InsufficientHistoryError,
+    InvalidValuationDataError,
+)
 from apps.research.application.evidence_operator_spec_lifecycle import (
     EvidenceOperatorSpecUnavailable,
 )
+from apps.research.domain.evidence_contracts import DecisionPermission, EvidenceOperatorSpec
 from apps.research.domain.evidence_operator_spec_lifecycle import ActivatedEvidenceOperatorSpec
 from apps.research.evidence_composition import read_evidence_scope_source_head
 from apps.research.evidence_operator_spec_lifecycle_composition import active_definition
@@ -234,3 +239,121 @@ def read_valuation_display(
         return replace(observed[0], expires_at=min(first[0].expires_at, observed[0].expires_at))
 
     return build_valuation_display_response(query, resolve)
+
+
+@dataclass(frozen=True)
+class OperatorDisplay:
+    """Reviewed result with an absolute deadline for the last response check."""
+
+    expires_at: datetime
+    payload: dict[str, object]
+
+
+def _instant(value: object) -> datetime:
+    if not isinstance(value, str):
+        raise InvalidInputError("valuation_display_unbound")
+    instant = datetime.fromisoformat(value)
+    _require(timezone.is_aware(instant))
+    return instant
+
+
+def _percent(value: object) -> float:
+    if isinstance(value, bool) or not isinstance(value, (float, int)) or not 0 <= value <= 1:
+        raise InvalidInputError("valuation_display_unbound")
+    return float(value) * 100
+
+
+def _point(row: dict[str, object], query: DisplayQuery, deadline: datetime) -> dict[str, object]:
+    _require(
+        row["display_only"] is True
+        and row["must_not_execute"] is True
+        and row["must_not_use_for_decision"] is True
+        and row["source"] == query.source
+        and row["contract_version"] == query.contract_version
+        and type(row["config_version"]) is int
+        and row["config_version"] == query.config_version
+        and _instant(row["as_of"]) == query.cutoff
+        and _instant(row["expires_at"]) == deadline
+        and _instant(row["observed_at"]) <= query.cutoff
+        and _instant(row["available_at"]) <= query.cutoff
+    )
+    pe = row["pe_percentile"]
+    return {
+        "trade_date": row["trade_date"],
+        "pe_percentile": None if pe is None else _percent(pe),
+        "pb_percentile": _percent(row["pb_percentile"]),
+        "composite_percentile": _percent(row["composite_percentile"]),
+        "composite_method": row["composite_method"],
+        "pe_basis": row["pe_basis"],
+        "observed_at": row["observed_at"],
+        "available_at": row["available_at"],
+        "revision_number": row["revision_number"],
+        "raw_payload_hash": row["raw_payload_hash"],
+    }
+
+
+def read_operator_valuation_display(
+    *, authenticated_user: object, spec: EvidenceOperatorSpec
+) -> OperatorDisplay | None:
+    """Bind the exact authorized definition to the server's sole configured historical selection."""
+    try:
+        catalog = workflow._catalog_snapshot(_KEYS)
+        if catalog is None:
+            return None
+        pins = _pins(catalog.snapshot.resolved_values.get(_KEY))
+        query = pins.query
+        _require(
+            pins.operator_id == spec.operator_id
+            and spec.operator_version == query.contract_version == _VERSION
+            and spec.output_artifact_type == "valuation_percentile_history"
+            and spec.maximum_permission is DecisionPermission.DISPLAY_ONLY
+            and spec.activated_at <= timezone.now() < spec.valid_until
+        )
+        result = read_valuation_display(authenticated_user=authenticated_user, query=query)
+        _require(
+            result.success is True
+            and result.stock_code == query.asset_code
+            and 120 <= len(result.data) <= 252
+        )
+        deadline = _instant(result.data[0]["expires_at"])
+        _require(deadline <= min(pins.expires_at, spec.valid_until))
+        previous = date.min
+        points = []
+        for row in result.data:
+            day = date.fromisoformat(str(row["trade_date"]))
+            _require(previous < day <= query.cutoff.astimezone(CN_MARKET_TIMEZONE).date())
+            points.append(_point(row, query, deadline))
+            previous = day
+        current = workflow._catalog_snapshot(_KEYS)
+        _require(
+            current is not None
+            and current.snapshot == catalog.snapshot
+            and timezone.now() < deadline
+        )
+        return OperatorDisplay(
+            deadline,
+            {
+                "asset_code": query.asset_code,
+                "source": query.source,
+                "as_of": query.cutoff.isoformat(),
+                "data_through": previous.isoformat(),
+                "expires_at": deadline.isoformat(),
+                "contract_version": query.contract_version,
+                "config_version": query.config_version,
+                "unit": "percent",
+                "display_only": True,
+                "must_not_execute": True,
+                "must_not_use_for_decision": True,
+                "points": points,
+            },
+        )
+    except (
+        InvalidInputError,
+        InsufficientHistoryError,
+        InvalidValuationDataError,
+        ValueError,
+        TypeError,
+        KeyError,
+        OverflowError,
+    ):
+        return None

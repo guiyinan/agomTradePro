@@ -16904,6 +16904,19 @@ paths:
       operationId: api_research_evidence_operator_specs_by_operator_id_versions_by_operator_version_get
       description: Return the requested Operator Spec or a non-enumerating 404.
       parameters:
+      - in: query
+        name: as_of
+        schema:
+          type: string
+          format: date-time
+        description: Definition cutoff, not the historical sample cutoff.
+        required: true
+      - in: query
+        name: expected_content_hash
+        schema:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        required: true
       - in: path
         name: operator_id
         schema:
@@ -16914,6 +16927,14 @@ paths:
         schema:
           type: string
         required: true
+      - in: query
+        name: view
+        schema:
+          type: string
+          enum:
+          - valuation_percentile_history
+        description: Optional historical display. Current Owner staff session and
+          independent grant required. No API credentials.
       tags:
       - research
       security:
@@ -16922,7 +16943,18 @@ paths:
       - tokenAuth: []
       responses:
         '200':
-          description: No response body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperatorSpecDetailResponse'
+          description: Exact definition. Only the explicit view includes display-only
+            historical percentages with their own cutoff and expiry.
+        '400':
+          description: Invalid selector.
+        '403':
+          description: Staff session required for display.
+        '404':
+          description: Exact evidence unavailable.
   /api/research/evidence/track-records/{snapshot_id}/versions/{snapshot_version}/:
     get:
       operationId: api_research_evidence_track_records_by_snapshot_id_versions_by_snapshot_version_get
@@ -33438,6 +33470,54 @@ components:
           type: string
           format: date-time
           readOnly: true
+    HistoricalValuationDisplay:
+      type: object
+      description: Optional display under the server-selected fact cutoff, never for
+        decisions.
+      properties:
+        asset_code:
+          type: string
+        as_of:
+          type: string
+          format: date-time
+        data_through:
+          type: string
+          format: date
+        expires_at:
+          type: string
+          format: date-time
+        contract_version:
+          type: string
+        config_version:
+          type: integer
+        unit:
+          type: string
+          description: percent
+        display_only:
+          type: boolean
+        must_not_execute:
+          type: boolean
+        must_not_use_for_decision:
+          type: boolean
+        points:
+          type: array
+          items:
+            $ref: '#/components/schemas/ValuationDisplayPoint'
+        source:
+          type: string
+      required:
+      - as_of
+      - asset_code
+      - config_version
+      - contract_version
+      - data_through
+      - display_only
+      - expires_at
+      - must_not_execute
+      - must_not_use_for_decision
+      - points
+      - source
+      - unit
     HoldingComparison:
       type: object
       properties:
@@ -34832,6 +34912,58 @@ components:
       - grant_hash
       - operator_id
       - operator_version
+    OperatorSpecDetailResponse:
+      type: object
+      description: Canonical definition with an optional session-only display representation.
+      properties:
+        operator_id:
+          type: string
+        operator_version:
+          type: string
+        research_family:
+          type: string
+        output_artifact_type:
+          type: string
+        claim_kind:
+          type: string
+        method_kind:
+          type: string
+        required_input_roles:
+          type: array
+          items:
+            type: string
+        dependency_flags:
+          type: array
+          items:
+            type: string
+        maximum_permission:
+          type: string
+        requires_track_record:
+          type: boolean
+        activated_at:
+          type: string
+          format: date-time
+        valid_until:
+          type: string
+          format: date-time
+        content_hash:
+          type: string
+        valuation_percentile_history:
+          $ref: '#/components/schemas/HistoricalValuationDisplay'
+      required:
+      - activated_at
+      - claim_kind
+      - content_hash
+      - dependency_flags
+      - maximum_permission
+      - method_kind
+      - operator_id
+      - operator_version
+      - output_artifact_type
+      - required_input_roles
+      - requires_track_record
+      - research_family
+      - valid_until
     OrderDecisionsResponse:
       type: object
       description: Publish fixed decision membership and the separate current posting-check
@@ -44398,6 +44530,54 @@ components:
           default: akshare
           maxLength: 64
           pattern: ^[A-Za-z0-9_.-]+$
+    ValuationDisplayPoint:
+      type: object
+      description: One independently verified daily observation, in percent.
+      properties:
+        trade_date:
+          type: string
+          format: date
+        pe_percentile:
+          type: number
+          format: double
+          maximum: 100
+          minimum: 0
+          nullable: true
+        pb_percentile:
+          type: number
+          format: double
+          maximum: 100
+          minimum: 0
+        composite_percentile:
+          type: number
+          format: double
+          maximum: 100
+          minimum: 0
+        composite_method:
+          type: string
+        pe_basis:
+          type: string
+        observed_at:
+          type: string
+          format: date-time
+        available_at:
+          type: string
+          format: date-time
+        revision_number:
+          type: integer
+        raw_payload_hash:
+          type: string
+      required:
+      - available_at
+      - composite_method
+      - composite_percentile
+      - observed_at
+      - pb_percentile
+      - pe_basis
+      - pe_percentile
+      - raw_payload_hash
+      - revision_number
+      - trade_date
     ValuationFreshnessResponse:
       type: object
       description: 估值数据新鲜度响应序列化器

@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import UTC, datetime
 from decimal import Decimal
-from typing import cast
+from typing import TypeVar, cast
 
 from django.utils import timezone
+from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema
 from rest_framework import status
 from rest_framework.authentication import SessionAuthentication
-from rest_framework.exceptions import NotFound
+from rest_framework.exceptions import NotFound, PermissionDenied
 from rest_framework.parsers import JSONParser
 from rest_framework.permissions import BasePermission, IsAdminUser, IsAuthenticated
 from rest_framework.request import Request
@@ -35,10 +37,12 @@ from apps.research.domain.evidence_operator_spec_lifecycle import (
     ActivatedEvidenceOperatorSpec,
 )
 from apps.research.interface.evidence_serializers import (
+    VALUATION_VIEW,
     ActivateOperatorSpecSerializer,
     EnvelopeExactReadSerializer,
     OperatorGrantSerializer,
     OperatorRevocationSerializer,
+    OperatorSpecDetailResponseSerializer,
     OperatorSpecExactReadSerializer,
     ReviewDefinitionSerializer,
     SubmitDefinitionSerializer,
@@ -58,6 +62,7 @@ from core.integration.evidence_read_runtime import (
     read_owner_scoped_operator_spec,
     read_owner_scoped_track_record,
 )
+from core.integration.evidence_valuation_display import read_operator_valuation_display
 
 
 class _StaffExactEvidenceReadView(APIView):
@@ -230,9 +235,55 @@ class EvidenceOperatorSpecActivateView(APIView):
         return Response({"data": _activation_payload(activation)}, status=status.HTTP_201_CREATED)
 
 
+_ViewMethod = TypeVar("_ViewMethod", bound=Callable[..., object])
+_detail_schema = cast(Callable[..., Callable[[_ViewMethod], _ViewMethod]], extend_schema)
+
+
 class EvidenceOperatorSpecDetailView(_StaffExactEvidenceReadView):
     """Read an exact content-addressed Operator Spec at a PIT cutoff."""
 
+    def perform_authentication(self, request: Request) -> None:
+        """Reject API credentials before token authentication can record usage."""
+        if "view" not in request.query_params:
+            super().perform_authentication(request)
+            return
+        self.headers["Cache-Control"] = "private, no-store"
+        if (
+            request.method != "GET"
+            or "HTTP_AUTHORIZATION" in request.META
+            or any(key.startswith("HTTP_X_AGOM_INTERNAL_") for key in request.META)
+        ):
+            raise PermissionDenied("A staff session is required.")
+        super().perform_authentication(request)
+        if type(request.successful_authenticator) is not SessionAuthentication:
+            raise PermissionDenied("A staff session is required.")
+
+    @_detail_schema(
+        parameters=[
+            OpenApiParameter("expected_content_hash", str, required=True, pattern="^[0-9a-f]{64}$"),
+            OpenApiParameter(
+                "as_of",
+                datetime,
+                required=True,
+                description="Definition cutoff, not the historical sample cutoff.",
+            ),
+            OpenApiParameter(
+                "view",
+                str,
+                enum=[VALUATION_VIEW],
+                description="Optional historical display. Current Owner staff session and independent grant required. No API credentials.",
+            ),
+        ],
+        responses={
+            200: OpenApiResponse(
+                response=OperatorSpecDetailResponseSerializer,
+                description="Exact definition. Only the explicit view includes display-only historical percentages with their own cutoff and expiry.",
+            ),
+            400: OpenApiResponse(description="Invalid selector."),
+            403: OpenApiResponse(description="Staff session required for display."),
+            404: OpenApiResponse(description="Exact evidence unavailable."),
+        },
+    )
     def get(self, request: Request, operator_id: str, operator_version: str) -> Response:
         """Return the requested Operator Spec or a non-enumerating 404."""
 
@@ -254,7 +305,24 @@ class EvidenceOperatorSpecDetailView(_StaffExactEvidenceReadView):
         )
         if spec is None:
             raise NotFound("Exact evidence was not found at the requested cutoff.")
-        return Response(_operator_payload(spec))
+        payload = _operator_payload(spec)
+        if VALUATION_VIEW == values.get("view"):
+            result = read_operator_valuation_display(authenticated_user=request.user, spec=spec)
+            if (
+                result is None
+                or read_owner_scoped_operator_spec(
+                    authenticated_user=request.user,
+                    operator_id=operator_id,
+                    operator_version=operator_version,
+                    expected_content_hash=cast(str, values["expected_content_hash"]),
+                    as_of=cast(datetime, values["as_of"]),
+                )
+                != spec
+                or timezone.now() >= result.expires_at
+            ):
+                raise NotFound("Exact evidence was not found at the requested cutoff.")
+            payload[VALUATION_VIEW] = result.payload
+        return Response(payload)
 
 
 class EvidenceTrackRecordDetailView(_StaffExactEvidenceReadView):

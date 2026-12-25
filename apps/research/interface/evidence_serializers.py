@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Any
 
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
@@ -121,11 +122,80 @@ class ExactEvidenceReadSerializer(StrictFieldsSerializer):
         return value
 
 
+VALUATION_VIEW = "valuation_percentile_history"
+
+
 class OperatorSpecExactReadSerializer(ExactEvidenceReadSerializer):
     """Validate one exact Operator Spec identity and PIT selector."""
 
     operator_id = EvidenceIdentityField()
     operator_version = EvidenceIdentityField()
+    view = serializers.ChoiceField(choices=[VALUATION_VIEW], required=False)
+
+    def validate_as_of(self, value: datetime) -> datetime:
+        """Require an explicit offset for the opt-in view before DRF timezone coercion."""
+        if "view" in self.initial_data:
+            raw = self.initial_data.get("as_of")
+            parsed = parse_datetime(raw) if isinstance(raw, str) else None
+            if parsed is None or timezone.is_naive(parsed):
+                raise serializers.ValidationError("A timezone-aware timestamp is required.")
+        return super().validate_as_of(value)
+
+
+class ValuationDisplayPointSerializer(StrictFieldsSerializer):
+    """One independently verified daily observation, in percent."""
+
+    trade_date = serializers.DateField()
+    pe_percentile = serializers.FloatField(min_value=0, max_value=100, allow_null=True)
+    pb_percentile = serializers.FloatField(min_value=0, max_value=100)
+    composite_percentile = serializers.FloatField(min_value=0, max_value=100)
+    composite_method = serializers.CharField()
+    pe_basis = serializers.CharField()
+    observed_at = serializers.DateTimeField()
+    available_at = serializers.DateTimeField()
+    revision_number = serializers.IntegerField()
+    raw_payload_hash = serializers.CharField()
+
+
+class HistoricalValuationDisplaySerializer(StrictFieldsSerializer):
+    """Optional display under the server-selected fact cutoff, never for decisions."""
+
+    asset_code = serializers.CharField()
+    as_of = serializers.DateTimeField()
+    data_through = serializers.DateField()
+    expires_at = serializers.DateTimeField()
+    contract_version = serializers.CharField()
+    config_version = serializers.IntegerField()
+    unit = serializers.CharField(help_text="percent")
+    display_only = serializers.BooleanField()
+    must_not_execute = serializers.BooleanField()
+    must_not_use_for_decision = serializers.BooleanField()
+    points = ValuationDisplayPointSerializer(many=True)
+
+    def get_fields(self) -> dict[str, serializers.Field[Any, Any, Any, Any]]:
+        """Expose the verified source without shadowing the DRF field binding."""
+        fields = super().get_fields()
+        fields["source"] = serializers.CharField()
+        return fields
+
+
+class OperatorSpecDetailResponseSerializer(StrictFieldsSerializer):
+    """Canonical definition with an optional session-only display representation."""
+
+    operator_id = serializers.CharField()
+    operator_version = serializers.CharField()
+    research_family = serializers.CharField()
+    output_artifact_type = serializers.CharField()
+    claim_kind = serializers.CharField()
+    method_kind = serializers.CharField()
+    required_input_roles = serializers.ListField(child=serializers.CharField())
+    dependency_flags = serializers.ListField(child=serializers.CharField())
+    maximum_permission = serializers.CharField()
+    requires_track_record = serializers.BooleanField()
+    activated_at = serializers.DateTimeField()
+    valid_until = serializers.DateTimeField()
+    content_hash = serializers.CharField()
+    valuation_percentile_history = HistoricalValuationDisplaySerializer(required=False)
 
 
 class TrackRecordExactReadSerializer(ExactEvidenceReadSerializer):
