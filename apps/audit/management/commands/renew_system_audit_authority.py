@@ -41,6 +41,7 @@ from apps.audit.infrastructure.system_audit_authority_renewal_request import (
     parse_system_audit_authority_renewal_request,
 )
 from apps.audit.infrastructure.system_audit_authority_transaction import (
+    AuthorityCommitUnconfirmed,
     authority_activation_transaction,
 )
 from core.exceptions import AgomTradeProException
@@ -137,8 +138,7 @@ class Command(BaseCommand):
             with authority_activation_transaction():
                 preflight = _preflight_renewal(request)
                 if preflight.block_reason_code is not None:
-                    self._write(_blocked_payload("execute", preflight.block_reason_code))
-                    return
+                    raise SystemAuditAuthorityRenewalUnavailable(preflight.block_reason_code)
                 actor_capture = build_account_actor_authority_capture(
                     recorder_service_id=request.actor_recorder_service_id,
                     validity_period=request.actor_validity_period,
@@ -158,27 +158,23 @@ class Command(BaseCommand):
                     valid_until=renewed.valid_until,
                     minimum_window=request.renewal.minimum_window,
                 )
-        except SystemAuditAuthorityRenewalUnavailable as error:
-            self._write(
-                {
-                    "outcome": "blocked",
-                    "mode": "execute",
-                    "authority_persisted": False,
-                    "runtime_enabled": False,
-                    "block_reason_code": error.reason_code,
-                }
+        except (
+            SystemAuditAuthorityRenewalUnavailable,
+            AgomTradeProException,
+            DatabaseError,
+            OSError,
+            TypeError,
+            ValueError,
+        ) as error:
+            reason = (
+                error.reason_code
+                if isinstance(error, SystemAuditAuthorityRenewalUnavailable)
+                else "renewal_transaction_rejected"
             )
-            return
-        except (AgomTradeProException, DatabaseError, OSError, TypeError, ValueError) as error:
-            del error
             self._write(
-                {
-                    "outcome": "blocked",
-                    "mode": "execute",
-                    "authority_persisted": False,
-                    "runtime_enabled": False,
-                    "block_reason_code": "renewal_transaction_rejected",
-                }
+                _blocked_payload(
+                    "execute", reason, uncertain=isinstance(error, AuthorityCommitUnconfirmed)
+                )
             )
             return
 
@@ -214,15 +210,20 @@ class _RenewalPreflight:
     observed_at: datetime
 
 
-def _blocked_payload(mode: str, reason_code: str) -> dict[str, object]:
+def _blocked_payload(mode: str, reason_code: str, *, uncertain: bool = False) -> dict[str, object]:
     """Return a stable secret-free renewal blocker without selectors."""
 
     return {
         "outcome": "blocked",
         "mode": mode,
-        "authority_persisted": False,
-        "runtime_enabled": False,
+        "authority_persisted": None if uncertain else False,
+        "runtime_enabled": None if uncertain else False,
         "block_reason_code": reason_code,
+        **(
+            {"counts_unavailable": uncertain}
+            if uncertain or reason_code == "renewal_transaction_rejected"
+            else {}
+        ),
     }
 
 

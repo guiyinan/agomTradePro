@@ -270,3 +270,9 @@ requested 固定为 0，禁止 current Publication rebuild。provider 返回的�
 的 lease；worker 崩溃时由有限 TTL 回收。hard time limit 保持 5,700 秒、authority window 保持 6,300 秒，
 lease TTL 为 hard limit 加 300 秒收尾余量（6,000 秒），并以不变量测试约束其严格长于 hard limit 且短于
 authority window。此互斥只覆盖该 full-market task 的人工与周期入口，不声称串行化独立行情写入者。
+
+### 系统审计授权续期守卫
+
+每轮按一个授权组合计数，单位为 `authority_bundle`。读取租约后重新取时，余期超过六小时返回 `noop`，请求数为 1，成功、失败与写入均为 0。进入续期窗口后，仅在命令完成提交并返回完整组合回执时记为成功 1、写入 1。租约到期或时钟回拨时禁止调用续期命令。
+
+阻断时保留 `block_reason_code` 并同步给监控的 `blocked_reason`。已知未写入才记零。事务退出异常、回执丢失或结果矛盾时仍记请求 1，`counts_unavailable=true`，成功、失败和写入数均未知。回归须覆盖真实任务入口、命令序列化、提交后异常及任务监控投影。健康跳过和已确认续期分别测试。

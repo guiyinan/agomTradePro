@@ -10,6 +10,15 @@ from psycopg import Connection
 from psycopg import Error as PsycopgError
 from psycopg.pq import TransactionStatus
 
+from core.exceptions import AgomTradeProException
+
+
+class AuthorityCommitUnconfirmed(AgomTradeProException):
+    """The transaction or its callbacks failed after the final write checks."""
+
+    default_code = "AUTHORITY_COMMIT_UNCONFIRMED"
+    default_message = "Authority commit requires independent reconciliation"
+
 
 @contextmanager
 def authority_activation_transaction() -> Iterator[None]:
@@ -30,21 +39,29 @@ def authority_activation_transaction() -> Iterator[None]:
         except PsycopgError as exc:
             raise ValueError("authority connection unavailable") from exc
 
-    with transaction.atomic(using="default", durable=True):
-        yield
-        if (
-            connection.connection is not driver
-            or connection.closed_in_transaction
-            or transaction.get_rollback(using="default")
-        ):
-            raise ValueError("authority activation cannot commit")
-        if connection.vendor == "postgresql":
-            try:
-                if (
-                    not isinstance(driver, Connection)
-                    or driver.autocommit
-                    or driver.info.transaction_status is not TransactionStatus.INTRANS
-                ):
-                    raise ValueError("authority activation transaction is unavailable")
-            except PsycopgError as exc:
-                raise ValueError("authority connection unavailable") from exc
+    ready_to_commit = False
+    try:
+        with transaction.atomic(using="default", durable=True):
+            yield
+            if (
+                connection.connection is not driver
+                or connection.closed_in_transaction
+                or transaction.get_rollback(using="default")
+            ):
+                raise ValueError("authority activation cannot commit")
+            if connection.vendor == "postgresql":
+                try:
+                    if (
+                        not isinstance(driver, Connection)
+                        or driver.autocommit
+                        or driver.info.transaction_status is not TransactionStatus.INTRANS
+                    ):
+                        raise ValueError("authority activation transaction is unavailable")
+                except PsycopgError as exc:
+                    raise ValueError("authority connection unavailable") from exc
+            ready_to_commit = True
+    except Exception as error:
+        # A callback can fail after the new profile is already visible.
+        if ready_to_commit:
+            raise AuthorityCommitUnconfirmed() from error
+        raise

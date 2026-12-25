@@ -78,6 +78,7 @@ from apps.audit.infrastructure.system_audit_authority_recovery_request import (
     parse_system_audit_authority_recovery_request,
 )
 from apps.audit.infrastructure.system_audit_authority_transaction import (
+    AuthorityCommitUnconfirmed,
     authority_activation_transaction,
 )
 from core.exceptions import AgomTradeProException
@@ -141,15 +142,21 @@ class Command(BaseCommand):
         try:
             with authority_activation_transaction():
                 preflight = _preflight_recovery(request)
-                if preflight.block_reason_code is not None:
-                    self._write(_blocked_payload("execute", preflight.block_reason_code))
-                    return
-                result = _execute_recovery(
-                    request, preflight.predecessor, preflight_at=preflight.observed_at
-                )
+                if preflight.block_reason_code is None:
+                    result = _execute_recovery(
+                        request, preflight.predecessor, preflight_at=preflight.observed_at
+                    )
         except (AgomTradeProException, DatabaseError, OSError, TypeError, ValueError) as error:
-            del error
-            self._write(_blocked_payload("execute", "recovery_transaction_rejected"))
+            self._write(
+                _blocked_payload(
+                    "execute",
+                    "recovery_transaction_rejected",
+                    uncertain=isinstance(error, AuthorityCommitUnconfirmed),
+                )
+            )
+            return
+        if preflight.block_reason_code is not None:
+            self._write(_blocked_payload("execute", preflight.block_reason_code))
             return
         self._write({"outcome": "success", "mode": "execute", **result})
 
@@ -166,15 +173,20 @@ class _RecoveryPreflight:
     observed_at: datetime
 
 
-def _blocked_payload(mode: str, reason_code: str) -> dict[str, object]:
+def _blocked_payload(mode: str, reason_code: str, *, uncertain: bool = False) -> dict[str, object]:
     """Return a stable secret-free recovery blocker without selector details."""
 
     return {
         "outcome": "blocked",
         "mode": mode,
-        "authority_persisted": False,
-        "runtime_enabled": False,
+        "authority_persisted": None if uncertain else False,
+        "runtime_enabled": None if uncertain else False,
         "block_reason_code": reason_code,
+        **(
+            {"counts_unavailable": uncertain}
+            if uncertain or reason_code == "recovery_transaction_rejected"
+            else {}
+        ),
     }
 
 

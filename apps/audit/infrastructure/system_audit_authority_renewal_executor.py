@@ -32,6 +32,19 @@ _RENEWAL_EXECUTOR_REASONS = (
 )
 
 
+def _unique_fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    """Refuse duplicate keys anywhere in a command response."""
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("duplicate renewal result key")
+    return fields
+
+
+def _invalid_number(value: str) -> None:
+    """Refuse non-JSON number constants."""
+    raise ValueError("invalid renewal result number")
+
+
 def execute_configured_system_audit_authority_renewal() -> dict[str, object]:
     """Execute the configured renewal envelope through the existing command.
 
@@ -61,15 +74,17 @@ def execute_configured_system_audit_authority_renewal() -> dict[str, object]:
             stderr=errors,
         )
     except (CommandError, OSError, TypeError, ValueError):
-        return _blocked("renewal_command_failed")
+        return _blocked("renewal_command_failed", uncertain=True)
     try:
-        payload = json.loads(output.getvalue())
-    except (TypeError, ValueError):
+        payload = json.loads(
+            output.getvalue(), object_pairs_hook=_unique_fields, parse_constant=_invalid_number
+        )
+    except (TypeError, ValueError, RecursionError):
         return _blocked("renewal_result_invalid")
     if type(payload) is not dict:
         return _blocked("renewal_result_invalid")
     outcome = payload.get("outcome")
-    if outcome not in {"success", "noop", "blocked", "failed"}:
+    if type(outcome) is not str or outcome not in {"success", "blocked", "failed"}:
         return _blocked("renewal_result_invalid")
     if outcome == "blocked":
         reason_code = (
@@ -77,20 +92,38 @@ def execute_configured_system_audit_authority_renewal() -> dict[str, object]:
             or payload.get("blocked_reason")
             or payload.get("reason_code")
         )
+        if payload.get("counts_unavailable") is True:
+            return _blocked("renewal_command_failed", uncertain=True)
+        if (
+            payload.get("authority_persisted", False) is not False
+            or payload.get("runtime_enabled", False) is not False
+            or payload.get("counts_unavailable", False) is not False
+            or payload.get("success", False) is not False
+            or payload.get("stored", 0) != 0
+            or payload.get("succeeded", 0) != 0
+        ):
+            return _blocked("renewal_result_invalid")
         if type(reason_code) is str and reason_code in _PASSTHROUGH_BLOCK_REASONS:
             return _blocked(reason_code)
-        return _blocked("renewal_command_failed")
+        # A transaction rejection can include errors raised by post-commit callbacks.
+        confirmed_rejection = (
+            payload.get("mode") == "execute"
+            and payload.get("counts_unavailable") is False
+            and payload.get("authority_persisted") is False
+            and payload.get("runtime_enabled") is False
+        )
+        return _blocked("renewal_command_failed", uncertain=not confirmed_rejection)
     return {str(key): value for key, value in payload.items()}
 
 
-def _blocked(reason_code: str) -> dict[str, object]:
+def _blocked(reason_code: str, *, uncertain: bool = False) -> dict[str, object]:
     """Return a redacted blocked task payload."""
 
     stable_reason_code = (
         reason_code if reason_code in _RENEWAL_EXECUTOR_REASONS else "renewal_result_invalid"
     )
 
-    return {
+    result: dict[str, object] = {
         "outcome": "blocked",
         "success": False,
         "stage": "renewal",
@@ -100,6 +133,9 @@ def _blocked(reason_code: str) -> dict[str, object]:
         "stored": 0,
         "block_reason_code": stable_reason_code,
     }
+    if uncertain or stable_reason_code == "renewal_result_invalid":
+        result.update(counts_unavailable=True, succeeded=None, failed=None, stored=None)
+    return result
 
 
 __all__ = ["execute_configured_system_audit_authority_renewal"]

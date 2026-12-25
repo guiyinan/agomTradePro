@@ -16,6 +16,26 @@ Without that server-supplied request, or when the runtime is explicitly
 `off`, the guard records a critical operational alert and returns `blocked`.
 It never extends a row in place or manufactures an approval.
 
+The guard samples the server clock on both sides of the lease read. A clock
+regression or an invalid second observation blocks execution. At the second
+observation a lease above six hours is healthy, exactly six hours is in scope
+and a nonpositive balance requires reapproval. Any reported seconds_remaining
+describes the original lease at this observation. It cannot establish the
+remaining validity of a successor.
+
+One confirmed execute receipt counts one authority_bundle. Actor, scope,
+selector, expiry and the activated profile must agree with the command
+response contract. Task Monitor receives the stable blocked_reason as well as
+the guard's block_reason_code. A rejection before commit can report zero
+writes. On a transaction exit error, lost response or ambiguous receipt,
+the guard reports counts_unavailable. On a transaction exit error both
+renewal and recovery commands report null for authority_persisted and
+runtime_enabled. Older commands can return false even after a commit.
+Treat an unconfirmed outcome as unresolved and stop. Reopen the request,
+sources and activated profile from an independent backend and verify their
+earliest deadline before allowing any further action. A worker completion
+status or an alert alone cannot resolve a commit. Never resend to probe it.
+
 The VPS compose contract passes the request path to both the web process and
 the default Celery worker.  Its fail-closed default is
 `/app/var/system-audit-authority-renewal.json`, backed by the persistent

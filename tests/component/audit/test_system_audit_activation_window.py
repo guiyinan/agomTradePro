@@ -106,7 +106,24 @@ def activation(request, monkeypatch, tmp_path):
         if state.rollback:
             transaction.set_rollback(True)
         clock.now = lambda: state.after
-        return {"version": 2}
+        if state.callback_error:
+
+            def fail_after_commit():
+                raise OSError("private callback error")
+
+            transaction.on_commit(fail_after_commit)
+        return {
+            "profile_id": "profile:2",
+            "profile_version": 2,
+            "profile_key": "production",
+            "snapshot_id": "snapshot:two",
+            "snapshot_hash": "c" * 64,
+            "changed_keys": [
+                "audit.system_event.authority_selector",
+                "audit.system_event.mode",
+                "audit.system_event.outbox_enabled",
+            ],
+        }
 
     monkeypatch.setattr(
         command_module,
@@ -128,6 +145,7 @@ def activation(request, monkeypatch, tmp_path):
         after=now,
         events=events,
         rollback=False,
+        callback_error=False,
         expiry=scope.assignment.valid_until,
     )
     return state
@@ -155,6 +173,7 @@ def test_after_activation_the_entire_minimum_window_must_remain(activation, elap
         assert result["outcome"] == "blocked"
         assert result["authority_persisted"] is False
         assert result["runtime_enabled"] is False
+        assert result["counts_unavailable"] is False
         assert "selector" not in result and "profile" not in result
         assert activation.events == ["capture", "activate"]
         assert not Group.objects.filter(name__in=["test-capture", "test-activation"]).exists()
@@ -201,3 +220,72 @@ def test_guard_blocks_late_activation_without_stored_output(activation, monkeypa
     assert len(alerts) == 1 and alerts[0][0] == "critical"
     assert alerts[0][1]["reason_code"] == "renewal_command_failed"
     assert not Group.objects.filter(name__in=["test-capture", "test-activation"]).exists()
+
+
+def _scheduled(activation, monkeypatch):
+    from apps.audit.application import system_audit_authority_renewal_guard as guard
+    from apps.audit.application.tasks import system_audit_authority_renewal_guard_task
+    from apps.task_monitor.application.dtos import project_task_business_result
+
+    now = activation.after
+    alerts = []
+    monkeypatch.setenv("AGOM_SYSTEM_AUDIT_RENEWAL_REQUEST_PATH", str(activation.path))
+    deps = SystemAuditAuthorityRenewalGuardDependencies(
+        clock=lambda: now,
+        read_lease=lambda: SystemAuditAuthorityLease("required", True, now + timedelta(minutes=30)),
+        execute_renewal=execute_configured_system_audit_authority_renewal,
+        publish_alert=lambda *args: alerts.append(args),
+    )
+    monkeypatch.setattr(guard, "_default_dependencies", lambda: deps)
+    result = system_audit_authority_renewal_guard_task.run()
+    assert activation.events == ["capture", "activate", "committed"]
+    assert Group.objects.filter(name__in=["test-capture", "test-activation"]).count() == 2
+    return result, alerts, project_task_business_result(str(result))
+
+
+@pytest.mark.parametrize("activation", ["renewal"], indirect=True)
+def test_guard_reports_committed_authority_bundle(activation, monkeypatch):
+    """Exercise command serialization and Task Monitor against a committed fixture."""
+    result, alerts, view = _scheduled(activation, monkeypatch)
+    assert not alerts and result["success"] is True
+    assert result["authority_valid_until"] == activation.expiry.isoformat()
+    assert view.outcome == "success" and view.business_success is True
+    assert view.count_unit == "authority_bundle"
+    assert (view.requested, view.succeeded, view.failed, view.stored) == (1, 1, 0, 1)
+
+
+@pytest.mark.parametrize("activation", ["renewal"], indirect=True)
+@pytest.mark.parametrize("failure", ["callback", "response"])
+def test_lost_confirmation_is_not_zero_writes(activation, monkeypatch, failure):
+    """Even a blocked command may have committed before a callback failed."""
+    from apps.audit.infrastructure import system_audit_authority_renewal_executor as executor
+
+    if failure == "callback":
+        activation.callback_error = True
+    else:
+        call = executor.call_command
+
+        def lose_response(*args, **kwargs):
+            call(*args, **kwargs)
+            raise OSError("private lost response")
+
+        monkeypatch.setattr(executor, "call_command", lose_response)
+    result, alerts, view = _scheduled(activation, monkeypatch)
+    assert len(alerts) == 1 and "private" not in str((result, alerts))
+    assert view.outcome == "blocked" and view.business_success is False
+    assert view.blocked_reason == result["block_reason_code"] == "renewal_command_failed"
+    assert view.counts_unavailable is True
+    assert (view.requested, view.succeeded, view.failed, view.stored) == (1, None, None, None)
+
+
+def test_commands_do_not_deny_persistence_after_commit_error(activation):
+    """Both operators must reconcile rather than reporting a definitive negative."""
+    activation.callback_error = True
+    result = activation.execute()
+    assert activation.events == ["capture", "activate", "committed"]
+    assert Group.objects.filter(name__in=["test-capture", "test-activation"]).count() == 2
+    assert result["outcome"] == "blocked"
+    assert result["authority_persisted"] is None
+    assert result["runtime_enabled"] is None
+    assert result["counts_unavailable"] is True
+    assert "selector" not in result and "profile" not in result and "private" not in str(result)

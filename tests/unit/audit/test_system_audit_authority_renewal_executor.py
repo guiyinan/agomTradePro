@@ -83,3 +83,61 @@ def test_adapter_redacts_ungoverned_blocked_diagnostic(
 
     assert result["block_reason_code"] == "renewal_command_failed"
     assert "abc123" not in json.dumps(result)
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        '{"outcome":"blocked","outcome":"success"}',
+        '{"outcome":"success","profile":{"version":1,"version":2}}',
+        '{"outcome":[]}',
+        '{"outcome":"success","n":NaN}',
+        '{"outcome":"noop","mode":"dry_run"}',
+    ],
+)
+def test_ambiguous_command_json_must_be_reconciled(monkeypatch, tmp_path, raw):
+    path = tmp_path / "input.json"
+    path.touch()
+    monkeypatch.setenv("AGOM_SYSTEM_AUDIT_RENEWAL_REQUEST_PATH", str(path))
+
+    def command(*args, **kwargs):
+        kwargs["stdout"].write(raw)
+
+    monkeypatch.setattr(renewal_executor, "call_command", command)
+    result = renewal_executor.execute_configured_system_audit_authority_renewal()
+    assert result["outcome"] == "blocked"
+    assert result["block_reason_code"] == "renewal_result_invalid"
+    assert result["counts_unavailable"] is True and result["stored"] is None
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"block_reason_code": "renewal_transaction_rejected"},
+        {"block_reason_code": "authority_renewal_envelope_consumed", "authority_persisted": True},
+        {"block_reason_code": "authority_renewal_envelope_consumed", "runtime_enabled": True},
+        {"block_reason_code": "authority_renewal_predecessor_changed", "stored": 1},
+        {"block_reason_code": "unknown"},
+    ],
+)
+def test_adapter_cannot_infer_no_write_from_an_ambiguous_block(monkeypatch, tmp_path, change):
+    path = tmp_path / "request"
+    path.write_text("{}")
+    monkeypatch.setenv("AGOM_SYSTEM_AUDIT_RENEWAL_REQUEST_PATH", str(path))
+
+    def command(*args, **kwargs):
+        kwargs["stdout"].write(
+            json.dumps(
+                {
+                    "outcome": "blocked",
+                    "authority_persisted": False,
+                    "runtime_enabled": False,
+                    **change,
+                }
+            )
+        )
+
+    monkeypatch.setattr(renewal_executor, "call_command", command)
+    result = renewal_executor.execute_configured_system_audit_authority_renewal()
+    assert result["outcome"] == "blocked"
+    assert result["counts_unavailable"] is True and result["stored"] is None

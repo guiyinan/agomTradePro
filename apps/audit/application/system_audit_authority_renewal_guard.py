@@ -16,6 +16,10 @@ from typing import Any
 
 from django.utils import timezone
 
+from apps.audit.application.system_audit_authority_provider import (
+    SystemAuditAuthorityBundleSelector,
+)
+from apps.audit.application.system_audit_authority_schema import SYSTEM_AUDIT_SCOPE_SCHEMA_V3
 from shared.domain.task_outcomes import TaskBusinessOutcome
 
 AUTHORITY_RENEWAL_GUARD_TASK_NAME = (
@@ -26,6 +30,8 @@ _STABLE_REASON_CODES = frozenset(
     {
         "audit_runtime_disabled",
         "authority_expired_reapproval_required",
+        "authority_clock_regressed",
+        "authority_clock_unavailable",
         "authority_lease_invalid",
         "authority_lease_unavailable",
         "authority_readers_invalid",
@@ -110,11 +116,10 @@ class SystemAuditAuthorityRenewalGuardDependencies:
 
 
 def _counters(
-    *, outcome: str, reason_code: str, seconds_remaining: float | None = None
+    *, outcome: str, reason_code: str | None = None, seconds_remaining: float | None = None
 ) -> dict[str, object]:
     """Return the common Celery business-outcome counters."""
 
-    stable_reason_code = _stable_reason_code(reason_code)
     result: dict[str, object] = {
         "outcome": outcome,
         "success": outcome in {TaskBusinessOutcome.SUCCESS.value, TaskBusinessOutcome.NOOP.value},
@@ -126,9 +131,13 @@ def _counters(
         "requested": 1,
         "succeeded": 1 if outcome == TaskBusinessOutcome.SUCCESS.value else 0,
         "failed": 1 if outcome == TaskBusinessOutcome.FAILED.value else 0,
-        "stored": 0,
-        "block_reason_code": stable_reason_code,
+        "stored": 1 if outcome == TaskBusinessOutcome.SUCCESS.value else 0,
+        "count_unit": "authority_bundle",
     }
+    if reason_code is not None:
+        result["block_reason_code"] = _stable_reason_code(reason_code)
+        if outcome == TaskBusinessOutcome.BLOCKED.value:
+            result["blocked_reason"] = result["block_reason_code"]
     if seconds_remaining is not None:
         result["seconds_remaining"] = max(0.0, seconds_remaining)
     return result
@@ -140,6 +149,7 @@ def _blocked(
     reason_code: str,
     message: str,
     metadata: dict[str, Any],
+    uncertain: bool = False,
 ) -> dict[str, object]:
     """Publish one deduplicated operational alert and return a blocked result."""
 
@@ -149,7 +159,10 @@ def _blocked(
         "System Audit authority renewal blocked",
         {"reason_code": stable_reason_code, **metadata, "message": message},
     )
-    return _counters(outcome=TaskBusinessOutcome.BLOCKED.value, reason_code=stable_reason_code)
+    result = _counters(outcome=TaskBusinessOutcome.BLOCKED.value, reason_code=stable_reason_code)
+    if uncertain:
+        result.update(counts_unavailable=True, succeeded=None, failed=None, stored=None)
+    return result
 
 
 def _stable_reason_code(reason_code: object) -> str:
@@ -158,6 +171,86 @@ def _stable_reason_code(reason_code: object) -> str:
     if isinstance(reason_code, str) and reason_code in _STABLE_REASON_CODES:
         return reason_code
     return "authority_renewal_rejected"
+
+
+def _confirmed_bundle(result: dict[str, object], observed_at: datetime) -> bool:
+    """Check the execute command's receipt, without inferring live authority from it."""
+    selector = result.get("selector")
+    profile = result.get("profile")
+    expiry = result.get("authority_valid_until")
+    if (
+        result.get("mode") != "execute"
+        or result.get("authority_persisted") is not True
+        or result.get("runtime_enabled") is not True
+        or type(selector) is not dict
+        or type(profile) is not dict
+        or type(expiry) is not str
+        or selector.get("scope_schema") != SYSTEM_AUDIT_SCOPE_SCHEMA_V3
+    ):
+        return False
+    try:
+        SystemAuditAuthorityBundleSelector(**selector)
+        until = datetime.fromisoformat(expiry)
+    except (TypeError, ValueError, OverflowError):
+        return False
+    offset = until.utcoffset()
+    if (
+        offset is None
+        or abs(offset) > timedelta(hours=14)
+        or offset % timedelta(minutes=1)
+        or until.isoformat() != expiry
+        or until <= observed_at
+    ):
+        return False
+    identity = set(selector) - {"scope_schema"}
+    if set(result) != identity | {
+        "mode",
+        "outcome",
+        "authority_persisted",
+        "runtime_enabled",
+        "selector",
+        "profile",
+        "authority_valid_until",
+    } or any(result[key] != selector[key] for key in identity):
+        return False
+    version = profile.get("profile_version")
+    digest = profile.get("snapshot_hash")
+    return (
+        set(profile)
+        == {
+            "profile_version",
+            "profile_key",
+            "profile_id",
+            "snapshot_hash",
+            "snapshot_id",
+            "changed_keys",
+        }
+        and type(version) is int
+        and version > 0
+        and all(
+            type(profile[k]) is str and profile[k].strip()
+            for k in ("profile_key", "profile_id", "snapshot_id")
+        )
+        and type(digest) is str
+        and len(digest) == 64
+        and all(c in "0123456789abcdef" for c in digest)
+        and profile["changed_keys"]
+        == [
+            "audit.system_event.authority_selector",
+            "audit.system_event.mode",
+            "audit.system_event.outbox_enabled",
+        ]
+    )
+
+
+def _read_clock(clock: Callable[[], datetime]) -> datetime | None:
+    try:
+        value = clock()
+        if type(value) is datetime and value.tzinfo is not None and value.utcoffset() is not None:
+            return value
+    except Exception:
+        return None
+    return None
 
 
 def run_system_audit_authority_renewal_guard(
@@ -172,9 +265,14 @@ def run_system_audit_authority_renewal_guard(
     """
 
     active = dependencies or _default_dependencies()
-    now = active.clock()
-    if type(now) is not datetime or now.tzinfo is None or now.utcoffset() is None:
-        raise ValueError("renewal guard clock must be timezone-aware")
+    now = _read_clock(active.clock)
+    if now is None:
+        return _blocked(
+            active,
+            reason_code="authority_clock_unavailable",
+            message="无法核实服务器时间，未读取租约或执行续期。",
+            metadata={},
+        )
     try:
         lease = active.read_lease()
     except Exception:
@@ -212,7 +310,22 @@ def run_system_audit_authority_renewal_guard(
             message="审计授权没有有效期，未自动放行数据写入。",
             metadata={},
         )
-    remaining = (lease.valid_until - now).total_seconds()
+    checked_at = _read_clock(active.clock)
+    if checked_at is None:
+        return _blocked(
+            active,
+            reason_code="authority_clock_unavailable",
+            message="读取租约后无法核实服务器时间，未执行续期。",
+            metadata={},
+        )
+    if checked_at < now:
+        return _blocked(
+            active,
+            reason_code="authority_clock_regressed",
+            message="读取租约期间时钟回拨，未执行续期。",
+            metadata={},
+        )
+    remaining = (lease.valid_until - checked_at).total_seconds()
     if remaining <= 0:
         return _blocked(
             active,
@@ -220,7 +333,7 @@ def run_system_audit_authority_renewal_guard(
             message="底层审批凭据已过期，需要新的负责人审批证据后才能恢复。",
             metadata={"valid_until": lease.valid_until.isoformat()},
         )
-    if lease.valid_until - now > active.renewal_window:
+    if lease.valid_until - checked_at > active.renewal_window:
         return _counters(
             outcome=TaskBusinessOutcome.NOOP.value,
             reason_code="authority_window_healthy",
@@ -232,24 +345,26 @@ def run_system_audit_authority_renewal_guard(
         return _blocked(
             active,
             reason_code="authority_renewal_failed",
-            message="自动续期执行失败，已保持阻断。",
+            message="自动续期执行异常，须独立核对写入结果。",
+            uncertain=True,
             metadata={"seconds_remaining": max(0.0, remaining)},
         )
-    if type(result) is not dict or result.get("outcome") not in {
-        TaskBusinessOutcome.SUCCESS.value,
-        TaskBusinessOutcome.NOOP.value,
-        TaskBusinessOutcome.BLOCKED.value,
-        TaskBusinessOutcome.FAILED.value,
-    }:
+    outcome = result.get("outcome") if type(result) is dict else None
+    if (
+        type(outcome) is not str
+        or outcome not in {"success", "blocked", "failed"}
+        or (outcome == "success" and not _confirmed_bundle(result, checked_at))
+    ):
         return _blocked(
             active,
             reason_code="authority_renewal_result_invalid",
-            message="自动续期返回结果无效，已保持阻断。",
+            message="自动续期回执无效，须独立核对写入结果。",
+            uncertain=True,
             metadata={"seconds_remaining": max(0.0, remaining)},
         )
-    outcome = str(result["outcome"])
-    if outcome in {TaskBusinessOutcome.SUCCESS.value, TaskBusinessOutcome.NOOP.value}:
-        return {**result, "stage": "renewal", "seconds_remaining": max(0.0, remaining)}
+    if outcome == TaskBusinessOutcome.SUCCESS.value:
+        counts = _counters(outcome=outcome, seconds_remaining=remaining)
+        return {**result, **counts, "stage": "renewal"}
     reason_code = result.get("block_reason_code") or result.get("reason_code")
     if type(reason_code) is not str or not reason_code:
         reason_code = "authority_renewal_rejected"
@@ -264,10 +379,22 @@ def run_system_audit_authority_renewal_guard(
         message = "恢复请求与已登记身份冲突，已保持阻断。"
     else:
         message = "自动续期未获得有效的底层审批证据，已保持阻断。"
+    uncertain = (
+        result.get("counts_unavailable", False) is not False
+        or outcome == "failed"
+        or result.get("success", False) is not False
+        or result.get("authority_persisted", False) is not False
+        or result.get("runtime_enabled", False) is not False
+        or result.get("stored", 0) != 0
+        or result.get("succeeded", 0) != 0
+    )
+    if uncertain:
+        message = "自动续期结果未确认，须独立核对持久记录。"
     return _blocked(
         active,
         reason_code=reason_code,
         message=message,
+        uncertain=uncertain,
         metadata={"seconds_remaining": max(0.0, remaining)},
     )
 
