@@ -5,7 +5,7 @@ import unittest
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from django.db import DatabaseError, transaction
 
@@ -14,12 +14,20 @@ from apps.data_center.application.personal_research_nav_execution import (
     NavDatabaseBinding,
     NavDatabaseIdentity,
     NavExecutionAction,
+    NavExecutionError,
     NavExecutionLease,
+    NavExecutionRequest,
+    NavPointer,
+    NavPointerHead,
     NavPoolBinding,
+    NavTransition,
     nav_database_binding_hash,
+    nav_execution_lease_hash,
 )
+from apps.data_center.domain.market_time import cn_market_date_start_utc
 from apps.data_center.infrastructure import personal_research_nav_postgres_probe as probe
 from core.exceptions import DataValidationError
+from tests.unit.data_center import test_personal_research_nav_execution as execution
 
 
 class SyntheticCursor:
@@ -408,6 +416,222 @@ class ProbeTests(unittest.TestCase):
             connection, binding, lease, capture, _ = fixture()
             with self.subTest(change=change), self.assertRaises(DataValidationError):
                 self.run_probe(connection, binding, replace(lease, **change), capture)
+
+
+class PostgresExecutionTests(unittest.TestCase):
+    def setUp(self):
+        self.prepare(execution.fixture())
+
+    def prepare(self, values):
+        scope, group, binding, evidence, actor, lease, head, request, meter, now, verifier = values
+        db, _, _, capture, row = fixture()
+        lease = replace(lease, process_id=os.getpid(), transaction_id=row[6])
+        self.evidence = replace(
+            evidence,
+            process_id=lease.process_id,
+            transaction_id=lease.transaction_id,
+            observed_at=now,
+            lease_hash=nav_execution_lease_hash(lease),
+        )
+        role = binding.writer_role
+        live = (*row[:3], role, role, *row[5:10], now, False, role)
+        db.rows = [live] * 3
+        self.db = db
+        self.verifier = verifier
+        verifier.clock_now = now
+        verifier.read_connection_evidence = Mock(return_value=self.evidence)
+        self.inputs = {
+            "scope": scope,
+            "group": group,
+            "binding": binding,
+            "actor": actor,
+            "lease": lease,
+            "head": head,
+            "request": request,
+            "meter": meter,
+            "capture_fence": capture,
+            "verifier": verifier,
+        }
+
+    def preflight(self):
+        with (
+            patch.object(probe, "connections", {"default": self.db}),
+            patch.object(transaction, "get_connection", return_value=self.db),
+        ):
+            return probe.validate_nav_postgres_execution(**self.inputs)
+
+    def test_live_observation_reaches_authority_and_pure_preflight(self):
+        decision = self.preflight()
+        observed = self.verifier.read_connection_evidence.call_args.kwargs["observation"]
+        self.assertIs(observed.wrapper_token, self.db)
+        self.assertIs(observed.dbapi_token, self.db.connection)
+        self.assertEqual(decision.checked_at, observed.observed_at)
+        self.assertEqual(decision.transaction_id, observed.transaction_xid)
+        self.assertEqual(self.verifier.events, ["lease", "connection", "clock", "clock", "clock"])
+        self.assertTrue(all(sql.strip().startswith("SELECT") for sql in self.db.statements))
+        self.assertFalse(self.db.needs_rollback)
+
+    def test_ordinary_database_stops_before_evidence_collection(self):
+        self.db.rows[0] = ("12345", 43, "market", *self.db.rows[0][3:])
+        with self.assertRaises(DataValidationError):
+            self.preflight()
+        self.verifier.read_connection_evidence.assert_not_called()
+        self.assertTrue(self.db.needs_rollback)
+
+    def test_excluded_database_with_consistent_lease_and_session_is_rejected(self):
+        binding = self.inputs["binding"]
+        excluded = replace(binding.excluded[0], identity=binding.target)
+        binding = replace(binding, excluded=(excluded, binding.excluded[1]))
+        binding = replace(binding, binding_hash=nav_database_binding_hash(binding))
+        lease = replace(self.inputs["lease"], database_binding_hash=binding.binding_hash)
+        self.inputs.update(binding=binding, lease=lease)
+        self.verifier.read_connection_evidence.return_value = replace(
+            self.evidence, lease_hash=nav_execution_lease_hash(lease)
+        )
+        with self.assertRaisesRegex(NavExecutionError, "excluded physical"):
+            self.preflight()
+        self.assertTrue(self.db.needs_rollback)
+
+    def test_missing_authority_rejects_before_catalog_access(self):
+        self.inputs["verifier"] = None
+        with self.assertRaises(DataValidationError):
+            self.preflight()
+        self.assertEqual(self.db.statements, [])
+        self.assertTrue(self.db.needs_rollback)
+
+    def test_wrapper_replacement_marks_original_transaction_for_rollback(self):
+        other = SyntheticConnection([])
+
+        def swap(*args):
+            probe.connections["default"] = other
+            return True
+
+        self.verifier.verify_meter = swap
+        with self.assertRaises(DataValidationError):
+            self.preflight()
+        self.assertTrue(self.db.needs_rollback)
+        self.assertFalse(other.needs_rollback)
+
+    def test_account_fence_loss_after_verification_stops_before_return(self):
+        capture = self.inputs["capture_fence"]
+
+        def lose_fence(**kwargs):
+            if "clock" in self.verifier.events:
+                raise RuntimeError("lost account fence")
+            return capture(**kwargs)
+
+        self.inputs["capture_fence"] = lose_fence
+        with self.assertRaisesRegex(RuntimeError, "lost account fence"):
+            self.preflight()
+        self.assertTrue(self.db.needs_rollback)
+
+    def test_matching_session_cannot_replace_independent_binding(self):
+        self.verifier.denied.add("database")
+        with self.assertRaises(NavExecutionError):
+            self.preflight()
+        self.assertTrue(self.db.needs_rollback)
+
+    def test_matching_session_cannot_replace_object_permissions(self):
+        role = replace(self.evidence.role, direct_write=True)
+        self.verifier.read_connection_evidence.return_value = replace(self.evidence, role=role)
+        with self.assertRaisesRegex(NavExecutionError, "controlled writer"):
+            self.preflight()
+        self.assertTrue(self.db.needs_rollback)
+
+    def test_missing_evidence_stops_after_probe(self):
+        self.verifier.read_connection_evidence.return_value = None
+        with self.assertRaises(DataValidationError):
+            self.preflight()
+        self.assertTrue(self.db.needs_rollback)
+
+    def test_earlier_evidence_inside_lease_cannot_be_replayed(self):
+        self.verifier.read_connection_evidence.return_value = replace(
+            self.evidence, observed_at=self.evidence.observed_at - timedelta(microseconds=1)
+        )
+        with self.assertRaises(DataValidationError):
+            self.preflight()
+        self.assertTrue(self.db.needs_rollback)
+
+    def test_dbapi_swap_during_final_verification_stops_before_return(self):
+        def swap(*args):
+            self.db.connection = object()
+            return True
+
+        self.verifier.verify_meter = swap
+        with self.assertRaises(DataValidationError):
+            self.preflight()
+        self.assertTrue(self.db.needs_rollback)
+
+    def set_final_time(self, stamp):
+        row = self.db.rows[2]
+        self.db.rows[2] = (*row[:10], stamp, *row[11:])
+
+    def near_midnight(self, *, rollback=False):
+        values = execution.fixture()
+        midnight = cn_market_date_start_utc(values[0].nav_date + timedelta(days=1))
+        if rollback:
+            activation = values[7]
+            current = NavPointer(activation.target, activation.operation_id)
+            edge = NavTransition(
+                activation.action, activation.operation_id, activation.expected, current
+            )
+            request = NavExecutionRequest(
+                NavExecutionAction.ROLLBACK, execution.identifier(102), current, None
+            )
+            values = execution.for_request(values, request, NavPointerHead(current, edge, "d" * 64))
+        self.prepare(execution.at_time(values, midnight - timedelta(seconds=1)))
+        self.verifier.clock_now = None
+        return midnight
+
+    def test_activation_cannot_cross_shanghai_midnight(self):
+        self.set_final_time(self.near_midnight())
+        with self.assertRaises(DataValidationError):
+            self.preflight()
+        self.assertTrue(self.db.needs_rollback)
+
+    def test_activation_after_request_window_before_midnight(self):
+        midnight = self.near_midnight()
+        self.set_final_time(midnight - timedelta(microseconds=1))
+        self.preflight()
+        self.assertFalse(self.db.needs_rollback)
+
+    def test_rollback_may_cross_shanghai_midnight_without_refund(self):
+        self.set_final_time(self.near_midnight(rollback=True))
+        decision = self.preflight()
+        self.assertEqual(decision.charged_nav_count, 0)
+        self.assertIsNone(decision.after.publication)
+        self.assertFalse(self.db.needs_rollback)
+
+    def test_clock_rejects_final_observation_inside_lease(self):
+        start = self.evidence.observed_at
+        end = start + timedelta(microseconds=1)
+        self.set_final_time(end)
+        check = Mock(wraps=self.verifier.verify_clock)
+        self.verifier.verify_clock = check
+        with self.assertRaises(DataValidationError):
+            self.preflight()
+        self.assertEqual([call.args[-1] for call in check.call_args_list], [start, start, end])
+        self.assertTrue(self.db.needs_rollback)
+
+    def test_dbapi_swap_during_final_clock_is_rejected(self):
+        end = self.evidence.observed_at + timedelta(microseconds=1)
+        self.set_final_time(end)
+
+        def clock(scope, connection, lease, now):
+            if now == end:
+                self.db.connection = object()
+            return True
+
+        self.verifier.verify_clock = clock
+        with self.assertRaises(DataValidationError):
+            self.preflight()
+        self.assertTrue(self.db.needs_rollback)
+
+    def test_expiry_during_verification_stops_before_return(self):
+        self.set_final_time(self.inputs["lease"].valid_until)
+        with self.assertRaises(DataValidationError):
+            self.preflight()
+        self.assertTrue(self.db.needs_rollback)
 
 
 if __name__ == "__main__":

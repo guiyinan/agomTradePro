@@ -11,11 +11,25 @@ from django.db import DatabaseError, connections, transaction
 from django.db.backends.base.base import BaseDatabaseWrapper
 
 from apps.data_center.application.personal_research_nav_execution import (
+    NavActor,
+    NavConnectionEvidence,
     NavDatabaseBinding,
     NavDatabaseIdentity,
+    NavExecutionAction,
+    NavExecutionDecision,
     NavExecutionLease,
+    NavExecutionMeter,
+    NavExecutionRequest,
+    NavExecutionVerifier,
+    NavPointerHead,
     nav_database_binding_hash,
+    validate_nav_execution,
 )
+from apps.data_center.application.personal_research_nav_group import (
+    FrozenNavGroupScope,
+    NavGroupManifest,
+)
+from apps.data_center.domain.market_time import cn_market_date_from_observation
 from core.exceptions import DataValidationError
 
 _SESSION_SQL = """
@@ -301,4 +315,107 @@ def read_nav_postgres_observation(
         raise _fail() from error
     except BaseException:
         _mark_rollback(connection)
+        raise
+
+
+class NavPostgresExecutionVerifier(NavExecutionVerifier, Protocol):
+    """Trusted read-only authority supplied by the isolated composition root."""
+
+    def read_connection_evidence(
+        self,
+        *,
+        scope: FrozenNavGroupScope,
+        binding: NavDatabaseBinding,
+        lease: NavExecutionLease,
+        observation: NavPostgresObservation,
+    ) -> NavConnectionEvidence | None:
+        """Bind independent instance, ACL, routing and writer proof to this live session.
+
+        Authenticate the connection ID against both tokens, backend PID and xid.
+        Return no evidence if any proof is unavailable. Never infer permission
+        from the probe or the requested binding.
+        """
+        ...
+
+
+def validate_nav_postgres_execution(
+    *,
+    scope: FrozenNavGroupScope,
+    group: NavGroupManifest,
+    binding: NavDatabaseBinding,
+    actor: NavActor,
+    lease: NavExecutionLease,
+    head: NavPointerHead,
+    request: NavExecutionRequest,
+    meter: NavExecutionMeter,
+    capture_fence: NavAccountFenceCapture,
+    verifier: NavPostgresExecutionVerifier | None,
+) -> NavExecutionDecision:
+    """Check the fenced NAV transition immediately before a controlled write.
+
+    The caller owns the outer transaction. No write or permission is issued.
+    Recheck authority at commit. Never reuse the returned snapshot.
+    """
+
+    connection = connections["default"]
+    try:
+        if verifier is None:
+            raise _fail()
+        observed = read_nav_postgres_observation(
+            binding=binding, lease=lease, capture_fence=capture_fence
+        )
+        if observed.wrapper_token is not connection or connections["default"] is not connection:
+            raise _fail()
+        evidence = verifier.read_connection_evidence(
+            scope=scope, binding=binding, lease=lease, observation=observed
+        )
+        if (
+            type(evidence) is not NavConnectionEvidence
+            or _utc(evidence.observed_at) != observed.observed_at
+        ):
+            raise _fail()
+        decision = validate_nav_execution(
+            scope,
+            group,
+            binding,
+            evidence,
+            actor,
+            lease,
+            head,
+            request,
+            meter,
+            observed.observed_at,
+            verifier,
+        )
+        # Independent checks may have outlived the original session or lease.
+        if (
+            connections["default"] is not connection
+            or _require_outer(connection) is not observed.dbapi_token
+        ):
+            raise _fail()
+        final = _read_session(connection, binding)
+        if (
+            final.backend_pid != observed.backend_pid
+            or final.transaction_xid != observed.transaction_xid
+            or not observed.observed_at <= final.observed_at < _utc(lease.valid_until)
+            or (
+                request.action is NavExecutionAction.ACTIVATE
+                and cn_market_date_from_observation(final.observed_at) != scope.nav_date
+            )
+            or _require_outer(connection) is not observed.dbapi_token
+            or connections["default"] is not connection
+            or verifier.verify_clock(scope, evidence, lease, final.observed_at) is not True
+        ):
+            raise _fail()
+        # The last clock check also runs inside the original Account fence.
+        if (
+            _require_fence(capture_fence, connection, observed.dbapi_token, lease)
+            != (observed.backend_pid, observed.transaction_xid)
+            or connections["default"] is not connection
+        ):
+            raise _fail()
+        return decision
+    except BaseException:
+        if connection.in_atomic_block and not connection.needs_rollback:
+            connection.set_rollback(True)
         raise
