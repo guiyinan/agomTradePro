@@ -23052,6 +23052,29 @@
       "next": "No Dec 25 replay. Retain the original close and separate audit renewal tasks. Recheck deployed fix and same-day binding before a future claim.",
       "data02_exit_met": false,
       "data03_started": false
+    },
+    "dec26_audit_renewal_noon": {
+      "scheduled_local": "2026-12-26T12:30:00+08:00",
+      "production_candidate": "1989146cb66491e62695b59a48a83e7f6f94c2f0",
+      "release": "20261221182126",
+      "status": "renewal_blocked_no_successor_observed",
+      "guard": "12:15 noop outside the six-hour window. Beat, worker and monitor agree on 12:30 and 12:45. Both finished technically successful with business outcome blocked / authority_renewal_failed. Both critical alerts had is_sent=false. The exception detail is unknown.",
+      "readback": "First application probe timed out after 260 s. Separate SQL-only settlement at 04:47:53.571955–04:47:54.051701 UTC used two distinct read-only PostgreSQL PIDs. Same four service instances and database identity as applicable, 601 migrations. No new V3, actor, V5 or profile activation observed since 04:00 UTC. Target actor and successor slots empty.",
+      "scope": "Active profile required with outbox enabled. Selector matches actor and V3 hashes. V3 references the observed V5 version and hash. This does not establish live permission, full assignment equality or delivery.",
+      "request": "Same request and profile digests as lease1010. All three predecessor and four configuration checks mismatch. Minimum window 21600 s. The actor, principal, V5 and approval share the following ceiling. Ordinary renewal cannot extend it.",
+      "upper_bound_local": "2026-12-26T18:16:36.904049+08:00",
+      "limits": "No matching command or other active client query at sampling. A Dec 15 guard still marked started predates the serving containers. No global exclusion proof. Full-market schedule disabled. No continuous clock proof across the 11:49 local rollback or activation locks.",
+      "next": "17:30 preparation only. At 18:30 recheck actual expiry, successors and in-flight state. Require fresh official authentication and approval, trusted clocks, exact binding, adequate window, verified backup and independent post-commit checks. No replay or early recovery.",
+      "evidence": {
+        "index": ".tmp/data02-1226-lease1230/index.json",
+        "sha256": "6b4ac85eee8b77db703d3331c220925cf6fc1ebd4bef2d012af05f7c674a33ed",
+        "files_verified": 14
+      },
+      "operator_writes": 0,
+      "new_supplier_requests": 0,
+      "consecutive_valid_sessions": 0,
+      "data02_exit_met": false,
+      "data03_started": false
     }
   }
 }
