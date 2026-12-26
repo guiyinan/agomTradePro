@@ -23075,6 +23075,26 @@
       "consecutive_valid_sessions": 0,
       "data02_exit_met": false,
       "data03_started": false
+    },
+    "dec26_audit_renewal_1730": {
+      "scheduled_local": "2026-12-26T17:30:00+08:00",
+      "production_candidate": "1989146cb66491e62695b59a48a83e7f6f94c2f0",
+      "status": "renewal_blocked_recovery_inputs_not_ready",
+      "guard": "The scheduled worker finished at 17:31:43 Shanghai. Beat, worker and monitor agree on the 17:15 and 17:30 tasks. All 21 quarter-hour monitor slots from 12:30 through 17:30 finished technically successful with blocked / authority_renewal_failed. Each has a critical alert marked unsent. The underlying exception is unknown.",
+      "readback": "At 09:31:54.487942–09:31:55.234344 UTC two distinct read-only PostgreSQL PIDs agreed. Same four service instances, database, request digest, profile, V3 and V5 as dec26_audit_renewal_noon. All seven predecessor and configuration checks still mismatch. No new successor or activation observed. No active competing query sampled. The Dec 15 started record persists, so exclusion remains unproven.",
+      "ceiling_local": "2026-12-26T18:16:36.904049+08:00",
+      "limits": "The selected actor references matching authentication, user and role source versions and hashes. All three expire with the actor, principal, V5 and approval. Only 2681.669705 seconds remained at the second read, below both the 21600-second request minimum and the separate full-market threshold. Full-market scheduling remains disabled. Sample order does not prove continuous time or live eligibility.",
+      "next": "Owner confirmed fresh login, approval and controlled recovery request inputs were unprepared. No signing, dry-run, write or resend. At 18:30 independently check the final pre-expiry and post-expiry guards, actual expiry, successors and pending actions. Keep recovery blocked without complete prerequisites.",
+      "evidence": {
+        "index": ".tmp/data02-1226-lease1730/index.json",
+        "sha256": "3bcd9bee6d4050c73507f96f3a30e555f5bbb262e5fd3a5d4f16ce8ffd2321e9",
+        "files_verified": 9
+      },
+      "operator_writes": 0,
+      "new_supplier_requests": 0,
+      "consecutive_valid_sessions": 0,
+      "data02_exit_met": false,
+      "data03_started": false
     }
   }
 }
