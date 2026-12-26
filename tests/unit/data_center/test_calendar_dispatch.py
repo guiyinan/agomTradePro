@@ -15,8 +15,13 @@ from apps.data_center.application import egress_service as service
 from apps.data_center.application.calendar_dispatch import (
     CalendarAudit,
     CalendarBinding,
+    CalendarCaptureGrant,
+    CalendarClaim,
+    CalendarDebit,
     CalendarDispatch,
     CalendarHandoff,
+    CalendarSlot,
+    witnessed_calendar_dispatch,
 )
 from apps.data_center.application.provider_response_payload import (
     RetainProviderResponsePayloadUseCase,
@@ -175,6 +180,200 @@ class CalendarDispatchTests(TestCase):
         return CalendarAudit(
             self.uid, 7, DATASET, HOST, "unknown", None, None, 1, "success", "", NOW
         )
+
+    def _grant(self):
+        slot = CalendarSlot(BINDING, "django-user:17", 19, "4" * 64)
+        witness = Mock()
+        witness.reopen_unused.return_value = slot
+        key = CalendarClaim(
+            BINDING, self.uid, exchange_calendar_request_scope_hash("SSE", DAY, DAY)
+        )
+        witness.reopen_debit.return_value = CalendarDebit(slot, key, "5" * 64)
+        witness.reopen_pending.side_effect = lambda debit: self.port.await_readback.call_args.args[
+            0
+        ]
+        return CalendarCaptureGrant(slot, self.port, witness, self.clock)
+
+    def _guarded(self, grant):
+        return witnessed_calendar_dispatch(
+            grant,
+            actor_id="django-user:17",
+            writer_pid=19,
+            intent_sha256=BINDING.intent_sha256,
+            check_writer=Mock(),
+        )
+
+    def test_original_capture_passes_locked_publisher_and_writer_to_intent_owner(self) -> None:
+        from apps.data_center import calendar_publication_operations_composition as assembly
+
+        grant = self._grant()
+        resolve = Mock(return_value=grant)
+        request = Mock(headers={"X-Calendar-Intent": BINDING.intent_sha256})
+        request.resolver_match.view_name = "api_data_center:dc-calendar-capture"
+        db = Mock(vendor="postgresql")
+        db.connection.info.backend_pid = 19
+        lock = self.enterContext(patch.object(assembly, "locked_calendar_publisher_for_request"))
+        principal = lock.return_value.__enter__.return_value
+        principal.actor_id = grant.slot.actor_id
+        principal.assert_live = Mock()
+        self.enterContext(patch.object(assembly, "connections", {"default": db}))
+        self.enterContext(patch.object(assembly, "settings", CALENDAR_CAPTURE_CONTROLLER=resolve))
+        build = self.enterContext(patch.object(assembly, "compose_calendar_snapshot_capture"))
+        intent = assembly.CaptureExchangeCalendarSnapshotIntent("SSE", DAY, DAY)
+
+        def capture(command):
+            flow = build.call_args.kwargs["calendar_dispatch"]
+            self.send(calendar_dispatch=flow)
+            snapshot = self.snapshot()
+            flow.inserted(snapshot, (self.audit(),))
+            callback = flow.after_commit(snapshot.reference())
+            self.port.await_readback.assert_not_called()
+            lock.return_value.__exit__.side_effect = lambda *args: callback()
+            return snapshot
+
+        build.return_value.execute.side_effect = capture
+        actual = assembly.capture_exchange_calendar_snapshot(request, intent)
+        resolve.assert_called_once_with(
+            actor_id=principal.actor_id, writer_pid=19, intent_sha256=BINDING.intent_sha256
+        )
+        principal.assert_live.assert_called_once()
+        self.port.bind_once.assert_called_once_with(grant.witness.reopen_debit.return_value.key)
+        grant.witness.reopen_pending.assert_called_once_with(
+            grant.witness.reopen_debit.return_value
+        )
+        self.assertEqual(self.port.await_readback.call_args.args[0].snapshot, actual.reference())
+
+    def test_workbench_request_cannot_select_a_controller_slot(self) -> None:
+        from apps.data_center import calendar_publication_operations_composition as assembly
+
+        request = Mock(headers={"X-Calendar-Intent": BINDING.intent_sha256})
+        request.resolver_match.view_name = "api_data_center:dc-calendar-workbench-prepare"
+        db = Mock(vendor="postgresql")
+        db.connection.info.backend_pid = 19
+        resolve = Mock(return_value=self._grant())
+        with (
+            patch.object(assembly, "settings", CALENDAR_CAPTURE_CONTROLLER=resolve),
+            patch.object(assembly, "connections", {"default": db}),
+            self.assertRaises(DataFetchError),
+        ):
+            assembly._controller_dispatch(request, "django-user:17")
+        resolve.assert_not_called()
+
+    def test_resolver_cannot_replace_the_authorized_writer(self) -> None:
+        from apps.data_center import calendar_publication_operations_composition as assembly
+
+        grant = self._grant()
+        request = Mock(headers={"X-Calendar-Intent": BINDING.intent_sha256})
+        request.resolver_match.view_name = "api_data_center:dc-calendar-capture"
+        intent = assembly.CaptureExchangeCalendarSnapshotIntent("SSE", DAY, DAY)
+        lock = self.enterContext(patch.object(assembly, "locked_calendar_publisher_for_request"))
+        principal = lock.return_value.__enter__.return_value
+        principal.actor_id = grant.slot.actor_id
+        principal.assert_live = Mock()
+        build = self.enterContext(patch.object(assembly, "compose_calendar_snapshot_capture"))
+        for change in ("wrapper", "driver", "pid", "numeric"):
+            db = Mock(vendor="postgresql")
+            db.connection.info.backend_pid = 19
+            databases = {"default": db}
+
+            def resolve(*, change=change, databases=databases, db=db, **kwargs):
+                if change == "wrapper":
+                    databases["default"] = Mock(vendor="postgresql", connection=db.connection)
+                elif change == "driver":
+                    db.connection = Mock(info=SimpleNamespace(backend_pid=19))
+                else:
+                    db.connection.info.backend_pid = 19.0 if change == "numeric" else 20
+                return grant
+
+            with (
+                self.subTest(change=change),
+                patch.object(assembly, "settings", CALENDAR_CAPTURE_CONTROLLER=resolve),
+                patch.object(assembly, "connections", databases),
+                self.assertRaises(DataFetchError),
+            ):
+                assembly.capture_exchange_calendar_snapshot(request, intent)
+        build.assert_not_called()
+        self.port.bind_once.assert_not_called()
+
+    def test_writer_is_rechecked_after_independent_read_before_cas(self) -> None:
+        grant = self._grant()
+        check = Mock(side_effect=DataFetchError("writer changed"))
+        flow = witnessed_calendar_dispatch(
+            grant,
+            actor_id="django-user:17",
+            writer_pid=19,
+            intent_sha256=BINDING.intent_sha256,
+            check_writer=check,
+        )
+        with self.assertRaises(DataFetchError):
+            self.send(calendar_dispatch=flow)
+        grant.witness.reopen_unused.assert_called_once_with(grant.slot)
+        self.port.bind_once.assert_not_called()
+
+    def test_independent_slot_pid_must_be_an_integer(self) -> None:
+        grant = self._grant()
+        grant.witness.reopen_unused.return_value = replace(grant.slot, writer_pid=19.0)
+        with self.assertRaises(DataFetchError):
+            self.send(calendar_dispatch=self._guarded(grant))
+        self.port.bind_once.assert_not_called()
+
+    def test_missing_or_reused_independent_slot_blocks_before_owner_cas(self) -> None:
+        grant = self._grant()
+        for bad in (
+            replace(grant, witness=None),
+            replace(grant, witness=self.port),
+            replace(grant, slot=replace(grant.slot, actor_id="other")),
+            replace(grant, slot=replace(grant.slot, writer_pid=20)),
+        ):
+            with self.assertRaises(DataFetchError):
+                self._guarded(bad)
+        grant.witness.reopen_unused.return_value = None
+        with self.assertRaises(DataFetchError):
+            self.send(calendar_dispatch=self._guarded(grant))
+        self.port.bind_once.assert_not_called()
+        self.transport.request_provider_response.assert_not_called()
+
+    def test_unwitnessed_or_rewound_debit_never_reaches_transport(self) -> None:
+        grant = self._grant()
+        debit = grant.witness.reopen_debit.return_value
+        for observations in (
+            [None],
+            [replace(debit, head_sha256=grant.slot.head_sha256)],
+            [replace(debit, key=replace(debit.key, request_id=uuid4()))],
+            [replace(debit, slot=replace(grant.slot, writer_pid=19.0))],
+            [debit, replace(debit, slot=replace(grant.slot, writer_pid=19.0))],
+            [debit, replace(debit, head_sha256="6" * 64)],
+        ):
+            grant.witness.reopen_debit.side_effect = observations
+            with self.assertRaises(DataFetchError):
+                self.send(calendar_dispatch=self._guarded(grant))
+        self.transport.request_provider_response.assert_not_called()
+        self.port.await_readback.assert_not_called()
+
+    def test_lost_cas_reply_does_not_retry_and_new_dispatch_rechecks_slot(self) -> None:
+        grant = self._grant()
+        self.port.bind_once.side_effect = TimeoutError
+        with self.assertRaises(TimeoutError):
+            self.send(calendar_dispatch=self._guarded(grant))
+        grant.witness.reopen_unused.return_value = None
+        with self.assertRaises(DataFetchError):
+            self.send(calendar_dispatch=self._guarded(grant))
+        self.port.bind_once.assert_called_once()
+        self.transport.request_provider_response.assert_not_called()
+
+    def test_missing_independent_commit_notice_stays_unconfirmed(self) -> None:
+        grant = self._grant()
+        flow = self._guarded(grant)
+        self.send(calendar_dispatch=flow)
+        snapshot = self.snapshot()
+        flow.inserted(snapshot, (self.audit(),))
+        hook = flow.after_commit(snapshot.reference())
+        grant.witness.reopen_pending.side_effect = None
+        grant.witness.reopen_pending.return_value = None
+        for check in (flow.require_notified, hook, flow.require_notified, hook):
+            with self.assertRaises(DataFetchError):
+                check()
+        self.port.await_readback.assert_called_once()
 
     def test_sdk_threads_service_uuid_before_single_attempt(self) -> None:
         def check(*args: object, **kwargs: object):

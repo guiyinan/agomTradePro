@@ -2,14 +2,21 @@
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timedelta
+from functools import partial
 from uuid import uuid4
 
+from django.conf import settings
 from django.db import DEFAULT_DB_ALIAS, connections, transaction
 from django.db.backends.base.base import BaseDatabaseWrapper
 from django.utils import timezone
 from rest_framework.request import Request
 
+from apps.data_center.application.calendar_dispatch import (
+    CalendarDispatch,
+    witnessed_calendar_dispatch,
+)
 from apps.data_center.application.calendar_formal_publication_audit_port import (
     CalendarFormalPublicationAuditPort,
 )
@@ -43,6 +50,7 @@ from apps.data_center.calendar_snapshot_capture_composition import (
 from apps.data_center.infrastructure.formal_exchange_calendar_publication_repository import (
     DjangoFormalExchangeCalendarPublicationRepository,
 )
+from core.exceptions import DataFetchError
 from core.integration.calendar_formal_publication_audit import (
     CoreCalendarFormalPublicationAuditBridge,
 )
@@ -66,6 +74,44 @@ class _ActivationIdFactory(CalendarActivationIdFactory):
         return str(uuid4())
 
 
+def _controller_dispatch(request: Request, actor_id: str) -> CalendarDispatch | None:
+    # The digest selects a slot. Only server configuration can supply authority.
+    # On a dedicated controller worker even a stripped header must fail closed.
+    header = "X-Calendar-Intent"
+    headers = getattr(request, "headers", {})
+    if header not in headers and not hasattr(settings, "CALENDAR_CAPTURE_CONTROLLER"):
+        return None
+    resolve = getattr(settings, "CALENDAR_CAPTURE_CONTROLLER", None)
+    digest = headers.get(header)
+    if not callable(resolve) or type(digest) is not str or not re.fullmatch("[0-9a-f]{64}", digest):
+        raise DataFetchError("Calendar controller unavailable", code="CALENDAR_DISPATCH_UNVERIFIED")
+    # The workbench also composes a capture, but must never consume a close-task slot.
+    match = getattr(request, "resolver_match", None)
+    if getattr(match, "view_name", None) != "api_data_center:dc-calendar-capture":
+        raise DataFetchError("Calendar route unverified", code="CALENDAR_DISPATCH_UNVERIFIED")
+    db = connections[DEFAULT_DB_ALIAS]
+    driver = db.connection
+    pid = getattr(getattr(driver, "info", None), "backend_pid", None)
+    if db.vendor != "postgresql" or type(pid) is not int or pid <= 0:
+        raise DataFetchError("Calendar writer unavailable", code="CALENDAR_DISPATCH_UNVERIFIED")
+
+    def check_writer() -> None:
+        current_pid = getattr(getattr(driver, "info", None), "backend_pid", None)
+        if (
+            connections[DEFAULT_DB_ALIAS] is not db
+            or db.connection is not driver
+            or type(current_pid) is not int
+            or current_pid != pid
+        ):
+            raise DataFetchError("Calendar writer changed", code="CALENDAR_DISPATCH_UNVERIFIED")
+
+    grant = resolve(actor_id=actor_id, writer_pid=pid, intent_sha256=digest)
+    check_writer()
+    return witnessed_calendar_dispatch(
+        grant, actor_id=actor_id, writer_pid=pid, intent_sha256=digest, check_writer=check_writer
+    )
+
+
 def capture_exchange_calendar_snapshot(
     request: Request,
     intent: CaptureExchangeCalendarSnapshotIntent,
@@ -78,12 +124,21 @@ def capture_exchange_calendar_snapshot(
     """
 
     clock = _ServerClock()
-    with locked_calendar_publisher_for_request(request, using=DEFAULT_DB_ALIAS):
-        composition = compose_calendar_snapshot_capture(
-            known_at=_require_server_utc(clock.now()),
+    with locked_calendar_publisher_for_request(request, using=DEFAULT_DB_ALIAS) as principal:
+        known_at = _require_server_utc(clock.now())
+        dispatch = _controller_dispatch(request, principal.actor_id)
+        build = compose_calendar_snapshot_capture
+        if dispatch is not None:
+            dispatch.require_scope(intent.exchange, intent.coverage_start, intent.coverage_end)
+            principal.assert_live()
+            build = partial(compose_calendar_snapshot_capture, calendar_dispatch=dispatch)
+        composition = build(
+            known_at=known_at,
             using=DEFAULT_DB_ALIAS,
         )
         result = composition.execute(intent)
+    if dispatch is not None:
+        dispatch.require_notified()
     return result
 
 

@@ -4298,11 +4298,16 @@
         "application/calendar_dispatch.py": [
           "CalendarAudit",
           "CalendarBinding",
+          "CalendarCaptureGrant",
           "CalendarClaim",
+          "CalendarClaimWitness",
+          "CalendarDebit",
           "CalendarDispatch",
           "CalendarHandoff",
           "CalendarIntentOwner",
-          "CalendarPendingReadback"
+          "CalendarPendingReadback",
+          "CalendarSlot",
+          "witnessed_calendar_dispatch"
         ],
         "application/calendar_formal_publication_audit_port.py": [
           "CalendarFormalPublicationAuditPort"

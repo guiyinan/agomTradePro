@@ -8747,6 +8747,16 @@ paths:
     post:
       operationId: captureExchangeCalendarSnapshot
       description: Capture the source response and return its exact preview reference.
+      parameters:
+      - in: header
+        name: X-Calendar-Intent
+        schema:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        description: Select an existing authorized intent by its lowercase SHA-256
+          digest. This grants no authority. Omit on ordinary workers. Dedicated controller
+          workers require it. A 201 is pending independent settlement. Never resend
+          an unresolved capture.
       tags:
       - Data Center Calendar
       requestBody:

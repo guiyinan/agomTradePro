@@ -16,6 +16,7 @@ from apps.data_center.calendar_readback_composition import (
     CalendarPointer,
     CalendarReadbackSeal,
     CalendarReadbackTarget,
+    settle_calendar_capture,
     verify_calendar_capture,
 )
 from apps.data_center.domain.egress_routing import EgressRequestContext
@@ -160,6 +161,96 @@ def _rows(pin):
     row[25] = [UUID(r.snapshot.raw_payload_id) for r in pin.records]
     row[24 + len(db.FACT_FIELDS)] = list(reversed(row[25]))
     return row
+
+
+def _settlement(pin):
+    cursor, controller, witness = Mock(), Mock(), Mock()
+    cursor.fetchall.return_value = [tuple(_rows(pin))]
+    controller.reopen.return_value = witness.reopen.return_value = pin
+    controller.settle_once.return_value = witness.reopen_settlement.return_value = "d" * 64
+    return {
+        "pin": pin,
+        "instance_id": "instance",
+        "cursor": cursor,
+        "controller": controller,
+        "witness": witness,
+        "clock": lambda: NOW,
+    }
+
+
+def test_explicit_settlement_rechecks_both_heads_around_fresh_readback():
+    pin = _seal()
+    args = _settlement(pin)
+    store, witness = args["controller"], args["witness"]
+    with patch.object(db, "verify_calendar_fact") as fact:
+
+        def settle(expected):
+            assert expected == pin
+            assert store.reopen.call_count == witness.reopen.call_count == 2
+            assert [call.args[0] for call in fact.call_args_list] == list(pin.records)
+            witness.reopen_settlement.assert_not_called()
+            return "d" * 64
+
+        store.settle_once.side_effect = settle
+        assert settle_calendar_capture(**args) == "d" * 64
+    store.settle_once.assert_called_once_with(pin)
+    witness.reopen_settlement.assert_called_once_with(pin)
+
+
+@pytest.mark.parametrize(
+    "fault", ["same", "missing", "writer", "history", "late", "raw", "partial", "numeric"]
+)
+def test_settlement_cannot_skip_independent_control_or_business_readback(fault):
+    pin = _seal()
+    args = _settlement(pin)
+    store, witness = args["controller"], args["witness"]
+    changed = replace(pin, head_sha256="a" * 64)
+    if fault == "same":
+        args["witness"] = store
+    elif fault == "missing":
+        args["witness"] = None
+    elif fault == "writer":
+        row = _rows(pin)
+        row[1] = pin.target.writer_pids[1]
+        args["cursor"].fetchall.return_value = [tuple(row)]
+    elif fault == "history":
+        witness.reopen.return_value = changed
+    elif fault == "late":
+        witness.reopen.side_effect = [pin, changed]
+    elif fault == "numeric":
+        witness.reopen.side_effect = [
+            pin,
+            replace(pin, target=replace(pin.target, writer_pids=(19.0, 20))),
+        ]
+    elif fault == "partial":
+        args["pin"] = replace(pin, records=pin.records[:1])
+    with patch.object(db, "verify_calendar_fact") as fact, pytest.raises(ValueError):
+        if fault == "raw":
+            fact.side_effect = [None, ValueError("missing second original")]
+        settle_calendar_capture(**args)
+    store.settle_once.assert_not_called()
+    witness.reopen_settlement.assert_not_called()
+
+
+@pytest.mark.parametrize("fault", ["unchanged", "lost", "mismatch"])
+def test_uncertain_settlement_is_never_repeated_or_acknowledged(fault):
+    pin = _seal()
+    args = _settlement(pin)
+    store, witness = args["controller"], args["witness"]
+    if fault == "unchanged":
+        store.settle_once.return_value = pin.head_sha256
+    elif fault == "lost":
+        store.settle_once.side_effect = TimeoutError
+    else:
+        witness.reopen_settlement.return_value = "b" * 64
+    with (
+        patch.object(db, "verify_calendar_fact"),
+        pytest.raises(TimeoutError if fault == "lost" else ValueError),
+    ):
+        settle_calendar_capture(**args)
+    store.settle_once.assert_called_once_with(pin)
+    if fault != "mismatch":
+        witness.reopen_settlement.assert_not_called()
 
 
 def test_unordered_physical_rows_one_statement():

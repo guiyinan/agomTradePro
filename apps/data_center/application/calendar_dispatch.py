@@ -8,6 +8,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, timezone
 from hashlib import sha256
+from operator import is_
 from threading import Lock
 from typing import Protocol
 from uuid import UUID
@@ -389,5 +390,189 @@ class CalendarDispatch:
             self._consume("pending")
             self._current()
             self._owner.await_readback(record)
+            self._state = "notified"
 
         return forward
+
+    def require_notified(self) -> None:
+        """Do not acknowledge a capture if its outer commit notification was lost."""
+        if self._state != "notified":
+            raise _blocked()
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class CalendarSlot:
+    """Controller-approved intent and pre-debit history under its exclusive lease."""
+
+    binding: CalendarBinding
+    actor_id: str
+    writer_pid: int
+    head_sha256: str
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class CalendarDebit:
+    """The immutable successor of a single authorized slot, including the physical ID."""
+
+    slot: CalendarSlot
+    key: CalendarClaim
+    head_sha256: str
+
+
+class CalendarClaimWitness(Protocol):
+    """Authenticated history outside business rollback, never sourced from capture rows."""
+
+    def reopen_unused(self, slot: CalendarSlot) -> CalendarSlot:
+        """Require an unused approved slot, complete history, live authority and quota."""
+        ...
+
+    def reopen_debit(self, slot: CalendarSlot) -> CalendarDebit:
+        """Reopen the unique current successor, rejecting gaps, rollback and revocation."""
+        ...
+
+    def reopen_pending(self, debit: CalendarDebit) -> CalendarPendingReadback:
+        """Read the unique durable post-commit notification for this exact debit."""
+        ...
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class CalendarCaptureGrant:
+    """The owner must CAS this slot and debit atomically, even across restarts."""
+
+    slot: CalendarSlot
+    owner: CalendarIntentOwner
+    witness: CalendarClaimWitness
+    clock: Callable[[], datetime]
+
+
+def _valid_binding(binding: CalendarBinding) -> bool:
+    if type(binding) is not CalendarBinding:
+        return False
+    binding.__post_init__()
+    return (
+        type(binding.context.provider_id) is int
+        and binding.context.provider_id > 0
+        and type(binding.context.target_url) is str
+        and binding.context.target_url.startswith("https://")
+    )
+
+
+def _same_slot(value: CalendarSlot, slot: CalendarSlot) -> bool:
+    return (
+        type(value) is CalendarSlot
+        and type(value.writer_pid) is int
+        and type(value.actor_id) is str
+        and type(value.head_sha256) is str
+        and _valid_binding(value.binding)
+        and value == slot
+    )
+
+
+def _same_claim(value: CalendarClaim, key: CalendarClaim) -> bool:
+    return (
+        type(value) is CalendarClaim
+        and _valid_binding(value.binding)
+        and type(value.request_id) is UUID
+        and type(value.request_scope_sha256) is str
+        and value == key
+    )
+
+
+class _WitnessedOwner:
+    """Pin one durable debit through on_commit. Never release or recover a lost reply."""
+
+    def __init__(self, grant: CalendarCaptureGrant, check_writer: Callable[[], None]) -> None:
+        self._grant = grant
+        self._check_writer = check_writer
+        self._debit: CalendarDebit | None = None
+
+    def bind_once(self, key: CalendarClaim) -> CalendarClaim:
+        """Refuse a reused slot before CAS and an unobserved CAS before handoff."""
+        g = self._grant
+        current = g.witness.reopen_unused(g.slot)
+        if not _same_slot(current, g.slot) or key.binding != g.slot.binding:
+            raise _blocked()
+        self._check_writer()
+        if not _same_claim(g.owner.bind_once(key), key):
+            raise _blocked()
+        debit = g.witness.reopen_debit(g.slot)
+        if (
+            type(debit) is not CalendarDebit
+            or not _same_slot(debit.slot, g.slot)
+            or not _same_claim(debit.key, key)
+            or type(debit.head_sha256) is not str
+            or not re.fullmatch("[0-9a-f]{64}", debit.head_sha256)
+            or debit.head_sha256 == g.slot.head_sha256
+        ):
+            raise _blocked()
+        self._debit = debit
+        return key
+
+    def reopen(self, key: CalendarClaim) -> CalendarClaim:
+        """Check both live authority and independent history on every existing fence."""
+        g = self._grant
+        if self._debit is None or not _same_claim(g.owner.reopen(key), key):
+            raise _blocked()
+        observed = g.witness.reopen_debit(g.slot)
+        if (
+            type(observed) is not CalendarDebit
+            or not _same_slot(observed.slot, g.slot)
+            or not _same_claim(observed.key, key)
+            or type(observed.head_sha256) is not str
+            or observed != self._debit
+        ):
+            raise _blocked()
+        return key
+
+    def await_readback(self, record: CalendarPendingReadback) -> None:
+        """Confirm persistence only. Settlement is a separate two-exchange operation."""
+        debit = self._debit
+        if debit is None or record.key != debit.key:
+            raise _blocked()
+        self._grant.owner.await_readback(record)
+        notice = self._grant.witness.reopen_pending(debit)
+        if (
+            type(notice) is not CalendarPendingReadback
+            or not _same_claim(notice.key, debit.key)
+            or notice != record
+        ):
+            raise _blocked()
+
+
+def witnessed_calendar_dispatch(
+    grant: CalendarCaptureGrant,
+    *,
+    actor_id: str,
+    writer_pid: int,
+    intent_sha256: str,
+    check_writer: Callable[[], None],
+) -> CalendarDispatch:
+    """Bind a server-resolved grant to the locked publisher and actual writer."""
+    if type(grant) is not CalendarCaptureGrant or type(grant.slot) is not CalendarSlot:
+        raise _blocked()
+    slot = grant.slot
+    if (
+        not _valid_binding(slot.binding)
+        or slot.binding.intent_sha256 != intent_sha256
+        or type(actor_id) is not str
+        or type(slot.actor_id) is not str
+        or not actor_id
+        or slot.actor_id != actor_id
+        or type(writer_pid) is not int
+        or writer_pid <= 0
+        or type(slot.writer_pid) is not int
+        or slot.writer_pid != writer_pid
+        or type(slot.head_sha256) is not str
+        or not re.fullmatch("[0-9a-f]{64}", slot.head_sha256)
+        or is_(grant.owner, grant.witness)
+        or not all(
+            callable(getattr(grant.owner, k, None))
+            for k in ("bind_once", "reopen", "await_readback")
+        )
+        or not all(
+            callable(getattr(grant.witness, k, None))
+            for k in ("reopen_unused", "reopen_debit", "reopen_pending")
+        )
+    ):
+        raise _blocked()
+    return CalendarDispatch(slot.binding, _WitnessedOwner(grant, check_writer), grant.clock)

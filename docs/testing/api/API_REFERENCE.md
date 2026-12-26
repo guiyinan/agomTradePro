@@ -149,6 +149,13 @@ POST /api/data-center/sync/macro/
 | `/api/data-center/sync/capital-flows/` | POST | 同步资金流 |
 | `/api/data-center/financial-availability/governance/apply/` | POST | 由已授权 Owner 追加财务可用性规则或披露策略 |
 | `/api/data-center/financial-availability/governance/revoke/` | POST | 由已授权 Owner 追加指定财务可用性记录的撤销事件 |
+| `/api/data-center/exchange-calendars/snapshots/capture/` | POST | 采集单个交易所指定日期范围的未发布快照 |
+
+#### 交易日历专项采集
+
+沿用 Django 会话、CSRF 和日历发布权限。普通工作进程省略 `X-Calendar-Intent`。专用工作进程要求此请求头，值为 64 位小写十六进制摘要，只能选择受信控制器已批准的意图，不能创建意图或授予权限。普通工作进程收到此头，或专用工作进程缺少有效标识时，返回 `503` 和 JSON 错误码 `CALENDAR_DISPATCH_UNVERIFIED`。
+
+专项采集返回 `201` 后仍待独立核销。结果未知或核销未完成时保留占额，禁止重发、去掉请求头重试或转到普通工作进程。请求体、响应结构和核销条件见[交易日历 HTTP 操作合同](../../api/a-share-calendar-http.md)。
 
 #### 请求示例
 

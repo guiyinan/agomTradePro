@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TypeVar, cast
 
-from drf_spectacular.utils import OpenApiResponse, extend_schema
+from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema
 from rest_framework import status
 from rest_framework.authentication import SessionAuthentication
 from rest_framework.parsers import JSONParser
@@ -121,6 +121,21 @@ class CaptureCalendarSnapshotView(_CalendarJsonAPIView):
 
     @_typed_extend_schema(
         request=CaptureCalendarSnapshotInputSerializer,
+        parameters=[
+            OpenApiParameter(
+                name="X-Calendar-Intent",
+                location=OpenApiParameter.HEADER,
+                type=str,
+                required=False,
+                pattern="^[0-9a-f]{64}$",
+                description=(
+                    "Select an existing authorized intent by its lowercase SHA-256 digest. "
+                    "This grants no authority. Omit on ordinary workers. Dedicated controller "
+                    "workers require it. A 201 is pending independent settlement. "
+                    "Never resend an unresolved capture."
+                ),
+            )
+        ],
         responses={
             status.HTTP_201_CREATED: CalendarCaptureSuccessResponseSerializer,
             **_error_responses(unavailable=True),

@@ -39,7 +39,7 @@
   "counts": {
     "approved_non_data_http_imports": 5,
     "cross_app_orm_imports": 47,
-    "current_surface_references": 8098,
+    "current_surface_references": 8105,
     "data_write_task_decorators": 66,
     "direct_data_center_imports_outside_data_center": 0,
     "external_http_imports_for_review": 0,
@@ -9124,7 +9124,19 @@
     },
     {
       "path": "apps/data_center/application/calendar_dispatch.py",
+      "text": "\"\"\"Reopen the unique current successor, rejecting gaps, rollback and revocation.\"\"\""
+    },
+    {
+      "path": "apps/data_center/application/calendar_dispatch.py",
       "text": "\"\"\"Revalidate the current authorized claim independently, including revocation.\"\"\""
+    },
+    {
+      "path": "apps/data_center/application/calendar_dispatch.py",
+      "text": "current = g.witness.reopen_unused(g.slot)"
+    },
+    {
+      "path": "apps/data_center/application/calendar_dispatch.py",
+      "text": "if not _same_slot(current, g.slot) or key.binding != g.slot.binding:"
     },
     {
       "path": "apps/data_center/application/calendar_formal_publication_audit_port.py",
@@ -12021,6 +12033,22 @@
     {
       "path": "apps/data_center/calendar_publication_operations_composition.py",
       "text": "the typed current-publication reader with the same Core Audit bridge used by"
+    },
+    {
+      "path": "apps/data_center/calendar_readback_composition.py",
+      "text": "current = self.store.reopen()"
+    },
+    {
+      "path": "apps/data_center/calendar_readback_composition.py",
+      "text": "if current != independent:"
+    },
+    {
+      "path": "apps/data_center/calendar_readback_composition.py",
+      "text": "return current"
+    },
+    {
+      "path": "apps/data_center/calendar_readback_composition.py",
+      "text": "validate_calendar_seal(current, self.instance_id)"
     },
     {
       "path": "apps/data_center/calendar_renewal_composition.py",

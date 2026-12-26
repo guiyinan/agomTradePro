@@ -6,6 +6,7 @@ import json
 from dataclasses import replace
 from datetime import timedelta
 from typing import cast
+from unittest.mock import Mock, patch
 
 import pytest
 from django.urls import path
@@ -95,6 +96,65 @@ def _formal_commit() -> CalendarFormalPublicationCommit:
         preview.confirmation_intent(),
         principal=cast(LockedCalendarPublisherPrincipal, principal),
     )
+
+
+def test_calendar_intent_cannot_fall_through_to_unclaimed_capture() -> None:
+    """The original POST must stop before building a client without a trusted owner."""
+    from apps.data_center import calendar_publication_operations_composition as composition
+
+    request = APIRequestFactory().post(
+        "/api/data-center/exchange-calendars/snapshots/capture/",
+        {
+            "exchange": "SSE",
+            "coverage_start": CALENDAR_DAY.isoformat(),
+            "coverage_end": CALENDAR_DAY.isoformat(),
+        },
+        format="json",
+        HTTP_X_CALENDAR_INTENT="a" * 64,
+    )
+    build = Mock()
+    build.return_value.execute.return_value = _capture_receipt()
+    with (
+        patch.object(composition, "locked_calendar_publisher_for_request"),
+        patch.object(composition, "compose_calendar_snapshot_capture", build),
+    ):
+        response = _dispatch(views.CaptureCalendarSnapshotView.as_view(), request)
+    assert response.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
+    assert _json_payload(response) == {
+        "code": "CALENDAR_DISPATCH_UNVERIFIED",
+        "error": "Calendar controller unavailable",
+    }
+    build.assert_not_called()
+
+
+@pytest.mark.parametrize("marker", [None, "", "A" * 64, "a" * 63, "b" * 65])
+def test_dedicated_calendar_worker_rejects_missing_or_invalid_intent(marker: str | None) -> None:
+    from apps.data_center import calendar_publication_operations_composition as composition
+
+    request = APIRequestFactory().post(
+        "/api/data-center/exchange-calendars/snapshots/capture/",
+        {
+            "exchange": "SSE",
+            "coverage_start": CALENDAR_DAY.isoformat(),
+            "coverage_end": CALENDAR_DAY.isoformat(),
+        },
+        format="json",
+    )
+    if marker is not None:
+        request.META["HTTP_X_CALENDAR_INTENT"] = marker
+    with (
+        patch.object(composition, "settings", CALENDAR_CAPTURE_CONTROLLER=Mock()) as config,
+        patch.object(composition, "locked_calendar_publisher_for_request"),
+        patch.object(composition, "compose_calendar_snapshot_capture") as build,
+    ):
+        response = _dispatch(views.CaptureCalendarSnapshotView.as_view(), request)
+    assert response.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
+    assert _json_payload(response) == {
+        "code": "CALENDAR_DISPATCH_UNVERIFIED",
+        "error": "Calendar controller unavailable",
+    }
+    config.CALENDAR_CAPTURE_CONTROLLER.assert_not_called()
+    build.assert_not_called()
 
 
 def test_capture_view_uses_typed_intent_and_returns_json_201(
@@ -282,6 +342,18 @@ def test_openapi_documents_401_and_422_calendar_error_envelopes() -> None:
     ).get_schema(public=True)
 
     assert schema is not None
+    capture = schema["paths"]["/api/calendar/capture/"]["post"]
+    headers = [
+        p
+        for p in capture.get("parameters", [])
+        if p["in"] == "header" and p["name"] == "X-Calendar-Intent"
+    ]
+    assert len(headers) == 1
+    header = headers[0]
+    assert header.get("required", False) is False
+    assert header["schema"]["type"] == "string"
+    assert header["schema"]["pattern"] == "^[0-9a-f]{64}$"
+    assert "application/json" in capture["responses"]["503"]["content"]
     for path_name, method in (
         ("/api/calendar/capture/", "post"),
         ("/api/calendar/preview/", "post"),
