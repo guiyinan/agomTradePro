@@ -94,6 +94,7 @@ apps/*/interface/   import apps.*.infrastructure
 | 改动类型 | 必读真源 | 必做检查 |
 | --- | --- | --- |
 | Celery 批量写入/新鲜度任务 | `docs/development/celery-task-contract-guard.md` | 更新 `governance/celery_task_contracts.json`；运行 `python scripts/check_celery_task_contracts.py` |
+| Data Center 引用或入口变化（含跨模块调用、脚本、测试与工作流） | `docs/development/engineering-guardrails.md` 生成投影检查 | 源码和测试齐备后，对拟提交内容运行 `python scripts/check_data_center_governance_projections.py`，覆盖架构、入口和模块地图。过期项用对应生成器更新并随事项提交，复验通过 |
 | 模块结构/依赖/入口/路由变化 | `docs/architecture/MODULE_MAP.md` | 运行 `python scripts/build_module_map.py` 并通过 `python scripts/check_module_map.py` |
 | `current/latest/realtime/summary` 决策数据 | `docs/development/data-freshness-contract-guard.md` | 更新 `governance/current_data_contracts.json`；运行 `python scripts/check_current_data_contracts.py` |
 | 发布预检/S6 证据段或策略快照 | `governance/release_rehearsal_policy.json`；`docs/development/quick-reference.md` 发布预检节 | 新增必需报告须同步 `required_reports`、`build_release_rehearsal_manifest.py` 与 `validate_release_rehearsal.py`；S6 携带 `export_provider_settings_snapshot` 产出的快照 |
@@ -161,9 +162,11 @@ pytest tests/unit/test_internal_ssl_redirect.py -q
 ## 8. Git 与工作拆分
 
 - `main` 保持稳定；日常开发统一直接在长期分支 `dev/next-development` 上进行。除非用户另行要求，不再创建其他 `dev/*` 或 `codex/*` 分支；工作拆分使用独立 commit。
+- 跨会话统筹先查 `governance/active_plan_registry.json` 的执行焦点、目标单元依赖与退出门，再读现有交接。同一目标只由主统筹派工。每个动作明确唯一执行方、占用资源、预期改变的验收结论和恢复条件。原定时任务独占已接管动作，巡检只查漏接和到期异常。阻塞条件未变时停止重复核查，转做能解除阻塞或交付独立成果的工作。见[综合计划 §3.3](docs/plans/release-blocker-closure-execution-plan-2026-08-29.md#六线协调与窗口交接)。
 - 2026-10-22 Owner 批准业务事项合批验收和有界并行。共享 Source/index/Git 的整合、投影生成与提交保持短窗口串行；已登记的隔离开发、只读诊断及轻量测试可并行，重 QA 须隔离数据库、缓存、任务通道和端口并遵守资源预算。具体范围读取 registry 的 `execution_focus.parallel_preparation`，不得靠新增 active 或恢复 deferred 绕过边界。
 - M1 最小闭环先行按 A 股主计划 §19.96 及 ASH-08 的 `early_delivery` 验收；不得把该范围通过写成整单元关闭或生产资格。
 - 隔离副本不得长期替代正式开发分支；私有 Git 对象、pack 或 `.tmp` 中的代码不计正式交付。按完整小事项完成适用开发门禁后及时整合提交，具体执行与开发/发布门禁边界见 `docs/GIT_WORKFLOW.md`“开发成果落地与临时目录”节。
+- 同分支推送前核对远端 SHA、将触发的 workflow 及其并发组。若新推送会取消仍需取证的运行，暂缓冲突推送，释放共享 Git 窗口供其他事项整合。已决定替换候选时，在新 SHA 上补齐累计变更所需检查，取消、漏触发或旧 SHA 的结果均不计通过。
 - Commit 格式为 `<type>: <summary>`，主题使用简短英文；一个 commit 尽量只解决一件事。
 - 不得无边界混合功能实现、架构重构、部署修复和治理文档。`terminal/tui`、`agent_runtime/sdk/mcp`、`deploy/vps`、`governance/docs` 应优先拆成独立主线或 commit 组。
 - 一条主线连续两个以上提交仍在扩展边界时，在既有 plan/remediation 中更新目标、剩余、回归范围、风险和回滚点；已有事项不另建阶段文档或进度台账。
@@ -174,7 +177,7 @@ pytest tests/unit/test_internal_ssl_redirect.py -q
 - 用户面改动不仅要证明代码能跑，还要验证用户能完成主任务。
 - 涉及 `terminal/tui/mcp/sdk/deploy` 时，最终交接必须列出：已完成项、未完成项、已验证测试、未验证风险。
 - 不能运行的检查必须明确说明原因和影响，不能以“未报错”代替验证。
-- 大型整改必须有清晰完成标准，不得长期停留在“还差一点”的状态。
+- 大型整改须明确完成标准。统筹汇报只列新增可用成果、阻塞变化、下一动作及执行方和触发条件。开发验证、在服验证与正式验收分开说明。无变化不重复报全表，用户指定的汇报和必要风险提示照常。
 
 ## 10. 环境约定
 

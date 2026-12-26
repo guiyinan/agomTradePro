@@ -184,6 +184,8 @@
 
 读取机器注册表的 `execution_focus.unit_id`、`allowed_parallel_execution_modes` 与 `policy`，再查对应 `closure_backlog.units` 的依赖和退出门。该字段控制共享整合窗口；同时读取 `parallel_preparation` 的范围和隔离条件。ASH-08 的 `early_delivery` 单独登记 M1 最小闭环及真实验收证据，原整单元依赖仍用于完整关闭；工作流 active 或准备状态不代表可以抢占共享施工或宣称通过。
 
+DATA-02、EVID-01/02、AUD-03、DATA-18 和 TUI-02 并行时，按[综合计划 §3.3 六线协调与窗口交接](release-blocker-closure-execution-plan-2026-08-29.md#六线协调与窗口交接)确定执行方、资源冲突与恢复条件。
+
 统筹背景见 [A 股主计划 §4.2](a-share-usability-implementation-plan-2026-10-16.md#42-当前协调顺序与依赖门) 和 [2026-10-19 协调记录](a-share-usability-implementation-plan-2026-10-16.md#1995-项目统筹整单元依赖与同候选发布2026-10-19)；当前依赖与 M1 先行边界读取上述机器字段，历史整单元顺序不替代当前已批准范围。
 
 TUI 任务模式的仓库集成范围见 [TUX-10 验收记录](../testing/tui-task-first-2026-10-17/tux10/acceptance.json)，真人、真实源和生产验收仍按对应门禁执行。发布统一使用 [A 股主计划 §16.1](a-share-usability-implementation-plan-2026-10-16.md#161-ab-级验收) 的同一 SHA 证据包及 [TUI-02 生产收口计划](tui02-production-closure-and-observation-plan-2026-10-18.md)；不拼接不同候选的局部绿灯。两条主线按精确文件、共享源码/投影/Git 窗口及 QA 进程终态交接，候选冻结不额外阻止独立后续开发。
