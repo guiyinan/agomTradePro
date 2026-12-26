@@ -17,6 +17,16 @@ if TYPE_CHECKING:
     from apps.task_monitor.domain.entities import TaskExecutionRecord
 
 
+_RENEWAL_TASK = "apps.audit.application.tasks.system_audit_authority_renewal_guard_task"
+_LEGACY_UNCONFIRMED_RENEWAL = frozenset(
+    {
+        "renewal_command_failed",
+        "renewal_result_invalid",
+        "authority_renewal_failed",
+        "authority_renewal_result_invalid",
+        "authority_renewal_rejected",
+    }
+)
 _ALLOWED_OUTCOMES = frozenset({"success", "partial", "noop", "blocked", "failed"})
 _SAFE_TOKEN = re.compile(r"^[A-Za-z][A-Za-z0-9_.:-]{0,127}$")
 _SAFE_TRACE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
@@ -285,7 +295,9 @@ def _publication_datasets(
     return tuple(datasets)
 
 
-def project_task_business_result(result: str | None) -> TaskBusinessProjection:
+def project_task_business_result(
+    result: str | None, *, task_name: str | None = None
+) -> TaskBusinessProjection:
     """Project persisted result fields while preserving missing-count semantics."""
 
     payload = _result_payload(result)
@@ -297,6 +309,18 @@ def project_task_business_result(result: str | None) -> TaskBusinessProjection:
         if outcome_candidate is not None and outcome_candidate.lower() in _ALLOWED_OUTCOMES
         else None
     )
+    # Legacy workers emitted the same zero counts for a rollback and a lost
+    # confirmation after commit. Only the persisted task name identifies this contract.
+    if task_name == _RENEWAL_TASK and outcome == "blocked" and "count_unit" not in payload:
+        reason = payload.get("block_reason_code")
+        if isinstance(reason, str) and reason in _LEGACY_UNCONFIRMED_RENEWAL:
+            payload.update(
+                blocked_reason=reason,
+                counts_unavailable=True,
+                succeeded=None,
+                failed=None,
+                stored=None,
+            )
     error_code = _safe_error_code(payload.get("error_code"))
     stable_error_code = _safe_error_code(payload.get("stable_error_code")) or error_code
     if stable_error_code is None:
@@ -357,7 +381,7 @@ def task_attempt_response(
 ) -> TaskAttemptResponse:
     """Build a safe attempt projection from one domain record."""
 
-    projection = project_task_business_result(record.result)
+    projection = project_task_business_result(record.result, task_name=record.task_name)
     return TaskAttemptResponse(
         task_id=record.task_id,
         status=record.status.value,
@@ -396,7 +420,7 @@ def task_status_response(
 ) -> TaskStatusResponse:
     """Build a public task status projection with optional operator diagnostics."""
 
-    projection = project_task_business_result(record.result)
+    projection = project_task_business_result(record.result, task_name=record.task_name)
     runtime_seconds = record.runtime_seconds
     if (
         record.status is TaskStatus.STARTED

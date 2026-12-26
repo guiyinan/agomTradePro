@@ -12,7 +12,7 @@ import pytest
 from django.utils import timezone
 
 from apps.task_monitor.application import tasks
-from apps.task_monitor.application.dtos import task_status_response
+from apps.task_monitor.application.dtos import task_attempt_response, task_status_response
 from apps.task_monitor.application.tracking import (
     TaskProgress,
     TaskProgressPhase,
@@ -900,3 +900,76 @@ def test_cleanup_task_reports_noop_and_stable_input_failure(
         "days_to_keep": True,
         "error": "days_to_keep must be an integer between 1 and 3650",
     }
+
+
+_RENEWAL_TASK = "apps.audit.application.tasks.system_audit_authority_renewal_guard_task"
+
+
+def _renewal_payload(reason: object) -> dict[str, object]:
+    return {
+        "outcome": "blocked",
+        "success": False,
+        "stage": "authority",
+        "requested": 1,
+        "succeeded": 0,
+        "failed": 0,
+        "stored": 0,
+        "block_reason_code": reason,
+    }
+
+
+@pytest.mark.parametrize("encode", [repr, json.dumps])
+@pytest.mark.parametrize(
+    "reason",
+    [
+        "renewal_command_failed",
+        "renewal_result_invalid",
+        "authority_renewal_failed",
+        "authority_renewal_result_invalid",
+        "authority_renewal_rejected",
+    ],
+)
+def test_legacy_renewal_unknown_commit_keeps_raw_evidence_and_hides_false_zero(encode, reason):
+    raw = encode(_renewal_payload(reason))
+    record = replace(_record(status=TaskStatus.SUCCESS), task_name=_RENEWAL_TASK, result=raw)
+    attempt = task_attempt_response(record)
+    item = TaskStatusSerializer(task_status_response(record, last_completed=attempt)).data
+    assert record.result == raw
+    assert item["is_success"] is True
+    for view in (item, item["last_completed"]):
+        assert view["outcome"] == "blocked" and view["business_success"] is False
+        assert view["requested"] == 1
+        assert view["counts_unavailable"] is True
+        assert all(view[k] is None for k in ("succeeded", "failed", "stored"))
+        assert view["blocked_reason"] == reason
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"count_unit": "authority_bundle", "blocked_reason": "renewal_command_failed"},
+        {"block_reason_code": "renewal_request_not_configured"},
+        {"block_reason_code": "authority_renewal_predecessor_changed"},
+        {"block_reason_code": "authority_expired_reapproval_required"},
+        {
+            "block_reason_code": "authority_window_healthy",
+            "outcome": "noop",
+            "success": True,
+            "stage": "complete",
+        },
+    ],
+)
+def test_renewal_preflight_and_confirmed_rejections_preserve_zero(change):
+    raw = str({**_renewal_payload("renewal_command_failed"), **change})
+    record = replace(_record(status=TaskStatus.SUCCESS), task_name=_RENEWAL_TASK, result=raw)
+    for view in (task_status_response(record), task_attempt_response(record)):
+        assert view.stored == view.succeeded == view.failed == 0
+        assert view.counts_unavailable is None
+
+
+@pytest.mark.parametrize("task_name", ["demo.task", _RENEWAL_TASK + ".copy"])
+def test_renewal_legacy_result_cannot_select_the_task_by_payload(task_name):
+    raw = str({**_renewal_payload("renewal_command_failed"), "task_name": _RENEWAL_TASK})
+    record = replace(_record(status=TaskStatus.SUCCESS), task_name=task_name, result=raw)
+    assert task_status_response(record).stored == 0
+    assert task_attempt_response(record).blocked_reason is None

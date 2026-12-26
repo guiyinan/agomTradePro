@@ -871,3 +871,48 @@ def test_readiness_governance_api_reads_updates_and_bootstraps(
     mock_monitor.assert_called_once_with(strict_runtime=True)
     mock_configure.assert_called_once_with(**update_payload)
     mock_bootstrap.assert_called_once_with()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("diagnostics", [False, True])
+def test_renewal_status_and_list_do_not_turn_unconfirmed_writes_into_zero(
+    staff_client, diagnostics
+):
+    """Protect both the selected record and the last attempt without rewriting evidence."""
+    task_name = "apps.audit.application.tasks.system_audit_authority_renewal_guard_task"
+    raw = str(
+        {
+            "outcome": "blocked",
+            "success": False,
+            "stage": "authority",
+            "requested": 1,
+            "succeeded": 0,
+            "failed": 0,
+            "stored": 0,
+            "block_reason_code": "renewal_command_failed",
+        }
+    )
+    record = TaskExecutionModel.objects.create(
+        task_id="legacy-renewal",
+        task_name=task_name,
+        status="success",
+        result=raw,
+        finished_at=timezone.now(),
+    )
+    params = {"diagnostics": str(diagnostics).lower()}
+    status_response = staff_client.get("/api/system/status/legacy-renewal/", params)
+    listed = staff_client.get("/api/system/list/", {**params, "task_name": task_name})
+    for response in (status_response, listed):
+        assert response.status_code == 200
+        assert response["Content-Type"].split(";")[0] == "application/json"
+    for item in (status_response.json(), listed.json()["items"][0]):
+        assert item["is_success"] is True
+        for view in (item, item["last_completed"]):
+            assert view["business_success"] is False
+            assert view["outcome"] == "blocked"
+            assert view["blocked_reason"] == "renewal_command_failed"
+            assert view["counts_unavailable"] is True and view["stored"] is None
+            assert view["requested"] == 1
+    stamp = record.updated_at
+    record.refresh_from_db()
+    assert record.result == raw and record.updated_at == stamp

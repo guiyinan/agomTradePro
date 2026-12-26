@@ -276,3 +276,5 @@ authority window。此互斥只覆盖该 full-market task 的人工与周期入�
 每轮按一个授权组合计数，单位为 `authority_bundle`。读取租约后重新取时，余期超过六小时返回 `noop`，请求数为 1，成功、失败与写入均为 0。进入续期窗口后，仅在命令完成提交并返回完整组合回执时记为成功 1、写入 1。租约到期或时钟回拨时禁止调用续期命令。
 
 阻断时保留 `block_reason_code` 并同步给监控的 `blocked_reason`。已知未写入才记零。事务退出异常、回执丢失或结果矛盾时仍记请求 1，`counts_unavailable=true`，成功、失败和写入数均未知。回归须覆盖真实任务入口、命令序列化、提交后异常及任务监控投影。健康跳过和已确认续期分别测试。
+
+任务监控以记录中的完整任务名识别续期守卫。旧记录没有 `count_unit` 时，若业务结果为 `blocked` 且 `block_reason_code` 为 `renewal_command_failed`、`renewal_result_invalid`、`authority_renewal_failed`、`authority_renewal_result_invalid` 或兜底的 `authority_renewal_rejected`，列表、详情及最近一次执行均保留请求数与阻断原因，显示成功、失败、写入数未知。原始记录保持不变。执行前已知拒绝、健康跳过及新版已确认零写入沿用原计数。未决项须独立核对提交结果，禁止据此重发。
