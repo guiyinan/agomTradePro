@@ -23095,6 +23095,26 @@
       "consecutive_valid_sessions": 0,
       "data02_exit_met": false,
       "data03_started": false
+    },
+    "dec26_audit_renewal_1830": {
+      "scheduled_local": "2026-12-26T18:30:00+08:00",
+      "production_candidate": "1989146cb66491e62695b59a48a83e7f6f94c2f0",
+      "status": "v5_expired_no_successor_observed_recovery_blocked",
+      "expired_local": "2026-12-26T18:16:36.904049+08:00",
+      "guard": "The 18:15 guard started before expiry and finished at 18:16:40 with authority_renewal_failed. The 18:30 guard finished at 18:31:06 with authority_unavailable. Beat, worker and monitor agree. From 12:30 through 18:30 all 25 tasks finished technically successful but blocked, with 24 renewal failures and one unavailable result. All 25 critical alerts were marked unsent.",
+      "readback": "Two distinct read-only PostgreSQL PIDs at 10:34:42.828395–10:34:43.420426 UTC agreed. Synchronized host samples bracketed the database reads after the V5, approval, actor, principal and three linked authentication, user and role records expired. The longer V3 limit does not extend V5. Same service instances, request, profile and linked heads as dec26_audit_renewal_1730. No successor or activation observed.",
+      "limits": "No competing command or active query observed at sampling. A Dec 15 started record remains unresolved. Neither exclusive execution nor continuous server time across activation and commit is proven. Full-market scheduling remains disabled. No protected publication, recovery delivery or post-recovery cycle has been verified.",
+      "next": "Fresh official login, approval and controlled recovery request remain unavailable. No signing, dry-run, write or resend. Keep protected writes blocked. Reopen only with new authenticated inputs, independently verified binding, time, exclusivity, backup and all existing gates. This was the final check for this expiry. The weekday close task and system guard remain separate.",
+      "evidence": {
+        "index": ".tmp/data02-1226-lease1830/index.json",
+        "sha256": "f143c4b9036f88e59080b256c4d6354b6f292cc96bb5e4edeeab2cc7590999ce",
+        "files_verified": 10
+      },
+      "operator_writes": 0,
+      "new_supplier_requests": 0,
+      "consecutive_valid_sessions": 0,
+      "data02_exit_met": false,
+      "data03_started": false
     }
   }
 }
