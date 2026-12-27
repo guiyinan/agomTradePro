@@ -12736,6 +12736,68 @@
       ]
     },
     {
+      "id": "data_center.personal_research_nav_restricted_execution",
+      "surface": "Isolated ten-member NAV settlement, irreversible metering and independent readback",
+      "source_files": [
+        "apps/data_center/application/personal_research_nav_ledger.py",
+        "apps/data_center/infrastructure/personal_research_nav_store.py",
+        "apps/data_center/infrastructure/personal_research_nav_writer.py",
+        "docs/deployment/data02-research-nav-postgres.sql"
+      ],
+      "required_markers": {
+        "apps/data_center/application/personal_research_nav_ledger.py": [
+          "_validate_publication_pair(earlier, target)",
+          "self.charged.intersection(meter.nav_keys)",
+          "self.q3 <= 140"
+        ],
+        "apps/data_center/infrastructure/personal_research_nav_store.py": [
+          "publication_fact_content_hashes_and_ingested_runs(members)",
+          "FULL JOIN research_nav.outbox",
+          "raw_audit_content_hash("
+        ],
+        "apps/data_center/infrastructure/personal_research_nav_writer.py": [
+          "validate_nav_postgres_execution(",
+          "authority.verify_external_write(",
+          "authority.independent_reader()",
+          "query_published_fund_nav_series(",
+          "authority.confirm("
+        ],
+        "docs/deployment/data02-research-nav-postgres.sql": [
+          "CREATE CONSTRAINT TRIGGER nav_commit_guard",
+          "INSERT INTO research_nav.audit",
+          "INSERT INTO research_nav.outbox",
+          "REVOKE ALL ON ALL FUNCTIONS IN SCHEMA research_nav FROM PUBLIC"
+        ]
+      },
+      "required_tests": [
+        {
+          "case": "withdrawal_keeps_charge",
+          "test_file": "tests/unit/data_center/test_personal_research_nav_ledger.py",
+          "test_function": "test_withdraw_reopen_rotate_and_restore_original_activation"
+        },
+        {
+          "case": "withdrawn_history",
+          "test_file": "tests/unit/data_center/test_personal_research_nav_ledger.py",
+          "test_function": "test_withdrawn_fact_conflicts_even_after_its_edge_is_hidden"
+        },
+        {
+          "case": "native_nav_readback",
+          "test_file": "tests/component/data_center/test_personal_research_nav_writer_postgres.py",
+          "test_function": "test_native_nav_chain"
+        },
+        {
+          "case": "native_nav_authority",
+          "test_file": "tests/component/data_center/test_personal_research_nav_writer_postgres.py",
+          "test_function": "test_native_failures_and_uncertain_commit"
+        },
+        {
+          "case": "native_nav_shared_meter",
+          "test_file": "tests/component/data_center/test_personal_research_nav_writer_postgres.py",
+          "test_function": "test_exact_external_charge_and_real_write_are_both_required"
+        }
+      ]
+    },
+    {
       "id": "data_center.personal_research_nav_fenced_pointer",
       "surface": "Isolated NAV pre-write comparison against the authorized pointer and independently retained history",
       "source_files": [

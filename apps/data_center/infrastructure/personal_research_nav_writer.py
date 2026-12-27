@@ -1,0 +1,531 @@
+"""Fenced NAV execution for an isolated process with out-of-band approval.
+
+No caller-supplied decision or publication key is a write capability. The
+managed boundary must independently resolve originals and approve the exact
+transaction. There is intentionally no default authority or database route.
+"""
+
+from __future__ import annotations
+
+from contextlib import AbstractContextManager
+from dataclasses import dataclass, replace
+from datetime import datetime
+from typing import Protocol
+from uuid import UUID
+
+from django.db import connections, transaction
+
+from apps.data_center.application.personal_research_nav_execution import (
+    NavActor,
+    NavConnectionEvidence,
+    NavDatabaseBinding,
+    NavExecutionAction,
+    NavExecutionError,
+    NavExecutionLease,
+    NavExecutionMeter,
+    NavExecutionRequest,
+    NavPointerHead,
+    NavPoolBinding,
+    NavPublication,
+    PublicationState,
+    nav_execution_lease_hash,
+)
+from apps.data_center.application.personal_research_nav_group import (
+    FrozenNavGroupScope,
+    NavGroupManifest,
+)
+from apps.data_center.application.personal_research_nav_ledger import (
+    NavChange,
+    NavLedgerScope,
+    NavReplay,
+    SharedBatch,
+    SharedCharge,
+    replay_nav_ledger,
+)
+from apps.data_center.application.query_services import query_published_fund_nav_series
+from apps.data_center.domain.market_time import cn_market_date_from_observation
+
+from .personal_research_nav_postgres_probe import (
+    NavAccountFenceCapture,
+    NavAccountFenceIdentity,
+    NavPostgresObservation,
+    NavPostgresPointerBinding,
+    read_nav_postgres_observation,
+    validate_nav_postgres_execution,
+)
+from .personal_research_nav_store import (
+    lock_nav_book,
+    require_nav,
+    require_restricted_nav_role,
+    verify_nav_release,
+    verify_nav_storage,
+)
+from .publication_read_snapshot import consistent_publication_read
+
+
+class NavSettlementUnconfirmed(NavExecutionError):
+    """Do not retry. Reconcile the reserved ID against the independent journal."""
+
+
+@dataclass(frozen=True, slots=True)
+class NavMandate:
+    """Independently resolved approval, complete prefix and one pending change."""
+
+    book: NavLedgerScope
+    binding: NavDatabaseBinding
+    history: tuple[NavChange | SharedBatch, ...]
+    pending: NavChange
+    reader_role: str
+
+
+class NavManagedAuthority(Protocol):
+    """Ports owned by Account, the approval controller and the independent reader."""
+
+    def account_fence(self) -> AbstractContextManager[int]:
+        """Enter the caller-owned Account generation fence with a fresh graph proof."""
+        ...
+
+    def reserve(self, operation_id: str, identity: NavAccountFenceIdentity) -> NavMandate:
+        """Consume once outside the writer transaction, including on unknown outcomes.
+
+        Resolve the original scope, source group, subject, excluded inventory,
+        independently complete prefix and current lease. Reject unresolved IDs
+        or a previous transition awaiting independent reconciliation.
+        """
+        ...
+
+    def authenticate(
+        self, mandate: NavMandate, observation: NavPostgresObservation
+    ) -> NavConnectionEvidence:
+        """Authenticate the original approvals and their clocks on each observation.
+
+        Reopen the retained records and source group proofs, including historical
+        execution and audit evidence, both complete heads, pool, Q3 policy,
+        deployment, unique writer, routing, cache, reader and the live Account graph.
+        Reject drift or missing originals, even for an empty retained prefix.
+        """
+        ...
+
+    def verify_external_write(
+        self, book: NavLedgerScope, batch: SharedBatch, item: SharedCharge
+    ) -> bool:
+        """Authenticate the historical authority and actual same-key write, per item."""
+        ...
+
+    def release(self, operation_id: str, observation: NavPostgresObservation, digest: str) -> bool:
+        """Independently reconstruct and issue exactly one approval in a separate transaction."""
+        ...
+
+    def independent_reader(self) -> AbstractContextManager[None]:
+        """Bind default to the approved independent, read-only reader for this scope."""
+        ...
+
+    def confirm(self, operation_id: str, digest: str) -> bool:
+        """Reopen and match the retained commit witness before resolving the reservation."""
+        ...
+
+
+class _Verifier:
+    """Adapt a transaction-bound authority and verified SQL rows to the existing probe."""
+
+    def __init__(
+        self,
+        authority: NavManagedAuthority,
+        mandate: NavMandate,
+        old: NavReplay,
+        fresh: NavReplay,
+        first: NavPostgresObservation,
+    ) -> None:
+        self.authority = authority
+        self.m = mandate
+        self.change = mandate.pending
+        self.old = old
+        self.fresh = fresh
+        self.latest = first
+        self.proof: NavConnectionEvidence | None = None
+
+    def check(self, obs: NavPostgresObservation) -> NavConnectionEvidence:
+        """Recheck the actual session, independent approvals, clock and lease."""
+        prior = self.latest
+        lease = self.change.lease
+        require_nav(
+            obs.wrapper_token is prior.wrapper_token
+            and obs.dbapi_token is prior.dbapi_token
+            and replace(obs, observed_at=prior.observed_at) == prior
+            and self.change.at <= prior.observed_at <= obs.observed_at < lease.valid_until
+            and (
+                lease.action is NavExecutionAction.ROLLBACK
+                or cn_market_date_from_observation(obs.observed_at) == self.change.scope.nav_date
+            )
+        )
+        proof = self.authority.authenticate(self.m, obs)
+        require_nav(
+            type(proof) is NavConnectionEvidence
+            and proof.observed_at == obs.observed_at
+            and (
+                self.proof is None
+                or replace(proof, observed_at=self.proof.observed_at) == self.proof
+            )
+        )
+        self.latest = obs
+        self.proof = proof
+        return proof
+
+    def read_connection_evidence(
+        self,
+        *,
+        scope: FrozenNavGroupScope,
+        binding: NavDatabaseBinding,
+        lease: NavExecutionLease,
+        observation: NavPostgresObservation,
+    ) -> NavConnectionEvidence:
+        """Reopen the current independently authenticated deployment and approval."""
+        require_nav(
+            (scope, binding, lease) == (self.change.scope, self.m.binding, self.change.lease)
+        )
+        return self.check(observation)
+
+    def verify_group(
+        self, scope: FrozenNavGroupScope, group: NavGroupManifest, now: datetime
+    ) -> bool:
+        """Compare the exact authenticated source group."""
+        return (scope, group, now) == (
+            self.change.scope,
+            self.change.group,
+            self.latest.observed_at,
+        )
+
+    def verify_database(self, scope: FrozenNavGroupScope, binding: NavDatabaseBinding) -> bool:
+        """Require the observed deployment and approved pool."""
+        return (
+            scope == self.change.scope
+            and binding == self.m.binding
+            and binding.pool == self.m.book.pool
+        )
+
+    def verify_pool(self, scope: FrozenNavGroupScope, pool: NavPoolBinding) -> bool:
+        """Match the ledger's frozen pool."""
+        return scope == self.change.scope and pool == self.m.book.pool
+
+    def verify_connection(
+        self,
+        scope: FrozenNavGroupScope,
+        binding: NavDatabaseBinding,
+        connection: NavConnectionEvidence,
+        actor: NavActor,
+        lease: NavExecutionLease,
+        now: datetime,
+    ) -> bool:
+        """Require the post-lease proof for this precise subject and session."""
+        return (
+            self.verify_database(scope, binding)
+            and connection == self.proof
+            and actor == lease.actor
+            and lease == self.change.lease
+            and now == self.latest.observed_at
+        )
+
+    def verify_lease(
+        self,
+        scope: FrozenNavGroupScope,
+        group: NavGroupManifest,
+        binding: NavDatabaseBinding,
+        connection: NavConnectionEvidence,
+        actor: NavActor,
+        request: NavExecutionRequest,
+        lease: NavExecutionLease,
+        now: datetime,
+    ) -> bool:
+        """Reject substitution of another lease or requested action."""
+        return (
+            self.verify_group(scope, group, now)
+            and request == self.change.request
+            and self.verify_connection(scope, binding, connection, actor, lease, now)
+        )
+
+    def verify_clock(
+        self,
+        scope: FrozenNavGroupScope,
+        connection: NavConnectionEvidence,
+        lease: NavExecutionLease,
+        now: datetime,
+    ) -> bool:
+        """Reauthenticate probe times, including the second live clock."""
+        if scope != self.change.scope or lease != self.change.lease or connection != self.proof:
+            return False
+        self.check(replace(self.latest, observed_at=now))
+        return True
+
+    def verify_head(
+        self,
+        scope: FrozenNavGroupScope,
+        binding: NavDatabaseBinding,
+        connection: NavConnectionEvidence,
+        head: NavPointerHead,
+        operation_id: str,
+    ) -> bool:
+        """Compare every retained journal edge under lock."""
+        verify_nav_storage(self.m.book, self.old)
+        return (
+            head == self.old.head
+            and operation_id == self.change.request.operation_id
+            and self.verify_database(scope, binding)
+            and connection == self.proof
+        )
+
+    def read_pointer_binding(
+        self,
+        *,
+        scope: FrozenNavGroupScope,
+        binding: NavDatabaseBinding,
+        lease: NavExecutionLease,
+        observation: NavPostgresObservation,
+        head: NavPointerHead,
+    ) -> NavPostgresPointerBinding:
+        """Read activation identity from the complete independently retained journal."""
+        require_nav(
+            self.verify_database(scope, binding)
+            and lease == self.change.lease
+            and observation == self.latest
+            and head == self.old.head
+        )
+        return NavPostgresPointerBinding(
+            self.m.book.publication_key,
+            self.m.book.pointer_id,
+            self.old.activation_id,
+            head,
+            nav_execution_lease_hash(lease),
+        )
+
+    def verify_publication(
+        self,
+        scope: FrozenNavGroupScope,
+        group: NavGroupManifest | None,
+        binding: NavDatabaseBinding,
+        connection: NavConnectionEvidence,
+        publication: NavPublication,
+        state: PublicationState,
+    ) -> bool:
+        """Validate the exact database release and active policy for the target."""
+        target = publication == self.change.request.target
+        verify_nav_release(
+            self.m.book, publication, state, self.latest.observed_at, active_policy=target
+        )
+        return (
+            self.verify_database(scope, binding)
+            and connection == self.proof
+            and (group is None or group == self.change.group)
+            and publication in self.fresh.publications
+        )
+
+    def verify_meter(
+        self,
+        scope: FrozenNavGroupScope,
+        group: NavGroupManifest,
+        connection: NavConnectionEvidence,
+        request: NavExecutionRequest,
+        meter: NavExecutionMeter,
+    ) -> bool:
+        """Require the exact receipt recomputed during full replay."""
+        return (
+            self.verify_group(scope, group, self.latest.observed_at)
+            and connection == self.proof
+            and request == self.change.request
+            and meter == self.change.meter
+            and len(self.fresh.charged - self.old.charged) == meter.charged_nav_count
+        )
+
+
+def _verify_history(book: NavLedgerScope, state: NavReplay, at: datetime) -> None:
+    verify_nav_storage(book, state)
+    for release in state.publications:
+        active = release == state.head.current.publication
+        verify_nav_release(
+            book, release, "published" if active else "superseded", at, active_policy=False
+        )
+
+
+def _confirm_readback(m: NavMandate, state: NavReplay, writer: NavPostgresObservation) -> None:
+    reader = connections["default"]
+    require_nav(
+        reader is not writer.wrapper_token
+        and reader.vendor == "postgresql"
+        and not reader.in_atomic_block
+        and reader.get_autocommit()
+        and m.reader_role != writer.role
+    )
+    with consistent_publication_read("fund.nav"):
+        require_restricted_nav_role()
+        with reader.cursor() as cursor:
+            cursor.execute(
+                """SELECT system_identifier::text, d.oid::bigint,d.datname,current_user,session_user,
+                    pg_backend_pid()<>%s, current_setting('transaction_read_only'),
+                    NOT has_function_privilege('research_nav.apply_change(uuid,text)','EXECUTE'),
+                    NOT (r.rolsuper OR r.rolbypassrls OR r.rolcreaterole OR r.rolcreatedb OR r.rolreplication),
+                    clock_timestamp()
+                FROM pg_catalog.pg_control_system() CROSS JOIN pg_catalog.pg_database d
+                CROSS JOIN pg_catalog.pg_roles r WHERE datname=current_database() AND r.rolname=current_user""",
+                [writer.backend_pid],
+            )
+            row = cursor.fetchone()
+            require_nav(
+                row is not None
+                and row[:-1]
+                == (
+                    writer.system_identifier,
+                    writer.database_oid,
+                    writer.database_name,
+                    m.reader_role,
+                    m.reader_role,
+                    True,
+                    "on",
+                    True,
+                    True,
+                )
+            )
+        _verify_history(m.book, state, row[-1])
+        active = state.head.current.publication
+        for member in m.pending.scope.members:
+            result = query_published_fund_nav_series(
+                member.fund_code, publication_key=m.book.publication_key
+            )
+            rows = result.get("rows")
+            if active is None:
+                require_nav(
+                    result.get("must_not_use_for_decision") is True
+                    and result.get("publication_id") is None
+                    and result.get("blocked_reason") == "canonical_publication_missing"
+                    and rows == []
+                )
+            else:
+                require_nav(
+                    result.get("must_not_use_for_decision") is False
+                    and result.get("publication_key") == m.book.publication_key
+                    and result.get("publication_id") == active.publication_id
+                    and result.get("publication_hash") == active.publication_hash
+                    and type(rows) is list
+                    and len(rows) == 1
+                    and type(rows[0]) is dict
+                    and rows[0].get("fund_code") == member.fund_code
+                    and rows[0].get("source") == member.source
+                    and rows[0].get("nav_date") == active.nav_date.isoformat()
+                    and bool(rows[0].get("available_at"))
+                )
+
+
+def _prepare(
+    authority: NavManagedAuthority, m: NavMandate, capture: NavAccountFenceCapture
+) -> _Verifier:
+    change = m.pending
+    first = read_nav_postgres_observation(
+        binding=m.binding, lease=change.lease, capture_fence=capture
+    )
+    require_nav(first.observed_at >= change.at and m.book.pool == m.binding.pool)
+    old = replay_nav_ledger(m.book, m.history)
+    fresh = replay_nav_ledger(m.book, (*m.history, change))
+    verifier = _Verifier(authority, m, old, fresh, first)
+    verifier.check(first)
+    lock_nav_book(m.book)
+    _verify_history(m.book, old, first.observed_at)
+    for batch in m.history:
+        if type(batch) is SharedBatch:
+            for item in batch.charges:
+                require_nav(authority.verify_external_write(m.book, batch, item))
+    decision = validate_nav_postgres_execution(
+        scope=change.scope,
+        group=change.group,
+        binding=m.binding,
+        actor=change.lease.actor,
+        lease=change.lease,
+        head=old.head,
+        request=change.request,
+        meter=change.meter,
+        capture_fence=capture,
+        verifier=verifier,
+    )
+    require_nav(decision.after == fresh.head.current and decision.before == old.head.current)
+    return verifier
+
+
+def _checkpoint(verifier: _Verifier, capture: NavAccountFenceCapture) -> None:
+    m = verifier.m
+
+    def observe() -> NavPostgresObservation:
+        return read_nav_postgres_observation(
+            binding=m.binding, lease=m.pending.lease, capture_fence=capture
+        )
+
+    verifier.check(observe())
+    require_restricted_nav_role()
+    # The independent check itself may have outlived the original Account transaction.
+    last = observe()
+    require_nav(
+        last.dbapi_token is verifier.latest.dbapi_token
+        and last.wrapper_token is verifier.latest.wrapper_token
+        and replace(last, observed_at=verifier.latest.observed_at) == verifier.latest
+        and last.observed_at >= verifier.latest.observed_at
+        and (
+            m.pending.lease.action is NavExecutionAction.ROLLBACK
+            or cn_market_date_from_observation(last.observed_at) == m.pending.scope.nav_date
+        )
+    )
+
+
+def execute_research_nav(
+    *, operation_id: str, authority: NavManagedAuthority, capture_fence: NavAccountFenceCapture
+) -> NavReplay:
+    """Execute one reserved operation and require a separate committed business read.
+
+    Never retry an ID. After release, any uncertainty requires out-of-band
+    reconciliation of the journal, pointer, account lease and committed evidence.
+    """
+    db = connections["default"]
+    require_nav(
+        db.vendor == "postgresql"
+        and db.alias == "default"
+        and not db.in_atomic_block
+        and db.get_autocommit()
+        and str(UUID(operation_id)) == operation_id
+        and UUID(operation_id).int > 0
+    )
+    releasing = False
+    try:
+        with transaction.atomic(using="default", durable=True):
+            with authority.account_fence() as generation:
+                identity = capture_fence(using="default", connection=db, generation=generation)
+                m = authority.reserve(operation_id, identity)
+                require_nav(
+                    type(m) is NavMandate
+                    and type(m.pending) is NavChange
+                    and m.pending.request.operation_id == operation_id
+                    and m.pending.lease.account_generation == generation
+                    and m.pending.lease.transaction_id == identity.transaction_xid
+                    and identity.wrapper_token is db
+                    and identity.dbapi_token is db.connection
+                    and type(m.history) is tuple
+                    and bool(m.reader_role)
+                    and m.reader_role != m.binding.writer_role
+                )
+                verifier = _prepare(authority, m, capture_fence)
+                digest = verifier.fresh.rows[-1].digest
+                releasing = True
+                require_nav(authority.release(operation_id, verifier.latest, digest))
+                _checkpoint(verifier, capture_fence)
+                with db.cursor() as cursor:
+                    cursor.execute(
+                        "SELECT research_nav.apply_change(%s,%s)", [UUID(operation_id), digest]
+                    )
+                    require_nav(cursor.fetchone() == (digest,))
+                _checkpoint(verifier, capture_fence)
+                _verify_history(m.book, verifier.fresh, verifier.latest.observed_at)
+                _checkpoint(verifier, capture_fence)
+        with authority.independent_reader():
+            _confirm_readback(m, verifier.fresh, verifier.latest)
+        require_nav(authority.confirm(operation_id, digest))
+        return verifier.fresh
+    except Exception as exc:
+        if releasing:
+            raise NavSettlementUnconfirmed(
+                "NAV settlement unconfirmed. Reconcile the reserved operation without retry."
+            ) from exc
+        raise

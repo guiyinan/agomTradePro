@@ -520,6 +520,14 @@ def nav_execution_lease_hash(lease: NavExecutionLease) -> str:
 def _validate_pool(
     scope: FrozenNavGroupScope, pool: NavPoolBinding, verifier: NavExecutionVerifier
 ) -> None:
+    _validate_pool_shape(pool, scope.members)
+    _require(
+        verifier.verify_pool(scope, pool) is True,
+        "frozen pool, ETF identity or approved source differs",
+    )
+
+
+def _validate_pool_shape(pool: NavPoolBinding, members: tuple[ApprovedNavMember, ...]) -> None:
     _require(
         type(pool) is NavPoolBinding
         and _text(pool.pool_id)
@@ -557,8 +565,7 @@ def _validate_pool(
         and tuple(
             (m.fund_code, m.nav_source) for m in pool.members if m.kind is NavPoolKind.LISTED_ETF
         )
-        == tuple((m.fund_code, m.source) for m in scope.members)
-        and verifier.verify_pool(scope, pool) is True,
+        == tuple((m.fund_code, m.source) for m in members),
         "frozen pool, ETF identity or approved source differs",
     )
 

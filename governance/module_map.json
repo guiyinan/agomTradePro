@@ -5343,6 +5343,15 @@
           "parse_nav_evidence_timestamp",
           "validate_personal_research_nav_group"
         ],
+        "application/personal_research_nav_ledger.py": [
+          "NavChange",
+          "NavLedgerRow",
+          "NavLedgerScope",
+          "NavReplay",
+          "SharedBatch",
+          "SharedCharge",
+          "replay_nav_ledger"
+        ],
         "application/pit_provider.py": [
           "PITManifestBinding",
           "configure_pit_providers",
@@ -6060,9 +6069,9 @@
         ]
       },
       "layers": {
-        "application": 218,
+        "application": 219,
         "domain": 76,
-        "infrastructure": 344,
+        "infrastructure": 346,
         "interface": 36,
         "management": 57,
         "root": 59

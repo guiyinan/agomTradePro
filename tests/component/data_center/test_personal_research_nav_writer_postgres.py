@@ -1,0 +1,611 @@
+"""Disposable PostgreSQL only. No migrations, managed process or supplier."""
+
+import os
+from contextlib import contextmanager
+from copy import deepcopy
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from pathlib import Path
+from uuid import UUID, uuid4
+
+import pytest
+from django.db import DatabaseError, connections, transaction
+from django.db.backends.postgresql.base import DatabaseWrapper
+
+from apps.account.infrastructure import account_authority_generation as account
+from apps.data_center.application.personal_research_nav_execution import (
+    NavDatabaseIdentity,
+    NavExecutionAction,
+    NavExecutionError,
+    NavExecutionRequest,
+    NavMeterKey,
+    NavPublicationMember,
+    nav_database_binding_hash,
+    nav_execution_lease_hash,
+    nav_execution_request_hash,
+    nav_publication_members_hash,
+)
+from apps.data_center.application.personal_research_nav_group import nav_group_scope_hash
+from apps.data_center.application.personal_research_nav_ledger import (
+    NavChange,
+    SharedBatch,
+    SharedCharge,
+    replay_nav_ledger,
+)
+from apps.data_center.application.publication_utils import (
+    publication_member_from_reference,
+    publication_member_manifest_hash,
+)
+from apps.data_center.domain.entities import raw_audit_content_hash
+from apps.data_center.domain.market_time import (
+    cn_market_date_from_observation,
+    cn_market_session_close_utc,
+)
+from apps.data_center.infrastructure.catalog_models import (
+    DatasetContractModel,
+    DatasetPublicationPolicyModel,
+)
+from apps.data_center.infrastructure.models import FundNavFactModel, RawAuditModel
+from apps.data_center.infrastructure.personal_research_nav_writer import (
+    NavMandate,
+    NavSettlementUnconfirmed,
+    execute_research_nav,
+)
+from apps.data_center.infrastructure.provider_state_repositories import RawAuditRepository
+from apps.data_center.infrastructure.publication_fact_evidence import (
+    publication_fact_reference_for_dataset,
+)
+from apps.data_center.infrastructure.publication_rollback_models import (
+    CanonicalPublicationModel,
+    CanonicalPublicationPointerModel,
+    PublicationMemberModel,
+)
+from core.exceptions import DataValidationError
+from tests.component.account.test_account_authority_generation_postgres import _read_rr_proof
+from tests.unit.data_center.test_personal_research_nav_execution import fixture
+from tests.unit.data_center.test_personal_research_nav_ledger import BOOK
+
+pytest_plugins = ["tests.component.account.test_account_authority_generation_postgres"]
+TABLES = (
+    FundNavFactModel,
+    RawAuditModel,
+    DatasetContractModel,
+    DatasetPublicationPolicyModel,
+    CanonicalPublicationModel,
+    CanonicalPublicationPointerModel,
+    PublicationMemberModel,
+)
+
+
+@pytest.fixture
+def isolated_nav(generation_alias, runtime_alias):
+    admin = connections[generation_alias]
+    settings = deepcopy(connections[runtime_alias].settings_dict)
+    assert settings["HOST"] == "127.0.0.1" and settings["NAME"] == "evid06_authority_test"
+    assert settings["USER"].startswith("acct_auth_runtime_")
+    role = admin.ops.quote_name(settings["USER"])
+    db = DatabaseWrapper(settings, alias="default")
+    before = connections["default"]
+    book = replace(BOOK, pointer_id=uuid4())
+    sql = Path("docs/deployment/data02-research-nav-postgres.sql").read_text("utf8")
+    with admin.schema_editor() as editor:
+        for model in TABLES:
+            editor.create_model(model)
+    try:
+        CanonicalPublicationPointerModel.objects.using(generation_alias).create(
+            dataset_key="fund.nav", publication_key=book.publication_key, pointer_id=book.pointer_id
+        )
+        with transaction.atomic(using=generation_alias), admin.cursor() as cur:
+            cur.execute(sql)
+            cur.execute(
+                "INSERT INTO research_nav.scope (policy,pointer_id,publication_key,writer) VALUES (%s,%s,%s,%s)",
+                (book.digest, book.pointer_id, book.publication_key, settings["USER"]),
+            )
+            cur.execute(f"GRANT USAGE ON SCHEMA research_nav TO {role}")
+            cur.execute(
+                f"GRANT EXECUTE ON FUNCTION pg_catalog.pg_control_system(), research_nav.lock_scope(), research_nav.apply_change(uuid,text) TO {role}"
+            )
+            cur.execute(
+                f"GRANT SELECT ON research_nav.scope, research_nav.journal, research_nav.audit, research_nav.outbox TO {role}"
+            )
+            for model in TABLES:
+                cur.execute(f"GRANT SELECT ON public.{model._meta.db_table} TO {role}")
+        connections["default"] = db
+        db.ensure_connection()
+        yield admin, db, book
+    finally:
+        db.close()
+        connections["default"] = before
+        with admin.cursor() as cur:
+            cur.execute("DROP SCHEMA IF EXISTS research_nav CASCADE")
+        with admin.schema_editor() as editor:
+            for model in reversed(TABLES):
+                editor.delete_model(model)
+
+
+def test_no_direct_publication_or_unapproved_transition(isolated_nav):
+    admin, db, book = isolated_nav
+    with transaction.atomic(), db.cursor() as cur:
+        cur.execute("SELECT research_nav.lock_scope()")
+        assert cur.fetchone() == (book.digest,)
+    for query in (
+        "DELETE FROM research_nav.journal",
+        "DELETE FROM research_nav.approval",
+        "UPDATE public.data_center_canonical_publication_pointer SET activation_id='bad'",
+        "SELECT research_nav.apply_change(gen_random_uuid(),'bad')",
+    ):
+        with pytest.raises(DatabaseError), transaction.atomic(), db.cursor() as cur:
+            cur.execute(query)
+    with admin.cursor() as cur:
+        cur.execute("SELECT count(*) FROM research_nav.journal")
+        assert cur.fetchone() == (0,)
+
+
+@pytest.fixture
+def reader_settings(isolated_nav):
+    admin, db, _ = isolated_nav
+    conf = deepcopy(db.settings_dict)
+    conf.update(USER=f"nav_reader_{uuid4().hex}", PASSWORD=uuid4().hex)
+    role = admin.ops.quote_name(conf["USER"])
+    with transaction.atomic(using=admin.alias), admin.cursor() as cur:
+        cur.execute(f"CREATE ROLE {role} LOGIN PASSWORD '{conf['PASSWORD']}'")
+        cur.execute(f"GRANT USAGE ON SCHEMA public,research_nav TO {role}")
+        cur.execute(f"GRANT EXECUTE ON FUNCTION pg_catalog.pg_control_system() TO {role}")
+        cur.execute(
+            f"GRANT SELECT ON research_nav.scope,research_nav.journal,research_nav.audit,research_nav.outbox TO {role}"
+        )
+        for model in TABLES:
+            cur.execute(f"GRANT SELECT ON public.{model._meta.db_table} TO {role}")
+    try:
+        yield conf
+    finally:
+        with admin.cursor() as cur:
+            cur.execute(f"DROP OWNED BY {role}")
+            cur.execute(f"DROP ROLE {role}")
+
+
+class SyntheticController:
+    """Test-only approvals. All persisted facts and reads use native PostgreSQL."""
+
+    def __init__(self, triplet, reader):
+        self.admin, self.db, self.book = triplet
+        self.reader = reader
+        self.history = ()
+        self.external = None
+        self.seen = set()
+        self.pending = None
+        self.lock_checked = False
+        self.unknown = False
+        self.read_count = 0
+        self.mode = "normal"
+        s, g, b, c, _, self.lease, _, _, self.meter, _, _ = fixture()
+        with self.db.cursor() as cur:
+            cur.execute(
+                """SELECT ctl.system_identifier::text,d.oid::bigint,d.datname,current_user,clock_timestamp()
+                 FROM pg_control_system() ctl CROSS JOIN pg_database d WHERE d.datname=current_database()"""
+            )
+            sysid, oid, name, user, now = cur.fetchone()
+        day = cn_market_date_from_observation(now)
+        close = cn_market_session_close_utc(day)
+        if now < close + timedelta(minutes=1):
+            pytest.skip("activation requires the actual PostgreSQL Shanghai post-close window")
+        start = close.isoformat()
+        end = (close + timedelta(hours=8)).isoformat()
+        self.scope = replace(
+            s,
+            nav_date=day,
+            window_start_literal=start,
+            window_end_literal=end,
+            scope_hash=nav_group_scope_hash(s.approval_id, day, s.members, start, end),
+        )
+        self.group = replace(g, scope_hash=self.scope.scope_hash)
+        target = NavDatabaseIdentity("ephemeral", sysid, oid, name)
+        b = replace(b, target=target, writer_role=user)
+        self.binding = replace(b, binding_hash=nav_database_binding_hash(b))
+        self.evidence = replace(
+            c, database=target, current_role=user, session_role=user, process_id=os.getpid()
+        )
+        self.alias = self.admin.alias
+        DatasetContractModel.objects.using(self.alias).create(
+            dataset_key="fund.nav",
+            contract_version="1.0",
+            schema_version="1.0",
+            owner="fixture",
+            frequency="daily",
+            fields=[{"name": "nav", "value_type": "decimal"}],
+            freshness_seconds=172800,
+        )
+        self.members = []
+        self.facts = []
+        for i, member in enumerate(self.scope.members):
+            raw = f"{i+1:064x}"
+            run = uuid4()
+            ingested = uuid4()
+            fact = FundNavFactModel.objects.using(self.alias).create(
+                fund_code=member.fund_code,
+                source=member.source,
+                nav_date=day,
+                nav=Decimal("1.123456"),
+                source_record_id=f"fixture-{i}",
+                raw_payload_hash=raw,
+                available_at=close + timedelta(seconds=1),
+                ingested_run_id=ingested,
+            )
+            audit = RawAuditModel.objects.using(self.alias).create(
+                provider_name=member.source,
+                capability="fund_nav",
+                status="ok",
+                row_count=1,
+                response_payload_hash=raw,
+                run_id=run,
+                ingested_run_id=ingested,
+                fetched_at=fact.fetched_at,
+            )
+            audit.content_hash = raw_audit_content_hash(RawAuditRepository._from_model(audit))
+            audit.save(using=self.alias, update_fields=["content_hash"])
+            ref = publication_fact_reference_for_dataset(fact, dataset_key="fund.nav")
+            self.facts.append(ref)
+            self.members.append(
+                NavPublicationMember(
+                    member.fund_code,
+                    day,
+                    member.source,
+                    str(fact.pk),
+                    ref.fact_content_hash,
+                    str(audit.pk),
+                    audit.content_hash,
+                    str(run),
+                    str(ingested),
+                    raw,
+                )
+            )
+
+    def policy(self, version):
+        manager = DatasetPublicationPolicyModel.objects.using(self.alias)
+        manager.update(active=False)
+        row, _ = manager.update_or_create(
+            dataset_key="fund.nav",
+            contract_version="1.0",
+            schema_version="1.0",
+            policy_version=version,
+            defaults={
+                "active": True,
+                "minimum_coverage_ratio": 1.0,
+                "allow_partial": False,
+                "conflict_action": "block",
+                "required_evidence": ["source", "observed_at", "available_at", "payload_hash"],
+                "retention_days": 10,
+            },
+        )
+        return row.to_domain().identity
+
+    def stage(self, version):
+        identity = self.policy(version)
+        uid = uuid4()
+        members = tuple(
+            publication_member_from_reference(
+                ref, member_id=str(uuid4()), publication_id=str(uid), dataset_key="fund.nav"
+            )
+            for ref in self.facts
+        )
+        digest = publication_member_manifest_hash(members, policy_identity=identity)
+        stamp = datetime.now(UTC)
+        CanonicalPublicationModel.objects.using(self.alias).create(
+            publication_id=uid,
+            dataset_key="fund.nav",
+            publication_key=self.book.publication_key,
+            policy_version=identity,
+            publication_hash=digest,
+            member_count=10,
+            member_manifest_hash=digest,
+            coverage_requested_count=10,
+            coverage_selected_count=10,
+            coverage_eligible_count=10,
+            as_of=stamp,
+            members_sealed_at=stamp,
+            selected_source="vendor",
+        )
+        for member in members:
+            PublicationMemberModel.objects.using(self.alias).create(
+                **{
+                    field.name: getattr(member, field.name)
+                    for field in PublicationMemberModel._meta.fields
+                }
+            )
+        return replace(
+            fixture()[7].target,
+            publication_id=str(uid),
+            publication_hash=digest,
+            nav_date=self.scope.nav_date,
+            scope_hash=self.scope.scope_hash,
+            members=tuple(self.members),
+            members_hash=nav_publication_members_hash(tuple(self.members)),
+        )
+
+    def account_fence(self):
+        return account.caller_owned_account_authority_generation_fence(self.proof)
+
+    def run(self, target, *, rollback=False, op=None):
+        self.proof = _read_rr_proof("default")
+        self.target = target
+        self.rollback = rollback
+        return execute_research_nav(
+            operation_id=op or str(uuid4()),
+            authority=self,
+            capture_fence=account.capture_active_account_authority_physical_provider_identity,
+        )
+
+    def reserve(self, op, identity):
+        if op in self.seen or self.unknown:
+            raise NavExecutionError("reserved")
+        self.seen.add(op)
+        state = replay_nav_ledger(self.book, self.history)
+        action = NavExecutionAction.ROLLBACK if self.rollback else NavExecutionAction.ACTIVATE
+        req = NavExecutionRequest(action, op, state.head.current, self.target)
+        with self.db.cursor() as cur:
+            cur.execute("SELECT clock_timestamp()")
+            at = cur.fetchone()[0]
+        lease = replace(
+            self.lease,
+            lease_id=str(uuid4()),
+            scope_hash=self.scope.scope_hash,
+            operation_id=op,
+            action=action,
+            request_hash=nav_execution_request_hash(req),
+            process_id=os.getpid(),
+            role=self.binding.writer_role,
+            database_binding_hash=self.binding.binding_hash,
+            account_generation=identity.generation,
+            transaction_id=identity.transaction_xid,
+            checked_at=at,
+            acquired_at=at,
+            valid_until=at + timedelta(minutes=2),
+        )
+        keys = tuple(
+            NavMeterKey(m.fund_code, m.nav_date, m.source, m.fact_content_hash)
+            for m in self.members
+        )
+        meter = replace(
+            self.meter,
+            scope_hash=self.scope.scope_hash,
+            operation_id=op,
+            action=action,
+            receipt_id=str(uuid4()),
+            receipt_hash=uuid4().hex + uuid4().hex,
+            nav_keys=keys,
+            prior_nav_keys=keys if state.charged else (),
+            quote_count=int(self.external is not None),
+            valuation_count=0,
+            daily_bar_count=0,
+            q3_total_count=int(self.external is not None),
+            nav_date=self.scope.nav_date,
+            charged_nav_count=0 if state.charged else 10,
+        )
+        activation = str(uuid4())
+        if self.rollback:
+            activation = self.history[-2].activation_id if self.target is not None else None
+        self.pending = NavChange(
+            self.scope, self.group, req, lease, meter, activation, str(uuid4()), at
+        )
+        return NavMandate(self.book, self.binding, self.history, self.pending, self.reader["USER"])
+
+    def verify_external_write(self, book, batch, item):
+        assert self.book == book and self.external == batch
+        with self.db.cursor() as cursor:
+            cursor.execute(
+                "SELECT key FROM nav_fixture_writes WHERE category=%s AND auth=%s AND key=%s",
+                (item.category, batch.authorization_hash, item.item_hash),
+            )
+            return cursor.fetchall() == [(item.item_hash,)]
+
+    def authenticate(self, m, obs):
+        assert m.history == self.history and m.pending == self.pending
+        assert obs.backend_pid == self.db.connection.info.backend_pid
+        if self.mode == "before_commit" and self.unknown:
+            with self.db.cursor() as cur:
+                cur.execute("SELECT count(*) FROM research_nav.journal")
+                if cur.fetchone() == (1,):
+                    cur.execute(
+                        "UPDATE public.simulated_account_row_source_v2_ledger SET id=id WHERE id=-1"
+                    )
+        return replace(
+            self.evidence,
+            transaction_id=obs.transaction_xid,
+            observed_at=obs.observed_at,
+            lease_hash=nav_execution_lease_hash(m.pending.lease),
+        )
+
+    def release(self, op, observation, digest):
+        if self.mode == "normal" and not self.lock_checked:
+            other = DatabaseWrapper(deepcopy(self.db.settings_dict), alias="other")
+            try:
+                with other.cursor() as cur:
+                    cur.execute("SET lock_timeout='300ms'")
+                    with pytest.raises(DatabaseError) as failure:
+                        cur.execute("SELECT research_nav.lock_scope()")
+                    assert failure.value.__cause__.sqlstate == "55P03"
+                    self.lock_checked = True
+            finally:
+                other.close()
+        self.unknown = True
+        row = replay_nav_ledger(self.book, (*self.history, self.pending)).rows[-1]
+        assert row.digest == digest and row.operation_id == op
+        with self.admin.cursor() as cur:
+            cur.execute(
+                "INSERT INTO research_nav.approval VALUES (%s,%s,%s,%s)",
+                (UUID(op), observation.backend_pid, row.payload, row.digest),
+            )
+        if self.mode == "generation":
+            with self.db.cursor() as cur:
+                cur.execute(
+                    "UPDATE public.simulated_account_row_source_v2_ledger SET id=id WHERE id=-1"
+                )
+        if self.mode == "xid":
+            self.db.connection.commit()
+        return True
+
+    @contextmanager
+    def independent_reader(self):
+        db = DatabaseWrapper(deepcopy(self.reader), alias="default")
+        try:
+            connections["default"] = db
+            if self.mode == "lost":
+                raise DatabaseError("reader unavailable")
+            self.read_count += 1
+            yield
+        finally:
+            db.close()
+            connections["default"] = self.db
+
+    def confirm(self, op, digest):
+        with self.admin.cursor() as cur:
+            cur.execute("SELECT digest FROM research_nav.journal WHERE operation_id=%s", [UUID(op)])
+            assert cur.fetchone() == (digest,)
+        self.history = (*self.history, self.pending)
+        self.unknown = False
+        return True
+
+
+def test_native_nav_chain(isolated_nav, reader_settings):
+    controller = SyntheticController(isolated_nav, reader_settings)
+    first = controller.stage("v1")
+    a = controller.run(first)
+    assert len(a.charged) == 10 and a.head.current.publication == first
+    with pytest.raises(NavExecutionError, match="reserved"):
+        controller.run(first, op=a.head.current.epoch)
+    empty = controller.run(None, rollback=True)
+    assert empty.activation_id is None and empty.charged == a.charged
+    second = controller.stage("v2")
+    b = controller.run(second)
+    third = controller.stage("v3")
+    c = controller.run(third)
+    controller.policy("v2")
+    d = controller.run(second, rollback=True)
+    assert d.activation_id == b.activation_id != c.activation_id
+    assert d.head.current.publication == second and d.charged == a.charged and len(d.rows) == 5
+    assert controller.read_count == 5 and controller.lock_checked
+    # Losing the independent prefix must block even though the current pointer still matches.
+    previous = controller.history
+    controller.history = ()
+    fourth = controller.stage("v4")
+    with pytest.raises(NavExecutionError):
+        controller.run(fourth)
+    controller.history = previous
+    first_audit = RawAuditModel.objects.using(controller.alias).get(
+        pk=int(first.members[0].raw_audit_id)
+    )
+    first_audit.row_count += 1
+    first_audit.save(using=controller.alias, update_fields=["row_count"])
+    with pytest.raises(NavExecutionError):
+        controller.run(fourth)
+    assert controller.read_count == 5
+
+
+def test_native_failures_and_uncertain_commit(isolated_nav, reader_settings):
+    admin, db, book = isolated_nav
+    ctrl = SyntheticController(isolated_nav, reader_settings)
+    item = ctrl.stage("v1")
+
+    def assert_counts(expected):
+        with admin.cursor() as cur:
+            for table in ("journal", "audit", "outbox"):
+                cur.execute(f"SELECT count(*) FROM research_nav.{table}")
+                assert cur.fetchone() == (expected,)
+        pointer = CanonicalPublicationPointerModel.objects.using(admin.alias).get(
+            pointer_id=book.pointer_id
+        )
+        assert pointer.publication_id == (UUID(item.publication_id) if expected else None)
+
+    correct = ctrl.binding
+    wrong = replace(
+        correct, target=replace(correct.target, database_oid=correct.target.database_oid + 1)
+    )
+    ctrl.binding = replace(wrong, binding_hash=nav_database_binding_hash(wrong))
+    with pytest.raises(DataValidationError):
+        ctrl.run(item)
+    ctrl.binding = correct
+    assert_counts(0)
+    for mode in ("generation", "xid", "outbox", "before_commit"):
+        ctrl.mode = mode
+        if mode == "outbox":
+            with admin.cursor() as cur:
+                cur.execute(
+                    "ALTER TABLE research_nav.outbox ADD CONSTRAINT refuse_fixture CHECK (false)"
+                )
+        with pytest.raises(NavSettlementUnconfirmed) as error:
+            ctrl.run(item)
+        if mode == "outbox":
+            assert isinstance(error.value.__cause__, DatabaseError)
+            with admin.cursor() as cur:
+                cur.execute("ALTER TABLE research_nav.outbox DROP CONSTRAINT refuse_fixture")
+        assert ctrl.unknown
+        assert_counts(0)
+        ctrl.unknown = False  # Only after this independent rollback check.
+    ctrl.mode = "lost"
+    with pytest.raises(NavSettlementUnconfirmed) as lost:
+        ctrl.run(item)
+    assert isinstance(lost.value.__cause__, DatabaseError)
+    assert_counts(1)
+    with pytest.raises(NavExecutionError, match="reserved"):
+        ctrl.run(item)
+    assert ctrl.read_count == 0 and not ctrl.history
+
+
+def test_exact_external_charge_and_real_write_are_both_required(isolated_nav, reader_settings):
+    admin, db, book = isolated_nav
+    ctrl = SyntheticController(isolated_nav, reader_settings)
+    item = ctrl.stage("v1")
+    batch = SharedBatch(
+        str(uuid4()),
+        "external-original",
+        "external-audit",
+        ctrl.scope.nav_date,
+        "d" * 64,
+        "a" * 64,
+        (
+            SharedCharge("quote", "c" * 64),
+            SharedCharge("q3", "b" * 64, book.q3_period, book.q3_unit),
+        ),
+    )
+    ctrl.external = batch
+    ctrl.history = (batch,)
+    row = replay_nav_ledger(book, ctrl.history).rows[0]
+    with admin.cursor() as cur:
+        cur.execute(
+            "INSERT INTO research_nav.journal VALUES (%s,%s,%s,%s,%s,%s,%s)",
+            (
+                row.sequence,
+                UUID(row.operation_id),
+                row.receipt_id,
+                row.audit_id,
+                row.previous_hash,
+                row.payload,
+                row.digest,
+            ),
+        )
+        cur.execute(
+            "INSERT INTO research_nav.audit (operation_id,audit_id,digest) VALUES (%s,%s,%s)",
+            (UUID(row.operation_id), row.audit_id, row.digest),
+        )
+        cur.execute("INSERT INTO research_nav.outbox VALUES (%s,%s)", (row.audit_id, row.digest))
+    with db.cursor() as cur:
+        cur.execute("CREATE TEMP TABLE nav_fixture_writes(category text,auth text,key text)")
+        cur.execute(
+            "INSERT INTO nav_fixture_writes VALUES ('quote',%s,%s),('q3',%s,%s)",
+            (
+                batch.authorization_hash,
+                batch.charges[0].item_hash,
+                batch.authorization_hash,
+                "f" * 64,
+            ),
+        )
+    with pytest.raises(NavExecutionError):
+        ctrl.run(item)
+    assert not ctrl.unknown
+    with db.cursor() as cur:
+        cur.execute(
+            "UPDATE nav_fixture_writes SET key=%s WHERE category='q3'", [batch.charges[1].item_hash]
+        )
+    state = ctrl.run(item)
+    assert len(state.rows) == 2 and len(state.charged) == 10
