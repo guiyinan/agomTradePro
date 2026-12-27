@@ -10,11 +10,11 @@ from django.db import connections
 
 from apps.data_center.application.personal_research_nav_execution import (
     NavExecutionError,
-    NavOriginals,
     NavPublication,
     PublicationState,
 )
 from apps.data_center.application.personal_research_nav_ledger import NavLedgerScope, NavReplay
+from apps.data_center.application.personal_research_nav_originals import NavOriginals
 from apps.data_center.application.publication_utils import publication_member_manifest_hash
 from apps.data_center.domain.entities import raw_audit_content_hash
 from apps.data_center.domain.publication_evidence import validate_publication_evidence

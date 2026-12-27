@@ -16,7 +16,6 @@ from django.core.exceptions import MultipleObjectsReturned, ObjectDoesNotExist
 from django.db import DatabaseError, connections
 
 from apps.data_center.application.personal_research_nav_execution import (
-    NavGroupArchive,
     nav_database_binding_hash,
     nav_execution_lease_hash,
 )
@@ -27,6 +26,7 @@ from apps.data_center.application.personal_research_nav_ledger import (
     SharedCharge,
     replay_nav_ledger,
 )
+from apps.data_center.application.personal_research_nav_originals import NavGroupArchive
 from core.exceptions import DataFetchError
 
 from .personal_research_nav_store import require_nav

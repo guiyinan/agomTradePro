@@ -10788,10 +10788,6 @@
     },
     {
       "path": "apps/data_center/application/personal_research_nav_execution.py",
-      "text": "A caller-provided release, current approval or matching hash is insufficient."
-    },
-    {
-      "path": "apps/data_center/application/personal_research_nav_execution.py",
       "text": "\"\"\"Current Account authority bound to this operation and transaction.\"\"\""
     },
     {
@@ -10889,6 +10885,10 @@
     {
       "path": "apps/data_center/application/personal_research_nav_ledger.py",
       "text": "request.expected == self.head.current"
+    },
+    {
+      "path": "apps/data_center/application/personal_research_nav_originals.py",
+      "text": "A caller-provided release, current approval or matching hash is insufficient."
     },
     {
       "path": "apps/data_center/application/price_limit_capture.py",

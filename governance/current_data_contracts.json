@@ -12850,12 +12850,12 @@
       "id": "data_center.personal_research_nav_original_members",
       "surface": "Exact personal NAV source originals and approved history for each publication member",
       "source_files": [
-        "apps/data_center/application/personal_research_nav_execution.py",
+        "apps/data_center/application/personal_research_nav_originals.py",
         "apps/data_center/infrastructure/personal_research_nav_writer.py",
         "apps/data_center/infrastructure/personal_research_nav_store.py"
       ],
       "required_markers": {
-        "apps/data_center/application/personal_research_nav_execution.py": [
+        "apps/data_center/application/personal_research_nav_originals.py": [
           "verified = validate_personal_research_nav_group(",
           "exact == release.members",
           "original.publication == release"

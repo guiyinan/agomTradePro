@@ -5307,9 +5307,7 @@
           "NavExecutionMeter",
           "NavExecutionRequest",
           "NavExecutionVerifier",
-          "NavGroupArchive",
           "NavMeterKey",
-          "NavOriginals",
           "NavPointer",
           "NavPointerHead",
           "NavPoolBinding",
@@ -5325,8 +5323,7 @@
           "nav_pool_etf_hash",
           "nav_pool_hash",
           "nav_publication_members_hash",
-          "validate_nav_execution",
-          "verify_nav_originals"
+          "validate_nav_execution"
         ],
         "application/personal_research_nav_group.py": [
           "ApprovedNavMember",
@@ -5354,6 +5351,11 @@
           "SharedBatch",
           "SharedCharge",
           "replay_nav_ledger"
+        ],
+        "application/personal_research_nav_originals.py": [
+          "NavGroupArchive",
+          "NavOriginals",
+          "verify_nav_originals"
         ],
         "application/pit_provider.py": [
           "PITManifestBinding",
@@ -6072,7 +6074,7 @@
         ]
       },
       "layers": {
-        "application": 219,
+        "application": 220,
         "domain": 76,
         "infrastructure": 347,
         "interface": 36,

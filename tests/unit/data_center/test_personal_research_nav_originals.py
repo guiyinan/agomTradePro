@@ -7,14 +7,16 @@ import pytest
 
 from apps.data_center.application.personal_research_nav_execution import (
     NavExecutionError,
-    NavOriginals,
     NavPublicationMember,
     nav_publication_members_hash,
-    verify_nav_originals,
 )
 from apps.data_center.application.personal_research_nav_group import (
     NavGroupError,
     validate_personal_research_nav_group,
+)
+from apps.data_center.application.personal_research_nav_originals import (
+    NavOriginals,
+    verify_nav_originals,
 )
 from tests.unit.data_center.test_personal_research_nav_execution import publication
 from tests.unit.data_center.test_personal_research_nav_group import fixture

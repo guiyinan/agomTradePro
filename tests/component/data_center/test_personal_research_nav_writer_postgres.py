@@ -20,7 +20,6 @@ from apps.data_center.application.personal_research_nav_execution import (
     NavExecutionError,
     NavExecutionRequest,
     NavMeterKey,
-    NavOriginals,
     NavPublicationMember,
     nav_database_binding_hash,
     nav_execution_lease_hash,
@@ -36,6 +35,7 @@ from apps.data_center.application.personal_research_nav_ledger import (
     SharedCharge,
     replay_nav_ledger,
 )
+from apps.data_center.application.personal_research_nav_originals import NavOriginals
 from apps.data_center.application.publication_utils import (
     publication_member_from_reference,
     publication_member_manifest_hash,
