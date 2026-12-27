@@ -23229,6 +23229,35 @@
         "subjects": 1,
         "transaction_and_new_pids_reconciled": true
       }
+    },
+    "dec27_isolated_market_restore": {
+      "verified_at_utc": "2026-12-27T02:41:37.083218+00:00",
+      "status": "verified_selected_market_data_from_real_backup",
+      "production_candidate_at_backup": "1989146cb66491e62695b59a48a83e7f6f94c2f0",
+      "archive_sha256": "94eeb13ad24f943a4cfb1239744427d29021a8f94ff8615a53fd5608052d04df",
+      "method": "Restored 42 allowlisted schema, data and constraint entries in one transaction on a fresh loopback PostgreSQL 16.15 cluster. A separate SELECT-only login in a repeatable-read, read-only transaction matched each table's count and SHA-256 over every COPY column against the archive stream. The archive digest was unchanged after cleanup.",
+      "tables": 10,
+      "rows": 5322217,
+      "financial_rows": 487713,
+      "financial_rows_2026_09_30": 89,
+      "fund_nav_rows": 7648,
+      "current_pointer_member_counts": {
+        "equity.price.bar": 5561,
+        "equity.quote.snapshot": 5572,
+        "equity.valuation.fact": 5572
+      },
+      "readback": "All three current pointers matched their publication IDs, dataset and publication keys, publication hashes and declared member counts. No accounts, credentials or runtime configuration restored.",
+      "attempts": "First restore completed but the unqualified table-name permission query failed before readback. The second fresh cluster checked privileges by catalog OID. Only the second run is credited. Both clusters were stopped and removed.",
+      "evidence": {
+        "relative_to_tmp": "coord-l1-1227/primary/restore/isolated-g2ixncgh/readback.json",
+        "sha256": "2aff2d00593fa48546db51a88d90c76c4ddf6b529fcae8414626555545ee236a"
+      },
+      "limits": "Market data recovery from the pre-authorization-recovery backup only. No whole-database restore, comparison with the live database, current authorization, release candidate eligibility or fresh research coverage inferred.",
+      "new_supplier_requests": 0,
+      "production_data_writes": 0,
+      "days_credited": 0,
+      "data02_exit_met": false,
+      "data03_started": false
     }
   }
 }
