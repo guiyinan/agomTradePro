@@ -118,14 +118,15 @@ class SyntheticTrust:
         return tuple(rows)
 
 
-def fixture():
+def fixture(day=DAY):
+    close = cn_market_session_close_utc(day)
     members = tuple(ApprovedNavMember(f"F{i:02}", "vendor") for i in range(10))
-    first, last = CLOSE.isoformat(), (CLOSE + timedelta(minutes=1)).isoformat()
+    first, last = close.isoformat(), (close + timedelta(minutes=1)).isoformat()
     scope = FrozenNavGroupScope(
         "approval-1",
-        DAY,
+        day,
         members,
-        nav_group_scope_hash("approval-1", DAY, members, first, last),
+        nav_group_scope_hash("approval-1", day, members, first, last),
         first,
         last,
     )
@@ -134,13 +135,13 @@ def fixture():
         code = member.fund_code
         row = {
             "fund_code": code,
-            "nav_date": DAY.isoformat(),
+            "nav_date": day.isoformat(),
             "source": "vendor",
             "nav_decimal": "1.234567",
         }
         body = encoded(row)
-        request_bytes = encoded({"fund_code": code, "day": DAY.isoformat()})
-        started, completed = CLOSE + timedelta(seconds=2), CLOSE + timedelta(seconds=3)
+        request_bytes = encoded({"fund_code": code, "day": day.isoformat()})
+        started, completed = close + timedelta(seconds=2), close + timedelta(seconds=3)
         request = PhysicalNavRequest(
             f"request-{i}",
             digest(request_bytes),
@@ -163,7 +164,7 @@ def fixture():
             request.body_hash,
             digest(body),
             code,
-            DAY,
+            day,
             "vendor",
             Decimal(row["nav_decimal"]),
             f"record-{i}",
@@ -188,18 +189,18 @@ def fixture():
                 "primary_row_hash": primary.row_hash,
                 "source_record_id": primary.source_record_id,
                 "fund_code": code,
-                "nav_date": DAY.isoformat(),
+                "nav_date": day.isoformat(),
                 "source": "vendor",
                 "nav_decimal": row["nav_decimal"],
                 "evidence_id": f"evidence-{i}",
-                "available_at": (CLOSE + timedelta(seconds=1)).isoformat(),
+                "available_at": (close + timedelta(seconds=1)).isoformat(),
                 "timestamp_kind": "public_release",
             }
         )
     lines = [encoded(row) for row in supplement_rows]
     supplement_body = b"\n".join(lines) + b"\n"
     supplement_request = b"synthetic-supplement-request"
-    started, completed = CLOSE + timedelta(seconds=4), CLOSE + timedelta(seconds=5)
+    started, completed = close + timedelta(seconds=4), close + timedelta(seconds=5)
     supplement = PhysicalNavRequest(
         "supplement-1",
         digest(supplement_request),
@@ -226,13 +227,13 @@ def fixture():
             supplement.completed_at,
             f"evidence-{i}",
             digest(lines[i]),
-            CLOSE + timedelta(seconds=1),
+            close + timedelta(seconds=1),
             supplement.audit_ref,
             supplement.audit_hash,
         )
         for i, binding in enumerate(bindings)
     )
-    times = NavGroupTimes(*(CLOSE + timedelta(seconds=i) for i in (6, 7, 8, 9)))
+    times = NavGroupTimes(*(close + timedelta(seconds=i) for i in (6, 7, 8, 9)))
     requests, bindings = tuple(requests), tuple(bindings)
     trust = SyntheticTrust(scope, requests, bindings, times)
     return scope, requests, bindings, availability, times, trust

@@ -12810,7 +12810,7 @@
           "pg_catalog.pg_visible_in_snapshot(",
           "source.reopen(operation_id)",
           "source.witness(operation_id)",
-          "_verify_readback(m, expected, at)"
+          "_verify_readback(m, expected, at, source)"
         ],
         "apps/data_center/infrastructure/personal_research_nav_writer.py": [
           "consistent_publication_read(\"fund.nav\")",
@@ -12843,6 +12843,59 @@
           "case": "native_nav_successor_conflict",
           "test_file": "tests/component/data_center/test_personal_research_nav_writer_postgres.py",
           "test_function": "test_native_lost_confirmation_and_concurrent_successor"
+        }
+      ]
+    },
+    {
+      "id": "data_center.personal_research_nav_original_members",
+      "surface": "Exact personal NAV source originals and approved history for each publication member",
+      "source_files": [
+        "apps/data_center/application/personal_research_nav_execution.py",
+        "apps/data_center/infrastructure/personal_research_nav_writer.py",
+        "apps/data_center/infrastructure/personal_research_nav_store.py"
+      ],
+      "required_markers": {
+        "apps/data_center/application/personal_research_nav_execution.py": [
+          "verified = validate_personal_research_nav_group(",
+          "exact == release.members",
+          "original.publication == release"
+        ],
+        "apps/data_center/infrastructure/personal_research_nav_writer.py": [
+          "archive.open_group(release.publication_id)",
+          "originals=_originals(m, release, archive)",
+          "evidence.scope == original.scope"
+        ],
+        "apps/data_center/infrastructure/personal_research_nav_store.py": [
+          "fact.nav == evidence.fact_nav_decimal == source.nav_decimal",
+          "member.source_record_id == fact.source_record_id == source.source_record_id",
+          "member.available_at == fact.available_at == clocks[source.request_id]"
+        ]
+      },
+      "required_tests": [
+        {
+          "case": "nav_original_group_binding",
+          "test_file": "tests/unit/data_center/test_personal_research_nav_originals.py",
+          "test_function": "test_recomputes_group_from_originals_before_member_binding"
+        },
+        {
+          "case": "nav_member_exchange",
+          "test_file": "tests/unit/data_center/test_personal_research_nav_originals.py",
+          "test_function": "test_unchanged_manifest_cannot_cover_member_substitution"
+        },
+        {
+          "case": "nav_original_version",
+          "test_file": "tests/unit/data_center/test_personal_research_nav_originals.py",
+          "test_function": "test_original_approval_time_and_identity_cannot_be_replaced"
+        },
+        {
+          "case": "nav_sql_source_mismatch",
+          "test_file": "tests/component/data_center/test_personal_research_nav_writer_postgres.py",
+          "test_function": "test_sealed_candidate_must_match_source_original"
+        },
+        {
+          "case": "nav_historical_approval",
+          "test_file": "tests/component/data_center/test_personal_research_nav_writer_postgres.py",
+          "test_function": "test_native_nav_chain"
         }
       ]
     },

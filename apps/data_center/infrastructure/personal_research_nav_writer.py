@@ -25,11 +25,14 @@ from apps.data_center.application.personal_research_nav_execution import (
     NavExecutionLease,
     NavExecutionMeter,
     NavExecutionRequest,
+    NavGroupArchive,
+    NavOriginals,
     NavPointerHead,
     NavPoolBinding,
     NavPublication,
     PublicationState,
     nav_execution_lease_hash,
+    verify_nav_originals,
 )
 from apps.data_center.application.personal_research_nav_group import (
     FrozenNavGroupScope,
@@ -79,7 +82,7 @@ class NavMandate:
     reader_role: str
 
 
-class NavManagedAuthority(Protocol):
+class NavManagedAuthority(NavGroupArchive, Protocol):
     """Ports owned by Account, the approval controller and the independent reader."""
 
     def account_fence(self) -> AbstractContextManager[int]:
@@ -189,8 +192,16 @@ class _Verifier:
     def verify_group(
         self, scope: FrozenNavGroupScope, group: NavGroupManifest, now: datetime
     ) -> bool:
-        """Compare the exact authenticated source group."""
-        return (scope, group, now) == (
+        """Require the original ten-member group and its independent execution proofs."""
+        release = (
+            self.change.request.target
+            if self.change.request.action is NavExecutionAction.ACTIVATE
+            else self.old.head.current.publication
+        )
+        if release is None:
+            return False
+        evidence = _originals(self.m, release, self.authority)
+        return scope == evidence.scope and (scope, group, now) == (
             self.change.scope,
             self.change.group,
             self.latest.observed_at,
@@ -310,7 +321,12 @@ class _Verifier:
         """Validate the exact database release and active policy for the target."""
         target = publication == self.change.request.target
         verify_nav_release(
-            self.m.book, publication, state, self.latest.observed_at, active_policy=target
+            self.m.book,
+            publication,
+            state,
+            self.latest.observed_at,
+            active_policy=target,
+            originals=_originals(self.m, publication, self.authority),
         )
         return (
             self.verify_database(scope, binding)
@@ -337,12 +353,37 @@ class _Verifier:
         )
 
 
-def _verify_history(book: NavLedgerScope, state: NavReplay, at: datetime) -> None:
-    verify_nav_storage(book, state)
+def _originals(m: NavMandate, release: NavPublication, archive: NavGroupArchive) -> NavOriginals:
+    """Reopen each immutable release under its own activation, including after withdrawal."""
+    activations = [
+        entry
+        for entry in (*m.history, m.pending)
+        if type(entry) is NavChange
+        and entry.request.action is NavExecutionAction.ACTIVATE
+        and entry.request.target == release
+    ]
+    require_nav(len(activations) == 1)
+    original = activations[0]
+    evidence = verify_nav_originals(
+        release, archive.open_group(release.publication_id), original.group, original.at
+    )
+    require_nav(evidence.scope == original.scope)
+    return evidence
+
+
+def _verify_history(
+    m: NavMandate, state: NavReplay, at: datetime, archive: NavGroupArchive
+) -> None:
+    verify_nav_storage(m.book, state)
     for release in state.publications:
         active = release == state.head.current.publication
         verify_nav_release(
-            book, release, "published" if active else "superseded", at, active_policy=False
+            m.book,
+            release,
+            "published" if active else "superseded",
+            at,
+            active_policy=False,
+            originals=_originals(m, release, archive),
         )
 
 
@@ -392,9 +433,26 @@ def _reader_snapshot(
         yield cast(datetime, row[-1])
 
 
-def _verify_readback(m: NavMandate, state: NavReplay, observed_at: datetime) -> None:
+def _verify_readback(
+    m: NavMandate, state: NavReplay, observed_at: datetime, archive: NavGroupArchive
+) -> None:
     """Check the original publication, ten served members and all retained receipts."""
-    _verify_history(m.book, state, observed_at)
+    _verify_history(m, state, observed_at, archive)
+    candidate = m.pending.request.target
+    if (
+        m.pending.request.action is NavExecutionAction.ACTIVATE
+        and candidate is not None
+        and candidate not in state.publications
+    ):
+        # An aborted activation still needs its own original, unchanged candidate.
+        verify_nav_release(
+            m.book,
+            candidate,
+            "candidate",
+            observed_at,
+            active_policy=False,
+            originals=_originals(m, candidate, archive),
+        )
     active = state.head.current.publication
     for member in m.pending.scope.members:
         result = query_published_fund_nav_series(
@@ -424,9 +482,11 @@ def _verify_readback(m: NavMandate, state: NavReplay, observed_at: datetime) -> 
             )
 
 
-def _confirm_readback(m: NavMandate, state: NavReplay, writer: NavPostgresObservation) -> None:
+def _confirm_readback(
+    m: NavMandate, state: NavReplay, writer: NavPostgresObservation, archive: NavGroupArchive
+) -> None:
     with _reader_snapshot(m, writer.backend_pid, writer.wrapper_token) as stamp:
-        _verify_readback(m, state, stamp)
+        _verify_readback(m, state, stamp, archive)
 
 
 def _prepare(
@@ -442,7 +502,7 @@ def _prepare(
     verifier = _Verifier(authority, m, old, fresh, first)
     verifier.check(first)
     lock_nav_book(m.book)
-    _verify_history(m.book, old, first.observed_at)
+    _verify_history(m, old, first.observed_at, authority)
     for batch in m.history:
         if type(batch) is SharedBatch:
             for item in batch.charges:
@@ -533,10 +593,10 @@ def execute_research_nav(
                     )
                     require_nav(cursor.fetchone() == (digest,))
                 _checkpoint(verifier, capture_fence)
-                _verify_history(m.book, verifier.fresh, verifier.latest.observed_at)
+                _verify_history(m, verifier.fresh, verifier.latest.observed_at, authority)
                 _checkpoint(verifier, capture_fence)
         with authority.independent_reader():
-            _confirm_readback(m, verifier.fresh, verifier.latest)
+            _confirm_readback(m, verifier.fresh, verifier.latest, authority)
         require_nav(authority.confirm(operation_id, digest))
         return verifier.fresh
     except Exception as exc:

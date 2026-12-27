@@ -20,13 +20,16 @@ from apps.data_center.application.personal_research_nav_execution import (
     NavExecutionError,
     NavExecutionRequest,
     NavMeterKey,
+    NavOriginals,
     NavPublicationMember,
     nav_database_binding_hash,
     nav_execution_lease_hash,
     nav_execution_request_hash,
     nav_publication_members_hash,
 )
-from apps.data_center.application.personal_research_nav_group import nav_group_scope_hash
+from apps.data_center.application.personal_research_nav_group import (
+    validate_personal_research_nav_group,
+)
 from apps.data_center.application.personal_research_nav_ledger import (
     NavChange,
     SharedBatch,
@@ -70,6 +73,8 @@ from apps.data_center.infrastructure.publication_rollback_models import (
 from core.exceptions import DataValidationError
 from tests.component.account.test_account_authority_generation_postgres import _read_rr_proof
 from tests.unit.data_center.test_personal_research_nav_execution import fixture
+from tests.unit.data_center.test_personal_research_nav_group import SyntheticTrust
+from tests.unit.data_center.test_personal_research_nav_group import fixture as group_fixture
 from tests.unit.data_center.test_personal_research_nav_ledger import BOOK
 
 pytest_plugins = ["tests.component.account.test_account_authority_generation_postgres"]
@@ -174,7 +179,7 @@ def reader_settings(isolated_nav):
 class SyntheticController:
     """Test-only approvals. All persisted facts and reads use native PostgreSQL."""
 
-    def __init__(self, triplet, reader):
+    def __init__(self, triplet, reader, *, mismatch=None):
         self.admin, self.db, self.book = triplet
         self.reader = reader
         self.history = ()
@@ -185,7 +190,7 @@ class SyntheticController:
         self.unknown = False
         self.read_count = 0
         self.mode = "normal"
-        s, g, b, c, _, self.lease, _, _, self.meter, _, _ = fixture()
+        _, _, b, c, _, self.lease, _, _, self.meter, _, _ = fixture()
         with self.db.cursor() as cur:
             cur.execute(
                 """SELECT ctl.system_identifier::text,d.oid::bigint,d.datname,current_user,clock_timestamp()
@@ -196,16 +201,11 @@ class SyntheticController:
         close = cn_market_session_close_utc(day)
         if now < close + timedelta(minutes=1):
             pytest.skip("activation requires the actual PostgreSQL Shanghai post-close window")
-        start = close.isoformat()
-        end = (close + timedelta(hours=8)).isoformat()
-        self.scope = replace(
-            s,
-            nav_date=day,
-            window_start_literal=start,
-            window_end_literal=end,
-            scope_hash=nav_group_scope_hash(s.approval_id, day, s.members, start, end),
-        )
-        self.group = replace(g, scope_hash=self.scope.scope_hash)
+        self.scope, requests, bindings, links, times, _ = group_fixture(day)
+        times = replace(times, cutoff=close + timedelta(hours=9, microseconds=-1))
+        originals = []
+        actual = []
+        self.archive = {}
         target = NavDatabaseIdentity("ephemeral", sysid, oid, name)
         b = replace(b, target=target, writer_role=user)
         self.binding = replace(b, binding_hash=nav_database_binding_hash(b))
@@ -225,19 +225,31 @@ class SyntheticController:
         self.members = []
         self.facts = []
         for i, member in enumerate(self.scope.members):
-            raw = f"{i+1:064x}"
+            original = bindings[i]
+            raw = original.primary.body_hash
             run = uuid4()
             ingested = uuid4()
             fact = FundNavFactModel.objects.using(self.alias).create(
                 fund_code=member.fund_code,
                 source=member.source,
                 nav_date=day,
-                nav=Decimal("1.123456"),
-                source_record_id=f"fixture-{i}",
+                nav=(
+                    Decimal("1.234568")
+                    if i == 0 and mismatch == "nav"
+                    else original.primary.nav_decimal
+                ),
+                source_record_id=(
+                    "wrong-record"
+                    if i == 0 and mismatch == "record"
+                    else original.primary.source_record_id
+                ),
                 raw_payload_hash=raw,
-                available_at=close + timedelta(seconds=1),
+                available_at=links[i].available_at
+                + timedelta(seconds=int(i == 0 and mismatch == "time")),
                 ingested_run_id=ingested,
             )
+            fact.fetched_at = original.primary.fetched_at
+            fact.save(using=self.alias, update_fields=["fetched_at"])
             audit = RawAuditModel.objects.using(self.alias).create(
                 provider_name=member.source,
                 capability="fund_nav",
@@ -252,6 +264,21 @@ class SyntheticController:
             audit.save(using=self.alias, update_fields=["content_hash"])
             ref = publication_fact_reference_for_dataset(fact, dataset_key="fund.nav")
             self.facts.append(ref)
+            originals.append(
+                replace(requests[i], audit_ref=str(audit.pk), audit_hash=audit.content_hash)
+            )
+            actual.append(
+                replace(
+                    original,
+                    run_id=str(run),
+                    ingested_run_id=str(ingested),
+                    raw_audit_id=str(audit.pk),
+                    raw_audit_hash=audit.content_hash,
+                    fact_id=str(fact.pk),
+                    raw_payload_hash=raw,
+                    fact_content_hash=ref.fact_content_hash,
+                )
+            )
             self.members.append(
                 NavPublicationMember(
                     member.fund_code,
@@ -266,6 +293,17 @@ class SyntheticController:
                     raw,
                 )
             )
+
+        originals = (*originals, requests[-1])
+        actual = tuple(actual)
+        trust = SyntheticTrust(self.scope, originals, actual, times)
+        self.sources = (self.scope, originals, actual, links, times, trust)
+        self.group = validate_personal_research_nav_group(*self.sources)
+        self.lease = replace(self.lease, group_hash=self.group.manifest_hash)
+        self.meter = replace(self.meter, group_hash=self.group.manifest_hash)
+
+    def open_group(self, publication_id):
+        return self.archive.get(publication_id)
 
     def policy(self, version):
         manager = DatasetPublicationPolicyModel.objects.using(self.alias)
@@ -319,8 +357,9 @@ class SyntheticController:
                     for field in PublicationMemberModel._meta.fields
                 }
             )
-        return replace(
+        release = replace(
             fixture()[7].target,
+            group_hash=self.group.manifest_hash,
             publication_id=str(uid),
             publication_hash=digest,
             nav_date=self.scope.nav_date,
@@ -328,6 +367,8 @@ class SyntheticController:
             members=tuple(self.members),
             members_hash=nav_publication_members_hash(tuple(self.members)),
         )
+        self.archive[str(uid)] = NavOriginals(release, *self.sources)
+        return release
 
     def account_fence(self):
         return account.caller_owned_account_authority_generation_fence(self.proof)
@@ -506,6 +547,11 @@ def test_native_nav_chain(isolated_nav, reader_settings):
     with pytest.raises(NavExecutionError):
         controller.run(fourth)
     controller.history = previous
+    original = controller.archive[first.publication_id]
+    controller.archive[first.publication_id] = controller.archive[fourth.publication_id]
+    with pytest.raises(NavExecutionError):
+        controller.run(fourth)
+    controller.archive[first.publication_id] = original
     first_audit = RawAuditModel.objects.using(controller.alias).get(
         pk=int(first.members[0].raw_audit_id)
     )
@@ -639,6 +685,9 @@ class ReadOnlyReview:
         self.opens = 0
         self.backend = controller.db.connection.info.backend_pid
 
+    def open_group(self, publication_id):
+        return self.controller.open_group(publication_id)
+
     def reopen(self, operation_id):
         assert operation_id == self.op
         self.opens += 1
@@ -744,6 +793,9 @@ def test_native_reconcile_lost_reply_and_detect_corruption(isolated_nav, reader_
     review = ReadOnlyReview(ctrl, NavResolution.COMMITTED)
     assert review.review() is NavResolution.COMMITTED
     assert review.opens == 2 and ctrl.unknown and not ctrl.history
+    retained = ctrl.archive.pop(first.publication_id)
+    assert review.review() is NavResolution.CONFLICT
+    ctrl.archive[first.publication_id] = retained
     review.outcome = NavResolution.ROLLED_BACK
     assert review.review() is NavResolution.CONFLICT
     review.outcome = NavResolution.COMMITTED
@@ -809,3 +861,18 @@ def test_native_lost_confirmation_and_concurrent_successor(isolated_nav, reader_
     review.on_second = append_concurrent_receipt
     assert review.review() is NavResolution.CONFLICT
     assert review.opens == 2 and ctrl.unknown
+
+
+@pytest.mark.parametrize("mismatch", ["nav", "record", "time"])
+def test_sealed_candidate_must_match_source_original(isolated_nav, reader_settings, mismatch):
+    admin, db, book = isolated_nav
+    ctrl = SyntheticController(isolated_nav, reader_settings, mismatch=mismatch)
+    first = ctrl.stage("v1")
+    with pytest.raises(NavExecutionError):
+        ctrl.run(first)
+    assert not ctrl.unknown
+    with admin.cursor() as cur:
+        cur.execute(
+            "SELECT (SELECT count(*) FROM research_nav.approval),(SELECT count(*) FROM research_nav.journal)"
+        )
+        assert cur.fetchone() == (0, 0)

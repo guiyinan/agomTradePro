@@ -10,6 +10,7 @@ from django.db import connections
 
 from apps.data_center.application.personal_research_nav_execution import (
     NavExecutionError,
+    NavOriginals,
     NavPublication,
     PublicationState,
 )
@@ -21,6 +22,7 @@ from apps.data_center.domain.publication_snapshot_policy import validate_publica
 
 from .catalog_models import DatasetPublicationPolicyModel
 from .fact_and_operational_models import RawAuditModel
+from .models import FundNavFactModel
 from .provider_state_repositories import RawAuditRepository
 from .publication_member_store import publication_fact_content_hashes_and_ingested_runs
 from .publication_rollback_models import CanonicalPublicationModel, PublicationMemberModel
@@ -117,12 +119,19 @@ def verify_nav_release(
     at: datetime,
     *,
     active_policy: bool,
+    originals: NavOriginals,
 ) -> None:
     """Re-read the original policy, immutable seal, facts and successful raw audits."""
     pk = UUID(release.publication_id)
     row = CanonicalPublicationModel.objects.using("default").get(publication_id=pk)
     require_nav(
-        row.dataset_key == "fund.nav"
+        originals.publication == release
+        and originals.times.published_at <= at
+        and (
+            row.published_at is None
+            or originals.times.published_at <= row.published_at <= originals.times.cutoff
+        )
+        and row.dataset_key == "fund.nav"
         and row.publication_key == book.publication_key
         and row.state == state
         and row.members_sealed_at is not None
@@ -168,11 +177,27 @@ def verify_nav_release(
     audits = RawAuditModel.objects.using("default").in_bulk(
         [int(m.raw_audit_id) for m in release.members]
     )
+    facts = FundNavFactModel.objects.using("default").in_bulk(
+        [int(m.fact_id) for m in release.members]
+    )
+    originals_by_code = {b.primary.fund_code: b for b in originals.bindings}
+    clocks = {a.primary_request_id: a.available_at for a in originals.availability}
     for expected, member in zip(release.members, members, strict=True):
+        evidence = originals_by_code[expected.fund_code]
+        source = evidence.primary
+        fact = facts.get(int(expected.fact_id))
         key = (member.fact_table, member.fact_pk)
         audit = audits.get(int(expected.raw_audit_id))
         require_nav(
-            member.dataset_key == "fund.nav"
+            fact is not None
+            and fact.nav == evidence.fact_nav_decimal == source.nav_decimal
+            and fact.fund_code == source.fund_code
+            and fact.nav_date == source.nav_date
+            and fact.source == source.source
+            and member.source_record_id == fact.source_record_id == source.source_record_id
+            and member.fetched_at == fact.fetched_at == source.fetched_at
+            and member.available_at == fact.available_at == clocks[source.request_id]
+            and member.dataset_key == "fund.nav"
             and member.fact_table == "data_center_fund_nav_fact"
             and member.natural_key
             == f"{expected.fund_code}:{expected.nav_date.isoformat()}:{expected.source}"
@@ -184,6 +209,7 @@ def verify_nav_release(
             and hashes.get(key) == member.fact_content_hash == expected.fact_content_hash
             and runs.get(key) == expected.ingested_run_id
             and audit is not None
+            and audit.fetched_at == source.fetched_at
             and audit.provider_name == expected.source
             and audit.capability == "fund_nav"
             and audit.status == "ok"

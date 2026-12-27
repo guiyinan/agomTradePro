@@ -16,6 +16,7 @@ from django.core.exceptions import MultipleObjectsReturned, ObjectDoesNotExist
 from django.db import DatabaseError, connections
 
 from apps.data_center.application.personal_research_nav_execution import (
+    NavGroupArchive,
     nav_database_binding_hash,
     nav_execution_lease_hash,
 )
@@ -73,7 +74,7 @@ class NavReconciliation:
     outcome: NavResolution
 
 
-class NavReconciliationSource(Protocol):
+class NavReconciliationSource(NavGroupArchive, Protocol):
     """Read-only ports. Never infer these originals from the writer's database."""
 
     def reopen(self, operation_id: str) -> NavReservation | None:
@@ -198,7 +199,7 @@ def _observe(
             if type(batch) is SharedBatch:
                 for item in batch.charges:
                     require_nav(source.verify_external_write(m.book, batch, item))
-        _verify_readback(m, expected, at)
+        _verify_readback(m, expected, at, source)
         return _compare_witness(
             reservation, status, witness, prior.rows[-1].digest if prior.rows else ""
         )
