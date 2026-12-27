@@ -143,7 +143,7 @@ def test_dedicated_calendar_worker_rejects_missing_or_invalid_intent(marker: str
     if marker is not None:
         request.META["HTTP_X_CALENDAR_INTENT"] = marker
     with (
-        patch.object(composition, "settings", CALENDAR_CAPTURE_CONTROLLER=Mock()) as config,
+        patch.object(composition, "calendar_worker_controller") as config,
         patch.object(composition, "locked_calendar_publisher_for_request"),
         patch.object(composition, "compose_calendar_snapshot_capture") as build,
     ):
@@ -153,7 +153,7 @@ def test_dedicated_calendar_worker_rejects_missing_or_invalid_intent(marker: str
         "code": "CALENDAR_DISPATCH_UNVERIFIED",
         "error": "Calendar controller unavailable",
     }
-    config.CALENDAR_CAPTURE_CONTROLLER.assert_not_called()
+    config.return_value.assert_not_called()
     build.assert_not_called()
 
 

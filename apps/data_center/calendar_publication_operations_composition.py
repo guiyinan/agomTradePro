@@ -8,7 +8,6 @@ from datetime import datetime, timedelta
 from functools import partial
 from uuid import uuid4
 
-from django.conf import settings
 from django.db import DEFAULT_DB_ALIAS, connections, transaction
 from django.db.backends.base.base import BaseDatabaseWrapper
 from django.utils import timezone
@@ -43,6 +42,7 @@ from apps.data_center.application.formal_exchange_calendar_publication import (
     ReadCurrentExchangeCalendarPublicationQuery,
     ReadCurrentExchangeCalendarPublicationUseCase,
 )
+from apps.data_center.calendar_close_composition import calendar_worker_controller
 from apps.data_center.calendar_publication_authority_composition import (
     locked_calendar_publisher_for_request,
 )
@@ -85,9 +85,9 @@ def _controller_dispatch(request: Request, actor_id: str) -> CalendarDispatch | 
     # On a dedicated controller worker even a stripped header must fail closed.
     header = "X-Calendar-Intent"
     headers = getattr(request, "headers", {})
-    if header not in headers and not hasattr(settings, "CALENDAR_CAPTURE_CONTROLLER"):
+    resolve = calendar_worker_controller()
+    if header not in headers and resolve is None:
         return None
-    resolve = getattr(settings, "CALENDAR_CAPTURE_CONTROLLER", None)
     digest = headers.get(header)
     if not callable(resolve) or type(digest) is not str or not re.fullmatch("[0-9a-f]{64}", digest):
         raise DataFetchError("Calendar controller unavailable", code="CALENDAR_DISPATCH_UNVERIFIED")

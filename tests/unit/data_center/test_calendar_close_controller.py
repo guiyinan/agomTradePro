@@ -363,6 +363,132 @@ def _handoff(pair, originals, *, worker=False):
     )
 
 
+def test_ordinary_setting_cannot_substitute_worker(pair):
+    from types import SimpleNamespace
+
+    from django.test import override_settings
+
+    from apps.data_center import calendar_publication_operations_composition as capture
+
+    worker = _handoff(pair, _Originals(), worker=True)
+    scope = worker.controller.scope
+    request = SimpleNamespace(
+        headers={"X-Calendar-Intent": scope.bindings[0].intent_sha256},
+        resolver_match=SimpleNamespace(view_name="api_data_center:dc-calendar-capture"),
+    )
+    with (
+        override_settings(CALENDAR_CAPTURE_CONTROLLER=worker.controller),
+        patch.object(capture, "connections") as connections,
+        pytest.raises(DataFetchError, match="Calendar controller unavailable"),
+    ):
+        capture._controller_dispatch(request, scope.actor_id)
+    connections.__getitem__.assert_not_called()
+
+
+def test_worker_requires_dedicated_startup_and_original_read_only_handoff(pair, monkeypatch):
+    import sys
+
+    from django.conf import settings
+    from django.test import override_settings
+
+    from apps.data_center import calendar_close_composition as close
+
+    worker = _handoff(pair, _Originals(), worker=True)
+    task = _handoff(pair, _Originals())
+    monkeypatch.setattr(close, "_worker", None)
+    monkeypatch.setenv("CALENDAR_CAPTURE_CONTROLLER", "not-a-controller")
+    assert close.calendar_worker_controller() is None
+    with pytest.raises(DataFetchError):
+        close.bind_calendar_capture_worker(worker)
+    assert not hasattr(settings, "CALENDAR_CAPTURE_CONTROLLER")
+    with override_settings(
+        SETTINGS_MODULE="core.settings.calendar_capture", CALENDAR_CAPTURE_CONTROLLER=None
+    ):
+        with pytest.raises(DataFetchError):
+            close.calendar_worker_controller()
+        with pytest.raises(DataFetchError):
+            close.bind_calendar_capture_worker(task)
+        with pytest.raises(DataFetchError):
+            close.bind_calendar_capture_worker(worker.controller)
+        with patch.dict(sys.modules, {"core.asgi": sys}), pytest.raises(DataFetchError):
+            close.bind_calendar_capture_worker(worker)
+        assert settings.CALENDAR_CAPTURE_CONTROLLER is None
+        monkeypatch.delitem(sys.modules, "core.asgi", raising=False)
+        monkeypatch.delitem(sys.modules, "core.wsgi", raising=False)
+        close.bind_calendar_capture_worker(worker)
+        assert settings.CALENDAR_CAPTURE_CONTROLLER is worker.controller
+        assert close.calendar_worker_controller() is worker.controller
+        with pytest.raises(DataFetchError):
+            close.bind_calendar_capture_worker(worker)
+        with patch.object(close.os, "getpid", return_value=-1), pytest.raises(DataFetchError):
+            close.calendar_worker_controller()
+        with (
+            override_settings(CALENDAR_CAPTURE_CONTROLLER=task.controller),
+            pytest.raises(DataFetchError),
+        ):
+            close.calendar_worker_controller()
+        with override_settings(CALENDAR_CAPTURE_CONTROLLER=None), pytest.raises(DataFetchError):
+            close.calendar_worker_controller()
+    with pytest.raises(DataFetchError):
+        close.calendar_worker_controller()
+    assert pair[2] == [[], []]
+
+
+def test_bound_worker_dispatch_uses_original_read_only_handoff(pair, monkeypatch):
+    import sys
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    from django.test import override_settings
+
+    from apps.data_center import calendar_close_composition as close
+    from apps.data_center import calendar_publication_operations_composition as capture
+
+    monkeypatch.setattr(close, "_worker", None)
+    for name in ("core.asgi", "core.wsgi"):
+        monkeypatch.delitem(sys.modules, name, raising=False)
+    originals = _Originals()
+    worker = _handoff(pair, originals, worker=True)
+    pin = pair[0].target
+    pid = pin.writer_pids[0]
+    scope = worker.controller.scope
+    binding = scope.bindings[0]
+    db = MagicMock(
+        vendor="postgresql", in_atomic_block=True, commit_on_exit=True, needs_rollback=False
+    )
+    db.connection.info.backend_pid = pid
+    db.run_on_commit = []
+    db.on_commit.side_effect = lambda fn: db.run_on_commit.append((set(), fn, False))
+    cursor = db.cursor.return_value.__enter__.return_value
+    cursor.fetchall.return_value = [
+        (pid, pin.system_identifier, pin.database_name, pin.database_oid, False, "off")
+    ]
+    request = SimpleNamespace(
+        headers={"X-Calendar-Intent": binding.intent_sha256},
+        resolver_match=SimpleNamespace(view_name="api_data_center:dc-calendar-capture"),
+    )
+    with (
+        override_settings(
+            SETTINGS_MODULE="core.settings.calendar_capture", CALENDAR_CAPTURE_CONTROLLER=None
+        ),
+        patch.object(capture, "connections", {"default": db}),
+    ):
+        close.bind_calendar_capture_worker(worker)
+        dispatch = capture._controller_dispatch(request, scope.actor_id)
+        dispatch.require_scope(binding.exchange, binding.start, binding.end)
+        with patch.object(worker, "_originals", _Originals()), pytest.raises(DataFetchError):
+            capture._controller_dispatch(request, scope.actor_id)
+        with (
+            patch.object(worker, "_retain_once", originals.retain_once),
+            pytest.raises(DataFetchError),
+        ):
+            capture._controller_dispatch(request, scope.actor_id)
+        with pytest.raises(AttributeError):
+            worker.controller = _handoff(pair, originals).controller
+    cursor.execute.assert_called_once()
+    assert pair[2] == [[], []]
+
+
 def test_real_five_table_validation_after_only_the_two_received_replies(monkeypatch):
     first, second = _case(), _case("SZSE", offset_us=10)
     a, b = first[0], second[0]

@@ -230,7 +230,7 @@ class CalendarDispatchTests(TestCase):
         cursor = db.cursor.return_value.__enter__.return_value
         (row,) = cursor.fetchall.return_value
         with (
-            patch.object(assembly, "settings", CALENDAR_CAPTURE_CONTROLLER=resolve),
+            patch.object(assembly, "calendar_worker_controller", return_value=resolve),
             patch.object(assembly, "connections", {"default": db}),
         ):
             for change, result in (
@@ -268,7 +268,9 @@ class CalendarDispatchTests(TestCase):
         principal.actor_id = grant.slot.actor_id
         principal.assert_live = Mock()
         self.enterContext(patch.object(assembly, "connections", {"default": db}))
-        self.enterContext(patch.object(assembly, "settings", CALENDAR_CAPTURE_CONTROLLER=resolve))
+        self.enterContext(
+            patch.object(assembly, "calendar_worker_controller", return_value=resolve)
+        )
         build = self.enterContext(patch.object(assembly, "compose_calendar_snapshot_capture"))
         intent = assembly.CaptureExchangeCalendarSnapshotIntent("SSE", DAY, DAY)
 
@@ -317,7 +319,7 @@ class CalendarDispatchTests(TestCase):
         db = self._writer_db()
         with (
             patch.object(
-                assembly, "settings", CALENDAR_CAPTURE_CONTROLLER=Mock(return_value=grant)
+                assembly, "calendar_worker_controller", return_value=Mock(return_value=grant)
             ),
             patch.object(assembly, "connections", {"default": db}),
         ):
@@ -348,7 +350,7 @@ class CalendarDispatchTests(TestCase):
         db.connection.info.backend_pid = 19
         resolve = Mock(return_value=self._grant())
         with (
-            patch.object(assembly, "settings", CALENDAR_CAPTURE_CONTROLLER=resolve),
+            patch.object(assembly, "calendar_worker_controller", return_value=resolve),
             patch.object(assembly, "connections", {"default": db}),
             self.assertRaises(DataFetchError),
         ):
@@ -382,7 +384,7 @@ class CalendarDispatchTests(TestCase):
 
             with (
                 self.subTest(change=change),
-                patch.object(assembly, "settings", CALENDAR_CAPTURE_CONTROLLER=resolve),
+                patch.object(assembly, "calendar_worker_controller", return_value=resolve),
                 patch.object(assembly, "connections", databases),
                 self.assertRaises(DataFetchError),
             ):
