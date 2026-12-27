@@ -23115,6 +23115,120 @@
       "consecutive_valid_sessions": 0,
       "data02_exit_met": false,
       "data03_started": false
+    },
+    "dec27_audit_recovery": {
+      "effective_limits_local": {
+        "v3": "2027-01-07T20:57:34.820977+08:00",
+        "v5_and_approval": "2027-01-07T20:52:12.765171+08:00"
+      },
+      "evidence": {
+        "files_verified": 227,
+        "index": ".tmp/data02-1227-formal/index.json",
+        "sha256": "c6b8127e5b5cb38a610896ba66f40476086e885de84b9dd9d58e06f5d951600e"
+      },
+      "grant": {
+        "approved_request_sha256": "e5c5ac6953e45ee32a5500ba33ef854010dff4a4a5812917269427a38fe894c1",
+        "earliest_expiry_local": "2027-01-07T20:52:12.765171+08:00",
+        "exclusive_upper_bound_local": "2027-01-08T00:00:00+08:00",
+        "fresh_owner_publications": 1,
+        "minimum_window_seconds": 21600,
+        "original_account_and_scope": true,
+        "requested_seconds": 990000,
+        "temporary_actor_reused": false
+      },
+      "image": "sha256:e1b90b32381c42331c2621ff61003dd96d472b006f52e69e7c092f276fefe296",
+      "independent_readback": {
+        "attempts": 1,
+        "audit_lease_current": true,
+        "business_dml": 0,
+        "cold_receipt_sha256": "b69981f062a3b5e8a8b5cbdd49fa219986da17ebe836849284e91b1adfea4ab8",
+        "data02_authority_preflight": true,
+        "independent_pid": true,
+        "minimum_remaining_seconds": 21600,
+        "native_receipt_sha256": "7451606739b780516c5bddaad052b53748126fbea9ba53b501a2a984b587dc4e",
+        "native_unmodified_image": true,
+        "read_at": "2026-12-27T02:23:26.181130+00:00",
+        "sql_kinds": {
+          "RELEASE": 2,
+          "SAVEPOINT": 2,
+          "SELECT": 5121,
+          "SET": 4
+        },
+        "v3_assignment_equals_reopened_v5": true
+      },
+      "isolated_overlay": {
+        "commit": "d5a670187d43043514bbc9a9043abeb4342cbf4f",
+        "files": {
+          "apps/audit/application/system_audit_authority_renewal.py": "202c34158838924c858cc8be2c644d39ccc3b16ae087f2ecc814c04bded3ce56",
+          "apps/audit/infrastructure/system_audit_authority_transaction.py": "4d726357424547da0e1b2fe4ae42ee3c70eea986dcf1e0901b7d7a45608f8809",
+          "apps/audit/management/commands/recover_system_audit_authority.py": "859fd24bb96a33e4c8d159f5caa5ceb40f0c52158ee109069829ec05569873f5"
+        },
+        "independent_tests": 51,
+        "migrations_applied": 0,
+        "postgres_recovery_tests": 9,
+        "resident_services_replaced": false
+      },
+      "limits": {
+        "consecutive_valid_sessions": 0,
+        "data02_exit_met": false,
+        "data03_started": false,
+        "full_market_business_recovery_verified": false,
+        "market_publication_started": false,
+        "new_l1_days": 0,
+        "new_provider_calls": 0,
+        "outbox_delivery_and_alpha_clearance_verified": false,
+        "trading_enabled": false
+      },
+      "natural_guard_cycles": [
+        {
+          "finished_at": "2026-12-27 02:01:37.895366+00:00",
+          "immutable_result_sha256": "d1bda1e0af908ba17a623fd08f52fae047c35037d179c382c83b64a4f7efb24d",
+          "outcome": "noop",
+          "reason": "authority_window_healthy",
+          "scheduled_local": "2026-12-27 10:00:03+0800",
+          "source": "cyclethree-response.dpapi",
+          "task_sha256": "878a4fc938cfa872b920e1458edb3eb674e9301fd025acf3d311ce5087e02f5e"
+        },
+        {
+          "finished_at": "2026-12-27 02:16:21.500138+00:00",
+          "immutable_result_sha256": "825271ac01c756b5f5d0691bc416bcffb392d2a8f2e94c291d0af1020616fb83",
+          "outcome": "noop",
+          "reason": "authority_window_healthy",
+          "scheduled_local": "2026-12-27 10:15:04+0800",
+          "source": "cyclefour-response.dpapi",
+          "task_sha256": "0ee07597b14939687d273e3ad92563d96661f305a469ada047fb69e7365ec0ce"
+        }
+      ],
+      "ordinary_renewal": "The existing scheduled request mismatches all three predecessor and four profile bindings. Do not replay. A separately controlled successor must use fresh authoritative inputs before expiry.",
+      "outcome": "audit_authority_recovered_and_independently_verified",
+      "production_candidate": "1989146cb66491e62695b59a48a83e7f6f94c2f0",
+      "production_candidate_overlay_scope": "One isolated command only. All four serving containers stayed on the original image.",
+      "recovery_backup": {
+        "name": "postgres-20261227T003539Z.dump",
+        "pruning": false,
+        "remote_toc_entries": 8323,
+        "sha256": "94eeb13ad24f943a4cfb1239744427d29021a8f94ff8615a53fd5608052d04df",
+        "size_bytes": 296904944,
+        "verified_remote_and_local": true
+      },
+      "recovery_history": "The first end-date error was corrected before dispatch. A prior dry run timed out and was retired after independent reconciliation. A fresh request passed preflight. A launcher stopped before command entry and an offline warm-up expired before delivery. Linked durable records and independent reads confirmed one delivery, one successful recovery command and no unresolved write.",
+      "release": "20261221182126",
+      "writes": {
+        "active_profile_version_after": 28,
+        "active_profile_version_before": 27,
+        "actor_captures": 1,
+        "authority_v3_new_roots": 1,
+        "command_finished": "2026-12-27T01:57:58.611781+00:00",
+        "command_started": "2026-12-27T01:46:39.682499+00:00",
+        "evidence_v5_successors": 1,
+        "mode": "required",
+        "outbox_enabled": true,
+        "receipt_sha256": "9d82da4e3ffeafff4d727460abbc1ea778b5b833489b4e4fddbbfb3715a5da7b",
+        "receipt_v5_successors": 1,
+        "recovery_command_executions": 1,
+        "subjects": 1,
+        "transaction_and_new_pids_reconciled": true
+      }
     }
   }
 }
