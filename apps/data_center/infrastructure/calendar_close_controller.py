@@ -308,6 +308,7 @@ class CalendarCloseController:
         clock: Callable[[], datetime],
         reopen_guard: Callable[[], CalendarRound],
         confirm_delivery: Callable[[CalendarPendingReadback], bool],
+        confirm_no_reply: Callable[[CalendarBinding], bool],
     ) -> None:
         if (
             len(
@@ -325,6 +326,7 @@ class CalendarCloseController:
         self._independent = independent
         self._clock = clock
         self._confirm_delivery = confirm_delivery
+        self._confirm_no_reply = confirm_no_reply
         self._guard = reopen_guard
         self._last = scope.cutoff
         self.approval = sha256(
@@ -387,8 +389,12 @@ class CalendarCloseController:
 
     def _require_delivery(self, state: _History) -> None:
         # A persisted on_commit notification alone cannot prove the original task got its reply.
-        for n in range(min(len(state.current) // 2, 2)):
-            if self._confirm_delivery(state.record(n)) is not True:
+        for n, binding in enumerate(self.scope.bindings):
+            if len(state.current) >= 2 * n + 2:
+                if self._confirm_delivery(state.record(n)) is not True:
+                    raise unavailable()
+            elif self._confirm_no_reply(binding) is not True:
+                # Both journals may have regressed together. Never regrant a received slot.
                 raise unavailable()
 
     def _append(
@@ -444,6 +450,18 @@ class CalendarCloseController:
             binding, actor_id, writer_pid, history_head(state.rows), _writer_target(s)
         )
         return CalendarCaptureGrant(slot, _Owner(self, slot, n), self.witness, self.clock)
+
+    def pending_delivery(self, intent_sha256: str) -> CalendarPendingReadback:
+        """Read the precise post-commit slot, without treating it as an HTTP receipt."""
+        if not _digest(intent_sha256):
+            raise unavailable()
+        n = 0 if intent_sha256 == self.scope.bindings[0].intent_sha256 else 1
+        if intent_sha256 != self.scope.bindings[n].intent_sha256:
+            raise unavailable()
+        state = self._read(2 * n + 2)
+        if n and self._confirm_delivery(state.record(0)) is not True:
+            raise unavailable()
+        return state.record(n)
 
     def reopen(self) -> CalendarReadbackSeal:
         """Rebuild the exact pinned pair solely from the authenticated persisted history."""

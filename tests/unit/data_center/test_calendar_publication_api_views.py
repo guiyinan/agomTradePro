@@ -178,6 +178,7 @@ def test_capture_view_uses_typed_intent_and_returns_json_201(
     response = _dispatch(views.CaptureCalendarSnapshotView.as_view(), request)
 
     assert response.status_code == status.HTTP_201_CREATED
+    assert "X-Calendar-Receipt" not in response
     body = _json_payload(response)
     assert body == {
         "outcome": "success",
@@ -186,6 +187,27 @@ def test_capture_view_uses_typed_intent_and_returns_json_201(
     }
     assert len(calls) == 1
     assert calls[0][1].exchange == "SSE"
+
+
+def test_dedicated_receipt_uses_only_the_server_result(monkeypatch: pytest.MonkeyPatch) -> None:
+    original = _capture_receipt()
+    saved = replace(original, delivery_sha256="b" * 64)
+    monkeypatch.setattr(views, "capture_exchange_calendar_snapshot", Mock(return_value=saved))
+    request = APIRequestFactory().post(
+        "/capture/",
+        {
+            "exchange": "SSE",
+            "coverage_start": CALENDAR_DAY.isoformat(),
+            "coverage_end": CALENDAR_DAY.isoformat(),
+        },
+        format="json",
+        HTTP_X_CALENDAR_INTENT="a" * 64,
+        HTTP_X_CALENDAR_RECEIPT="c" * 64,
+    )
+    response = _dispatch(views.CaptureCalendarSnapshotView.as_view(), request)
+    assert response.status_code == 201
+    assert response["X-Calendar-Receipt"] == "b" * 64
+    assert _json_payload(response)["data"] == present_calendar_capture(original)
 
 
 def test_preview_view_returns_exact_confirmation_echo(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -353,6 +375,10 @@ def test_openapi_documents_401_and_422_calendar_error_envelopes() -> None:
     assert header.get("required", False) is False
     assert header["schema"]["type"] == "string"
     assert header["schema"]["pattern"] == "^[0-9a-f]{64}$"
+    assert (
+        capture["responses"]["201"]["headers"]["X-Calendar-Receipt"]["schema"]["pattern"]
+        == "^[0-9a-f]{64}$"
+    )
     assert "application/json" in capture["responses"]["503"]["content"]
     for path_name, method in (
         ("/api/calendar/capture/", "post"),

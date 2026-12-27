@@ -8769,6 +8769,14 @@ paths:
       - cookieAuth: []
       responses:
         '201':
+          headers:
+            X-Calendar-Receipt:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{64}$
+              description: Dedicated worker only. Correlates the committed physical
+                request with the returned reference. Requires independent settlement
+                before activation.
           content:
             application/json:
               schema:

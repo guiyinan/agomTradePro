@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from datetime import datetime, timedelta
 from functools import partial
 from uuid import uuid4
@@ -15,6 +16,7 @@ from rest_framework.request import Request
 
 from apps.data_center.application.calendar_dispatch import (
     CalendarDispatch,
+    calendar_delivery_digest,
     witnessed_calendar_dispatch,
 )
 from apps.data_center.application.calendar_formal_publication_audit_port import (
@@ -146,9 +148,19 @@ def capture_exchange_calendar_snapshot(
             using=DEFAULT_DB_ALIAS,
         )
         result = composition.execute(intent)
-    if dispatch is not None:
-        dispatch.require_notified()
-    return result
+    if result.delivery_sha256 is not None:
+        raise DataFetchError("Unexpected calendar receipt", code="CALENDAR_DISPATCH_UNVERIFIED")
+    if dispatch is None:
+        return result
+    notice = dispatch.require_notified()
+    if (
+        result.snapshot_reference != notice.snapshot
+        or result.first_seen_at != notice.completed_at
+        or result.recorded_at != notice.recorded_at
+        or result.source_published_at is not None
+    ):
+        raise DataFetchError("Calendar receipt mismatch", code="CALENDAR_DISPATCH_UNVERIFIED")
+    return replace(result, delivery_sha256=calendar_delivery_digest(notice))
 
 
 def preview_calendar_publication(

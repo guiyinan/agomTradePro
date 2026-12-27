@@ -43,7 +43,7 @@ class _Memory:
 
 
 def _case(
-    exchange: str = "SSE", *, body_exchange: str | None = None
+    exchange: str = "SSE", *, body_exchange: str | None = None, offset_us: int = 0
 ) -> tuple[CalendarPendingReadback, dict[str, object], dict[str, object]]:
     start, end = date(2026, 10, 15), date(2026, 10, 16)
     ctx = EgressRequestContext(
@@ -51,7 +51,7 @@ def _case(
     )
     binding = CalendarBinding(end, "a" * 64, "b" * 64, exchange, start, end, ctx)
     scope = exchange_calendar_request_scope_hash(exchange, start, end)
-    done = datetime(2026, 10, 16, 11, 0, 0, 123456, tzinfo=UTC)
+    done = datetime(2026, 10, 16, 11, 0, 0, 123456, tzinfo=UTC) + timedelta(microseconds=offset_us)
     later = done + timedelta(microseconds=1)
     fields = "exchange,cal_date,is_open,pretrade_date"
     request = {

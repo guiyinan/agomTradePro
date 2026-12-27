@@ -234,10 +234,17 @@ class CapturedExchangeCalendarSnapshot:
     first_seen_at: datetime
     recorded_at: datetime
     source_published_at: datetime | None
+    delivery_sha256: str | None = None
 
     def __post_init__(self) -> None:
         """Keep source and local knowledge clocks separate."""
 
+        if self.delivery_sha256 is not None and (
+            type(self.delivery_sha256) is not str or not _SHA256_RE.fullmatch(self.delivery_sha256)
+        ):
+            raise CalendarPublicationOperationsError(
+                "Invalid calendar delivery digest", code="CALENDAR_CAPTURE_RESULT_INVALID"
+            )
         if type(self.snapshot_reference) is not ExchangeCalendarSnapshotReference:
             raise CalendarPublicationOperationsError(
                 "Capture receipt requires an exact snapshot reference",

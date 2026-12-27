@@ -106,6 +106,27 @@ class CalendarPendingReadback:
     recorded_at: datetime
 
 
+def calendar_delivery_digest(record: CalendarPendingReadback) -> str:
+    """Correlate a dedicated HTTP reply with the physical dispatch, without disclosing its ID."""
+    key = record.key
+    binding = key.binding
+    material = (
+        "calendar-close-receipt-v1",
+        binding.day.isoformat(),
+        binding.binding_sha256,
+        binding.intent_sha256,
+        str(key.request_id),
+        key.request_scope_sha256,
+        record.snapshot.to_payload(),
+        record.body_sha256,
+        record.completed_at.isoformat(),
+        record.audited_at.isoformat(),
+        record.recorded_at.isoformat(),
+    )
+    encoded = json.dumps(material, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return sha256(encoded.encode("ascii")).hexdigest()
+
+
 class CalendarIntentOwner(Protocol):
     """An authenticated external controller, never implemented by the capture path."""
 
@@ -394,10 +415,11 @@ class CalendarDispatch:
 
         return forward
 
-    def require_notified(self) -> None:
-        """Do not acknowledge a capture if its outer commit notification was lost."""
-        if self._state != "notified":
+    def require_notified(self) -> CalendarPendingReadback:
+        """Expose the original writer observation only after its commit was witnessed."""
+        if self._state != "notified" or self._pending is None:
             raise _blocked()
+        return self._pending
 
 
 @dataclass(frozen=True, slots=True, repr=False)

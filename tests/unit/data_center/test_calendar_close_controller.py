@@ -1,13 +1,20 @@
 """The close must never infer an unused request from a missing business row."""
 
-from contextlib import contextmanager
+import json
+from contextlib import contextmanager, nullcontext
 from dataclasses import replace
 from datetime import timedelta
 from unittest.mock import Mock, patch
 from uuid import uuid4
 
 import pytest
+import requests
 
+from apps.data_center.application.calendar_dispatch import calendar_delivery_digest
+from apps.data_center.application.calendar_publication_operations import (
+    CapturedExchangeCalendarSnapshot,
+)
+from apps.data_center.calendar_close_composition import CalendarCloseHandoff
 from apps.data_center.calendar_readback_composition import settle_calendar_close
 from apps.data_center.infrastructure.calendar_close_controller import (
     CalendarCloseController,
@@ -19,8 +26,11 @@ from apps.data_center.infrastructure.calendar_close_journal import (
     _entry,
     history_head,
 )
+from apps.data_center.infrastructure.calendar_egress_readback import FACT_FIELDS, RAW_FIELDS
+from apps.data_center.interface.calendar_publication_presenters import present_calendar_capture
 from core.exceptions import DataFetchError
 from tests.unit.data_center.test_calendar_egress_readback import NOW, _rows, _seal
+from tests.unit.data_center.test_calendar_readback_fact import _case
 
 
 def approved(pin):
@@ -42,8 +52,12 @@ def approved(pin):
 @pytest.fixture
 def pair(monkeypatch):
     pin = _seal()
+    return _pair(monkeypatch, pin)
+
+
+def _pair(monkeypatch, pin):
     scope = approved(pin)
-    clock = Mock(return_value=NOW)
+    clock = Mock(return_value=pin.cutoff)
     live = Mock(return_value=scope)
     histories = [[], []]
     stores = [
@@ -61,7 +75,12 @@ def pair(monkeypatch):
 
     def start(confirm=pin.records.__contains__):
         return CalendarCloseController(
-            scope, *stores, clock=clock, reopen_guard=live, confirm_delivery=confirm
+            scope,
+            *stores,
+            clock=clock,
+            reopen_guard=live,
+            confirm_delivery=confirm,
+            confirm_no_reply=lambda _: True,
         )
 
     return pin, start, histories, clock, live
@@ -244,6 +263,7 @@ def test_next_day_requires_full_settled_history_and_unused_budget(pair):
             clock=lambda: later,
             reopen_guard=lambda: scope,
             confirm_delivery=lambda _: False,
+            confirm_no_reply=lambda _: True,
         )
         return service(
             actor_id=scope.actor_id, writer_pid=29, intent_sha256=requested[0].intent_sha256
@@ -283,3 +303,257 @@ def test_native_journal_rows_reject_lossy_and_implicit_types(pair):
     ):
         with pytest.raises(DataFetchError):
             _entry(tuple(bad))
+
+
+URL = "https://calendar.example.test/api/data-center/exchange-calendars/snapshots/capture/"
+
+
+class _Originals:
+    def __init__(self):
+        self.rows = {}
+
+    def retain_once(self, delivery):
+        key = delivery.generation, delivery.intent_sha256
+        assert key not in self.rows
+        self.rows[key] = (delivery,)
+
+    def reopen(self, generation, intent_sha256):
+        return self.rows.get((generation, intent_sha256), ())
+
+
+def _http(record):
+    b = record.key.binding
+    r = requests.Response()
+    r.request = requests.Request(
+        "POST",
+        URL,
+        headers={"X-Calendar-Intent": b.intent_sha256},
+        json={
+            "exchange": b.exchange,
+            "coverage_start": b.start.isoformat(),
+            "coverage_end": b.end.isoformat(),
+        },
+    ).prepare()
+    r.url = URL
+    r.status_code = 201
+    r.headers.update(
+        {"Content-Type": "application/json", "X-Calendar-Receipt": calendar_delivery_digest(record)}
+    )
+    value = CapturedExchangeCalendarSnapshot(
+        record.snapshot, record.completed_at, record.recorded_at, None
+    )
+    r._content = json.dumps(
+        {"success": True, "outcome": "success", "data": present_calendar_capture(value)}
+    ).encode()
+    return r
+
+
+def _handoff(pair, originals, *, worker=False):
+    _, start, _, clock, guard = pair
+    base = start()
+    return CalendarCloseHandoff(
+        base.scope,
+        base._store,
+        base._independent,
+        clock=clock,
+        reopen_guard=guard,
+        originals=originals,
+        retain_once=None if worker else originals.retain_once,
+        capture_url=URL,
+    )
+
+
+def test_real_five_table_validation_after_only_the_two_received_replies(monkeypatch):
+    first, second = _case(), _case("SZSE", offset_us=10)
+    a, b = first[0], second[0]
+    b = replace(b, key=replace(b.key, binding=replace(b.key.binding, intent_sha256="c" * 64)))
+    at = a.completed_at
+    template = _seal()
+    pin = replace(
+        template,
+        cutoff=at,
+        valid_until=at + timedelta(minutes=5),
+        records=(a, b),
+        attempts=(a.key.request_id, b.key.request_id),
+        pointers=tuple(replace(p, updated_at=at) for p in template.pointers),
+    )
+    pair = _pair(monkeypatch, pin)
+    _, _, histories, clock, _ = pair
+    originals = _Originals()
+    task = _handoff(pair, originals)
+    dedicated = _handoff(pair, originals, worker=True)
+    worker = dedicated.controller
+    cursor = Mock()
+    reader = Mock(return_value=nullcontext(cursor))
+    for n, record in enumerate((a, b)):
+        clock.return_value = record.completed_at
+        g = grant(worker, pin, n)
+        g.owner.bind_once(record.key)
+        clock.return_value = record.recorded_at
+        g.owner.await_readback(record)
+        if n == 0:
+            with pytest.raises(DataFetchError):
+                dedicated.accept_response(_http(a), open_reader=reader)
+            with pytest.raises(DataFetchError):
+                grant(worker, pin, 1)
+            assert task.accept_response(_http(a), open_reader=reader) is None
+            reader.assert_not_called()
+            with pytest.raises(DataFetchError):
+                task.accept_response(_http(a), open_reader=reader)
+    row = _rows(pin)
+    row[23] = [b.audited_at, a.audited_at]
+    row[24 : 24 + len(FACT_FIELDS) + len(RAW_FIELDS)] = [
+        [first[i][key], second[i][key]]
+        for i, fields in ((1, FACT_FIELDS), (2, RAW_FIELDS))
+        for key in fields
+    ]
+    cursor.fetchall.return_value = [tuple(row)]
+    head = task.accept_response(_http(b), open_reader=reader)
+    assert head == history_head(tuple(histories[0])) == history_head(tuple(histories[1]))
+    assert len(histories[0]) == 6 and len(originals.rows) == 2
+    with pytest.raises(DataFetchError):
+        task.accept_response(_http(b), open_reader=reader)
+    reader.assert_called_once_with()
+    cursor.execute.assert_called_once()
+
+
+def test_rewound_journals_do_not_overrule_an_original_received_reply(pair):
+    pin, _, histories, _, _ = pair
+    originals = _Originals()
+    task = _handoff(pair, originals)
+    worker = _handoff(pair, originals).controller
+    stale = grant(worker, pin, 0)
+    capture(worker, pin, 0)
+    assert task.accept_response(_http(pin.records[0]), open_reader=Mock()) is None
+    for h in histories:
+        h.clear()
+    with pytest.raises(DataFetchError):
+        grant(worker, pin, 0)
+    with pytest.raises(DataFetchError):
+        stale.owner.bind_once(pin.records[0].key)
+    assert histories == [[], []]
+
+
+@pytest.mark.parametrize("fault", ["reader", "removed", "generation", "second_mismatch", "drift"])
+def test_no_second_handoff_or_replay_on_uncertain_settlement(pair, fault):
+    pin, _, histories, _, _ = pair
+    originals = _Originals()
+    task = _handoff(pair, originals)
+    worker = _handoff(pair, originals).controller
+    cursor = Mock()
+    cursor.fetchall.return_value = []
+    reader = Mock(return_value=nullcontext(cursor))
+    capture(worker, pin, 0)
+    task.accept_response(_http(pin.records[0]), open_reader=reader)
+    capture(worker, pin, 1)
+    key = next(iter(originals.rows))
+    reply = _http(pin.records[1])
+    if fault == "removed":
+        del originals.rows[key]
+    elif fault == "generation":
+        originals.rows[key] = (replace(originals.rows[key][0], generation=uuid4()),)
+    elif fault == "second_mismatch":
+        reply.headers["X-Calendar-Receipt"] = "f" * 64
+    elif fault == "drift":
+
+        def lose_reply():
+            del originals.rows[key]
+            return nullcontext(cursor)
+
+        reader.side_effect = lose_reply
+    with pytest.raises((DataFetchError, ValueError)):
+        task.accept_response(reply, open_reader=reader)
+    with pytest.raises(DataFetchError):
+        task.accept_response(reply, open_reader=reader)
+    assert histories[0] == histories[1] and len(histories[0]) == 4
+    assert reader.call_count == int(fault in ("reader", "drift"))
+    assert cursor.execute.call_count == int(fault == "reader")
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "lost",
+        "wrong_uuid",
+        "wrong_body",
+        "other_snapshot",
+        "intent",
+        "status",
+        "media",
+        "redirect",
+        "endpoint",
+        "payload",
+        "missing",
+        "duplicate_key",
+        "true_as_one",
+        "duplicate_reply",
+        "rollback",
+        "one_sided",
+        "expired",
+        "revoked",
+        "old_request",
+        "method",
+        "no_claim",
+    ],
+)
+def test_first_reply_fault_blocks_shenzhen_before_any_independent_read(pair, fault):
+    pin, _, histories, clock, guard = pair
+    original = _Originals()
+    client = _handoff(pair, original)
+    worker = _handoff(pair, original).controller
+    a = pin.records[0]
+    if fault == "rollback":
+        grant(worker, pin, 0).owner.bind_once(a.key)
+    elif fault != "no_claim":
+        capture(worker, pin, 0)
+    r = _http(a)
+    if fault == "wrong_uuid":
+        r = _http(replace(a, key=replace(a.key, request_id=uuid4())))
+    elif fault == "wrong_body":
+        r = _http(replace(a, body_sha256="d" * 64))
+    elif fault == "other_snapshot":
+        r._content = _http(pin.records[1]).content
+    elif fault == "intent":
+        r.request.headers["X-Calendar-Intent"] = pin.records[1].key.binding.intent_sha256
+    elif fault == "status":
+        r.status_code = 200
+    elif fault == "media":
+        r.headers["Content-Type"] = "text/html"
+    elif fault == "redirect":
+        r.history = [requests.Response()]
+    elif fault == "endpoint":
+        r.request.url = r.url = URL + "?alias=other"
+    elif fault == "method":
+        r.request.method = "GET"
+    elif fault == "old_request":
+        r.request.body = _http(pin.records[1]).request.body
+    elif fault == "payload":
+        r._content = b"bad"
+    elif fault == "missing":
+        del r.headers["X-Calendar-Receipt"]
+    elif fault == "duplicate_key":
+        r._content = b'{"success":true,' + r.content[1:]
+    elif fault == "true_as_one":
+        r._content = r.content.replace(b"true", b"1")
+    elif fault == "one_sided":
+        histories[0].pop()
+    elif fault == "expired":
+        clock.return_value = pin.valid_until
+    elif fault == "revoked":
+        guard.return_value = replace(worker.scope, generation=uuid4())
+    reader = Mock()
+    before = [list(history) for history in histories]
+    if fault == "duplicate_reply":
+        assert client.accept_response(r, open_reader=reader) is None
+        k = next(iter(original.rows))
+        original.rows[k] *= 2
+    if fault != "lost":
+        with pytest.raises(DataFetchError):
+            client.accept_response(r, open_reader=reader)
+    with pytest.raises(DataFetchError):
+        grant(worker, pin, 1)
+    if fault != "no_claim":
+        with pytest.raises(DataFetchError):
+            grant(worker, pin, 0)
+    assert histories == before
+    reader.assert_not_called()

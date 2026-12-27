@@ -134,7 +134,18 @@ class CaptureCalendarSnapshotView(_CalendarJsonAPIView):
                     "workers require it. A 201 is pending independent settlement. "
                     "Never resend an unresolved capture."
                 ),
-            )
+            ),
+            OpenApiParameter(
+                name="X-Calendar-Receipt",
+                location=OpenApiParameter.HEADER,
+                type=str,
+                response=[201],
+                pattern="^[0-9a-f]{64}$",
+                description=(
+                    "Dedicated worker only. Correlates the committed physical request with "
+                    "the returned reference. Requires independent settlement before activation."
+                ),
+            ),
         ],
         responses={
             status.HTTP_201_CREATED: CalendarCaptureSuccessResponseSerializer,
@@ -155,6 +166,11 @@ class CaptureCalendarSnapshotView(_CalendarJsonAPIView):
                 "data": present_calendar_capture(result),
             },
             status=status.HTTP_201_CREATED,
+            headers=(
+                {"X-Calendar-Receipt": result.delivery_sha256}
+                if result.delivery_sha256 is not None
+                else None
+            ),
         )
 
 

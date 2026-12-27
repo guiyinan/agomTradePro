@@ -12828,10 +12828,6 @@
     },
     {
       "path": "apps/data_center/infrastructure/calendar_close_controller.py",
-      "text": "for n in range(min(len(state.current) // 2, 2)):"
-    },
-    {
-      "path": "apps/data_center/infrastructure/calendar_close_controller.py",
       "text": "history_head(self.rows[: self.current[3].position]),"
     },
     {
@@ -12861,6 +12857,10 @@
     {
       "path": "apps/data_center/infrastructure/calendar_close_controller.py",
       "text": "if len(state.current) != step or history_head(state.rows) != expected:"
+    },
+    {
+      "path": "apps/data_center/infrastructure/calendar_close_controller.py",
+      "text": "if len(state.current) >= 2 * n + 2:"
     },
     {
       "path": "apps/data_center/infrastructure/calendar_close_controller.py",

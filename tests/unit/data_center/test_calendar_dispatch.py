@@ -23,6 +23,7 @@ from apps.data_center.application.calendar_dispatch import (
     CalendarHandoff,
     CalendarSlot,
     CalendarWriterTarget,
+    calendar_delivery_digest,
     witnessed_calendar_dispatch,
 )
 from apps.data_center.application.provider_response_payload import (
@@ -279,7 +280,9 @@ class CalendarDispatchTests(TestCase):
             callback = flow.after_commit(snapshot.reference())
             self.port.await_readback.assert_not_called()
             lock.return_value.__exit__.side_effect = lambda *args: callback()
-            return snapshot
+            return assembly.CapturedExchangeCalendarSnapshot(
+                snapshot.reference(), snapshot.first_seen_at, snapshot.recorded_at, None
+            )
 
         build.return_value.execute.side_effect = capture
         actual = assembly.capture_exchange_calendar_snapshot(request, intent)
@@ -291,7 +294,18 @@ class CalendarDispatchTests(TestCase):
         grant.witness.reopen_pending.assert_called_once_with(
             grant.witness.reopen_debit.return_value
         )
-        self.assertEqual(self.port.await_readback.call_args.args[0].snapshot, actual.reference())
+        notice = self.port.await_readback.call_args.args[0]
+        self.assertEqual(notice.snapshot, actual.snapshot_reference)
+        self.assertEqual(actual.delivery_sha256, calendar_delivery_digest(notice))
+        for other in (
+            replace(notice, key=replace(notice.key, request_id=uuid4())),
+            replace(
+                notice, key=replace(notice.key, binding=replace(BINDING, intent_sha256="7" * 64))
+            ),
+            replace(notice, body_sha256="f" * 64),
+            replace(notice, snapshot=replace(notice.snapshot, snapshot_id=str(uuid4()))),
+        ):
+            self.assertNotEqual(calendar_delivery_digest(other), actual.delivery_sha256)
         db.cursor.assert_called_once_with()
 
     def test_calendar_transaction_cannot_be_reopened_between_probe_and_debit(self) -> None:
