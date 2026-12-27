@@ -1,6 +1,6 @@
 {
-  "version": "2026-12-25.v743",
-  "updated_at": "2026-12-25",
+  "version": "2026-12-27.v744",
+  "updated_at": "2026-12-27",
   "execution_focus": {
     "unit_id": "DATA-18",
     "allowed_parallel_execution_modes": [
@@ -59,7 +59,7 @@
       "priority": "P0",
       "owner": "research+data_center+signal+portfolio+broker_execution",
       "status": "production_validation",
-      "next_gate": "Prepare STRAT-01 dry-run and canonical registration of the eight approved definitions under genuine identity/current-head/scope/version/hash checks; start STRAT-02 real PIT/OOS receipt accumulation only after STRAT-01 and DATA-02 exit. CAL-01/02 are completed, CAL-03 and CAL-04 completed under the public snapshot research scope, and CAL-05 remains planned pending scheduling; completed REF-04/05 are not new preparation blockers. Follow docs/plans/release-blocker-closure-execution-plan-2026-08-29.md §3; STRAT-03 remains deferred with no signal promotion or trading activation.",
+      "next_gate": "DATA-02 has priority. STRAT-01 is limited to low-cost preparation of real business inputs for all eight approved definitions. No development or DATA-02 resources. Recheck only on new evidence, starting with the existing R7 historical analogy receipt. STRAT-02 awaits both STRAT-01 and DATA-02. CAL-01/02 are completed, CAL-03 and CAL-04 completed under the public snapshot research scope, and CAL-05 remains planned pending scheduling; completed REF-04/05 are not new preparation blockers. Follow docs/plans/release-blocker-closure-execution-plan-2026-08-29.md §3; STRAT-03 remains deferred with no signal promotion or trading activation.",
       "documents": [
         {
           "path": "docs/plans/strategy-research-capability-completion-audit-2026-08-05.md",
@@ -526,7 +526,7 @@
       {
         "id": 2,
         "title": "Production data and research acceptance",
-        "rule": "Prioritize full DATA-02 universe/four-Publication exit then DATA-03 strict cutover and real observation. Prepare EVID-01/02, AUD-03 and STRAT-01 inputs during data closure, enforcing action-specific authority/backup/rollback/reconciliation before writes; STRAT-02 starts only after STRAT-01 plus DATA-02. Current sequence and separate exit gates: docs/plans/release-blocker-closure-execution-plan-2026-08-29.md §3; deferred units do not resume."
+        "rule": "Prioritize DATA-02 under the current exit gate in §3 then DATA-03 strict cutover and real observation. Prepare EVID-01/02 and AUD-03 inputs during data closure. Limit STRAT-01 to existing business input review without consuming DATA-02 resources. Enforce action-specific authority/backup/rollback/reconciliation before writes. STRAT-02 starts only after STRAT-01 plus DATA-02. Current sequence and separate exit gates: docs/plans/release-blocker-closure-execution-plan-2026-08-29.md §3. Deferred units do not resume."
       },
       {
         "id": 3,
@@ -1160,23 +1160,24 @@
         "priority": "P0",
         "execution_mode": "production",
         "status": "awaiting_production",
-        "title": "Register real R1-R8 owner definitions and policies",
+        "title": "Register real business definitions for R1-R8 (input preparation only)",
         "depends_on": [],
-        "exit_gate": "Canonical owner, definition, policy, calendar, scope, sample-window and qualification bindings exist for every promoted capability. Prepare during DATA-02 closure; register the eight approved definitions only after genuine identity/current-head/scope/version/hash dry-run checks pass. Registration does not promote or enable execution; STRAT-02 starts only when both its registered dependencies complete, per docs/plans/release-blocker-closure-execution-plan-2026-08-29.md §3.",
+        "exit_gate": "Retain all eight R1-R8 capabilities. Bind real owner, tenant and account scope, approved definitions, policies, calendars, Publications, member revisions, sample windows, PIT rules and qualifications. Require ready_for_registration per capability before a transactional rehearsal through the formal entry point. Verify current authority, head, scope, version, hashes, readback and rollback. After 8/8 pass on one candidate, append only missing records in one controlled window. Independently read back all eight versions, body hashes, scopes, policies, validity and receipts before Owner sign-off. No promotion or execution. STRAT-02 requires both STRAT-01 and DATA-02.",
         "evidence_collection": {
           "auto_collect": [
-            "Inventory existing production owner/definition/policy/calendar/scope bindings and report exact missing or inconsistent fields.",
-            "Validate hashes, current-head identity and capability coverage without creating records.",
+            "Use the existing input inventory. Only review changed authoritative inputs, scope or permissions. No recurring production probes, provider requests, coding, heavy QA or use of DATA-02 windows.",
+            "Compare source references and approvals offline. Require actual candidate, authority and ledger evidence before rehearsal.",
             "2026-09-20 Git LF hash verification passes for APPROVE-STRAT-20260915-01 and eight approved definitions. Runtime canonical dry-run/current-head/scope membership and registration remain unperformed; do not invent canonical hashes or backdate validity. Evidence: docs/deployment/production-closure-baseline-revalidation-2026-09-20.json",
             "2026-11-19 sequencing update: existing approval of the eight definitions allows preparation/dry-run and qualified canonical registration under actual identity/current-head/scope/version/hash gates. Prior dated unperformed-registration observations are historical, not a new runtime probe; current canonical acceptance must be established in the original strategy evidence. STRAT-02 still requires STRAT-01 plus DATA-02; STRAT-03 stays deferred. Follow docs/plans/release-blocker-closure-execution-plan-2026-08-29.md §3.",
             "2026-12-14 current-candidate read-only recheck at release 20261213040612 / source b3b942eee5224840f5e10ae6cafc17448d02b240: Research R1-R8 65 tables / 0 rows; Portfolio R4/R5/R8 7 / 0; broad Account authority/assignment 28 / 307; broad owner/policy/operator 46 / 56. Strict recorder outcome=nonzero_unverified and keeps production_ready=false. Local approved-input preflight at dev/next-development abcaa83fc verified eight approved files but registration_ready=false, current_owner_ledger.checked=false; all eight lack scope member and canonical dry-run hashes, and R2 lacks a trusted PIT member snapshot. No production registration, promotion or write; status remains awaiting_production. Raw capture sha256=38e0d4cf1bd240ccd95d9c095d0c0f92b6ee45dc8adda91ca5235a6ce8103bbb; strict report sha256=dbd8c24eae4aa49229dd124212cf8584eeb3d648adcc03b98e2651c5319e8776.",
-            "2026-12-16 STRAT-01 offline input preparation closed after joint review. All eight approvals verified on 7f6b65378. None had a frozen membership hash or canonical dry-run hash. R2 matched 3,600 asset-months but the archived fetch times do not establish availability at the monthly cutoffs. Joint tree 89c9218f5aa9 passed all 210 checks including 45 STRAT tests. Local evidence in .tmp/parallel-1216-l1/strat/.tmp/RESULT.md and .tmp/parallel-1216-l1/joint/.tmp/joint3/index.json (SHA-256 65dbec5698941b4c8d844351bfefbf018ec17b0626e4a1e32d60eedf2c34d613). No current authority or ledger check and no registration. STRAT-01 remains awaiting_production."
+            "2026-12-16 STRAT-01 offline input preparation closed after joint review. All eight approvals verified on 7f6b65378. None had a frozen membership hash or canonical dry-run hash. R2 matched 3,600 asset-months but the archived fetch times do not establish availability at the monthly cutoffs. Joint tree 89c9218f5aa9 passed all 210 checks including 45 STRAT tests. Local evidence in .tmp/parallel-1216-l1/strat/.tmp/RESULT.md and .tmp/parallel-1216-l1/joint/.tmp/joint3/index.json (SHA-256 65dbec5698941b4c8d844351bfefbf018ec17b0626e4a1e32d60eedf2c34d613). No current authority or ledger check and no registration. STRAT-01 remains awaiting_production.",
+            "2026-12-27 Owner retained all eight and prioritized DATA-02. One inventory on 1b02bb06a verified 8/8 approved semantics and the 2026-12-17 R7 historical analogy policy receipt. No current authority or ledger check, 0/8 demonstrated ready_for_registration on this candidate, no rehearsal or write. Reuse APPROVE-STRAT-20260915-01 and F1 within scope. Hold development and periodic probes. Recheck the existing R7 receipt first when new inputs arrive, without reusing its expired delegation. See docs/plans/strategy-research-production-data-closure-tracking-memo-2026-08-12.md §4.1-4.4."
           ],
           "authorization_required": [
             "Create or modify production definitions, policies, calendars, scopes or promotion bindings."
           ],
           "human_or_external_required": [
-            "Named business owners supply and approve the authoritative policy and qualification values."
+            "Source owners supply missing authoritative records. Refer only unresolved business choices and changed terms to the Owner, including R2 pre-selection cycle evidence and the proposed proxy revision. Reuse existing approvals within scope."
           ]
         }
       },

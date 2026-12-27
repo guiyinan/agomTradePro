@@ -5,7 +5,7 @@
 > 跨工作流执行顺序与 STRAT-01/02/03 前置门见 [`release-blocker-closure-execution-plan-2026-08-29.md`](release-blocker-closure-execution-plan-2026-08-29.md)；业务定义与 PIT/OOS 历史不得由代理补造。
 
 > 创建日期：2026-08-12  
-> 状态：待开发团队持续执行  
+> STRAT-01 只准备真实业务定义登记输入，优先保障 DATA-02。当前分工与登记门见 [§4.1](#41-strat-01-真实业务定义登记2026-12-27)，状态以[注册表](../../governance/active_plan_registry.json)为准。
 > 适用范围：R1–R8 策略研究能力  
 > 软件边界基线：软件侧 P0/P1 已终核为 0；当前 readiness 仍为 `BLOCKED`
 
@@ -13,7 +13,7 @@
 
 当前系统已经具备严格的证据校验、PIT 查询、append-only ledger、assessment、monitoring 与 fail-closed 能力，但**仅启动系统并采集普通业务数据，不会自动完成全部研究能力收口**。
 
-开发团队还需要完成以下生产接线：
+以下是整个研究工作流的长期要求。STRAT-01 仅负责第 1 项，后续各项按各自依赖推进。
 
 1. 登记真实且可版本化的 owner definition、policy、calendar、scope 与 qualification binding。
 2. 将真实 Publication、PIT vintage、OOS、forecast outcome、reconciliation 等上游数据物化为 canonical receipt/ledger。
@@ -33,9 +33,9 @@
 - Promotion、上线授权及 consumer 接入必须保留人工责任，不自动越权。
 - 空库、证据缺失、owner 冲突或版本漂移必须零写并返回稳定 `BLOCKED`。
 
-## 3. 开发主线
+## 3. 分阶段收口要求
 
-### A. 权威 owner 与定义登记
+### A. STRAT-01 真实业务定义登记
 
 - [ ] 为生产环境登记 R1–R8 所需的真实 definition、policy、calendar、scope、sample window 和 qualification binding。
 - [ ] 每项登记均包含稳定 ID、version、content hash、有效期和 owner source receipt。
@@ -81,7 +81,114 @@
 
 ## 4. R1–R8 跟踪矩阵
 
-| 能力 | 当前主要真实阻断 | 开发团队下一交付 | 自动化完成条件 | 当前状态 |
+### 4.1 STRAT-01 真实业务定义登记（2026-12-27）
+
+**Owner 已确认保留 R1–R8 全部八项，DATA-02 优先。** STRAT-01 不阻断 DATA-02。本轮只核对已有材料一次。未收到缺失原件、有效授权或范围变更时，不重复巡检，不新增 provider、登记框架或任务，不占用 DATA-02 的采集配额、数据库、重测、发布或观察窗口。后文旧日期的逐项写入安排改为 §4.4 合批办理。
+
+**八份业务定义均已批准。** 12 月 17 日有 **1/8** 的历史登记回执，仅限 R7 历史类比样本政策。当前候选有充分证据达到 `ready_for_registration` 的为 **0/8**。未查在服台账，未执行登记预演，未写生产。每行只列一个优先缺口和一位责任方，解决后仍须核对 §4.2–4.4 的共同条件。
+
+| capability_id 与任务 | 当前状态 | 唯一优先缺口及交付物 | 执行方 |
+|---|---|---|---|
+| R1 季度经营预测 | 缺真实来源 | 益丰药房同一经营模板下的连续季度门店 KPI 时点清单。已有财报和同期对照，缺同店销售、客单价、订单量等形成前可知的原件 | 财务数据负责人 |
+| R2 市场结构解释 | 缺 Owner 决定 | 可签发的周期与序列政策。须有选择前的两周期依据，并明确是否采用变更后的跨境代理，详见 §4.3 | 研究 Owner |
+| R3 宏观因子 | 缺真实来源 | 同一截止时点可回读的宏观来源定义与运行规范正文。V1 只读库没有绑定这对权威原件 | 宏观研究负责人 |
+| R4 宏观风险配置 | 缺真实来源 | 月度形成时四资产的 Portfolio 范围、风险和约束版本快照，须能回读当期风险图 | Portfolio 风险负责人 |
+| R5 固收相对价值 | 缺真实来源 | 截止前同版的券级估值快照，须能串起双曲线、主档、结算现金流、成本及久期对账。17:15 或 17:30 的收盘曲线不能用于当天 17:00 | 固收数据负责人 |
+| R6 经济状态模型 | 缺真实来源 | 可追溯到当时人工 P1/P2/P3 的四状态指派与资格记录，缺失时不得由模型补标签 | Regime 政策负责人 |
+| R7 历史情景类比 | 已有登记，缺当前核验 | 同一候选、同一修订的授权和来源核验记录。先查原回执、当前头及撤销情况，不重签旧委托，不重复插入 | Research 登记负责人 |
+| R8 组合优化监控 | 缺真实来源 | 月度形成前的完整持仓、现金和约束快照，独立于 R4 冻结。候选外持仓须原样保留并阻断 | Portfolio 持仓负责人 |
+
+**Owner 只补无法从权威材料恢复的业务决定。** 先查既有账户授权和样本选择记录，仅将查无依据的适用租户/账户、起止与选窗理由、R2 变更及事前周期依据汇总给 Owner。变更须指明适用版本、有效期及批准引用。已批准的任务、规则、日历和资格标准沿用原件。来源负责人交原始证据，工程方核实绑定和计算摘要，Owner 无需填写系统 hash 或编写代码。
+
+### 4.2 批准件与登记字段
+
+八项均由阿狗涅夫（`agomtradepro-personal-project-owner`）负责。复用[单一 Owner 授权](../deployment/personal-project-single-owner-authorization-2026-08-30-80ea002b.json)、[APPROVE-STRAT-20260915-01](../reviews/release-aa7127ff/reports/evidence-strategy/strat-01-business-owner-review-return-APPROVE-STRAT-20260915-01.json) 的 `capability_decisions`、[F1](../reviews/owner-scope-freeze-2026-10-18/decision-f-strategy-registration.md) 及[第 8 项补充](../reviews/owner-scope-freeze-2026-10-18/approval-log.md)。原回执各项 `production_account_id=null`，未绑定 tenant。R7 的 `user:1` 仅为该次签发的授权人，执行人为 `ai:codex`。八项当前 actor、owner、tenant、account 和对应动作权限均待按适用范围逐项核实，不从项目身份或证据读取权限推导。
+
+下列链接为各项 definition、policy 和 qualification 的批准正文，三者共用该行 Git LF SHA-256。表中五类 ID 的批准版本均为 `1.0.0`。拟议有效期为北京时间 2026-09-01 00:00:00 至 2027-08-31 23:59:59，实际生效不得早于签署、追加登记和政策指定起点，过期须换版。[选用材料](../business/strategy-research/strat-01-selection-2026-12-16.json) 仅给候选范围。八行原回执的 `universe_sha256` 和 `canonical_content_hash_after_dry_run` 均为空。文件摘要不能填入这两栏，R7 后续回执单列。
+
+| capability_id / 正文 | definition ID | policy ID | 批准正文 SHA-256 |
+|---|---|---|---|
+| [R1](../business/strategy-research/strat-01/r1-forecast-baseline.md) | `strat.r1.forecast-baseline` | `strat.r1.forecast-baseline.policy` | `cc66ace96f61022b5eabdef55728ffdd699ea0986af039ab802a76998b562a74` |
+| [R2](../business/strategy-research/strat-01/r2-market-structure.md) | `strat.r2.market-structure` | `strat.r2.explanatory-trial.policy` | `6b4555369e6b0f6a773d2be4f95d6212e0822fc36d570677a87c16f592792ad2` |
+| [R3](../business/strategy-research/strat-01/r3-macro-factor.md) | `strat.r3.macro-factor-nowcast` | `strat.r3.nested-temporal-research.policy` | `8fd1597872854aa30f58b9c87669e039d66d7d25b8b5e7f47036a44634d702be` |
+| [R4](../business/strategy-research/strat-01/r4-risk-allocation.md) | `strat.r4.macro-risk-allocation` | `strat.r4.three-method-oos.policy` | `8e5221890ddac6d3003dc4f7526190f8b2a700d29cda1e485cfa56cf4c31da74` |
+| [R5](../business/strategy-research/strat-01/r5-relative-value.md) | `strat.r5.fixed-income-relative-value` | `strat.r5.paired-oos-relative-value.policy` | `7ce2db41a3645bb7730d2c9d44d24fba823233fa52a0ea25d8fbcf02aff92663` |
+| [R6](../business/strategy-research/strat-01/r6-state-model.md) | `strat.r6.advanced-state-model` | `strat.r6.simple-baseline-first.policy` | `26185bafb80190591737d4f8f1b433bf239b934f023d4ef92a8f961e63d028bd` |
+| [R7](../business/strategy-research/strat-01/r7-scenario-research.md) | `strat.r7.scenario-probability-research` | `strat.r7.forecast-realization-sample.policy` | `74700ba7e2b1ecd5719242db2ff83b6d87eca397a7df2e9cc9a1f0ae922de623` |
+| [R8](../business/strategy-research/strat-01/r8-optimization-monitoring.md) | `strat.r8.governed-multi-asset-optimization` | `strat.r8.four-candidate-oos.policy` | `cd4faf4853ee329dfe694f0145762f7a5694b160f174cac4fc2381a3aafa820b` |
+
+| capability_id | calendar ID | scope ID | qualification ID |
+|---|---|---|---|
+| R1 | `strat.r1.cn-quarterly-reporting` | `strat.r1.cn-a-share-operating-model-pilot` | `strat.r1.paired-forecast-qualification` |
+| R2 | `strat.r2.cn-monthly-market-structure` | `strat.r2.cn-a-share-investor-structure` | `strat.r2.two-cycle-explanatory` |
+| R3 | `strat.r3.cn-trading-and-release-calendar` | `strat.r3.cn-macro-target-proxy-universe` | `strat.r3.oos-factor-qualification` |
+| R4 | `strat.r4.cn-monthly-formation` | `strat.r4.multi-asset-macro-risk` | `strat.r4.macro-risk-parity-qualification` |
+| R5 | `strat.r5.cn-fixed-income-daily` | `strat.r5.cny-cash-bond-relative-value` | `strat.r5.relative-value-qualification` |
+| R6 | `strat.r6.cn-macro-monthly` | `strat.r6.four-state-policy-reaction` | `strat.r6.comparative-state-model-qualification` |
+| R7 | `strat.r7.cn-monthly-forecast-cohort` | `strat.r7.owner-approved-scenario-revisions` | `strat.r7.calibration-analogy-path-qualification` |
+| R8 | `strat.r8.cn-monthly-portfolio-cycle` | `strat.r8.rmb-long-only-multi-asset` | `strat.r8.optimization-monitoring-qualification` |
+
+**来源绑定。** 下表列出待核的 Publication 内容。八项均未从本次材料核到可用于当前候选的日历 Publication ID、版本与摘要。R1–R6、R8 的正式成员修订、来源 hash 和实际 `as_of` 均未绑定。候选日期、规则截止时刻和既往核验时间各自保留，不互相代填。R2、R7 的已知来源值见表后。
+
+| 能力 | 候选范围及所需来源 | 样本起止与 PIT 截止规则（北京时间） |
+|---|---|---|
+| R1 | 连锁药房直营门店 `603939.SH`，季度报告日历、财务 actual、经营 KPI、行业成员及单位 Publication | 候选 2023Q4–2026Q3，前置 2023Q3。最近一期定期报告可得后首个交易日 16:30，限当时已可得且清单未过期的版本 |
+| R2 | 科创 50 `SSE.000688`，`research.market_structure.v1` 同一 P2 下的分类、月历、逐月成员与观测 | 候选 2020-11–2026-10，次月第 5 个交易日 18:00 前须可证发布、可得及取得，晚到另立修订 |
+| R3 | 制造业 PMI、CPI 同比、一年期 LPR、社融存量同比、DR007、美元兑人民币中间价及四只代理，需发布日历、单位和 vintage | 起止未定，连续 8 年。交易日 16:30，以官方发布或已批滞后为准，禁止把月值前填为独立日标签 |
+| R4 | 人民币只多四只代理，月度形成日历、可投资成员、风险与约束图 | 起止未定，60 个完整月度 OOS。月末最后交易日 16:30 形成，下一交易日执行窗才可生效 |
+| R5 | 人民币银行间固定利率附息国债，剩余期限 [3,5) 年，同组修正久期差不超过 0.25 年。共同交易日历与券级 Publication | 起止未定，连续 5 年、至少 1,000 个 PIT 日观测和 24 个配对 OOS 月。共同交易日 17:00 截止，最早 T+1 观察 |
+| R6 | 沿用 R3 六目标，复苏、过热、滞胀、通缩四状态，宏观发布批次及人工政策来源 | 起止未定，120 个月按 72/24/24 分训练、验证和封存 OOS。月内最后完成的发布批次次日 18:00，未发布者只取已知旧版或留缺 |
+| R7 | 只限 2015 股灾历史类比，Risk Center 修订及月度日历。未来事件的独立结果源未登记 | 选用窗 2024-01-01 00:00 至 2027-01-01 00:00，月末最后工作日 18:00，期限 90 天，再过 30 天仍缺结果则删失。不得补造预测 |
+| R8 | 四只代理及人民币现金，独立的 Portfolio 形成日历、实际持仓、约束及对账来源 | 起止未定，36 个连续配对 OOS 月，另需连续 12 个月真实反馈。月末最后交易日 16:30 形成，下一交易日执行窗才可生效 |
+
+四只候选代理为 `510300.SH`、`510500.SH`、`511010.SH`、`518880.SH`。核实后两项的资产分类及主档匹配，R3、R4、R8 各自冻结，缺项不得重新分配或缩小分母。
+
+### 4.3 特殊版本与资格标准
+
+**R2 只提交一份差异给 Owner。** [1.1.0 配置](../business/strategy-research/strat-01-r2-registration.json) 用人民银行 M−3 全市场人民币股票存量替换沪股通代理，仅作市场背景。该变化须单独签发，原 1.0.0 批准不覆盖它。已有配置仍缺可验签、可解码并绑定同版发布的规范政策正文，既往 `canonical R2 policy body is unavailable` 不能靠填默认值解除。两段 36 月探索窗不证明两个完整市场周期。须有选择前确定的边界、每段至少 24 月、互不重叠的依据和批准引用。若无事前材料，不得事后追认。
+
+- 选组记录的月度成员文件 SHA-256 为 `0634a7bf4bb806e13df5c8ca9429026b9644014c625f667bf4f2fa4350a6a8cd`，目标 `as_of` 为 2027-01-29 18:00，组修订仍空。3,600 个成员月重放不能证明逐月可知性。
+- 融资、ETF、外资代理和产业资本回购须同期覆盖，至少两类直接观测。当前登记契约要求 4 × 72 格非空真实引用，12 月 21 日留证为 0/288。每格 90% 成员覆盖另在 STRAT-02 验收。
+
+**R7 已登记部分。** 复用 12 月 17 日签发 `3314d423-ec8f-497a-8447-9788bb126b69`。政策 1.0.0 登记于北京时间 2026-12-17 19:42:50，有效期为 2027-01-01 00:00:00 至 2027-08-31 23:59:59。历史回读截止 2026-12-17 19:45:59，当前 `as_of` 未核。原委托已撤下且到期。该记录不覆盖未来情景、兑现、预测或完整能力资格。
+
+| R7 历史证据 | SHA-256 |
+|---|---|
+| Risk Center 情景修订 `ca83c442-a4dd-5ee2-aa80-42d8ad141d32` v1 | `cea83e301a9543fde87ad479afe869c696ea6308518802f0347215c4322ab5b4` |
+| 选用范围 scope_hash | `5bca32d9b3771c4a6fe27898614a1206352252fe21c51b7062d74e34cc641d2f` |
+| 样本政策 definition_hash | `85ebcc22eee3350f02280e8976b3f3cc4196964517e1eb1d0d47ea8bb9674125` |
+| 登记回执 content_hash | `1101d3901161ffc68701e93ea06754f47d71f4951205a3b7e676c676a6be57b9` |
+
+**资格规则。** 各行引用 §4.2 对应正文，沿用其批准版本及有效期。表内摘录便于核对，完整阈值与证伪条件按原文执行。STRAT-01 登记规则与入口必需引用，STRAT-02 验收真实 PIT/OOS 样本和结果，不以未跑出的业绩代替登记缺口。
+
+| 来源 | 最低覆盖与样本 | 关键合格阈值 |
+|---|---|---|
+| R1 §9 | 95%，五指标各 12 对，共 60 格 | 收入、营业利润、归母净利润、经营现金流 MAPE 分别 ≤0.15/0.25/0.25/0.30，毛利率 MAE ≤0.03。相对基准改善 ≥0.03，毛利率 ≥0.005，全部通过 |
+| R2 §8 | 每序列每月成员覆盖 90%，每主体 72 期 | 两周期分别满足稳定性 ≥0.70、ΔR² ≥0.02、Holm 调整后 p ≤0.05 |
+| R3 §8 | 98%，每目标 ≥2,000 行，≥5 折，OOS ≥504 交易日 | 相对两项基准 MSE 各改善 ≥5%，OOS R² ≥0.02，正改善折占比及方向稳定率均 ≥0.70，成本后改善为正 |
+| R4 §8 | 98%，≥12 折，状态覆盖折 ≥75%，四类至少三类，每折 ≥4 资产 | 相对最佳基准净收益差 ≥0，回撤、波动、成本增量分别 ≤0.02/0/0.0025，风险贡献误差 ≤0.0001 |
+| R5 §8 | 95%，完整观测 ≥24，每组 ≥5 券 | 年化净超额 ≥0.01，回撤增量 ≤0.02，往返成本 ≤0.005，容量 ≤0.80，无流动性违规和实际信用损失 |
+| R6 §7–8 | 98%，≥4 折，各状态已解析 OOS ≥12，政策反应 ≥60 | 转移准确率 ≥0.60，log loss ≤0.90，校准误差 ≤0.10，时长 MAE ≤2 月，标签稳定性 ≥0.80。须同时满足七项比较改善和政策诊断，调整 R² ≥0.25 |
+| R7 §7 | 80%，每修订预测 ≥30、解析 ≥24。历史类比 ≥10 个独立 PIT 候选 | 主观/模型 Brier ≤0.24/0.22，校准误差 ≤0.10，模型不得劣于主观和主基准。路径 ≥20 例、连续 6 期。预测与路径研究仍未开放 |
+| R8 §9 | 输入、约束与对账均 100%，每期 ≥4 资产、≥3 类 | 四候选同窗，净收益差 ≥0，回撤和波动不增加，最大回撤 ≤0.15，月换手 ≤0.25，成本 ≤0.005，不利滑点 ≤0.002，现金 ≥5%，约束与对账零违规 |
+
+### 4.4 登记预演与合批退出
+
+1. **只在材料变化后复核。** Research 登记负责人须在同一候选下核到真实定义、政策及批准回执、日历和来源 Publication、成员修订与摘要、选择时点、带依据的起止和 PIT 规则、资格来源及有效期。核实当前身份、适用权限、撤销、台账头、重叠与分叉、正式入口和回滚条件。证据齐备才记 `ready_for_registration` 并进入预演。该词表示预演准入，现有离线脚本的 `registration_ready=false` 不能放行。规范正文 hash 由预演生成并对账，不提前编造。
+2. **首项只选 R7 历史类比。** 单一修订、范围和政策已有真实回执，所需新增来源最少。具备准入证据后，在隔离事务由正式入口按原身份链核验幂等返回，回读原记录，对账版本、正文 hash、scope、policy、有效期和行数，回滚并验证零净写入。若权限失效、内容漂移或无法安全重放，立即停止，保留原记录。不得复用过期委托或借用测试身份。首项仅证明登记链可用。
+3. **其余七项沿用同一流程。** 首项通过后，各负责人可并行补材料。12 月 20 日的九个公开入口仍拒绝写入，分别涉及 R1 试验、R2 政策、R3 运行规范、R4/R5 各自的政策和日历、R6 资格、R8 监控政策。受控入口须单独核实，尤其是 R2。仅在真实输入齐备、受控入口仍因接线失败时，才归为“缺代码接线”，交 Research 工程负责人处理具体缺陷。本轮不派开发任务。
+4. **一次受控登记。** 同候选八项预演全部合格后，核对动作授权、审计、备份和回滚，在一个窗口只追加缺失记录。已有相同记录幂等复用，冲突即停，变更走撤销或后继版本。独立连接逐项核对 8/8 的身份、版本、正文 hash、scope、policy、有效期和回执，确认无未批准行，按适用复核规则取得 Owner 签收后才关闭 STRAT-01。
+5. **后续边界。** 登记不启用策略、Promotion、决策或交易。仅在 STRAT-01 与 DATA-02 双退出后启动 STRAT-02，积累真实 PIT/OOS、来源链和回执，禁止追填可知时间。STRAT-03 仍延期。
+
+**本次核验索引。** `dev/next-development` 输入 `1b02bb06a9f067f8c4f3490555e6cffab8d6bf11`，批准回执绑定 `fe0fc33bc78390c15244025f176cfd6ed31550e8`。2026-12-27 14:10:15 UTC，`python scripts/preflight_strat_01_approved_inputs.py` 退出 0，批准件 8/8，`current_owner_ledger.checked=false`。本机 `.tmp/strat01-inputs-20261227/approved.json` SHA-256 `8a7f8a69fbd66ff522c479093b5c18d9e90c2adcfa787006ccabf704c4a4aab3`。同目录 `crosscheck.log` SHA-256 `e6261d37769e1ce6eacf1f367a834835cb7274bed96ccb2790cc0340c4ddacd4`，核对选用材料、批准字段和 `.tmp/strat01-release-1217/rc8/receipt-digests.txt` 中 16 份历史原件，登记与重放一致，两次回读匹配。旧回滚为隔离测试，不折算为本次预演。
+
+同一事项的开发核验原件在上述目录。注册表 `2026-12-27.v744` 经 `scripts/check_active_plan_registry.py` 检查零违规（`registry.log` SHA-256 `6a85c11cc2e7c4f0097503a08bd49ae0cb9613687cec5b4a20dbeef191bff6e4`）。pytest 运行 `test_active_plan_registry.py` 和 `test_strat_01_approved_input_preflight.py`，165 项通过（`tests.log` SHA-256 `b1732ad375dbd57a2002c5521a3283a21ca97ea4db34f0699e812c65c3e75bc9`）。
+
+### 4.5 完整能力的长期验收条件
+
+下表保留运行与消费验收边界，不能据此给 STRAT-01 派开发任务。§5–7 仅在相应工作获准启动后适用。
+
+| 能力 | 运行所需来源 | 后续工程范围 | 自动化完成条件 | 完整能力状态 |
 |---|---|---|---|---|
 | R1 Forecast Baseline | Publication、actual member/vintage、真实 trial owner、Valuation consumer 授权 | Data Center actual receipt materializer、Research trial owner 接线、consumer UAT | 季度 forecast-vs-actual 可按 PIT 重放，人工 Promotion 完成 | `BLOCKED` |
 | R2 Market Structure | taxonomy/calendar Publication、两个完整周期、Audit outcome/facts | Publication/calendar adapter、cycle receipt、Audit canonical provider | trial 与 monitoring 可由 server-selected 完整 owner graph 重放 | `BLOCKED` |

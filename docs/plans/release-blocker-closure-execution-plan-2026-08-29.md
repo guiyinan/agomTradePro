@@ -602,7 +602,8 @@ SSH banner 重试仍超时，未部署补丁，DATA-02、authority/approval、TA
 | 次序 | 既有单元 | 推进方式 | 必须满足的退出条件 |
 | --- | --- | --- | --- |
 | 先完成数据闭环 | DATA-02 | 按本节 L1 范围只读盘点，优先补齐真实研究缺口，复用已验证的回读和恢复记录 | 五项均通过并记录，才可关闭并交接。范围外工作按 L2/L3 后续推进 |
-| 数据收尾期间准备 | EVID-01/02、AUD-03、STRAT-01 | 准备真实身份/账户范围、审批与审计验收输入，核对同候选 dry-run；不等 DATA-02 结束后才找输入，也不新增仓库执行焦点 | 准备不等于退出。生产写入必须先满足本动作实际所需权限/审计；EVID/AUD 完整生产验收不因某次 lease 有效而豁免 |
+| 数据收尾期间准备 | EVID-01/02、AUD-03 | 准备真实身份/账户范围、审批与审计验收输入，核对同候选 dry-run，不新增仓库执行焦点 | 准备不等于退出。生产写入必须先满足本动作实际所需权限/审计，某次 lease 有效不豁免完整生产验收 |
+| 仅准备登记输入 | STRAT-01 | 2026-12-27 Owner 确认保留 R1–R8。DATA-02 优先，STRAT-01 不占其资源、不扩展代码，按[原计划 §4.1–4.4](strategy-research-production-data-closure-tracking-memo-2026-08-12.md#41-strat-01-真实业务定义登记2026-12-27)一次盘点，等真实缺件发生变化再复核 | 先核 R7 历史类比回执。仅对具备 `ready_for_registration` 证据的项做回滚预演。八项同候选通过后在一个受控窗口追加缺项，独立连接对账 8/8，Owner 签收方可退出 |
 | 数据退出后优先推进 | DATA-03 | 仅在 DATA-02 L1 关闭后做严格 preflight、受审计 CAS 激活、立即复验与漂移自动 re-block | §6.2 的三项数据 preflight 全部 ok 且无 must-not-use，decision-ready=200、完整检查通过；同候选完成行情至少 3 个交易日加周末、宏观 2 个调度周期的真实观察及 smoke；维护状态解除须具备适用 Owner 批准。任一 stale/conflict/身份漂移重新阻断 |
 | 分单元合批生产验收 | EVID-01/02、AUD-03、DATA-18 | 复用未变化且身份/时间窗仍有效的输入，分别按真实使用路径收口；动作前置先满足，不把“后收口”误作“先无权限执行” | EVID-01：真实用户/tenant/owner/account 范围、current/revocation、生产 composition、独立复核（个人首版特例见 §3.3）与 Owner 签收；EVID-02：真实审批及 PostgreSQL first-winner/successor/current-head/撤销/回滚证据；AUD-03：迁移回滚、积压恢复、告警、管理 TUI、归档恢复与生产签收；DATA-18：原 R1–R4/S1–S6、无隐式写入、API/SDK/MCP/浏览器、PG 并发与真实 provider 预演门全部满足。各单元单独记结论，不互相代验 |
 | 条件满足即启动长周期 | TUI-02；STRAT-01 → STRAT-02 | 不额外等待所有相邻单元关闭；TUI 满足自己的候选/部署/监控前置后启动 T0；STRAT-01 合格登记且 DATA-02 退出后启动 STRAT-02 | TUI-02：同 SHA 的适用 CI、完整 RC、独立 Publication PG artifact、fresh S6、迁移及 code/schema 兼容回滚，真实用户 UAT、14 天有效 telemetry、registry backup、逐波观察/回滚及 Owner 签收；STRAT-01：已批准八项定义的真实 owner/policy/calendar/scope/qualification/version/hash 规范登记；STRAT-02：真实 PIT/OOS 窗口、lineage、回执与对账满足既有标准，并报告实际最早可完成日期 |
