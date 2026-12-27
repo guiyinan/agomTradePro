@@ -401,6 +401,27 @@ class CalendarDispatch:
 
 
 @dataclass(frozen=True, slots=True, repr=False)
+class CalendarWriterTarget:
+    """Database identity pinned by the controller before either exchange is claimed."""
+
+    system_identifier: str
+    database_name: str
+    database_oid: int
+
+    def __post_init__(self) -> None:
+        """Reject missing or coerced server identifiers."""
+        if (
+            type(self.system_identifier) is not str
+            or not re.fullmatch("[1-9][0-9]{0,19}", self.system_identifier)
+            or type(self.database_name) is not str
+            or not self.database_name.strip()
+            or type(self.database_oid) is not int
+            or self.database_oid <= 0
+        ):
+            raise _blocked()
+
+
+@dataclass(frozen=True, slots=True, repr=False)
 class CalendarSlot:
     """Controller-approved intent and pre-debit history under its exclusive lease."""
 
@@ -408,6 +429,7 @@ class CalendarSlot:
     actor_id: str
     writer_pid: int
     head_sha256: str
+    writer_target: CalendarWriterTarget
 
 
 @dataclass(frozen=True, slots=True, repr=False)
@@ -461,6 +483,7 @@ def _same_slot(value: CalendarSlot, slot: CalendarSlot) -> bool:
     return (
         type(value) is CalendarSlot
         and type(value.writer_pid) is int
+        and type(value.writer_target) is CalendarWriterTarget
         and type(value.actor_id) is str
         and type(value.head_sha256) is str
         and _valid_binding(value.binding)
@@ -562,6 +585,7 @@ def witnessed_calendar_dispatch(
         or writer_pid <= 0
         or type(slot.writer_pid) is not int
         or slot.writer_pid != writer_pid
+        or type(slot.writer_target) is not CalendarWriterTarget
         or type(slot.head_sha256) is not str
         or not re.fullmatch("[0-9a-f]{64}", slot.head_sha256)
         or is_(grant.owner, grant.witness)

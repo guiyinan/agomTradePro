@@ -157,6 +157,12 @@ def test_failed_settlement_cannot_be_invoked_twice(pair):
 def test_guard_and_pid_rechecked_before_debit_and_after_commit(pair):
     pin, start, rows, clock, live = pair
     g = grant(start(), pin, 0)
+    target = g.slot.writer_target
+    assert (target.system_identifier, target.database_name, target.database_oid) == (
+        pin.target.system_identifier,
+        pin.target.database_name,
+        pin.target.database_oid,
+    )
     original = live.return_value
     live.return_value = replace(original, generation=uuid4())
     with pytest.raises(DataFetchError):

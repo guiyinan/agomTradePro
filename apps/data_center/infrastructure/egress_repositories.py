@@ -12,6 +12,7 @@ from psycopg import Connection
 from psycopg import Error as PsycopgError
 from psycopg.pq import TransactionStatus
 
+from apps.data_center.application.calendar_dispatch import CalendarSlot
 from apps.data_center.application.egress_service import (
     AuditWriteBinding,
     CommittedAttempt,
@@ -180,6 +181,40 @@ class _IndependentAuditBinding:
             raise DataFetchError(
                 "Audit state unavailable", code="EGRESS_AUDIT_UNCONFIRMED"
             ) from exc
+
+
+def require_calendar_primary(db: BaseDatabaseWrapper, slot: CalendarSlot) -> None:
+    """Check the writer in the locked publisher transaction before any external debit."""
+    target = slot.writer_target
+    expected = (
+        slot.writer_pid,
+        target.system_identifier,
+        target.database_name,
+        target.database_oid,
+        False,
+        "off",
+    )
+    try:
+        with db.cursor() as cursor:
+            cursor.execute("""
+                SELECT pg_catalog.pg_backend_pid(), ctl.system_identifier::text,
+                       d.datname, d.oid::bigint, pg_catalog.pg_is_in_recovery(),
+                       pg_catalog.current_setting('transaction_read_only')
+                  FROM pg_catalog.pg_database d CROSS JOIN pg_catalog.pg_control_system() ctl
+                 WHERE d.datname = pg_catalog.current_database()
+                """)
+            rows = cursor.fetchall()
+    except (DatabaseError, PsycopgError, OSError) as exc:
+        raise DataFetchError(
+            "Calendar primary unavailable", code="CALENDAR_DISPATCH_UNVERIFIED"
+        ) from exc
+    if (
+        len(rows) != 1
+        or type(rows[0]) is not tuple
+        or len(rows[0]) != len(expected)
+        or any(type(a) is not type(b) or a != b for a, b in zip(rows[0], expected, strict=True))
+    ):
+        raise DataFetchError("Calendar primary mismatch", code="CALENDAR_DISPATCH_UNVERIFIED")
 
 
 class CalendarAtomicScope:

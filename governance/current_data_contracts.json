@@ -12493,6 +12493,8 @@
           "type(handoff) is not CalendarHandoff"
         ],
         "apps/data_center/infrastructure/egress_repositories.py": [
+          "def require_calendar_primary(",
+          "pg_catalog.pg_control_system()",
           "class _CalendarAuditBinding:",
           "TransactionStatus.INTRANS"
         ],
@@ -12558,6 +12560,7 @@
           "_verify_attempt(record, audits[record.key.request_id])"
         ],
         "apps/data_center/infrastructure/calendar_close_controller.py": [
+          "_writer_target(self.scope)",
           "history_head(prior) != s.prior_head",
           "self._confirm_delivery(state.record(n))",
           "self._live((*left, row))",
@@ -12575,6 +12578,21 @@
         ]
       },
       "required_tests": [
+        {
+          "case": "calendar_approved_primary_before_debit",
+          "test_file": "tests/unit/data_center/test_calendar_dispatch.py",
+          "test_function": "test_wrong_calendar_primary_blocks_before_debit"
+        },
+        {
+          "case": "calendar_same_transaction_before_debit",
+          "test_file": "tests/unit/data_center/test_calendar_dispatch.py",
+          "test_function": "test_calendar_transaction_cannot_be_reopened_between_probe_and_debit"
+        },
+        {
+          "case": "calendar_witness_primary_binding",
+          "test_file": "tests/unit/data_center/test_calendar_dispatch.py",
+          "test_function": "test_independent_authority_cannot_redirect_the_calendar_writer"
+        },
         {
           "case": "calendar_dispatch_uuid",
           "test_file": "tests/unit/data_center/test_calendar_dispatch.py",
@@ -13158,6 +13176,7 @@
           "known_at=confirmed_at"
         ],
         "apps/data_center/calendar_publication_operations_composition.py": [
+          "require_calendar_primary(db, grant.slot)",
           "locked_calendar_publisher_for_request",
           "CALENDAR_CURRENT_READ_TRANSACTION_OWNER_INVALID",
           "DEFAULT_DB_ALIAS",

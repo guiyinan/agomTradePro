@@ -47,6 +47,10 @@ from apps.data_center.calendar_publication_authority_composition import (
 from apps.data_center.calendar_snapshot_capture_composition import (
     compose_calendar_snapshot_capture,
 )
+from apps.data_center.infrastructure.egress_repositories import (
+    CalendarAtomicScope,
+    require_calendar_primary,
+)
 from apps.data_center.infrastructure.formal_exchange_calendar_publication_repository import (
     DjangoFormalExchangeCalendarPublicationRepository,
 )
@@ -94,6 +98,7 @@ def _controller_dispatch(request: Request, actor_id: str) -> CalendarDispatch | 
     pid = getattr(getattr(driver, "info", None), "backend_pid", None)
     if db.vendor != "postgresql" or type(pid) is not int or pid <= 0:
         raise DataFetchError("Calendar writer unavailable", code="CALENDAR_DISPATCH_UNVERIFIED")
+    scope = CalendarAtomicScope(db)
 
     def check_writer() -> None:
         current_pid = getattr(getattr(driver, "info", None), "backend_pid", None)
@@ -102,14 +107,18 @@ def _controller_dispatch(request: Request, actor_id: str) -> CalendarDispatch | 
             or db.connection is not driver
             or type(current_pid) is not int
             or current_pid != pid
+            or not scope.active(db)
         ):
             raise DataFetchError("Calendar writer changed", code="CALENDAR_DISPATCH_UNVERIFIED")
 
     grant = resolve(actor_id=actor_id, writer_pid=pid, intent_sha256=digest)
     check_writer()
-    return witnessed_calendar_dispatch(
+    dispatch = witnessed_calendar_dispatch(
         grant, actor_id=actor_id, writer_pid=pid, intent_sha256=digest, check_writer=check_writer
     )
+    require_calendar_primary(db, grant.slot)
+    check_writer()
+    return dispatch
 
 
 def capture_exchange_calendar_snapshot(

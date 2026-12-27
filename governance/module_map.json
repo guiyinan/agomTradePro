@@ -4307,6 +4307,7 @@
           "CalendarIntentOwner",
           "CalendarPendingReadback",
           "CalendarSlot",
+          "CalendarWriterTarget",
           "witnessed_calendar_dispatch"
         ],
         "application/calendar_formal_publication_audit_port.py": [

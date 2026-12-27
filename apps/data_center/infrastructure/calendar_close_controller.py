@@ -19,6 +19,7 @@ from apps.data_center.application.calendar_dispatch import (
     CalendarDebit,
     CalendarPendingReadback,
     CalendarSlot,
+    CalendarWriterTarget,
 )
 from apps.data_center.application.calendar_readback import (
     SHANGHAI,
@@ -121,6 +122,11 @@ class CalendarRound:
             raise unavailable()
 
 
+def _writer_target(scope: CalendarRound) -> CalendarWriterTarget:
+    target = scope.target
+    return CalendarWriterTarget(target.system_identifier, target.database_name, target.database_oid)
+
+
 def _claim(binding: CalendarBinding, uid: UUID | None) -> CalendarClaim:
     if type(uid) is not UUID or uid.version != 4:
         raise unavailable()
@@ -200,7 +206,13 @@ class _History:
         pid = charge.writer_pid
         if type(pid) is not int or pid <= 0 or charge.intent != b.intent_sha256:
             raise unavailable()
-        slot = CalendarSlot(b, self.scope.actor_id, pid, history_head(self.rows[:before]))
+        slot = CalendarSlot(
+            b,
+            self.scope.actor_id,
+            pid,
+            history_head(self.rows[:before]),
+            _writer_target(self.scope),
+        )
         key = _claim(b, charge.request_id)
         if charge.payload != canonical(asdict(key)):
             raise unavailable()
@@ -428,7 +440,9 @@ class CalendarCloseController:
         self._require_delivery(state)
         if any(row.intent == intent_sha256 for row in state.rows):
             raise unavailable()
-        slot = CalendarSlot(binding, actor_id, writer_pid, history_head(state.rows))
+        slot = CalendarSlot(
+            binding, actor_id, writer_pid, history_head(state.rows), _writer_target(s)
+        )
         return CalendarCaptureGrant(slot, _Owner(self, slot, n), self.witness, self.clock)
 
     def reopen(self) -> CalendarReadbackSeal:

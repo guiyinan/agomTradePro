@@ -6,10 +6,11 @@ from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
 from types import SimpleNamespace
 from unittest import TestCase
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 from uuid import UUID, uuid4
 
 import requests
+from django.db import DatabaseError
 
 from apps.data_center.application import egress_service as service
 from apps.data_center.application.calendar_dispatch import (
@@ -21,6 +22,7 @@ from apps.data_center.application.calendar_dispatch import (
     CalendarDispatch,
     CalendarHandoff,
     CalendarSlot,
+    CalendarWriterTarget,
     witnessed_calendar_dispatch,
 )
 from apps.data_center.application.provider_response_payload import (
@@ -182,7 +184,9 @@ class CalendarDispatchTests(TestCase):
         )
 
     def _grant(self):
-        slot = CalendarSlot(BINDING, "django-user:17", 19, "4" * 64)
+        slot = CalendarSlot(
+            BINDING, "django-user:17", 19, "4" * 64, CalendarWriterTarget("123", "db", 23)
+        )
         witness = Mock()
         witness.reopen_unused.return_value = slot
         key = CalendarClaim(
@@ -203,6 +207,53 @@ class CalendarDispatchTests(TestCase):
             check_writer=Mock(),
         )
 
+    def _writer_db(self):
+        db = MagicMock(
+            vendor="postgresql", in_atomic_block=True, commit_on_exit=True, needs_rollback=False
+        )
+        db.connection.info.backend_pid = 19
+        db.run_on_commit = []
+        db.on_commit.side_effect = lambda fn: db.run_on_commit.append((set(), fn, False))
+        cursor = db.cursor.return_value.__enter__.return_value
+        cursor.fetchall.return_value = [(19, "123", "db", 23, False, "off")]
+        return db
+
+    def test_wrong_calendar_primary_blocks_before_debit(self) -> None:
+        from apps.data_center import calendar_publication_operations_composition as assembly
+
+        request = Mock(headers={"X-Calendar-Intent": BINDING.intent_sha256})
+        request.resolver_match.view_name = "api_data_center:dc-calendar-capture"
+        grant = self._grant()
+        resolve = Mock(return_value=grant)
+        db = self._writer_db()
+        cursor = db.cursor.return_value.__enter__.return_value
+        (row,) = cursor.fetchall.return_value
+        with (
+            patch.object(assembly, "settings", CALENDAR_CAPTURE_CONTROLLER=resolve),
+            patch.object(assembly, "connections", {"default": db}),
+        ):
+            for change, result in (
+                ("cluster", [(19, "456", "db", 23, False, "off")]),
+                ("database", [(19, "123", "other", 23, False, "off")]),
+                ("oid", [(19, "123", "db", 24, False, "off")]),
+                ("pid", [(20, *row[1:])]),
+                ("standby", [(*row[:4], True, "off")]),
+                ("read only", [(*row[:5], "on")]),
+                ("lossy", [(*row[:3], 23.0, False, "off")]),
+                ("boolean", [(*row[:4], 0, "off")]),
+                ("missing", []),
+                ("ambiguous", [row, row]),
+                ("truncated", [row[:-1]]),
+                ("permissions", DatabaseError("permission denied")),
+            ):
+                cursor.fetchall.side_effect = [result]
+                with self.subTest(change=change), self.assertRaises(DataFetchError) as error:
+                    flow = assembly._controller_dispatch(request, grant.slot.actor_id)
+                    self.send(calendar_dispatch=flow)
+                self.assertEqual(error.exception.code, "CALENDAR_DISPATCH_UNVERIFIED")
+        self.port.bind_once.assert_not_called()
+        self.transport.request_provider_response.assert_not_called()
+
     def test_original_capture_passes_locked_publisher_and_writer_to_intent_owner(self) -> None:
         from apps.data_center import calendar_publication_operations_composition as assembly
 
@@ -210,8 +261,7 @@ class CalendarDispatchTests(TestCase):
         resolve = Mock(return_value=grant)
         request = Mock(headers={"X-Calendar-Intent": BINDING.intent_sha256})
         request.resolver_match.view_name = "api_data_center:dc-calendar-capture"
-        db = Mock(vendor="postgresql")
-        db.connection.info.backend_pid = 19
+        db = self._writer_db()
         lock = self.enterContext(patch.object(assembly, "locked_calendar_publisher_for_request"))
         principal = lock.return_value.__enter__.return_value
         principal.actor_id = grant.slot.actor_id
@@ -242,6 +292,38 @@ class CalendarDispatchTests(TestCase):
             grant.witness.reopen_debit.return_value
         )
         self.assertEqual(self.port.await_readback.call_args.args[0].snapshot, actual.reference())
+        db.cursor.assert_called_once_with()
+
+    def test_calendar_transaction_cannot_be_reopened_between_probe_and_debit(self) -> None:
+        from apps.data_center import calendar_publication_operations_composition as assembly
+
+        grant = self._grant()
+        request = Mock(headers={"X-Calendar-Intent": BINDING.intent_sha256})
+        request.resolver_match.view_name = "api_data_center:dc-calendar-capture"
+        db = self._writer_db()
+        with (
+            patch.object(
+                assembly, "settings", CALENDAR_CAPTURE_CONTROLLER=Mock(return_value=grant)
+            ),
+            patch.object(assembly, "connections", {"default": db}),
+        ):
+            flow = assembly._controller_dispatch(request, grant.slot.actor_id)
+            db.run_on_commit.clear()
+            with self.assertRaises(DataFetchError):
+                self.send(calendar_dispatch=flow)
+        grant.witness.reopen_unused.assert_called_once_with(grant.slot)
+        self.port.bind_once.assert_not_called()
+        self.transport.request_provider_response.assert_not_called()
+
+    def test_independent_authority_cannot_redirect_the_calendar_writer(self) -> None:
+        grant = self._grant()
+        grant.witness.reopen_unused.return_value = replace(
+            grant.slot, writer_target=replace(grant.slot.writer_target, database_oid=24)
+        )
+        with self.assertRaises(DataFetchError):
+            self.send(calendar_dispatch=self._guarded(grant))
+        self.port.bind_once.assert_not_called()
+        self.transport.request_provider_response.assert_not_called()
 
     def test_workbench_request_cannot_select_a_controller_slot(self) -> None:
         from apps.data_center import calendar_publication_operations_composition as assembly
@@ -272,8 +354,7 @@ class CalendarDispatchTests(TestCase):
         principal.assert_live = Mock()
         build = self.enterContext(patch.object(assembly, "compose_calendar_snapshot_capture"))
         for change in ("wrapper", "driver", "pid", "numeric"):
-            db = Mock(vendor="postgresql")
-            db.connection.info.backend_pid = 19
+            db = self._writer_db()
             databases = {"default": db}
 
             def resolve(*, change=change, databases=databases, db=db, **kwargs):
