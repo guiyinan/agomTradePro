@@ -449,19 +449,19 @@ class PostgresExecutionTests(unittest.TestCase):
         self.verifier = verifier
         verifier.clock_now = now
         verifier.read_connection_evidence = Mock(return_value=self.evidence)
-        self.key = "isolated-nav-1"
+        self.pool_scope = "pool-a"
         self.pointer_id = UUID(int=800)
         publication = head.current.publication
         activation = "recorded-activation" if publication else None
         self.pointer = probe.NavPostgresPointerBinding(
-            self.key, self.pointer_id, activation, head, self.evidence.lease_hash
+            self.pool_scope, self.pointer_id, activation, head, self.evidence.lease_hash
         )
         self.verifier.read_pointer_binding = Mock(return_value=self.pointer)
         self.db.pointer_rows = [
             (
                 self.pointer_id,
                 "fund.nav",
-                self.key,
+                self.pool_scope,
                 publication.publication_id if publication else None,
                 publication.publication_hash if publication else "",
                 activation or "",
@@ -531,8 +531,8 @@ class PostgresExecutionTests(unittest.TestCase):
             self.assertIn("public.data_center_canonical_publication_pointer", sql)
             self.assertIn("dataset_key = 'fund.nav'", sql)
             self.assertIn("publication_key = %s", sql)
-            self.assertNotIn(self.key, sql)
-            self.assertEqual(params, (self.key,))
+            self.assertNotIn(self.pool_scope, sql)
+            self.assertEqual(params, (self.pool_scope,))
 
     def test_incomplete_or_replayed_binding_is_denied_before_read(self):
         for changes in (
