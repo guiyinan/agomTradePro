@@ -18,6 +18,7 @@ from apps.data_center.application.calendar_readback import (
     validate_calendar_seal,
     validate_readback_time,
 )
+from apps.data_center.infrastructure.calendar_close_controller import CalendarCloseController
 from apps.data_center.infrastructure.calendar_egress_readback import (
     CalendarReadbackCursor,
     observe_calendar_pair,
@@ -59,6 +60,33 @@ class _PendingPair:
         if current != independent:
             raise ValueError("calendar witness mismatch")
         return current
+
+
+def settle_calendar_close(
+    *,
+    cursor: CalendarReadbackCursor,
+    pin: CalendarReadbackSeal,
+    controller: CalendarCloseController,
+) -> str:
+    """Expose the durable pair CAS only behind the existing five-table readback."""
+
+    class _VerifiedStore:
+        def reopen(self) -> CalendarReadbackSeal:
+            """Reauthenticate both returned receipts and the current lease."""
+            return controller.reopen()
+
+        def settle_once(self, pin: CalendarReadbackSeal) -> str:
+            """Consume the invocation only after the independent observation succeeded."""
+            return controller._settle_once(pin)
+
+    return settle_calendar_capture(
+        cursor=cursor,
+        instance_id=controller.scope.target.instance_id,
+        pin=pin,
+        controller=_VerifiedStore(),
+        witness=controller.witness,
+        clock=controller.clock,
+    )
 
 
 def settle_calendar_capture(
@@ -140,5 +168,6 @@ __all__ = [
     "CalendarSettlementStore",
     "CalendarSettlementWitness",
     "settle_calendar_capture",
+    "settle_calendar_close",
     "verify_calendar_capture",
 ]

@@ -6060,7 +6060,7 @@
       "layers": {
         "application": 218,
         "domain": 76,
-        "infrastructure": 341,
+        "infrastructure": 343,
         "interface": 36,
         "management": 57,
         "root": 58

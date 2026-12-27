@@ -9,7 +9,7 @@
       "celery_dispatch_edge": 18,
       "celery_task": 131,
       "compatibility_facade": 95,
-      "current_data_surface": 124,
+      "current_data_surface": 125,
       "dynamic_import_edge": 15,
       "management_command": 66,
       "management_command_edge": 67,
@@ -30,13 +30,13 @@
       "workflow_step": 18
     },
     "by_status": {
-      "active_public": 981,
+      "active_public": 982,
       "adjacent_operational": 351,
       "candidate-review": 114,
       "compatibility": 140,
       "retired_blocked": 0
     },
-    "total": 1586
+    "total": 1587
   },
   "entries": [
     {
@@ -5471,7 +5471,7 @@
     },
     {
       "category": "current_data_surface",
-      "evidence": "governed current-data contract; source_files=17",
+      "evidence": "governed current-data contract; source_files=19",
       "id": "current_data_surface:governance/current_data_contracts.json:data_center.exchange_calendar_reference:Exact unpublished exchange-calendar reference and next-session lookup; no current or execution authority",
       "locator": "Exact unpublished exchange-calendar reference and next-session lookup; no current or execution authority",
       "path": "governance/current_data_contracts.json",
@@ -5607,6 +5607,16 @@
       "path": "governance/current_data_contracts.json",
       "status": "active_public",
       "symbol": "data_center.model_market_history",
+      "target": ""
+    },
+    {
+      "category": "current_data_surface",
+      "evidence": "governed current-data contract; source_files=1",
+      "id": "current_data_surface:governance/current_data_contracts.json:data_center.personal_research_nav_fenced_pointer:Isolated NAV pre-write comparison against the authorized pointer and independently retained history",
+      "locator": "Isolated NAV pre-write comparison against the authorized pointer and independently retained history",
+      "path": "governance/current_data_contracts.json",
+      "status": "active_public",
+      "symbol": "data_center.personal_research_nav_fenced_pointer",
       "target": ""
     },
     {
@@ -15911,7 +15921,7 @@
   },
   "source_contract_counts": {
     "celery_tasks": 96,
-    "current_data_contracts": 124,
+    "current_data_contracts": 125,
     "legacy_entrypoints_and_wrappers": 0,
     "operational_governance_rules": 47,
     "runtime_config_keys": 52

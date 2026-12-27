@@ -6,6 +6,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
+from uuid import UUID
 
 from django.db import DatabaseError, transaction
 
@@ -40,7 +41,11 @@ class SyntheticCursor:
     def __exit__(self, *args):
         return False
 
-    def execute(self, sql):
+    def execute(self, sql, params=None):
+        self.pointer = "data_center_canonical_publication_pointer" in sql
+        if self.pointer:
+            self.connection.pointer_queries.append((sql, params))
+            self.pointer_rows = list(self.connection.pointer_rows)
         self.connection.statements.append(sql)
         if self.connection.on_execute is not None:
             self.connection.on_execute(len(self.connection.statements))
@@ -48,6 +53,8 @@ class SyntheticCursor:
             raise DatabaseError("synthetic denied catalog access")
 
     def fetchone(self):
+        if self.pointer:
+            return self.pointer_rows.pop(0) if self.pointer_rows else None
         return self.connection.rows.pop(0)
 
 
@@ -71,6 +78,8 @@ class SyntheticConnection:
         self.error = False
         self.on_execute = None
         self.events = []
+        self.pointer_queries = []
+        self.pointer_rows = []
 
     def get_autocommit(self):
         return self.autocommit
@@ -440,6 +449,26 @@ class PostgresExecutionTests(unittest.TestCase):
         self.verifier = verifier
         verifier.clock_now = now
         verifier.read_connection_evidence = Mock(return_value=self.evidence)
+        self.key = "isolated-nav-1"
+        self.pointer_id = UUID(int=800)
+        publication = head.current.publication
+        activation = "recorded-activation" if publication else None
+        self.pointer = probe.NavPostgresPointerBinding(
+            self.key, self.pointer_id, activation, head, self.evidence.lease_hash
+        )
+        self.verifier.read_pointer_binding = Mock(return_value=self.pointer)
+        self.db.pointer_rows = [
+            (
+                self.pointer_id,
+                "fund.nav",
+                self.key,
+                publication.publication_id if publication else None,
+                publication.publication_hash if publication else "",
+                activation or "",
+                300,
+                "999",
+            )
+        ]
         self.inputs = {
             "scope": scope,
             "group": group,
@@ -470,6 +499,144 @@ class PostgresExecutionTests(unittest.TestCase):
         self.assertEqual(self.verifier.events, ["lease", "connection", "clock", "clock", "clock"])
         self.assertTrue(all(sql.strip().startswith("SELECT") for sql in self.db.statements))
         self.assertFalse(self.db.needs_rollback)
+
+    def test_missing_pointer_binding_never_falls_back_to_current(self):
+        self.verifier.read_pointer_binding.return_value = None
+        with self.assertRaises(DataValidationError):
+            self.preflight()
+        self.assertTrue(self.db.needs_rollback)
+        self.assertEqual(self.db.pointer_queries, [])
+
+    def test_missing_or_duplicate_canonical_row_is_not_initial_empty(self):
+        for count in (0, 2):
+            with self.subTest(count=count):
+                self.prepare(execution.fixture())
+                self.db.pointer_rows *= count
+                with self.assertRaises(DataValidationError):
+                    self.preflight()
+                self.assertTrue(self.db.needs_rollback)
+
+    def test_reads_only_independently_approved_pointer_on_the_observed_session(self):
+        self.preflight()
+        observed = self.verifier.read_connection_evidence.call_args.kwargs["observation"]
+        self.verifier.read_pointer_binding.assert_called_once_with(
+            scope=self.inputs["scope"],
+            binding=self.inputs["binding"],
+            lease=self.inputs["lease"],
+            observation=observed,
+            head=self.inputs["head"],
+        )
+        self.assertTrue(self.db.pointer_queries)
+        for sql, params in self.db.pointer_queries:
+            self.assertIn("public.data_center_canonical_publication_pointer", sql)
+            self.assertIn("dataset_key = 'fund.nav'", sql)
+            self.assertIn("publication_key = %s", sql)
+            self.assertNotIn(self.key, sql)
+            self.assertEqual(params, (self.key,))
+
+    def test_incomplete_or_replayed_binding_is_denied_before_read(self):
+        for changes in (
+            {"publication_key": ""},
+            {"publication_key": " other "},
+            {"publication_key": "x" * 301},
+            {"pointer_id": UUID(int=0)},
+            {"activation_id": "unexpected"},
+            {"lease_hash": "0" * 64},
+            {"head": replace(self.inputs["head"], journal_hash="f" * 64)},
+        ):
+            with self.subTest(changes=changes):
+                self.prepare(execution.fixture())
+                self.verifier.read_pointer_binding.return_value = replace(self.pointer, **changes)
+                with self.assertRaises(DataValidationError):
+                    self.preflight()
+                self.assertEqual(self.db.pointer_queries, [])
+                self.assertTrue(self.db.needs_rollback)
+        self.prepare(execution.fixture())
+        del self.verifier.read_pointer_binding
+        with self.assertRaises(DataValidationError):
+            self.preflight()
+        self.assertTrue(self.db.needs_rollback)
+
+    def test_inconsistent_empty_row_or_changed_transaction_stops_execution(self):
+        for index, changed in (
+            (0, UUID(int=801)),
+            (1, "other.dataset"),
+            (2, "other-pool"),
+            (3, execution.identifier(77)),
+            (4, "a" * 64),
+            (5, "orphan"),
+            (6, 303),
+            (7, "1000"),
+        ):
+            with self.subTest(index=index):
+                self.prepare(execution.fixture())
+                row = self.db.pointer_rows[0]
+                self.db.pointer_rows[0] = (*row[:index], changed, *row[index + 1 :])
+                with self.assertRaises(DataValidationError):
+                    self.preflight()
+                self.assertTrue(self.db.needs_rollback)
+
+    def after_rollback(self, *, restore):
+        values = execution.fixture()
+        scope, request = values[0], values[7]
+        historical = execution.publication(scope, "f" * 64, 90, scope.nav_date - timedelta(days=1))
+        previous = NavPointer(historical, execution.identifier(91))
+        restored = None
+        if restore:
+            restored = execution.publication(
+                scope, "b" * 64, 80, scope.nav_date - timedelta(days=2)
+            )
+        current = NavPointer(restored, execution.identifier(92))
+        edge = NavTransition(NavExecutionAction.ROLLBACK, current.epoch, previous, current)
+        head = NavPointerHead(current, edge, "d" * 64)
+        self.prepare(execution.for_request(values, replace(request, expected=current), head))
+        return current
+
+    def test_empty_pointer_after_withdrawal_keeps_its_authenticated_epoch(self):
+        current = self.after_rollback(restore=False)
+        self.assertEqual(self.preflight().before, current)
+        self.after_rollback(restore=False)
+        self.verifier.read_pointer_binding.return_value = replace(
+            self.pointer, head=NavPointerHead(NavPointer(None, None), None, "")
+        )
+        with self.assertRaises(DataValidationError):
+            self.preflight()
+        self.assertTrue(self.db.needs_rollback)
+
+    def test_restored_publication_needs_exact_activation_mapping_and_full_identity(self):
+        current = self.after_rollback(restore=True)
+        self.assertNotEqual(self.pointer.activation_id, current.epoch)
+        self.assertEqual(self.preflight().before, current)
+        for index, changed in ((3, execution.identifier(28)), (4, "c" * 64), (5, current.epoch)):
+            with self.subTest(index=index):
+                self.after_rollback(restore=True)
+                row = self.db.pointer_rows[0]
+                self.db.pointer_rows[0] = (*row[:index], changed, *row[index + 1 :])
+                with self.assertRaises(DataValidationError):
+                    self.preflight()
+                self.assertTrue(self.db.needs_rollback)
+        self.after_rollback(restore=True)
+        self.verifier.read_pointer_binding.return_value = replace(self.pointer, activation_id=None)
+        with self.assertRaises(DataValidationError):
+            self.preflight()
+        self.assertTrue(self.db.needs_rollback)
+
+    def test_pointer_access_error_and_physical_swap_abort_original_transaction(self):
+        for scenario in ("denied", "swapped"):
+            with self.subTest(scenario=scenario):
+                self.prepare(execution.fixture())
+
+                def interrupt(_, scenario=scenario):
+                    if self.db.pointer_queries:
+                        if scenario == "denied":
+                            self.db.error = True
+                        else:
+                            self.db.connection = object()
+
+                self.db.on_execute = interrupt
+                with self.assertRaises(DataValidationError):
+                    self.preflight()
+                self.assertTrue(self.db.needs_rollback)
 
     def test_ordinary_database_stops_before_evidence_collection(self):
         self.db.rows[0] = ("12345", 43, "market", *self.db.rows[0][3:])

@@ -6,6 +6,7 @@ import os
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Protocol, cast
+from uuid import UUID
 
 from django.db import DatabaseError, connections, transaction
 from django.db.backends.base.base import BaseDatabaseWrapper
@@ -54,6 +55,15 @@ SELECT control.system_identifier::pg_catalog.text, db.oid::pg_catalog.int8, db.d
   FROM pg_catalog.pg_control_system() AS control
  CROSS JOIN pg_catalog.pg_database AS db
  WHERE db.datname = pg_catalog.current_database()
+"""
+
+_POINTER_SQL = """
+SELECT p.pointer_id, p.dataset_key, p.publication_key, p.publication_id::pg_catalog.text,
+       p.publication_hash, p.activation_id, pg_catalog.pg_backend_pid(),
+       pg_catalog.pg_current_xact_id_if_assigned()::pg_catalog.text
+  FROM ONLY public.data_center_canonical_publication_pointer AS p
+ WHERE p.dataset_key = 'fund.nav' AND p.publication_key = %s
+ LIMIT 2
 """
 
 
@@ -318,6 +328,17 @@ def read_nav_postgres_observation(
         raise
 
 
+@dataclass(frozen=True, slots=True)
+class NavPostgresPointerBinding:
+    """Approved NAV scope and the independently verified locked pointer identity."""
+
+    publication_key: str
+    pointer_id: UUID
+    activation_id: str | None
+    head: NavPointerHead
+    lease_hash: str
+
+
 class NavPostgresExecutionVerifier(NavExecutionVerifier, Protocol):
     """Trusted read-only authority supplied by the isolated composition root."""
 
@@ -336,6 +357,88 @@ class NavPostgresExecutionVerifier(NavExecutionVerifier, Protocol):
         from the probe or the requested binding.
         """
         ...
+
+    def read_pointer_binding(
+        self,
+        *,
+        scope: FrozenNavGroupScope,
+        binding: NavDatabaseBinding,
+        lease: NavExecutionLease,
+        observation: NavPostgresObservation,
+        head: NavPointerHead,
+    ) -> NavPostgresPointerBinding | None:
+        """Resolve the approved fund.nav key and the row locked by verify_head.
+
+        Authenticate the key for this pool and the activation ID against the
+        complete retained journal, including reinstatements. Never derive them
+        from the requested operation, its epoch or the live row alone. Only
+        an independently verified empty pointer has no activation ID.
+        """
+        ...
+
+
+def _pointer_text(value: object) -> bool:
+    return (
+        type(value) is str
+        and 0 < len(value) <= 300
+        and value.strip() == value
+        and "\x00" not in value
+    )
+
+
+def _require_canonical_pointer(
+    connection: BaseDatabaseWrapper,
+    observed: NavPostgresObservation,
+    pointer: NavPostgresPointerBinding,
+    head: NavPointerHead,
+    lease_hash: str,
+) -> None:
+    """Compare the independently locked row without creating, repairing or activating it."""
+
+    publication = head.current.publication
+    if (
+        type(pointer) is not NavPostgresPointerBinding
+        or type(pointer.head) is not NavPointerHead
+        or pointer.head != head
+        or type(pointer.lease_hash) is not str
+        or pointer.lease_hash != lease_hash
+        or type(pointer.pointer_id) is not UUID
+        or not pointer.pointer_id.int
+        or not _pointer_text(pointer.publication_key)
+        or (publication is None and pointer.activation_id is not None)
+        or (publication is not None and not _pointer_text(pointer.activation_id))
+        or connections["default"] is not connection
+        or _require_outer(connection) is not observed.dbapi_token
+    ):
+        raise _fail()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(_POINTER_SQL, (pointer.publication_key,))
+            row = cast(tuple[object, ...] | None, cursor.fetchone())
+            if row is None or cursor.fetchone() is not None:
+                raise _fail()
+    except DatabaseError as error:
+        raise _fail() from error
+    if (
+        type(row) is not tuple
+        or len(row) != 8
+        or type(row[0]) is not UUID
+        or type(row[6]) is not int
+        or row
+        != (
+            pointer.pointer_id,
+            "fund.nav",
+            pointer.publication_key,
+            publication.publication_id if publication is not None else None,
+            publication.publication_hash if publication is not None else "",
+            pointer.activation_id if publication is not None else "",
+            observed.backend_pid,
+            observed.transaction_xid,
+        )
+        or connections["default"] is not connection
+        or _require_outer(connection) is not observed.dbapi_token
+    ):
+        raise _fail()
 
 
 def validate_nav_postgres_execution(
@@ -391,8 +494,17 @@ def validate_nav_postgres_execution(
         if (
             connections["default"] is not connection
             or _require_outer(connection) is not observed.dbapi_token
+            or not callable(getattr(verifier, "read_pointer_binding", None))
         ):
             raise _fail()
+        pointer = verifier.read_pointer_binding(
+            scope=scope, binding=binding, lease=lease, observation=observed, head=head
+        )
+        if pointer is None or _require_fence(
+            capture_fence, connection, observed.dbapi_token, lease
+        ) != (observed.backend_pid, observed.transaction_xid):
+            raise _fail()
+        _require_canonical_pointer(connection, observed, pointer, head, decision.lease_hash)
         final = _read_session(connection, binding)
         if (
             final.backend_pid != observed.backend_pid

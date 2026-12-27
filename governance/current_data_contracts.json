@@ -12476,7 +12476,9 @@
         "apps/data_center/calendar_readback_composition.py",
         "apps/data_center/application/calendar_readback.py",
         "apps/data_center/infrastructure/calendar_egress_readback.py",
-        "apps/data_center/infrastructure/calendar_readback_fact.py"
+        "apps/data_center/infrastructure/calendar_readback_fact.py",
+        "apps/data_center/infrastructure/calendar_close_controller.py",
+        "apps/data_center/infrastructure/calendar_close_journal.py"
       ],
       "required_markers": {
         "apps/data_center/application/calendar_dispatch.py": [
@@ -12538,6 +12540,8 @@
           "max_attempts=self._provider_capture_max_attempts"
         ],
         "apps/data_center/calendar_readback_composition.py": [
+          "def settle_calendar_close(",
+          "return settle_calendar_capture(",
           "def verify_calendar_capture(",
           "live = controller.reopen()",
           "observe_calendar_pair(cursor, frozen)"
@@ -12552,6 +12556,17 @@
           "def observe_calendar_pair(",
           "pg_catalog.pg_control_system()",
           "_verify_attempt(record, audits[record.key.request_id])"
+        ],
+        "apps/data_center/infrastructure/calendar_close_controller.py": [
+          "history_head(prior) != s.prior_head",
+          "self._confirm_delivery(state.record(n))",
+          "self._live((*left, row))",
+          "def reopen_settlement("
+        ],
+        "apps/data_center/infrastructure/calendar_close_journal.py": [
+          "FROM calendar_control.lease FOR UPDATE",
+          "SET TRANSACTION READ ONLY",
+          "INSERT INTO calendar_control.history"
         ],
         "apps/data_center/infrastructure/calendar_readback_fact.py": [
           "def verify_calendar_fact(",
@@ -12679,6 +12694,58 @@
           "case": "calendar_readback_ordinary",
           "test_file": "tests/unit/data_center/test_calendar_egress_readback.py",
           "test_function": "test_calendar_boundary_and_ordinary_current_activation_have_distinct_rules"
+        },
+        {
+          "case": "calendar_close_single_charge",
+          "test_file": "tests/unit/data_center/test_calendar_close_controller.py",
+          "test_function": "test_competing_claims_and_unconfirmed_attempts_never_release_quota"
+        },
+        {
+          "case": "calendar_close_lost_reply",
+          "test_file": "tests/unit/data_center/test_calendar_close_controller.py",
+          "test_function": "test_lost_http_ack_blocks_next_exchange_and_settlement"
+        },
+        {
+          "case": "calendar_close_clock_floor",
+          "test_file": "tests/unit/data_center/test_calendar_close_controller.py",
+          "test_function": "test_dispatch_and_external_controller_share_clock_floor"
+        },
+        {
+          "case": "calendar_close_joint_settlement",
+          "test_file": "tests/unit/data_center/test_calendar_close_controller.py",
+          "test_function": "test_original_ids_survive_restart_and_only_one_pair_can_settle"
+        }
+      ]
+    },
+    {
+      "id": "data_center.personal_research_nav_fenced_pointer",
+      "surface": "Isolated NAV pre-write comparison against the authorized pointer and independently retained history",
+      "source_files": [
+        "apps/data_center/infrastructure/personal_research_nav_postgres_probe.py"
+      ],
+      "required_markers": {
+        "apps/data_center/infrastructure/personal_research_nav_postgres_probe.py": [
+          "verifier.read_pointer_binding(",
+          "FROM ONLY public.data_center_canonical_publication_pointer",
+          "pointer.head != head",
+          "verifier.verify_clock(scope, evidence, lease, final.observed_at)"
+        ]
+      },
+      "required_tests": [
+        {
+          "case": "nav_scope_no_fallback",
+          "test_file": "tests/unit/data_center/test_personal_research_nav_postgres_probe.py",
+          "test_function": "test_missing_pointer_binding_never_falls_back_to_current"
+        },
+        {
+          "case": "nav_restored_pointer_identity",
+          "test_file": "tests/unit/data_center/test_personal_research_nav_postgres_probe.py",
+          "test_function": "test_restored_publication_needs_exact_activation_mapping_and_full_identity"
+        },
+        {
+          "case": "nav_observation_clock",
+          "test_file": "tests/unit/data_center/test_personal_research_nav_postgres_probe.py",
+          "test_function": "test_clock_rejects_final_observation_inside_lease"
         }
       ]
     },

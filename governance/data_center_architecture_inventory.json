@@ -39,7 +39,7 @@
   "counts": {
     "approved_non_data_http_imports": 5,
     "cross_app_orm_imports": 47,
-    "current_surface_references": 8105,
+    "current_surface_references": 8125,
     "data_write_task_decorators": 66,
     "direct_data_center_imports_outside_data_center": 0,
     "external_http_imports_for_review": 0,
@@ -12036,6 +12036,10 @@
     },
     {
       "path": "apps/data_center/calendar_readback_composition.py",
+      "text": "\"\"\"Reauthenticate both returned receipts and the current lease.\"\"\""
+    },
+    {
+      "path": "apps/data_center/calendar_readback_composition.py",
       "text": "current = self.store.reopen()"
     },
     {
@@ -12801,6 +12805,78 @@
     {
       "path": "apps/data_center/infrastructure/cache_warmup_queries.py",
       "text": "\"\"\"Return the latest fact for each indicator, capped for cache warmup.\"\"\""
+    },
+    {
+      "path": "apps/data_center/infrastructure/calendar_close_controller.py",
+      "text": "charge = self.current[2 * n]"
+    },
+    {
+      "path": "apps/data_center/infrastructure/calendar_close_controller.py",
+      "text": "charge, notice = self.current[2 * n : 2 * n + 2]"
+    },
+    {
+      "path": "apps/data_center/infrastructure/calendar_close_controller.py",
+      "text": "current = rows[len(prior) :]"
+    },
+    {
+      "path": "apps/data_center/infrastructure/calendar_close_controller.py",
+      "text": "current = self.controller("
+    },
+    {
+      "path": "apps/data_center/infrastructure/calendar_close_controller.py",
+      "text": "current: tuple[Entry, ...]"
+    },
+    {
+      "path": "apps/data_center/infrastructure/calendar_close_controller.py",
+      "text": "for n in range(min(len(state.current) // 2, 2)):"
+    },
+    {
+      "path": "apps/data_center/infrastructure/calendar_close_controller.py",
+      "text": "history_head(self.rows[: self.current[3].position]),"
+    },
+    {
+      "path": "apps/data_center/infrastructure/calendar_close_controller.py",
+      "text": "if any(row.payload != canonical(asdict(pin)) for row in current[4:]):"
+    },
+    {
+      "path": "apps/data_center/infrastructure/calendar_close_controller.py",
+      "text": "if current.slot != slot:"
+    },
+    {
+      "path": "apps/data_center/infrastructure/calendar_close_controller.py",
+      "text": "if len(current) > 2 * n + 1:"
+    },
+    {
+      "path": "apps/data_center/infrastructure/calendar_close_controller.py",
+      "text": "if len(current) > 2 * n:"
+    },
+    {
+      "path": "apps/data_center/infrastructure/calendar_close_controller.py",
+      "text": "if len(current) >= 4:"
+    },
+    {
+      "path": "apps/data_center/infrastructure/calendar_close_controller.py",
+      "text": "if len(state.current) != length:"
+    },
+    {
+      "path": "apps/data_center/infrastructure/calendar_close_controller.py",
+      "text": "if len(state.current) != step or history_head(state.rows) != expected:"
+    },
+    {
+      "path": "apps/data_center/infrastructure/calendar_close_controller.py",
+      "text": "or any(r.day != day or r.approval != approval or r.observed < s.cutoff for r in current)"
+    },
+    {
+      "path": "apps/data_center/infrastructure/calendar_close_controller.py",
+      "text": "or len(current) > 6"
+    },
+    {
+      "path": "apps/data_center/infrastructure/calendar_close_controller.py",
+      "text": "return current.slot"
+    },
+    {
+      "path": "apps/data_center/infrastructure/calendar_close_controller.py",
+      "text": "state = _History(s, rows, current)"
     },
     {
       "path": "apps/data_center/infrastructure/calendar_egress_readback.py",
@@ -14945,6 +15021,10 @@
     {
       "path": "apps/data_center/infrastructure/personal_research_nav_postgres_probe.py",
       "text": "or type(current) is not str"
+    },
+    {
+      "path": "apps/data_center/infrastructure/personal_research_nav_postgres_probe.py",
+      "text": "publication = head.current.publication"
     },
     {
       "path": "apps/data_center/infrastructure/pit_repository.py",
