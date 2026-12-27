@@ -7,10 +7,11 @@ transaction. There is intentionally no default authority or database route.
 
 from __future__ import annotations
 
-from contextlib import AbstractContextManager
+from collections.abc import Iterator
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime
-from typing import Protocol
+from typing import Protocol, cast
 from uuid import UUID
 
 from django.db import connections, transaction
@@ -345,14 +346,19 @@ def _verify_history(book: NavLedgerScope, state: NavReplay, at: datetime) -> Non
         )
 
 
-def _confirm_readback(m: NavMandate, state: NavReplay, writer: NavPostgresObservation) -> None:
+@contextmanager
+def _reader_snapshot(
+    m: NavMandate, backend_pid: int, writer_wrapper: object | None = None
+) -> Iterator[datetime]:
+    """Use a separate read-only role on the original instance and approved database."""
+    target = m.binding.target
     reader = connections["default"]
     require_nav(
-        reader is not writer.wrapper_token
+        reader is not writer_wrapper
         and reader.vendor == "postgresql"
         and not reader.in_atomic_block
         and reader.get_autocommit()
-        and m.reader_role != writer.role
+        and m.reader_role != m.binding.writer_role
     )
     with consistent_publication_read("fund.nav"):
         require_restricted_nav_role()
@@ -365,16 +371,16 @@ def _confirm_readback(m: NavMandate, state: NavReplay, writer: NavPostgresObserv
                     clock_timestamp()
                 FROM pg_catalog.pg_control_system() CROSS JOIN pg_catalog.pg_database d
                 CROSS JOIN pg_catalog.pg_roles r WHERE datname=current_database() AND r.rolname=current_user""",
-                [writer.backend_pid],
+                [backend_pid],
             )
             row = cursor.fetchone()
             require_nav(
                 row is not None
                 and row[:-1]
                 == (
-                    writer.system_identifier,
-                    writer.database_oid,
-                    writer.database_name,
+                    target.system_identifier,
+                    target.database_oid,
+                    target.database_name,
                     m.reader_role,
                     m.reader_role,
                     True,
@@ -383,34 +389,44 @@ def _confirm_readback(m: NavMandate, state: NavReplay, writer: NavPostgresObserv
                     True,
                 )
             )
-        _verify_history(m.book, state, row[-1])
-        active = state.head.current.publication
-        for member in m.pending.scope.members:
-            result = query_published_fund_nav_series(
-                member.fund_code, publication_key=m.book.publication_key
+        yield cast(datetime, row[-1])
+
+
+def _verify_readback(m: NavMandate, state: NavReplay, observed_at: datetime) -> None:
+    """Check the original publication, ten served members and all retained receipts."""
+    _verify_history(m.book, state, observed_at)
+    active = state.head.current.publication
+    for member in m.pending.scope.members:
+        result = query_published_fund_nav_series(
+            member.fund_code, publication_key=m.book.publication_key
+        )
+        rows = result.get("rows")
+        if active is None:
+            require_nav(
+                result.get("must_not_use_for_decision") is True
+                and result.get("publication_id") is None
+                and result.get("blocked_reason") == "canonical_publication_missing"
+                and rows == []
             )
-            rows = result.get("rows")
-            if active is None:
-                require_nav(
-                    result.get("must_not_use_for_decision") is True
-                    and result.get("publication_id") is None
-                    and result.get("blocked_reason") == "canonical_publication_missing"
-                    and rows == []
-                )
-            else:
-                require_nav(
-                    result.get("must_not_use_for_decision") is False
-                    and result.get("publication_key") == m.book.publication_key
-                    and result.get("publication_id") == active.publication_id
-                    and result.get("publication_hash") == active.publication_hash
-                    and type(rows) is list
-                    and len(rows) == 1
-                    and type(rows[0]) is dict
-                    and rows[0].get("fund_code") == member.fund_code
-                    and rows[0].get("source") == member.source
-                    and rows[0].get("nav_date") == active.nav_date.isoformat()
-                    and bool(rows[0].get("available_at"))
-                )
+        else:
+            require_nav(
+                result.get("must_not_use_for_decision") is False
+                and result.get("publication_key") == m.book.publication_key
+                and result.get("publication_id") == active.publication_id
+                and result.get("publication_hash") == active.publication_hash
+                and type(rows) is list
+                and len(rows) == 1
+                and type(rows[0]) is dict
+                and rows[0].get("fund_code") == member.fund_code
+                and rows[0].get("source") == member.source
+                and rows[0].get("nav_date") == active.nav_date.isoformat()
+                and bool(rows[0].get("available_at"))
+            )
+
+
+def _confirm_readback(m: NavMandate, state: NavReplay, writer: NavPostgresObservation) -> None:
+    with _reader_snapshot(m, writer.backend_pid, writer.wrapper_token) as stamp:
+        _verify_readback(m, state, stamp)
 
 
 def _prepare(

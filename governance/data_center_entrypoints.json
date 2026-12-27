@@ -9,7 +9,7 @@
       "celery_dispatch_edge": 18,
       "celery_task": 131,
       "compatibility_facade": 95,
-      "current_data_surface": 126,
+      "current_data_surface": 127,
       "dynamic_import_edge": 15,
       "management_command": 66,
       "management_command_edge": 67,
@@ -30,13 +30,13 @@
       "workflow_step": 18
     },
     "by_status": {
-      "active_public": 983,
+      "active_public": 984,
       "adjacent_operational": 351,
       "candidate-review": 115,
       "compatibility": 140,
       "retired_blocked": 0
     },
-    "total": 1589
+    "total": 1590
   },
   "entries": [
     {
@@ -5617,6 +5617,16 @@
       "path": "governance/current_data_contracts.json",
       "status": "active_public",
       "symbol": "data_center.personal_research_nav_fenced_pointer",
+      "target": ""
+    },
+    {
+      "category": "current_data_surface",
+      "evidence": "governed current-data contract; source_files=2",
+      "id": "current_data_surface:governance/current_data_contracts.json:data_center.personal_research_nav_read_only_reconciliation:Read-only reconciliation of an uncertain isolated NAV transaction with independent retained evidence",
+      "locator": "Read-only reconciliation of an uncertain isolated NAV transaction with independent retained evidence",
+      "path": "governance/current_data_contracts.json",
+      "status": "active_public",
+      "symbol": "data_center.personal_research_nav_read_only_reconciliation",
       "target": ""
     },
     {
@@ -15941,7 +15951,7 @@
   },
   "source_contract_counts": {
     "celery_tasks": 96,
-    "current_data_contracts": 126,
+    "current_data_contracts": 127,
     "legacy_entrypoints_and_wrappers": 0,
     "operational_governance_rules": 47,
     "runtime_config_keys": 52

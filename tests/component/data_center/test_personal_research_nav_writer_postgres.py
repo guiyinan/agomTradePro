@@ -47,6 +47,12 @@ from apps.data_center.infrastructure.catalog_models import (
     DatasetPublicationPolicyModel,
 )
 from apps.data_center.infrastructure.models import FundNavFactModel, RawAuditModel
+from apps.data_center.infrastructure.personal_research_nav_reconciliation import (
+    NavReservation,
+    NavResolution,
+    NavWitness,
+    reconcile_research_nav,
+)
 from apps.data_center.infrastructure.personal_research_nav_writer import (
     NavMandate,
     NavSettlementUnconfirmed,
@@ -153,7 +159,7 @@ def reader_settings(isolated_nav):
         cur.execute(f"GRANT USAGE ON SCHEMA public,research_nav TO {role}")
         cur.execute(f"GRANT EXECUTE ON FUNCTION pg_catalog.pg_control_system() TO {role}")
         cur.execute(
-            f"GRANT SELECT ON research_nav.scope,research_nav.journal,research_nav.audit,research_nav.outbox TO {role}"
+            f"GRANT SELECT ON research_nav.approval,research_nav.scope,research_nav.journal,research_nav.audit,research_nav.outbox TO {role}"
         )
         for model in TABLES:
             cur.execute(f"GRANT SELECT ON public.{model._meta.db_table} TO {role}")
@@ -429,6 +435,12 @@ class SyntheticController:
             finally:
                 other.close()
         self.unknown = True
+        self.reserved = NavReservation(
+            str(uuid4()),
+            NavMandate(self.book, self.binding, self.history, self.pending, self.reader["USER"]),
+            observation.backend_pid,
+            digest,
+        )
         row = replay_nav_ledger(self.book, (*self.history, self.pending)).rows[-1]
         assert row.digest == digest and row.operation_id == op
         with self.admin.cursor() as cur:
@@ -459,6 +471,8 @@ class SyntheticController:
             connections["default"] = self.db
 
     def confirm(self, op, digest):
+        if self.mode == "unconfirmed":
+            return False
         with self.admin.cursor() as cur:
             cur.execute("SELECT digest FROM research_nav.journal WHERE operation_id=%s", [UUID(op)])
             assert cur.fetchone() == (digest,)
@@ -609,3 +623,189 @@ def test_exact_external_charge_and_real_write_are_both_required(isolated_nav, re
         )
     state = ctrl.run(item)
     assert len(state.rows) == 2 and len(state.charged) == 10
+
+
+class ReadOnlyReview:
+    """Independent synthetic reservation and final outcome supplied outside the writer."""
+
+    def __init__(self, controller, outcome):
+        self.controller = controller
+        self.reservation = controller.reserved
+        m = self.reservation.mandate
+        self.op = m.pending.request.operation_id
+        self.outcome = outcome
+        self.trace = []
+        self.on_second = None
+        self.opens = 0
+        self.backend = controller.db.connection.info.backend_pid
+
+    def reopen(self, operation_id):
+        assert operation_id == self.op
+        self.opens += 1
+        if self.opens == 2 and self.on_second:
+            self.on_second()
+        return self.reservation
+
+    def witness(self, operation_id):
+        if self.outcome is None:
+            return None
+        r = self.reservation
+        m = r.mandate
+        prior = replay_nav_ledger(m.book, m.history)
+        previous = prior.rows[-1].digest if prior.rows else ""
+        head = r.digest if self.outcome is NavResolution.COMMITTED else previous
+        return NavWitness(
+            "test-witness",
+            r.reservation_id,
+            operation_id,
+            r.backend_pid,
+            nav_execution_lease_hash(m.pending.lease),
+            r.digest,
+            head,
+            self.outcome,
+        )
+
+    def _log(self, execute, sql, params, many, context):
+        self.trace.append(sql.strip().lower())
+        return execute(sql, params, many, context)
+
+    @contextmanager
+    def independent_reader(self):
+        db = DatabaseWrapper(deepcopy(self.controller.reader), alias="default")
+        before = connections["default"]
+        try:
+            connections["default"] = db
+            db.ensure_connection()
+            assert db.connection.info.backend_pid != self.backend
+            with db.execute_wrapper(self._log):
+                yield
+        finally:
+            db.close()
+            connections["default"] = before
+
+    def review(self):
+        before = (self.controller.history, self.controller.unknown, set(self.controller.seen))
+        self.opens = 0
+        result = reconcile_research_nav(operation_id=self.op, source=self)
+        assert before == (self.controller.history, self.controller.unknown, self.controller.seen)
+        assert result.operation_id == self.op
+        assert self.trace and all(
+            query.startswith(
+                (
+                    "select",
+                    "set ",
+                    "show ",
+                    "savepoint ",
+                    "release savepoint",
+                    "rollback to savepoint",
+                )
+            )
+            for query in self.trace
+        )
+        assert not any(
+            "select research_nav.apply_change(" in query
+            or "select research_nav.lock_scope(" in query
+            for query in self.trace
+        )
+        return result.outcome
+
+
+def test_native_reconciliation_never_infers_rollback_from_absence(isolated_nav, reader_settings):
+    admin, db, book = isolated_nav
+    ctrl = SyntheticController(isolated_nav, reader_settings)
+    first = ctrl.stage("v1")
+    ctrl.mode = "outbox"
+    with admin.cursor() as cur:
+        cur.execute("ALTER TABLE research_nav.outbox ADD CONSTRAINT fail_review CHECK(false)")
+    with pytest.raises(NavSettlementUnconfirmed):
+        ctrl.run(first)
+    review = ReadOnlyReview(ctrl, None)
+    assert review.review() is NavResolution.PENDING
+    review.outcome = NavResolution.COMMITTED
+    assert review.review() is NavResolution.CONFLICT
+    review.outcome = NavResolution.ROLLED_BACK
+    assert review.review() is NavResolution.ROLLED_BACK
+    with pytest.raises(NavExecutionError, match="reserved"):
+        ctrl.run(first)
+    with admin.cursor() as cur:
+        cur.execute(
+            "SELECT (SELECT count(*) FROM research_nav.approval),(SELECT count(*) FROM research_nav.journal)"
+        )
+        assert cur.fetchone() == (1, 0)
+
+
+def test_native_reconcile_lost_reply_and_detect_corruption(isolated_nav, reader_settings):
+    admin, db, book = isolated_nav
+    ctrl = SyntheticController(isolated_nav, reader_settings)
+    first = ctrl.stage("v1")
+    ctrl.mode = "lost"
+    with pytest.raises(NavSettlementUnconfirmed):
+        ctrl.run(first)
+    review = ReadOnlyReview(ctrl, NavResolution.COMMITTED)
+    assert review.review() is NavResolution.COMMITTED
+    assert review.opens == 2 and ctrl.unknown and not ctrl.history
+    review.outcome = NavResolution.ROLLED_BACK
+    assert review.review() is NavResolution.CONFLICT
+    review.outcome = NavResolution.COMMITTED
+    pointer = CanonicalPublicationPointerModel.objects.using(admin.alias).get(
+        pointer_id=book.pointer_id
+    )
+    saved = pointer.activation_id
+    pointer.activation_id = "drift"
+    pointer.save(using=admin.alias, update_fields=["activation_id"])
+    assert review.review() is NavResolution.CONFLICT
+    pointer.activation_id = saved
+    pointer.save(using=admin.alias, update_fields=["activation_id"])
+    with admin.cursor() as cur:
+        cur.execute("TRUNCATE research_nav.journal,research_nav.audit,research_nav.outbox")
+    assert review.review() is NavResolution.CONFLICT
+    assert ctrl.unknown and not ctrl.history
+
+
+def test_native_lost_confirmation_and_concurrent_successor(isolated_nav, reader_settings):
+    admin, db, book = isolated_nav
+    ctrl = SyntheticController(isolated_nav, reader_settings)
+    first = ctrl.stage("v1")
+    ctrl.mode = "unconfirmed"
+    with pytest.raises(NavSettlementUnconfirmed):
+        ctrl.run(first)
+    assert ctrl.read_count == 1
+    review = ReadOnlyReview(ctrl, NavResolution.COMMITTED)
+    assert review.review() is NavResolution.COMMITTED
+
+    def append_concurrent_receipt():
+        batch = SharedBatch(
+            str(uuid4()),
+            "later",
+            "later-audit",
+            ctrl.scope.nav_date,
+            "d" * 64,
+            "a" * 64,
+            (SharedCharge("quote", "c" * 64),),
+        )
+        row = replay_nav_ledger(ctrl.book, (ctrl.pending, batch)).rows[-1]
+        with transaction.atomic(using=admin.alias), admin.cursor() as cur:
+            cur.execute("SELECT singleton FROM research_nav.scope FOR UPDATE")
+            cur.execute(
+                "INSERT INTO research_nav.journal VALUES (%s,%s,%s,%s,%s,%s,%s)",
+                (
+                    row.sequence,
+                    UUID(row.operation_id),
+                    row.receipt_id,
+                    row.audit_id,
+                    row.previous_hash,
+                    row.payload,
+                    row.digest,
+                ),
+            )
+            cur.execute(
+                "INSERT INTO research_nav.audit(operation_id,audit_id,digest) VALUES (%s,%s,%s)",
+                (UUID(row.operation_id), row.audit_id, row.digest),
+            )
+            cur.execute(
+                "INSERT INTO research_nav.outbox VALUES (%s,%s)", (row.audit_id, row.digest)
+            )
+
+    review.on_second = append_concurrent_receipt
+    assert review.review() is NavResolution.CONFLICT
+    assert review.opens == 2 and ctrl.unknown

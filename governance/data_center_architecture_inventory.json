@@ -39,7 +39,7 @@
   "counts": {
     "approved_non_data_http_imports": 5,
     "cross_app_orm_imports": 47,
-    "current_surface_references": 8151,
+    "current_surface_references": 8152,
     "data_write_task_decorators": 66,
     "direct_data_center_imports_outside_data_center": 0,
     "external_http_imports_for_review": 0,
@@ -15037,6 +15037,10 @@
     {
       "path": "apps/data_center/infrastructure/personal_research_nav_postgres_probe.py",
       "text": "publication = head.current.publication"
+    },
+    {
+      "path": "apps/data_center/infrastructure/personal_research_nav_reconciliation.py",
+      "text": "for their original times. Require the independent current head to"
     },
     {
       "path": "apps/data_center/infrastructure/personal_research_nav_store.py",

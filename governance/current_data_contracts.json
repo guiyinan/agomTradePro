@@ -12798,6 +12798,55 @@
       ]
     },
     {
+      "id": "data_center.personal_research_nav_read_only_reconciliation",
+      "surface": "Read-only reconciliation of an uncertain isolated NAV transaction with independent retained evidence",
+      "source_files": [
+        "apps/data_center/infrastructure/personal_research_nav_reconciliation.py",
+        "apps/data_center/infrastructure/personal_research_nav_writer.py"
+      ],
+      "required_markers": {
+        "apps/data_center/infrastructure/personal_research_nav_reconciliation.py": [
+          "pg_catalog.pg_xact_status(",
+          "pg_catalog.pg_visible_in_snapshot(",
+          "source.reopen(operation_id)",
+          "source.witness(operation_id)",
+          "_verify_readback(m, expected, at)"
+        ],
+        "apps/data_center/infrastructure/personal_research_nav_writer.py": [
+          "consistent_publication_read(\"fund.nav\")",
+          "query_published_fund_nav_series(",
+          "require_restricted_nav_role()"
+        ]
+      },
+      "required_tests": [
+        {
+          "case": "nav_transaction_evidence",
+          "test_file": "tests/unit/data_center/test_personal_research_nav_reconciliation.py",
+          "test_function": "test_requires_affirmative_transaction_and_independent_witness"
+        },
+        {
+          "case": "nav_witness_identity",
+          "test_file": "tests/unit/data_center/test_personal_research_nav_reconciliation.py",
+          "test_function": "test_different_witness_identity_is_not_confirmation"
+        },
+        {
+          "case": "native_nav_abort_witness",
+          "test_file": "tests/component/data_center/test_personal_research_nav_writer_postgres.py",
+          "test_function": "test_native_reconciliation_never_infers_rollback_from_absence"
+        },
+        {
+          "case": "native_nav_commit_witness",
+          "test_file": "tests/component/data_center/test_personal_research_nav_writer_postgres.py",
+          "test_function": "test_native_reconcile_lost_reply_and_detect_corruption"
+        },
+        {
+          "case": "native_nav_successor_conflict",
+          "test_file": "tests/component/data_center/test_personal_research_nav_writer_postgres.py",
+          "test_function": "test_native_lost_confirmation_and_concurrent_successor"
+        }
+      ]
+    },
+    {
       "id": "data_center.personal_research_nav_fenced_pointer",
       "surface": "Isolated NAV pre-write comparison against the authorized pointer and independently retained history",
       "source_files": [
