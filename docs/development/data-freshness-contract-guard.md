@@ -962,12 +962,30 @@ M1 内部编排只接受一个 Tushare provider、一个规范 A 股代码和明
 
 [专库结构](../deployment/data02-research-nav-postgres.sql) 只供另行获准的独立研究库一次性建置。禁止作为普通迁移运行或启用冻结的 0122。建置者须在单事务内使用独立的受限对象所有者，预建唯一空指针、冻结的范围记录与经过核验的候选。只允许指定研究池发布键，排除 `current` 和 `execution`。所有者不得允许登录角色继承其权限。撤销公共建表权，检查函数、表、列、默认授权与搜索路径。运行角色只读受保护数据，另准许执行锁定与受控切换函数。独立读角色不得执行切换。两者须获准读取物理实例标识。只允许独立审批服务插入一次性命令，普通运行角色不得签发、改动或删除命令。数据库内的切换函数只按批准原文执行，摘要仅用于核对原文。
 
+**受管方按调用端核对专库对象权限**
+
+核对 [`execute_research_nav`](../../apps/data_center/infrastructure/personal_research_nav_writer.py) 的独立身份材料。目标库和每个排除库均需 `instance_id`、`system_identifier`、`database_oid`、`database_name` 及认证端点。提供完整市场库与原只读库排除清单和不可达证明、运行身份及代次、批准的池与绑定摘要。将 `NavLedgerScope.digest` 对应到 `scope.policy`，逐项匹配 `pointer_id`、`publication_key` 及 `scope.writer`。单独提供读角色及审批服务身份。恢复专库不得同步回退独立保留的预留、批准原件和提交见证。
+
+| 身份 | 有效权限差异 |
+| --- | --- |
+| 运行写端与独立读端共有 | 本库 `CONNECT`，`public`、`research_nav` 的 `USAGE`，`pg_catalog.pg_control_system()` 的 `EXECUTE`。只读 `research_nav.scope`、`journal`、`audit`、`outbox`，以及 `public` 下的 `data_center_canonical_publication_pointer`、`data_center_canonical_publication`、`data_center_publication_member`、`data_center_dataset_publication_policy`、`data_center_fund_nav_fact`、`data_center_raw_audit`。 |
+| 仅运行写端 | 执行 `research_nav.lock_scope()` 与 `research_nav.apply_change(uuid,text)`。Account 围栏另需表级读取 `public.account_authority_generation` 和执行 `public.account_authority_generation_lock()`，禁止执行 `account_authority_generation_bump()`。无需直接读写审批表。 |
+| 仅独立读端 | 发布查询还需读取 `public.data_center_dataset_contract`。未决核销须能读取 `research_nav.approval` 的 `operation_id`、`backend_pid`、`digest`、`payload`，并能调用 `pg_xact_status`、`pg_visible_in_snapshot`、`pg_current_snapshot`、`pg_current_xact_id_if_assigned`。独立后端使用可重复读只读快照，不执行锁定或切换。 |
+| 独立审批服务 | 独立登录仅需本库 `CONNECT` 和 `research_nav` 的 `USAGE`，对 `research_nav.approval` 仅需上述四列的 `INSERT`。不能使用写端连接、执行切换、覆盖或删除审批。 |
+
+写、读登录均不得有角色成员关系、建库建对象权限、受保护对象所有权或直接写表能力。按 [`require_restricted_nav_role`](../../apps/data_center/infrastructure/personal_research_nav_store.py) 核对全部十二张表，同时核对列级、PUBLIC、默认权限及转授权。保留延迟触发器 `nav_commit_guard`，运行登录不得直接执行 `commit_guard()`。
+
+受管方还须分别证明两类所有者的权限，不能把测试建置账号的权限照搬给运行登录。
+
+- 专库函数所有者须能读取 Account 代次，按 `lock_scope()` 锁定范围、账本、审计、出站、指针及六张发布和证据表，按 `apply_change` 锁定审批、读取成员、更新发布和指针并追加账本、审计和出站。发布表更新限 `state`、`updated_at`、`superseded_at`、`published_at`、`reinstated_at`，指针更新限 `publication_id`、`publication_hash`、`activation_id`、`updated_at`。专库 DDL 未建这些 `public` 对象，也未提供跨所有者权限。须按目标版本核实实际锁权限，缺失时保持停用。
+- [Account 代次围栏](../../apps/account/infrastructure/account_authority_generation.py) 在写端同一专库事务内验证。代次表、两个围栏函数及现有 22 张来源表须符合[所有者和权限闭包检查](../../apps/account/infrastructure/account_authority_generation_acl.py)，来源表的 `acct_auth_gen_stmt` 和 `acct_auth_gen_truncate` 均须按契约始终启用。仅复制代次行或提供另一库的证明均不满足条件。围栏检查不要求把来源表写权限交给净值登录。
+
 - `NavManagedAuthority.reserve` 在写事务之外持久保留唯一操作编号，先于放行核实上一笔已独立结清。按已认证的账户主体、租约和数据库身份重开所有原件。每次 `authenticate` 必须独立核对审批、完整历史头、实际来源组、运行身份、路由、排除库、授权代次和可信时间，包括空历史。签发方必须用原始证据独立构造完全相同的命令，锁定的头未变化时才可通过单独连接写入 `approval`。禁止照抄写端传入的摘要充当授权。
 - 锁顺序为 Account、共享范围、账本和审计、指针、专库发布与证据表。短时表锁只适用于独立小池。所有写方共用同一范围锁。其他三类和三季报由各自受控写方同事务追加 `SharedBatch`、原始审计与出站记录。每项必须凭历史批准和对应键的实际写入核验。日内报价、日线、估值、净值分别最多 24、24、14、10 项，三季报另按获批期间和单元累计最多 140 项。每次完整重算，撤回不退款，复用同一事实不重复扣费。
 - 按原审批核对所有版本的十只 ETF、封存清单、版本化策略、真实事实及原始审计，包括已撤回的历史。只有整组新候选可以激活。撤回仅允许逆转最近一次真实激活，恢复前版原激活编号或撤至空指针，继续保留操作版本。新激活使用新的操作和激活编号。切换、账目、强制审计和出站记录共同提交。
 - 提交后使用独立只读角色和单独后端，在同一只读快照内逐只调用 `query_published_fund_nav_series`，显式传入批准的发布键。撤空时逐只确认缺少发布并拒读。任何结果不明、时效失败、回执缺失或核销失败都不得重发或继续后继命令。保留编号并由独立控制方核查实际指针、完整共享账、审计与出站记录。恢复须重新审批，禁止手工改指针或冲销额度。
 
-本地隔离验证使用合成批准和事实。受管审批、原始来源与历史保留、专库建置、外部计量写方和独立核销服务须另行交付并验收。停用时先停止发放新审批，核查未决操作，撤销受控函数执行权限，保留账目与恢复材料。不自动改写普通入口或回切全市场库。
+本地隔离验证使用合成批准和事实。受管审批、原始来源与历史保留、专库建置、外部计量写方和独立核销服务须另行交付并验收。停用时先停止发放新审批，隔离在途操作，停用签发端插入审批及写端调用两个受控函数的能力。保留只读核销、账目与恢复材料。权限撤回不能代替已提交操作的业务回退。不自动改写普通入口或回切全市场库。
 
 #### 发布成员与每版原始材料
 
