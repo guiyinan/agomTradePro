@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
@@ -125,6 +126,21 @@ class NavIngestionReplay:
     def facts(self) -> tuple[FundNavFact, ...]:
         """Return fresh copies in frozen code order for a single batch operation."""
         return tuple(row.fact() for row in self._rows.values())
+
+    def require_batch(self, facts: Sequence[FundNavFact]) -> None:
+        """Reject a partial or repeated group before deduplication and recheck custody."""
+        if (
+            len(facts) != len(self._rows)
+            or not all(self.verify(fact) for fact in facts)
+            or {fact.fund_code for fact in facts} != set(self._rows)
+        ):
+            raise NavGroupError("expected each approved NAV exactly once")
+        validate_nav_sources(self._source, self._verifier)
+
+    @property
+    def primaries(self) -> tuple[PrimaryNavEvidence, ...]:
+        """Return the retained primary identities in the same frozen order as facts."""
+        return tuple(row.primary for row in self._rows.values())
 
     def verify(self, fact: FundNavFact) -> bool:
         """Accept only an exact pre-ingestion row, including both original clocks."""

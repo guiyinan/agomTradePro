@@ -286,6 +286,7 @@ class SyntheticController:
                     if mismatch == "changed_payload":
                         custody.audits[uid] = replace(prior, payload_hash="7" * 64)
                 candidates = repository.list_publication_candidates(replay.facts)
+                resolved = repository.resolve_ingested_group()
         finally:
             connections["default"] = self.db
         for i, (member, candidate, original) in enumerate(
@@ -339,7 +340,12 @@ class SyntheticController:
                 )
             )
 
-        actual = tuple(actual)
+        # Negative cases above deliberately alter the row after the ingest transaction.
+        if mismatch is None:
+            assert resolved == tuple(actual)
+            actual = resolved
+        else:
+            actual = tuple(actual)
         trust = SyntheticTrust(self.scope, originals, actual, times)
         self.sources = (self.scope, originals, actual, links, times, trust)
         self.group = validate_personal_research_nav_group(*self.sources)

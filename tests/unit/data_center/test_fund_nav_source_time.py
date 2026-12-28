@@ -8,7 +8,12 @@ from uuid import UUID, uuid4
 
 import pytest
 from django.core.exceptions import ValidationError
+from django.db import transaction
 
+from apps.data_center.application.personal_research_nav_originals import (
+    NavIngestionAudit,
+    NavIngestionReplay,
+)
 from apps.data_center.domain.entities import (
     FundNavFact,
     RawAudit,
@@ -19,6 +24,7 @@ from apps.data_center.infrastructure.fund_nav_repository import FundNavRepositor
 from apps.data_center.infrastructure.models import FundNavFactModel, RawAuditModel
 from apps.data_center.infrastructure.provider_state_repositories import RawAuditRepository
 from core.exceptions import DataFetchError
+from tests.unit.data_center.test_personal_research_nav_originals import IngestArchive, ingestion
 
 AVAILABLE = datetime(2026, 8, 3, 12, tzinfo=UTC)
 FETCHED = datetime(2026, 8, 4, 12, tzinfo=UTC)
@@ -347,4 +353,99 @@ def test_nav_ingestion_duplicate_or_changed_audit_rolls_back_batch() -> None:
     pins = iter([ref, _audit(first)])
     with pytest.raises(ValueError, match="fund_nav_ingestion"):
         FundNavRepository(Both(), reopen_audit=lambda f: next(pins)).bulk_upsert([first])
+    assert not FundNavFactModel.objects.exists()
+
+
+def _research_batch():
+    source, archive = ingestion()
+    rows = NavIngestionReplay(source, archive).facts
+    actual = {}
+    requests = []
+    for primary, fact, request in zip(source.primaries, rows, source.requests[:10], strict=True):
+        pin = _audit(fact)
+        actual[primary.request_id] = NavIngestionAudit(pin, fact.raw_payload_hash)
+        requests.append(replace(request, audit_ref=pin.raw_audit_id, audit_hash=pin.content_hash))
+    source = replace(source, requests=(*requests, *source.requests[10:]))
+    custody = IngestArchive(source, actual)
+    replay = NavIngestionReplay(source, custody)
+    return replay, custody, FundNavRepository(replay, reopen_audit=replay.reopen_audit)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("fault", ["partial", "duplicate", "no_audit", "other_audit", "revoked"])
+def test_research_ingestion_rejects_unbound_batches(fault):
+    replay, custody, repo = _research_batch()
+    rows = list(replay.facts)
+    if fault == "partial":
+        rows = rows[:1]
+    elif fault == "duplicate":
+        rows.append(rows[0])
+    elif fault == "no_audit":
+        repo = FundNavRepository(replay)
+    elif fault == "other_audit":
+        other = _audit(rows[-1])
+        repo = FundNavRepository(
+            replay, reopen_audit=lambda f: other if f == rows[-1] else replay.reopen_audit(f)
+        )
+    elif fault == "revoked":
+        custody.scope = None
+    with pytest.raises(ValueError):
+        repo.bulk_upsert(rows)
+    assert not FundNavFactModel.objects.exists()
+
+
+@pytest.mark.django_db
+def test_research_ingestion_resolves_real_fact_keys_in_frozen_order():
+    replay, custody, repo = _research_batch()
+    with transaction.atomic():
+        assert repo.bulk_upsert(list(reversed(replay.facts))) == 10
+        bound = repo.resolve_ingested_group()
+        assert len(bound) == 10
+        for row, fact in zip(bound, replay.facts, strict=True):
+            stored = FundNavFactModel.objects.get(pk=row.fact_id)
+            pin = custody.audits[row.primary.request_id].reference
+            assert stored.fund_code == fact.fund_code == row.primary.fund_code
+            assert row.fact_nav_decimal == stored.nav == row.primary.nav_decimal
+            assert row.raw_payload_hash == stored.raw_payload_hash != row.primary.body_hash
+            assert row.raw_audit_hash == pin.content_hash and row.raw_audit_id == pin.raw_audit_id
+            assert row.run_id == pin.run_id != pin.ingested_run_id
+            assert row.ingested_run_id == str(stored.ingested_run_id) == pin.ingested_run_id
+        refs = repo.list_publication_candidates(replay.facts)
+        assert [row.fact_content_hash for row in bound] == [r.fact_content_hash for r in refs]
+        assert repo.bulk_upsert(list(replay.facts)) == 10
+        assert repo.resolve_ingested_group() == bound
+        assert FundNavFactModel.objects.count() == 10
+    with pytest.raises(ValueError):
+        repo.list_publication_candidates(replay.facts[:-1])
+
+
+@pytest.mark.django_db(transaction=True)
+def test_research_ingestion_cannot_commit_before_candidate_readback():
+    replay, _, repo = _research_batch()
+    assert not transaction.get_connection().in_atomic_block
+    with pytest.raises(ValueError, match="fund_nav_ingestion_batch_unbound"):
+        repo.bulk_upsert(list(replay.facts))
+    with pytest.raises(ValueError, match="fund_nav_ingestion_batch_unbound"):
+        repo.resolve_ingested_group()
+    assert not FundNavFactModel.objects.exists()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("fault", ["revoked", "lost", "quality", "wrong_run", "wrong_time"])
+def test_research_ingestion_late_conflict_rolls_back_all_rows(fault):
+    replay, custody, repo = _research_batch()
+    with pytest.raises(ValueError), transaction.atomic():
+        repo.bulk_upsert(list(replay.facts))
+        last = FundNavFactModel.objects.filter(fund_code=replay.facts[-1].fund_code)
+        if fault == "revoked":
+            custody.request_scope = None
+        elif fault == "lost":
+            last.delete()
+        elif fault == "quality":
+            last.update(quality_status="rejected")
+        elif fault == "wrong_run":
+            last.update(ingested_run_id=uuid4())
+        elif fault == "wrong_time":
+            last.update(fetched_at=replay.facts[-1].fetched_at + timedelta(seconds=1))
+        repo.resolve_ingested_group()
     assert not FundNavFactModel.objects.exists()

@@ -918,7 +918,11 @@ M1 内部编排只接受一个 Tushare provider、一个规范 A 股代码和明
 
 首次入库前，原受控采集方用 `NavSourceBatch` 交接冻结批准、全量物理请求、十份主行、逐条发布时间关联、核验时刻和截止时刻。此时不得预填事实编号、事实内容摘要、签发或发布时间。用 `NavIngestionReplay(source, verifier)` 核对原件。它与发布端共用 `validate_nav_sources`，按主请求编号关联补证，按冻结代码顺序输出十个单位净值。需要舍入、缺行、补证关联错误或原件被替换时整批停止。
 
-`NavIngestionVerifier.reopen_ingestion` 须独立认证整批范围、核验时刻和截止时刻，按主请求重开原始审计、实际运行、入库批次以及已登记的载荷摘要。禁止从正文摘要或待验事实反推。采集方在已批准的专库同一事务内用 `FundNavRepository(replay, reopen_audit=replay.reopen_audit)` 整批写入 `list(replay.facts)` 并调用 `list_publication_candidates(replay.facts)`。任何回读缺失或变化均回滚，不重发。只使用实际候选的主键和内容摘要建立执行映射，发布前仍须独立复核全部执行、审批、时间和成员。回读对象不提供授权、数据库连接或发布许可。
+`NavIngestionVerifier.reopen_ingestion` 须独立认证整批范围、核验时刻和截止时刻，按主请求重开原始审计、实际运行、入库批次以及已登记的载荷摘要。禁止从正文摘要或待验事实反推。
+
+采集方须先核实专库、写入身份、原连接和事务、批准范围及持久占额。在该事务内创建 `FundNavRepository(replay, reopen_audit=replay.reopen_audit)`，用 `bulk_upsert(list(replay.facts))` 整批写入，再调用同一仓储的 `resolve_ingested_group()`。写入和候选查询前后重验原件及冻结范围，每只基金必须恰好出现一次。禁止分批、用相同记录补足数量、换用其他审计回调或在自动提交下分别办理。
+
+`resolve_ingested_group()` 按冻结代码顺序返回十条 `NavExecutionBinding`。主键、内容摘要和净值取自实际候选行，原始运行和入库批次分别从对应审计取回。缺行、质量不合格、原件失效或比对冲突时必须让异常退出外层事务，整批回滚，不退额、不重发。不得从测试输入、行号或响应推造主键。结果只供后续独立执行核验使用，不能授予写入或发布权限。发布前仍须独立复核全部执行、审批、时间和成员。
 
 原受控采集方在独立专库中通过 `FundNavRepository` 写入时，须同时注入逐条验证原件和发布时间的 `source_time_verifier` 以及 `reopen_audit(fact)`。后者从已认证的原始请求、逐条证据与运行登记重开对应的 `RawAuditReference`，不得从待写值、时刻或响应摘要反查猜选。调用方先核准账户、独立目标、事务、额度和成员，确保核对与落库期间使用同一受控连接。专库发布角色仍只有事实读取权。普通同步不注入此回调。
 

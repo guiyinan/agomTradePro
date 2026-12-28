@@ -5,12 +5,15 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from datetime import date
 from decimal import Decimal
+from types import MethodType
 from typing import Protocol
 from uuid import UUID
 
 from django.db import transaction
 from django.db.models import Max
 
+from apps.data_center.application.personal_research_nav_group import NavExecutionBinding
+from apps.data_center.application.personal_research_nav_originals import NavIngestionReplay
 from apps.data_center.domain.control_plane import PublicationFactReference
 from apps.data_center.domain.entities import FundNavFact, RawAuditReference, raw_audit_content_hash
 from apps.data_center.domain.fund_nav import unique_fund_nav_facts
@@ -57,6 +60,17 @@ class FundNavRepository:
         """
         self._source_time_verifier = source_time_verifier
         self._reopen_audit = reopen_audit
+
+    def _require_research_batch(self, facts: Sequence[FundNavFact]) -> None:
+        replay = self._source_time_verifier
+        if isinstance(replay, NavIngestionReplay):
+            if (
+                type(self._reopen_audit) is not MethodType
+                or self._reopen_audit != replay.reopen_audit
+                or not transaction.get_connection().in_atomic_block
+            ):
+                raise ValueError("fund_nav_ingestion_batch_unbound")
+            replay.require_batch(facts)
 
     def _ingestion(self, fact: FundNavFact) -> RawAuditReference | None:
         if self._reopen_audit is None:
@@ -132,6 +146,7 @@ class FundNavRepository:
 
     def bulk_upsert(self, facts: list[FundNavFact]) -> int:
         """Persist verified clocks only on new rows and protect existing evidence."""
+        self._require_research_batch(facts)
         unique = unique_fund_nav_facts(facts)
         for fact in facts:
             if fact.available_at is not None:
@@ -200,6 +215,7 @@ class FundNavRepository:
             for bound, expected in retained.values():
                 if self._ingestion(bound) != expected:
                     raise ValueError("fund_nav_ingestion_audit_changed")
+            self._require_research_batch(facts)
         return len(facts)
 
     def list_publication_candidates(
@@ -207,7 +223,13 @@ class FundNavRepository:
     ) -> list[PublicationFactReference]:
         """Resolve persisted NAV rows to exact publication member references."""
 
-        references: list[PublicationFactReference] = []
+        return [ref for ref, _, _ in self._candidates(facts)]
+
+    def _candidates(
+        self, facts: Sequence[FundNavFact]
+    ) -> list[tuple[PublicationFactReference, RawAuditReference | None, Decimal]]:
+        self._require_research_batch(facts)
+        references: list[tuple[PublicationFactReference, RawAuditReference | None, Decimal]] = []
         seen: set[str] = set()
         for fact in unique_fund_nav_facts(facts):
             pin = self._ingestion(fact)
@@ -245,8 +267,46 @@ class FundNavRepository:
                 matches = publication_fact_evidence.nav_values_match(row, fact)
             if not matches:
                 raise ValueError("fund_nav_candidate_mismatch")
-            references.append(reference)
+            references.append((reference, pin, row.nav))
+        self._require_research_batch(facts)
         return references
+
+    def resolve_ingested_group(self) -> tuple[NavExecutionBinding, ...]:
+        """Reopen stored facts in the caller's fenced transaction, without issuing a release."""
+        replay = self._source_time_verifier
+        if type(replay) is not NavIngestionReplay:
+            raise ValueError("fund_nav_ingestion_batch_unbound")
+        facts = replay.facts
+        candidates = self._candidates(facts)
+        result = []
+        for primary, fact, (ref, pin, nav) in zip(replay.primaries, facts, candidates, strict=True):
+            if (
+                pin is None
+                or nav != primary.nav_decimal
+                or ref.quality_status != "accepted"
+                or ref.source != primary.source
+                or ref.source_record_id != primary.source_record_id
+                or ref.raw_payload_hash != fact.raw_payload_hash
+                or ref.fetched_at != primary.fetched_at
+                or ref.available_at != fact.available_at
+            ):
+                raise ValueError("fund_nav_ingestion_candidate_conflict")
+            result.append(
+                NavExecutionBinding(
+                    primary=primary,
+                    run_id=pin.run_id,
+                    ingested_run_id=pin.ingested_run_id,
+                    raw_audit_id=pin.raw_audit_id,
+                    raw_audit_hash=pin.content_hash,
+                    fact_id=ref.fact_pk,
+                    raw_payload_hash=ref.raw_payload_hash,
+                    fact_content_hash=ref.fact_content_hash,
+                    fact_nav_decimal=nav,
+                )
+            )
+        if len({b.fact_id for b in result}) != len(facts):
+            raise ValueError("fund_nav_ingestion_candidate_conflict")
+        return tuple(result)
 
 
 __all__ = ["FundNavRepository"]

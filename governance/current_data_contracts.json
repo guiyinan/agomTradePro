@@ -4559,6 +4559,10 @@
         "apps/data_center/infrastructure/fund_nav_repository.py": [
           "FUND_NAV_PRECISION_LOSS",
           "fund_nav_source_time_unverified",
+          "fund_nav_ingestion_batch_unbound",
+          "def resolve_ingested_group(",
+          "fact_id=ref.fact_pk",
+          "fact_content_hash=ref.fact_content_hash",
           "fund_nav_ingestion_audit_mismatch",
           "fund_nav_ingestion_conflict",
           "fund_nav_verified_row_conflict",
@@ -13005,6 +13009,8 @@
         ],
         "apps/data_center/application/personal_research_nav_originals.py": [
           "class NavIngestionReplay:",
+          "def require_batch(",
+          "validate_nav_sources(self._source, self._verifier)",
           "validate_nav_sources(source, verifier)",
           "ref.raw_audit_id == request.audit_ref",
           "ref.content_hash == request.audit_hash",
@@ -13044,6 +13050,21 @@
           "case": "nav_ingest_transaction_drift",
           "test_file": "tests/component/data_center/test_personal_research_nav_writer_postgres.py",
           "test_function": "test_native_ingest_change_before_candidate_rolls_back_whole_group"
+        },
+        {
+          "case": "nav_ingest_whole_group",
+          "test_file": "tests/unit/data_center/test_fund_nav_source_time.py",
+          "test_function": "test_research_ingestion_rejects_unbound_batches"
+        },
+        {
+          "case": "nav_ingest_fact_binding",
+          "test_file": "tests/unit/data_center/test_fund_nav_source_time.py",
+          "test_function": "test_research_ingestion_resolves_real_fact_keys_in_frozen_order"
+        },
+        {
+          "case": "nav_ingest_group_rollback",
+          "test_file": "tests/unit/data_center/test_fund_nav_source_time.py",
+          "test_function": "test_research_ingestion_late_conflict_rolls_back_all_rows"
         },
         {
           "case": "nav_ingest_source_custody",
