@@ -29,6 +29,7 @@ from scripts.review_personal_etf_close import (
     DailyBarEvidence,
     EtfNavEvidence,
     _compare_daily_bar_readback,
+    _instant,
     verify_etf_nav_readback,
 )
 from scripts.review_personal_financial import (
@@ -308,12 +309,19 @@ class _ReadIdentities:
     requests: set[UUID] = field(default_factory=set)
     audits: set[str] = field(default_factory=set)
     publications: dict[str, tuple[str, date]] = field(default_factory=dict)
+    nav_releases: dict[date, tuple[str, datetime]] = field(default_factory=dict)
     listing_requests: set[str] = field(default_factory=set)
 
-    def bind_listings(self, evidence: FundEvidence | StockEvidence) -> FundEvidence | StockEvidence:
-        """Check the same audited pair consumed by the member verifier, without a second read."""
+    def bind_member(self, evidence: FundEvidence | StockEvidence) -> FundEvidence | StockEvidence:
+        """Use the same NAV contract or audited listing pair for member and pool checks."""
+        if isinstance(evidence, FundEvidence):
+            payload = dict(evidence.payload)
+            contract = payload.get("contract")
+            if isinstance(contract, dict):
+                payload["contract"] = dict(contract)
+            return replace(evidence, payload=payload)
         if not isinstance(evidence, StockEvidence):
-            return evidence
+            raise ValueError("l1_stock_evidence")
         report = evidence.financial
 
         def reopen(filing: MarketFiling, cutoff: datetime) -> FinancialAmendmentReview | None:
@@ -367,6 +375,15 @@ class _ReadIdentities:
                 key = identity
             if self.publications.setdefault(key, (kind, session)) != (kind, session):
                 raise ValueError("l1_window_publication")
+            if kind == "nav" and isinstance(evidence, FundEvidence):
+                contract = evidence.payload["contract"]
+                if not isinstance(contract, dict):
+                    raise ValueError("Unpublished ETF NAV")
+                release = (key, _instant(contract.get("published_at")))
+                _require(
+                    self.nav_releases.setdefault(session, release) == release,
+                    "l1_nav_publication_drift",
+                )
 
 
 def compare_research_pool(
@@ -408,9 +425,8 @@ def _compare_research_pool(
     results = []
     for market, evidence in pairs:
         prior_listings = len(seen.listing_requests)
-        result = compare_research_member(
-            scope, market, seen.bind_listings(evidence), session=session, cutoff=cutoff
-        )
+        evidence = seen.bind_member(evidence)
+        result = compare_research_member(scope, market, evidence, session=session, cutoff=cutoff)
         seen.check_member(market, evidence, session)
         expected_queries = 2 if market.receipt.asset_code in scope.stocks else 0
         _require(

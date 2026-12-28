@@ -1,7 +1,7 @@
 """Replay synthetic observations only. These tests cannot award L1 session credit."""
 
 from dataclasses import replace
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta, timezone
 from unittest.mock import Mock
 from uuid import uuid4
 
@@ -109,6 +109,57 @@ def test_open_predecessor_across_weekend_and_no_authority(compared):
 def test_counts_cannot_replace_real_source_replay(series):
     with pytest.raises(ValueError):
         _run(series)
+
+
+@pytest.mark.parametrize("drift", [None, "publication_id", "published_at"])
+def test_one_nav_publication_per_session_across_exchanges(series, monkeypatch, drift):
+    # Isolate the price replay. Both NAV rows still pass the real individual verifier.
+    monkeypatch.setattr(daily, "_compare_market", lambda *args: None)
+    for i, row in enumerate(series):
+        pairs = []
+        batch = str(uuid4())
+        for j, (market, fund) in enumerate(row.reads):
+            changed = i == 3 and j == 1
+            identity = batch.upper() if j else batch
+            if changed and drift == "publication_id":
+                identity = str(uuid4())
+            original = replace(
+                fund.original,
+                fund_code=market.receipt.asset_code,
+                nav_date=row.session,
+                publication_id=identity,
+                available_at=row.cutoff - timedelta(minutes=30 + j),
+                fetched_at=row.cutoff - timedelta(minutes=10 + j),
+            )
+            payload = prices._nav_payload(original)
+            published = row.cutoff - timedelta(minutes=1)
+            if changed and drift == "published_at":
+                published -= timedelta(microseconds=1)
+            if j:
+                published = published.astimezone(timezone(timedelta(hours=8)))
+            payload["contract"]["published_at"] = published.isoformat()
+            member = daily.FundEvidence(original, payload)
+            result = daily.compare_research_member(
+                SCOPE, market, member, session=row.session, cutoff=row.cutoff
+            )
+            assert result.compared_fields == 12
+            pairs.append((market, member))
+        series[i] = replace(row, reads=tuple(pairs))
+
+    target = series[3]
+
+    def single():
+        return daily.compare_research_pool(
+            SCOPE, target.reads, session=target.session, cutoff=target.cutoff
+        )
+
+    if drift is None:
+        assert single().compared_fields == 24
+        assert _run(series).days_credited == 0
+    else:
+        for compare in (single, lambda: _run(series)):
+            with pytest.raises(ValueError, match="l1_nav_publication_drift"):
+                compare()
 
 
 @pytest.mark.parametrize("case", ["missing", "extra", "reorder", "repeated", "partial", "replay"])
