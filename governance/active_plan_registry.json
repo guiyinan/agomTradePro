@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-28.v745",
+  "version": "2026-12-28.v746",
   "updated_at": "2026-12-28",
   "execution_focus": {
     "unit_id": "DATA-18",
@@ -14,6 +14,14 @@
         "unit_id": "REF-07",
         "scope": "Isolated preparation under docs/plans/data-boundary-convergence-plan-2026-10-26.md §9.4 only. Start with Research R1/R4 promotion codecs, their shared internal helpers and focused unit tests. Expand to R2/R4/R5 monitoring codecs and corresponding tests only after first-pair parity. Account and Simulated Trading inventory is read-only. No R7, Data Center changes, shared source/index/projection writes, heavy QA, provider requests, deployments or S6. Hand off the base SHA, patch and digest, test evidence, affected paths and rollback to the DATA-18 coordinator for serialized integration. This grants no separate integration focus or unit closure.",
         "owner": "REF-07 Research session",
+        "isolated_workspace": true,
+        "shared_git_serialized": true,
+        "isolated_test_resources": true
+      },
+      {
+        "unit_id": "CAL-05",
+        "scope": "Owner 2026-12-28, docs/plans/institutional-calendar-etf-activity-research-plan-2026-11-04.md §13.27. Reuse the M1 calendar and existing ETF research reads for two read-only TUI journeys. Limit changes to Terminal task discovery, metadata and runtime, necessary Research read adapters and tests. Verify P0 dates, sources, evidence, quality, contributors and gaps, default actions, access, empty, stale and failed states, zero business writes, and both local browser journeys with existing data. No data collection, provider calls, production, S6 or DATA-02 resources. Hand off one candidate and rollback evidence to DATA-18 for serialized shared integration. Full M4 monitoring and collection acceptance remains separate. DATA-19 is deferred.",
+        "owner": "CAL-05 TUI session",
         "isolated_workspace": true,
         "shared_git_serialized": true,
         "isolated_test_resources": true
@@ -59,7 +67,7 @@
       "priority": "P0",
       "owner": "research+data_center+signal+portfolio+broker_execution",
       "status": "production_validation",
-      "next_gate": "DATA-02 has priority. STRAT-01 is limited to low-cost preparation of real business inputs for all eight approved definitions. No development or DATA-02 resources. Recheck only on new evidence, starting with the existing R7 historical analogy receipt. STRAT-02 awaits both STRAT-01 and DATA-02. CAL-01/02 are completed, CAL-03 and CAL-04 completed under the public snapshot research scope, and CAL-05 remains planned pending scheduling; completed REF-04/05 are not new preparation blockers. Follow docs/plans/release-blocker-closure-execution-plan-2026-08-29.md §3; STRAT-03 remains deferred with no signal promotion or trading activation.",
+      "next_gate": "DATA-02 has priority. STRAT-01 is limited to low-cost preparation of real business inputs for all eight approved definitions. No development or DATA-02 resources. Recheck only on new evidence, starting with the existing R7 historical analogy receipt. STRAT-02 awaits both STRAT-01 and DATA-02. CAL-01/02 are completed, CAL-03 and CAL-04 completed under the public snapshot research scope, and CAL-05 is authorized for isolated, read-only calendar and ETF TUI development under the CAL plan §13.27. DATA-18 retains shared integration. Completed REF-04/05 are not new preparation blockers. Follow docs/plans/release-blocker-closure-execution-plan-2026-08-29.md §3; STRAT-03 remains deferred with no signal promotion or trading activation.",
       "documents": [
         {
           "path": "docs/plans/strategy-research-capability-completion-audit-2026-08-05.md",
@@ -1658,7 +1666,7 @@
         "wave": 3,
         "priority": "P2",
         "execution_mode": "repository",
-        "status": "planned",
+        "status": "deferred",
         "title": "Govern dataset source capabilities, provenance and shared failover quality",
         "depends_on": [
           "DATA-16"
