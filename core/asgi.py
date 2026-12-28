@@ -5,9 +5,15 @@ from importlib import import_module
 from typing import Any, cast
 
 from asgiref.typing import ASGI3Application, ASGIApplication
+from django.conf import settings
 from django.core.asgi import get_asgi_application
+from django.core.exceptions import ImproperlyConfigured
 
 from core.asgi_liveness import LivenessApplication
+
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "core.settings.development")
+if settings.SETTINGS_MODULE == "core.settings.calendar_capture":
+    raise ImproperlyConfigured("Use the dedicated calendar capture application")
 
 channels_auth: Any = import_module("channels.auth")
 channels_routing: Any = import_module("channels.routing")
@@ -16,8 +22,6 @@ AuthMiddlewareStack = channels_auth.AuthMiddlewareStack
 ProtocolTypeRouter = channels_routing.ProtocolTypeRouter
 URLRouter = channels_routing.URLRouter
 AllowedHostsOriginValidator = channels_websocket_security.AllowedHostsOriginValidator
-
-os.environ.setdefault("DJANGO_SETTINGS_MODULE", "core.settings.development")
 
 django_asgi_app = get_asgi_application()
 

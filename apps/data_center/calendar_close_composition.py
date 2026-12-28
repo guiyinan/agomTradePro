@@ -7,12 +7,23 @@ import sys
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from datetime import datetime, timedelta
+from ipaddress import ip_address
 from threading import Lock
-from typing import NamedTuple, Protocol
+from typing import NamedTuple, Protocol, cast
+from urllib.parse import urlsplit
 from uuid import UUID
 
+from asgiref.typing import (
+    ASGI3Application,
+    ASGIReceiveCallable,
+    ASGISendCallable,
+    HTTPScope,
+    Scope,
+)
 from django.apps import apps
 from django.conf import settings
+from django.core.asgi import get_asgi_application
+from django.http.request import split_domain_port
 
 from apps.data_center.application.calendar_dispatch import (
     CalendarBinding,
@@ -164,6 +175,7 @@ class _Worker(NamedTuple):
     handoff: CalendarCloseHandoff
     controller: CalendarCloseController
     originals: CalendarDeliveryReader
+    url: str
 
 
 _worker: _Worker | None = None
@@ -186,7 +198,9 @@ def bind_calendar_capture_worker(handoff: CalendarCloseHandoff) -> None:
             or not callable(getattr(handoff._originals, "reopen", None))
         ):
             raise unavailable()
-        _worker = _Worker(os.getpid(), handoff, handoff.controller, handoff._originals)
+        _worker = _Worker(
+            os.getpid(), handoff, handoff.controller, handoff._originals, handoff._url
+        )
         settings.CALENDAR_CAPTURE_CONTROLLER = handoff.controller
 
 
@@ -203,7 +217,124 @@ def calendar_worker_controller() -> CalendarCloseController | None:
         or worker.handoff.controller is not worker.controller
         or worker.handoff._retain_once is not None
         or worker.handoff._originals is not worker.originals
+        or worker.handoff._url != worker.url
         or getattr(settings, "CALENDAR_CAPTURE_CONTROLLER", None) is not worker.controller
     ):
         raise DataFetchError("Calendar controller unavailable", code="CALENDAR_DISPATCH_UNVERIFIED")
     return worker.controller
+
+
+def _capture_route(scope: HTTPScope, host: bytes, path: str, gateway_ip: str | None) -> bool:
+    if (
+        scope.get("method") != "POST"
+        or scope.get("path") != path
+        or scope.get("raw_path") != path.encode("ascii")
+        or scope.get("root_path", "") != ""
+        or scope.get("query_string") != b""
+        or settings.USE_X_FORWARDED_HOST
+        or settings.FORCE_SCRIPT_NAME
+    ):
+        return False
+    # Inspect raw headers before Django joins duplicates or maps hyphens to underscores.
+    selected: dict[bytes, bytes] = {}
+    for raw, value in scope["headers"]:
+        name = raw.lower()
+        if b"_" in name:
+            return False
+        if name in (
+            b"host",
+            b"x-forwarded-host",
+            b"x-forwarded-proto",
+            b"x-calendar-intent",
+            b"content-type",
+        ):
+            if name in selected:
+                return False
+            selected[name] = value
+    if (
+        selected.get(b"host") != host
+        or selected.get(b"x-forwarded-host", host) != host
+        or selected.get(b"content-type") != b"application/json"
+    ):
+        return False
+    scheme = scope.get("scheme")
+    proto = selected.get(b"x-forwarded-proto")
+    if gateway_ip is None:
+        return scheme == "https" and proto is None and b"x-forwarded-host" not in selected
+    # The ASGI server must preserve the actual TCP peer, never rewrite it from headers.
+    peer = scope.get("client")
+    return (
+        peer is not None
+        and peer[0] == gateway_ip
+        and scheme in ("http", "https")
+        and proto == b"https"
+        and settings.SECURE_PROXY_SSL_HEADER == ("HTTP_X_FORWARDED_PROTO", "https")
+    )
+
+
+async def _deny_capture(send: ASGISendCallable, *, unavailable_worker: bool) -> None:
+    body = (
+        b'{"error":"Calendar controller unavailable","code":"CALENDAR_DISPATCH_UNVERIFIED"}'
+        if unavailable_worker
+        else b'{"error":"Not found"}'
+    )
+    await send(
+        {
+            "type": "http.response.start",
+            "status": 503 if unavailable_worker else 404,
+            "headers": [(b"content-type", b"application/json"), (b"cache-control", b"no-store")],
+            "trailers": False,
+        }
+    )
+    await send({"type": "http.response.body", "body": body, "more_body": False})
+
+
+def build_calendar_capture_application(
+    handoff: CalendarCloseHandoff, *, gateway_ip: str | None = None
+) -> ASGI3Application:
+    """Bind once after Django setup in the final process and serve only the pinned POST."""
+    if type(handoff) is not CalendarCloseHandoff:
+        raise unavailable()
+    if gateway_ip is not None:
+        try:
+            address = ip_address(gateway_ip)
+        except ValueError as exc:
+            raise unavailable() from exc
+        if str(address) != gateway_ip or address.is_unspecified or address.is_multicast:
+            raise unavailable()
+    endpoint = urlsplit(validated_capture_url(handoff._url))
+    domain, port = split_domain_port(endpoint.netloc)
+    if (
+        not domain
+        or domain not in settings.ALLOWED_HOSTS
+        or not endpoint.netloc.isascii()
+        or (port and (len(port) > 5 or not 1 <= int(port) <= 65535))
+    ):
+        raise unavailable()
+    host = endpoint.netloc.encode("ascii")
+    bind_calendar_capture_worker(handoff)
+    controller = handoff.controller
+    django_app = cast(ASGI3Application, get_asgi_application())
+
+    async def application(
+        scope: Scope, receive: ASGIReceiveCallable, send: ASGISendCallable
+    ) -> None:
+        if scope["type"] == "websocket":
+            await send({"type": "websocket.close", "code": 1008, "reason": None})
+            return
+        if scope["type"] != "http":
+            raise unavailable()
+        request: HTTPScope = {**scope, "headers": list(scope["headers"])}
+        if not _capture_route(request, host, endpoint.path, gateway_ip):
+            await _deny_capture(send, unavailable_worker=False)
+            return
+        try:
+            active = calendar_worker_controller()
+        except DataFetchError:
+            active = None
+        if active is not controller:
+            await _deny_capture(send, unavailable_worker=True)
+            return
+        await django_app(request, receive, send)
+
+    return application

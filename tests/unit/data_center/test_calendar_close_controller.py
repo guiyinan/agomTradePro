@@ -683,3 +683,160 @@ def test_first_reply_fault_blocks_shenzhen_before_any_independent_read(pair, fau
             grant(worker, pin, 0)
     assert histories == before
     reader.assert_not_called()
+
+
+@pytest.fixture
+def dedicated(pair, monkeypatch):
+    import sys
+
+    from django.test import override_settings
+
+    from apps.data_center import calendar_close_composition as close
+
+    monkeypatch.setattr(close, "_worker", None)
+    for name in ("core.asgi", "core.wsgi"):
+        monkeypatch.delitem(sys.modules, name, raising=False)
+    with override_settings(
+        SETTINGS_MODULE="core.settings.calendar_capture",
+        CALENDAR_CAPTURE_CONTROLLER=None,
+        SECURE_PROXY_SSL_HEADER=("HTTP_X_FORWARDED_PROTO", "https"),
+        ALLOWED_HOSTS=["calendar.example.test"],
+    ):
+        yield close, _handoff(pair, _Originals(), worker=True)
+
+
+def _request_scope(worker):
+    from urllib.parse import urlsplit
+
+    route = urlsplit(URL)
+    return {
+        "type": "http",
+        "method": "POST",
+        "scheme": "https",
+        "path": route.path,
+        "raw_path": route.path.encode(),
+        "query_string": b"",
+        "root_path": "",
+        "headers": [
+            (b"host", route.netloc.encode()),
+            (b"x-calendar-intent", worker.controller.scope.bindings[0].intent_sha256.encode()),
+            (b"content-type", b"application/json"),
+        ],
+    }
+
+
+async def _exchange(app, scope):
+    from asgiref.testing import ApplicationCommunicator
+
+    client = ApplicationCommunicator(app, scope)
+    await client.send_input({"type": "http.request", "body": b"{}", "more_body": False})
+    first = await client.receive_output(timeout=10)
+    await client.wait(timeout=10)
+    return first
+
+
+@pytest.mark.parametrize("module", ["core.asgi", "core.wsgi"])
+def test_dedicated_worker_refuses_general_servers(dedicated, module):
+    from importlib import import_module
+
+    from django.core.exceptions import ImproperlyConfigured
+
+    with pytest.raises(ImproperlyConfigured, match="calendar"):
+        import_module(module)
+
+
+def test_bound_calendar_application_retains_real_django_authorization(dedicated, pair):
+    from asgiref.sync import async_to_sync
+
+    close, worker = dedicated
+    app = close.build_calendar_capture_application(worker)
+    result = async_to_sync(_exchange)(app, _request_scope(worker))
+    assert result["status"] == 403
+    assert dict(result["headers"])[b"Content-Type"].startswith(b"application/json")
+    assert pair[2] == [[], []]
+    scope = _request_scope(worker)
+    scope["headers"].append((b"x-forwarded-proto", b"https"))
+    scope.update(scheme="http", client=("192.0.2.7", 12458))
+    assert async_to_sync(_exchange)(app, scope)["status"] == 404
+    with pytest.raises(DataFetchError):
+        close.build_calendar_capture_application(worker)
+
+
+def test_calendar_worker_rejects_unbound_origin_and_ambiguous_gateway_before_binding(dedicated):
+    from django.test import override_settings
+
+    close, worker = dedicated
+    for value in ("", "0.0.0.0", "::", "224.0.0.1", "gateway.invalid", "10.0.0.0/24"):
+        with pytest.raises(DataFetchError):
+            close.build_calendar_capture_application(worker, gateway_ip=value)
+    with override_settings(ALLOWED_HOSTS=["*"]), pytest.raises(DataFetchError):
+        close.build_calendar_capture_application(worker)
+    with (
+        patch.object(worker, "_url", URL.replace(".test/", ".test:65536/")),
+        pytest.raises(DataFetchError),
+    ):
+        close.build_calendar_capture_application(worker)
+    assert close._worker is None
+
+
+def test_calendar_worker_forwards_only_the_bound_capture_without_rewriting(dedicated, monkeypatch):
+    from asgiref.sync import async_to_sync
+
+    close, worker = dedicated
+    seen = []
+
+    async def django_app(scope, receive, send):
+        seen.append((scope, await receive()))
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 201,
+                "headers": [(b"x-calendar-receipt", b"r" * 64)],
+            }
+        )
+        await send({"type": "http.response.body", "body": b"{}"})
+
+    with patch.object(close, "get_asgi_application", return_value=django_app):
+        app = close.build_calendar_capture_application(worker, gateway_ip="192.0.2.7")
+    exchange = async_to_sync(_exchange)
+    scope = _request_scope(worker)
+    headers = scope["headers"]
+    forwarded = scope | {
+        "scheme": "http",
+        "headers": headers + [(b"x-forwarded-proto", b"https")],
+        "client": ("192.0.2.7", 12458),
+    }
+    headers = forwarded["headers"]
+    for change in (
+        {"method": "GET"},
+        {"path": "/api/health/"},
+        {"raw_path": b"/%61pi/"},
+        {"query_string": b"extra=1"},
+        {"root_path": "/proxy"},
+        {"scheme": "ftp"},
+        {"headers": headers[1:]},
+        {"headers": headers + [headers[0]]},
+        {"headers": headers[:2] + headers[3:]},
+        {"headers": headers + [headers[2]]},
+        {"headers": [(b"host", b"other.example.test"), *headers[1:]]},
+        {"headers": headers + [(b"x-forwarded-host", b"other.example.test")]},
+        {"headers": headers + [(b"x-forwarded-proto", b"http")]},
+        {"headers": headers + [(b"x-forwarded-proto", b"https,http")]},
+        {"headers": headers + [(b"X-Calendar-Intent", b"a" * 64)]},
+        {"headers": headers + [(b"X_Calendar_Intent", b"a" * 64)]},
+    ):
+        assert exchange(app, forwarded | change)["status"] == 404
+    assert exchange(app, {"type": "websocket"})["code"] == 1008
+    assert not seen
+    for change in ({"client": None}, {"client": ("192.0.2.8", 12458)}, {"headers": headers[:-1]}):
+        assert exchange(app, forwarded | change)["status"] == 404
+    assert exchange(app, scope)["status"] == 404
+    result = exchange(app, forwarded)
+    assert result["status"] == 201
+    assert dict(result["headers"])[b"x-calendar-receipt"] == b"r" * 64
+    assert seen == [(forwarded, {"type": "http.request", "body": b"{}", "more_body": False})]
+    with patch.object(worker, "_url", URL.replace("calendar.", "other.")):
+        assert exchange(app, forwarded)["status"] == 503
+    monkeypatch.setattr(close, "_worker", close._worker._replace(pid=-1))
+    assert exchange(app, forwarded)["status"] == 503
+    assert len(seen) == 1

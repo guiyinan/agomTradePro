@@ -44,7 +44,11 @@
 
 仅专用采集进程使用 `core.settings.calendar_capture`。它继承生产配置，初始控制器为空，未绑定时拒绝采集。普通 Web、工作台和原收盘任务继续使用各自的原配置。将控制器名称或意图摘要放在环境变量中不能启用专项。
 
-受管启动方须在最终服务进程完成 `django.setup()` 后、加载 `core.asgi` 或 `core.wsgi` 前，向 `apps.data_center.calendar_close_composition.bind_calendar_capture_worker` 传入专用的 `CalendarCloseHandoff`。该对象只持有原件读端，不传入 `retain_once`。绑定只安装原控制器，不签发租约、不占额、不发送请求。原任务持续负责授权与独占。受管网关仅可将获批的采集路由转给该进程，启用前须独立验证路由隔离。
+受管启动方须在导入项目之前指定专用配置。在最终服务进程完成 `django.setup()` 后，将只持有原件读端、不带 `retain_once` 的 `CalendarCloseHandoff` 传给 [`build_calendar_capture_application`](../../apps/data_center/calendar_close_composition.py)，只把返回的 ASGI 应用交给监听器。该函数内部调用一次 `bind_calendar_capture_worker`，不签发租约、不占额、不发送请求。不得预先绑定、派生子进程、自动重载或直接暴露内部 Django 应用。专用配置下普通 `core.asgi` 和 `core.wsgi` 均拒绝启动。原任务持续负责授权与独占。
+
+默认只接受直连 HTTPS。若由受管网关终止 TLS，启动时须将独立核准的网关单一 IP 作为 `gateway_ip` 传入。此模式逐次比对 ASGI 实际对端和网关重设的唯一 `X-Forwarded-Proto: https`。禁用服务器从代理头改写对端或协议的选项。只允许该网关访问监听器，保留原始 Host、路径及意图头。启用前须单独核验网关身份、TLS、路由及网络隔离，IP 匹配本身不提供身份认证。
+
+获批域名必须明确列入 `ALLOWED_HOSTS`，Host（含已指定端口）须与原地址一致。只转交精确的采集 POST，要求原始路径和解码路径一致、无挂载前缀和查询参数、`Content-Type: application/json`。地址、路由、传输或关键头部不符返回 JSON `404`，不进入 Django。WebSocket 关闭码为 `1008`。绑定失效返回 JSON `503 CALENDAR_DISPATCH_UNVERIFIED`。转交后沿用原会话、CSRF、发布权限、意图校验及回执流程。普通服务的健康检查不能用来证明专用进程已就绪。
 
 同一进程只绑定一次。普通进程直接配置控制器、父进程预绑定后派生子进程、绑定后移除或替换控制器、更换原件读端或接入留存写端都会阻断专项。更换进程或授权代次时，先停旧进程，保留原件和未决占额，由受管启动方重新核对后向新进程交接。禁止把启动重试当作请求重试。
 
