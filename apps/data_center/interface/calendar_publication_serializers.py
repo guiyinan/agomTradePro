@@ -8,9 +8,11 @@ from datetime import date, datetime, timedelta
 from typing import cast
 from uuid import UUID
 
+from django.conf import settings
 from django.http import QueryDict
 from rest_framework import serializers
 
+from apps.data_center.application.calendar_dispatch import CALENDAR_CLOSE_PROTOCOL
 from apps.data_center.application.calendar_publication_operations import (
     CalendarPublicationOperationsError,
     CalendarPublicationPreviewIdentity,
@@ -255,10 +257,20 @@ class CaptureCalendarSnapshotInputSerializer(_StrictSerializer):
     exchange = _ExactStringField(max_length=32)
     coverage_start = _ExactDateField()
     coverage_end = _ExactDateField()
+    capture_protocol = serializers.ChoiceField(
+        choices=(CALENDAR_CLOSE_PROTOCOL,),
+        required=False,
+        help_text="Required on dedicated close workers with X-Calendar-Intent. Forbidden on ordinary workers.",
+    )
 
     def validate(self, attrs: dict[str, object]) -> dict[str, object]:
-        """Reject inverted date ranges before making an Application intent."""
+        """Reject wrong-worker requests and inverted ranges before entering composition."""
 
+        dedicated = getattr(settings, "SETTINGS_MODULE", None) == "core.settings.calendar_capture"
+        if ("capture_protocol" in attrs) != dedicated:
+            raise serializers.ValidationError(
+                {"capture_protocol": ["Capture protocol does not match this worker."]}
+            )
         start = cast(date, attrs["coverage_start"])
         end = cast(date, attrs["coverage_end"])
         if start > end:

@@ -40,7 +40,11 @@ from apps.data_center.infrastructure.calendar_close_controller import (
     CalendarWorkerInstance,
     validated_capture_url,
 )
-from apps.data_center.infrastructure.calendar_close_delivery import CalendarDelivery
+from apps.data_center.infrastructure.calendar_close_delivery import (
+    CalendarCapturePost,
+    CalendarDelivery,
+    capture_body,
+)
 from apps.data_center.infrastructure.calendar_close_journal import CalendarJournal, unavailable
 from apps.data_center.infrastructure.calendar_egress_readback import CalendarReadbackCursor
 from apps.data_center.interface.calendar_publication_presenters import present_calendar_capture
@@ -67,6 +71,8 @@ def _matches(
         or delivery.generation != scope.generation
         or type(delivery.capture_url) is not str
         or delivery.capture_url != scope.capture_url
+        or type(delivery.capture_protocol) is not str
+        or delivery.capture_protocol != scope.capture_protocol
         or type(delivery.intent_sha256) is not str
         or delivery.intent_sha256 != record.key.binding.intent_sha256
         or type(delivery.receipt_sha256) is not str
@@ -140,6 +146,18 @@ class CalendarCloseHandoff:
             and len(replies) == 1
             and _matches(replies[0], record, scope, self.controller.clock())
         )
+
+    def capture_post(self, intent_sha256: str) -> CalendarCapturePost:
+        """Build the original task's next POST. Only the worker may claim the request."""
+        if self._retain_once is None or self._url != self.controller.scope.capture_url:
+            raise unavailable()
+        binding = self.controller.next_task_binding(intent_sha256)
+        return {
+            "url": self._url,
+            "headers": {"X-Calendar-Intent": binding.intent_sha256},
+            "json": capture_body(binding),
+            "allow_redirects": False,
+        }
 
     def accept_response(
         self,

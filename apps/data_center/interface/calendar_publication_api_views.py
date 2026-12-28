@@ -131,7 +131,8 @@ class CaptureCalendarSnapshotView(_CalendarJsonAPIView):
                 description=(
                     "Select an existing authorized intent by its lowercase SHA-256 digest. "
                     "This grants no authority. Omit on ordinary workers. Dedicated controller "
-                    "workers require it. A 201 is pending independent settlement. "
+                    "workers require it together with capture_protocol in the JSON body. "
+                    "A 201 is pending independent settlement. "
                     "Never resend an unresolved capture."
                 ),
             ),

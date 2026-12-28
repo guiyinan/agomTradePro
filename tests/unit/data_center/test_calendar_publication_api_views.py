@@ -9,6 +9,7 @@ from typing import cast
 from unittest.mock import Mock, patch
 
 import pytest
+from django.test import override_settings
 from django.urls import path
 from drf_spectacular.generators import SchemaGenerator
 from rest_framework import status
@@ -127,6 +128,41 @@ def test_calendar_intent_cannot_fall_through_to_unclaimed_capture() -> None:
     build.assert_not_called()
 
 
+@pytest.mark.parametrize("dedicated", [False, True])
+@pytest.mark.parametrize("with_header", [False, True])
+@pytest.mark.parametrize("protocol", [None, "calendar-close-v1", "calendar-close-v2", 1])
+def test_capture_protocol_stops_misrouting_before_composition(
+    dedicated: bool, with_header: bool, protocol: object
+) -> None:
+    body = {
+        "exchange": "SSE",
+        "coverage_start": CALENDAR_DAY.isoformat(),
+        "coverage_end": CALENDAR_DAY.isoformat(),
+    }
+    if protocol is not None:
+        body["capture_protocol"] = protocol
+    request = APIRequestFactory().post("/capture/", body, format="json")
+    if with_header:
+        request.META["HTTP_X_CALENDAR_INTENT"] = "a" * 64
+    with (
+        override_settings(
+            SETTINGS_MODULE="core.settings.calendar_capture" if dedicated else "core.settings.web"
+        ),
+        patch.object(
+            views, "capture_exchange_calendar_snapshot", return_value=_capture_receipt()
+        ) as capture,
+    ):
+        response = _dispatch(views.CaptureCalendarSnapshotView.as_view(), request)
+    # The publisher and header checks happen inside composition, stubbed here.
+    if protocol == ("calendar-close-v1" if dedicated else None):
+        assert response.status_code == 201
+        capture.assert_called_once()
+    else:
+        assert response.status_code == 400
+        capture.assert_not_called()
+
+
+@override_settings(SETTINGS_MODULE="core.settings.calendar_capture")
 @pytest.mark.parametrize("marker", [None, "", "A" * 64, "a" * 63, "b" * 65])
 def test_dedicated_calendar_worker_rejects_missing_or_invalid_intent(marker: str | None) -> None:
     from apps.data_center import calendar_publication_operations_composition as composition
@@ -134,6 +170,7 @@ def test_dedicated_calendar_worker_rejects_missing_or_invalid_intent(marker: str
     request = APIRequestFactory().post(
         "/api/data-center/exchange-calendars/snapshots/capture/",
         {
+            "capture_protocol": "calendar-close-v1",
             "exchange": "SSE",
             "coverage_start": CALENDAR_DAY.isoformat(),
             "coverage_end": CALENDAR_DAY.isoformat(),
@@ -189,6 +226,7 @@ def test_capture_view_uses_typed_intent_and_returns_json_201(
     assert calls[0][1].exchange == "SSE"
 
 
+@override_settings(SETTINGS_MODULE="core.settings.calendar_capture")
 def test_dedicated_receipt_uses_only_the_server_result(monkeypatch: pytest.MonkeyPatch) -> None:
     original = _capture_receipt()
     saved = replace(original, delivery_sha256="b" * 64)
@@ -196,6 +234,7 @@ def test_dedicated_receipt_uses_only_the_server_result(monkeypatch: pytest.Monke
     request = APIRequestFactory().post(
         "/capture/",
         {
+            "capture_protocol": "calendar-close-v1",
             "exchange": "SSE",
             "coverage_start": CALENDAR_DAY.isoformat(),
             "coverage_end": CALENDAR_DAY.isoformat(),
@@ -365,6 +404,10 @@ def test_openapi_documents_401_and_422_calendar_error_envelopes() -> None:
 
     assert schema is not None
     capture = schema["paths"]["/api/calendar/capture/"]["post"]
+    request_schema = capture["requestBody"]["content"]["application/json"]["schema"]
+    fields = schema["components"]["schemas"][request_schema["$ref"].split("/")[-1]]
+    assert "capture_protocol" in fields["properties"]
+    assert "capture_protocol" not in fields["required"]
     headers = [
         p
         for p in capture.get("parameters", [])

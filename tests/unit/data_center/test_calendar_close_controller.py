@@ -337,6 +337,7 @@ def _http(record):
         URL,
         headers={"X-Calendar-Intent": b.intent_sha256},
         json={
+            "capture_protocol": "calendar-close-v1",
             "exchange": b.exchange,
             "coverage_start": b.start.isoformat(),
             "coverage_end": b.end.isoformat(),
@@ -370,6 +371,40 @@ def _handoff(pair, originals, *, worker=False, url=URL):
         worker=base._worker if worker else None,
         capture_url=url,
     )
+
+
+def test_original_task_prepares_only_next_approved_post_without_charging(pair):
+    pin, _, histories, _, _ = pair
+    originals = _Originals()
+    task = _handoff(pair, originals)
+    worker = _handoff(pair, originals, worker=True)
+    a, b = (r.key.binding for r in pin.records)
+    assert task.capture_post(a.intent_sha256) == {
+        "url": URL,
+        "headers": {"X-Calendar-Intent": a.intent_sha256},
+        "json": {
+            "capture_protocol": "calendar-close-v1",
+            "exchange": "SSE",
+            "coverage_start": a.start.isoformat(),
+            "coverage_end": a.end.isoformat(),
+        },
+        "allow_redirects": False,
+    }
+    for owner, intent in ((worker, a.intent_sha256), (task, b.intent_sha256), (task, "bad")):
+        with pytest.raises(DataFetchError):
+            owner.capture_post(intent)
+    assert list(map(len, histories)) == [0, 0]
+    capture(worker.controller, pin, 0)
+    for binding in (a, b):
+        with pytest.raises(DataFetchError):
+            task.capture_post(binding.intent_sha256)
+    task.accept_response(_http(pin.records[0]), open_reader=Mock())
+    assert task.capture_post(b.intent_sha256)["json"]["exchange"] == "SZSE"
+    key, (saved,) = next(iter(originals.rows.items()))
+    originals.rows[key] = (replace(saved, capture_protocol="legacy"),)
+    with pytest.raises(DataFetchError):
+        task.capture_post(b.intent_sha256)
+    assert list(map(len, histories)) == [2, 2]
 
 
 @pytest.mark.parametrize("worker", [False, True])
@@ -783,6 +818,7 @@ def test_no_second_handoff_or_replay_on_uncertain_settlement(pair, fault):
         "expired",
         "revoked",
         "old_request",
+        "lost_protocol",
         "method",
         "no_claim",
     ],
@@ -818,6 +854,10 @@ def test_first_reply_fault_blocks_shenzhen_before_any_independent_read(pair, fau
         r.request.method = "GET"
     elif fault == "old_request":
         r.request.body = _http(pin.records[1]).request.body
+    elif fault == "lost_protocol":
+        body = json.loads(r.request.body)
+        del body["capture_protocol"]
+        r.request.body = json.dumps(body).encode()
     elif fault == "payload":
         r._content = b"bad"
     elif fault == "missing":

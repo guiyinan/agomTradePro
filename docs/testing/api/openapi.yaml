@@ -8755,8 +8755,8 @@ paths:
           pattern: ^[0-9a-f]{64}$
         description: Select an existing authorized intent by its lowercase SHA-256
           digest. This grants no authority. Omit on ordinary workers. Dedicated controller
-          workers require it. A 201 is pending independent settlement. Never resend
-          an unresolved capture.
+          workers require it together with capture_protocol in the JSON body. A 201
+          is pending independent settlement. Never resend an unresolved capture.
       tags:
       - Data Center Calendar
       requestBody:
@@ -30283,10 +30283,22 @@ components:
         coverage_end:
           type: string
           format: date
+        capture_protocol:
+          allOf:
+          - $ref: '#/components/schemas/CaptureProtocolEnum'
+          description: |-
+            Required on dedicated close workers with X-Calendar-Intent. Forbidden on ordinary workers.
+
+            * `calendar-close-v1` - calendar-close-v1
       required:
       - coverage_end
       - coverage_start
       - exchange
+    CaptureProtocolEnum:
+      enum:
+      - calendar-close-v1
+      type: string
+      description: '* `calendar-close-v1` - calendar-close-v1'
     ChainConfig:
       type: object
       description: 链配置序列化器

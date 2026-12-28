@@ -7,7 +7,7 @@ import os
 import re
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, time, timedelta
 from hashlib import sha256
 from threading import Lock
@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 from apps.data_center.application.calendar_dispatch import (
+    CALENDAR_CLOSE_PROTOCOL,
     CalendarBinding,
     CalendarCaptureGrant,
     CalendarClaim,
@@ -92,6 +93,7 @@ class CalendarRound:
     target: CalendarReadbackTarget
     prior_head: str
     request_limit: int
+    capture_protocol: str = field(init=False, default=CALENDAR_CLOSE_PROTOCOL)
 
     def __post_init__(self) -> None:
         """Reject incoherent approvals before the first quota charge."""
@@ -522,6 +524,27 @@ class CalendarCloseController:
             result = history_head((*state.rows, entry))
         return result
 
+    def _next_slot(self, intent_sha256: str) -> tuple[int, CalendarBinding, _History]:
+        if not _digest(intent_sha256):
+            raise unavailable()
+        n = 0 if intent_sha256 == self.scope.bindings[0].intent_sha256 else 1
+        binding = self.scope.bindings[n]
+        if binding.intent_sha256 != intent_sha256:
+            raise unavailable()
+        state = self._read(n * 2)
+        self._require_delivery(state)
+        if any(row.intent == intent_sha256 for row in state.rows):
+            raise unavailable()
+        return n, binding, state
+
+    def next_task_binding(self, intent_sha256: str) -> CalendarBinding:
+        """Resolve a task's next request without granting or debiting a slot."""
+        if self._worker is not None:
+            raise unavailable()
+        _, binding, state = self._next_slot(intent_sha256)
+        self._live(state.rows)
+        return binding
+
     def __call__(
         self, *, actor_id: str, writer_pid: int, intent_sha256: str
     ) -> CalendarCaptureGrant:
@@ -533,17 +556,9 @@ class CalendarCloseController:
             or type(actor_id) is not str
             or type(writer_pid) is not int
             or writer_pid <= 0
-            or not _digest(intent_sha256)
         ):
             raise unavailable()
-        n = 0 if intent_sha256 == s.bindings[0].intent_sha256 else 1
-        binding = s.bindings[n]
-        if binding.intent_sha256 != intent_sha256:
-            raise unavailable()
-        state = self._read(n * 2)
-        self._require_delivery(state)
-        if any(row.intent == intent_sha256 for row in state.rows):
-            raise unavailable()
+        n, binding, state = self._next_slot(intent_sha256)
         slot = CalendarSlot(
             binding, actor_id, writer_pid, history_head(state.rows), _writer_target(s)
         )

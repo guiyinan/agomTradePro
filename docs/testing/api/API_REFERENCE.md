@@ -153,7 +153,7 @@ POST /api/data-center/sync/macro/
 
 #### 交易日历专项采集
 
-沿用 Django 会话、CSRF 和日历发布权限。普通工作进程省略 `X-Calendar-Intent`。专用工作进程要求此请求头，值为 64 位小写十六进制摘要，只能选择受信控制器已批准的意图，不能创建意图或授予权限。普通工作进程收到此头，或专用工作进程缺少有效标识时，返回 `503` 和 JSON 错误码 `CALENDAR_DISPATCH_UNVERIFIED`。
+沿用 Django 会话、CSRF 和日历发布权限。专项请求须在 JSON 中加入 `"capture_protocol": "calendar-close-v1"`，并携带 `X-Calendar-Intent` 请求头。普通请求两者均须省略。版本字段与工作进程不匹配时返回 `400`。意图头的值为 64 位小写十六进制摘要，只能选择受信控制器已批准的意图，不能创建意图或授予权限。正文匹配后，普通工作进程收到此头，或专用工作进程缺少有效标识时，返回 `503` 和 JSON 错误码 `CALENDAR_DISPATCH_UNVERIFIED`。
 
 专项采集返回 `201` 后仍待独立核销。结果未知或核销未完成时保留占额，禁止重发、去掉请求头重试或转到普通工作进程。请求体、响应结构和核销条件见[交易日历 HTTP 操作合同](../../api/a-share-calendar-http.md)。
 

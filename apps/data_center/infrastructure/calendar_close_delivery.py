@@ -6,12 +6,33 @@ import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Literal, TypedDict
 from uuid import UUID
 
 from requests import PreparedRequest, Response
 
+from apps.data_center.application.calendar_dispatch import CALENDAR_CLOSE_PROTOCOL, CalendarBinding
 from apps.data_center.infrastructure.calendar_close_controller import CalendarRound
 from apps.data_center.infrastructure.calendar_close_journal import unavailable
+
+
+class CalendarCapturePost(TypedDict):
+    """Arguments for the original authenticated session, without credentials or a send."""
+
+    url: str
+    headers: dict[str, str]
+    json: dict[str, object]
+    allow_redirects: Literal[False]
+
+
+def capture_body(binding: CalendarBinding) -> dict[str, object]:
+    """Keep dedicated POSTs invalid on strict legacy workers even if headers are stripped."""
+    return {
+        "capture_protocol": CALENDAR_CLOSE_PROTOCOL,
+        "exchange": binding.exchange,
+        "coverage_start": binding.start.isoformat(),
+        "coverage_end": binding.end.isoformat(),
+    }
 
 
 def _unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -44,6 +65,7 @@ class CalendarDelivery:
     body: bytes
     received_at: datetime
     capture_url: str
+    capture_protocol: str
 
     def matches_body(self, expected: dict[str, object]) -> bool:
         """Compare the entire original JSON envelope without lossy coercion."""
@@ -79,13 +101,14 @@ class CalendarDelivery:
         if type(intent) is not str or type(digest) is not str:
             raise unavailable()
         binding = next((b for b in scope.bindings if b.intent_sha256 == intent), None)
-        if binding is None or not _matches_json(
-            response.request.body,
-            {
-                "exchange": binding.exchange,
-                "coverage_start": binding.start.isoformat(),
-                "coverage_end": binding.end.isoformat(),
-            },
-        ):
+        if binding is None or not _matches_json(response.request.body, capture_body(binding)):
             raise unavailable()
-        return cls(scope.generation, intent, digest, response.content, clock(), capture_url)
+        return cls(
+            scope.generation,
+            intent,
+            digest,
+            response.content,
+            clock(),
+            capture_url,
+            CALENDAR_CLOSE_PROTOCOL,
+        )

@@ -30,6 +30,8 @@ from apps.data_center.domain.provider_response import (
 )
 from core.exceptions import DataFetchError
 
+CALENDAR_CLOSE_PROTOCOL = "calendar-close-v1"
+
 
 def _blocked() -> DataFetchError:
     return DataFetchError(
