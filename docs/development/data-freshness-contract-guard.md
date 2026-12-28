@@ -920,7 +920,7 @@ M1 内部编排只接受一个 Tushare provider、一个规范 A 股代码和明
 
 `NavIngestionVerifier.reopen_ingestion` 须独立认证整批范围、核验时刻和截止时刻，按主请求重开原始审计、实际运行、入库批次以及已登记的载荷摘要。禁止从正文摘要或待验事实反推。
 
-采集方须先核实专库、写入身份、原连接和事务、批准范围及持久占额。在该事务内创建 `FundNavRepository(replay, reopen_audit=replay.reopen_audit)`，用 `bulk_upsert(list(replay.facts))` 整批写入，再调用同一仓储的 `resolve_ingested_group()`。写入和候选查询前后重验原件及冻结范围，每只基金必须恰好出现一次。禁止分批、用相同记录补足数量、换用其他审计回调或在自动提交下分别办理。
+采集方须先核实专库、写入身份、原连接和事务、批准范围及持久占额。在该事务内创建 `FundNavRepository(replay, reopen_audit=replay.reopen_audit)`，调用 `ingest_research_group()` 整批写入并取得十条候选。仓储在同一保存点内完成写入与 `resolve_ingested_group()` 读回。使用该回放对象调用只返回数量的 `bulk_upsert` 时同样执行完整读回。同键旧行质量不合格时，即使调用方捕获异常，其他九行新增也会随保存点回滚。写入和候选查询前后重验原件及冻结范围，每只基金必须恰好出现一次。禁止分批、用相同记录补足数量、换用其他审计回调或在自动提交下分别办理。
 
 `resolve_ingested_group()` 按冻结代码顺序返回十条 `NavExecutionBinding`。主键、内容摘要和净值取自实际候选行，原始运行和入库批次分别从对应审计取回。缺行、质量不合格、原件失效或比对冲突时必须让异常退出外层事务，整批回滚，不退额、不重发。不得从测试输入、行号或响应推造主键。结果只供后续独立执行核验使用，不能授予写入或发布权限。发布前仍须独立复核全部执行、审批、时间和成员。
 

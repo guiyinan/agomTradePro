@@ -4560,6 +4560,8 @@
           "FUND_NAV_PRECISION_LOSS",
           "fund_nav_source_time_unverified",
           "fund_nav_ingestion_batch_unbound",
+          "def ingest_research_group(",
+          "return self.resolve_ingested_group()",
           "def resolve_ingested_group(",
           "fact_id=ref.fact_pk",
           "fact_content_hash=ref.fact_content_hash",
@@ -13065,6 +13067,16 @@
           "case": "nav_ingest_group_rollback",
           "test_file": "tests/unit/data_center/test_fund_nav_source_time.py",
           "test_function": "test_research_ingestion_late_conflict_rolls_back_all_rows"
+        },
+        {
+          "case": "nav_ingest_rejected_reuse",
+          "test_file": "tests/unit/data_center/test_fund_nav_source_time.py",
+          "test_function": "test_research_ingestion_cannot_leave_nine_rows_on_rejected_reuse"
+        },
+        {
+          "case": "nav_ingest_atomic_bindings",
+          "test_file": "tests/unit/data_center/test_fund_nav_source_time.py",
+          "test_function": "test_research_ingestion_returns_the_whole_batch_before_commit"
         },
         {
           "case": "nav_ingest_source_custody",

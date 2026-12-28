@@ -207,7 +207,7 @@ def fixture(day=DAY):
         digest(supplement_body),
         started,
         completed,
-        "20",
+        "supplement-audit-20",  # Separate from real primary audit row IDs in ORM tests.
         "b" * 64,
         supplement_request,
         supplement_body,

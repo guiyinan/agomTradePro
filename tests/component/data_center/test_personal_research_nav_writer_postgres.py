@@ -274,7 +274,8 @@ class SyntheticController:
         try:
             repository = FundNavRepository(replay, reopen_audit=replay.reopen_audit)
             with transaction.atomic():
-                assert repository.bulk_upsert(list(replay.facts)) == 10
+                ingested_group = repository.ingest_research_group()
+                assert len(ingested_group) == 10
                 if mismatch in ("revoked", "changed_run", "changed_payload"):
                     assert FundNavFactModel.objects.count() == 10
                     uid = batch.primaries[-1].request_id
@@ -287,6 +288,7 @@ class SyntheticController:
                         custody.audits[uid] = replace(prior, payload_hash="7" * 64)
                 candidates = repository.list_publication_candidates(replay.facts)
                 resolved = repository.resolve_ingested_group()
+                assert ingested_group == resolved
         finally:
             connections["default"] = self.db
         for i, (member, candidate, original) in enumerate(

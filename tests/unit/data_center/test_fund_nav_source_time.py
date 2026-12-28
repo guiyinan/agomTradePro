@@ -431,6 +431,45 @@ def test_research_ingestion_cannot_commit_before_candidate_readback():
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize("mode", ["count", "late", "group"])
+def test_research_ingestion_cannot_leave_nine_rows_on_rejected_reuse(mode):
+    replay, _, repo = _research_batch()
+    rows = list(replay.facts)
+    with transaction.atomic():
+        repo.bulk_upsert(rows)
+        FundNavFactModel.objects.exclude(fund_code=rows[-1].fund_code).delete()
+        FundNavFactModel.objects.update(quality_status="rejected")
+    original = FundNavFactModel.objects.get().pk
+    # The caller may catch an error to record it and commit its outer transaction.
+    with transaction.atomic():
+        with pytest.raises(ValueError, match="fund_nav_ingestion_candidate_conflict"):
+            if mode == "group":
+                repo.ingest_research_group()
+            else:
+                repo.bulk_upsert(rows)
+            if mode == "late":
+                repo.resolve_ingested_group()
+    assert list(FundNavFactModel.objects.values_list("pk", "quality_status")) == [
+        (original, "rejected")
+    ]
+
+
+@pytest.mark.django_db(transaction=True)
+def test_research_ingestion_returns_the_whole_batch_before_commit():
+    replay, _, repo = _research_batch()
+    with pytest.raises(ValueError, match="fund_nav_ingestion_batch_unbound"):
+        repo.ingest_research_group()
+    with transaction.atomic():
+        with pytest.raises(ValueError, match="fund_nav_ingestion_batch_unbound"):
+            FundNavRepository().ingest_research_group()
+        bound = repo.ingest_research_group()
+        assert bound == repo.resolve_ingested_group()
+        assert tuple(b.primary for b in bound) == replay.primaries
+        assert repo.ingest_research_group() == bound
+    assert FundNavFactModel.objects.count() == 10
+
+
+@pytest.mark.django_db
 @pytest.mark.parametrize("fault", ["revoked", "lost", "quality", "wrong_run", "wrong_time"])
 def test_research_ingestion_late_conflict_rolls_back_all_rows(fault):
     replay, custody, repo = _research_batch()

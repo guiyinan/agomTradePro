@@ -146,6 +146,17 @@ class FundNavRepository:
 
     def bulk_upsert(self, facts: list[FundNavFact]) -> int:
         """Persist verified clocks only on new rows and protect existing evidence."""
+        self._persist_batch(facts)
+        return len(facts)
+
+    def ingest_research_group(self) -> tuple[NavExecutionBinding, ...]:
+        """Return all ten resolved rows inside the approved caller's write transaction."""
+        replay = self._source_time_verifier
+        if type(replay) is not NavIngestionReplay:
+            raise ValueError("fund_nav_ingestion_batch_unbound")
+        return self._persist_batch(replay.facts)
+
+    def _persist_batch(self, facts: Sequence[FundNavFact]) -> tuple[NavExecutionBinding, ...]:
         self._require_research_batch(facts)
         unique = unique_fund_nav_facts(facts)
         for fact in facts:
@@ -215,8 +226,11 @@ class FundNavRepository:
             for bound, expected in retained.values():
                 if self._ingestion(bound) != expected:
                     raise ValueError("fund_nav_ingestion_audit_changed")
-            self._require_research_batch(facts)
-        return len(facts)
+            if isinstance(self._source_time_verifier, NavIngestionReplay):
+                # Resolve before releasing this savepoint, even for count-only callers.
+                # A rejected existing member must roll back the other nine inserts.
+                return self.resolve_ingested_group()
+        return ()
 
     def list_publication_candidates(
         self, facts: Sequence[FundNavFact]
