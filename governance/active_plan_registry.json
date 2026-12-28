@@ -1,6 +1,6 @@
 {
-  "version": "2026-12-27.v744",
-  "updated_at": "2026-12-27",
+  "version": "2026-12-28.v745",
+  "updated_at": "2026-12-28",
   "execution_focus": {
     "unit_id": "DATA-18",
     "allowed_parallel_execution_modes": [
@@ -1177,7 +1177,7 @@
             "Create or modify production definitions, policies, calendars, scopes or promotion bindings."
           ],
           "human_or_external_required": [
-            "Source owners supply missing authoritative records. Refer only unresolved business choices and changed terms to the Owner, including R2 pre-selection cycle evidence and the proposed proxy revision. Reuse existing approvals within scope."
+            "Source owners supply missing authoritative records. Reuse the 2026-12-28 Owner decision in approval-log.md item 8 for R2 (strategy plan §4.3). Keep the original two-cycle and qualification gates. Require genuine pre-selection classification and approval evidence without retrospective sign-off. The 1.1.0 M-3 proxy is approved for market context only, without retroactive effect. No new code, collection or registration. Refer only unresolved business choices to the Owner."
           ]
         }
       },
