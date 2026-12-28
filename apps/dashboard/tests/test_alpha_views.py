@@ -791,7 +791,7 @@ def test_general_alpha_research_ranking_distinguishes_old_scores(
         source="cache",
         timestamp=observed,
         status="degraded" if degraded else "available",
-        scores=[StockScore("000001.SZ", 0.177, 1, {}, "qlib", 0.8, asof_date=asof)],
+        scores=[StockScore("000001.SZ", 0.177, 1, {}, "qlib", None, asof_date=asof)],
         staleness_days=(target - asof).days,
         metadata={
             "provider_source": "qlib",
@@ -828,6 +828,9 @@ def test_general_alpha_research_ranking_distinguishes_old_scores(
     assert "通用研究" in row["buy_reason_summary"]
     assert "账户池" not in row["buy_reason_summary"]
     assert data["pool"]["scope_hash"] not in row["buy_reason_summary"]
+    assert row["confidence"] is None
+    assert row["recommendation_basis"]["confidence"] is None
+    assert "评分置信度 0." not in row["buy_reason_summary"]
 
     service = TuiWorkbenchService.__new__(TuiWorkbenchService)
     service._resolve_asset_names = lambda codes: {}
@@ -851,10 +854,40 @@ def test_general_alpha_research_ranking_distinguishes_old_scores(
         assert row["recommendation_basis"]["score"] == 0.177
     else:
         assert "排名第 1" in row["buy_reason_summary"]
+        assert "未提供置信度" in row["buy_reason_summary"]
         assert "0.177" in str(model["rows"][0])
         assert "已过期" not in model["business_summary"]
     if notice:
         assert notice["message"] in model["blocking_reason"]
+
+
+def test_unavailable_confidence_explains_empty_portfolio_ranking():
+    from apps.terminal.application.tui_workbench import TuiWorkbenchService
+    from apps.terminal.infrastructure.tui_metadata_runtime_injection_dashboard_alpha import (
+        RUNTIME_DASHBOARD_ALPHA_ACTIONS,
+    )
+
+    service = TuiWorkbenchService.__new__(TuiWorkbenchService)
+    service._resolve_asset_names = lambda codes: {}
+    action = next(
+        item for item in RUNTIME_DASHBOARD_ALPHA_ACTIONS if item["key"] == "dashboard.alpha-ranking"
+    )
+    model = service._to_view_model(
+        action=action,
+        status_code=200,
+        payload={
+            "items": [],
+            "count": 0,
+            "meta": {
+                "alpha_scope": "portfolio",
+                "readiness_status": "blocked_confidence_unavailable",
+                "blocked_reason": "模型未提供置信度，无法生成账户交易建议。",
+            },
+        },
+    )
+    assert not model["rows"]
+    assert "未提供置信度" in model["blocking_reason"]
+    assert "禁止用于决策" in model["business_summary"]
 
 
 def test_alpha_stocks_htmx_json_contract_exposes_trade_date_adjustment(monkeypatch):

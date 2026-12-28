@@ -286,6 +286,10 @@ class CacheAlphaProvider(BaseAlphaProvider):
             top_n,
             default_asof_date=cache.asof_date,
             default_intended_trade_date=cache.intended_trade_date,
+            system_qlib=(
+                cache.provider_source == AlphaScoreCacheModel.PROVIDER_QLIB
+                and getattr(cache, "user_id", None) is None
+            ),
         )
         if not scores:
             return self._create_error_result(
@@ -521,6 +525,7 @@ class CacheAlphaProvider(BaseAlphaProvider):
             top_n,
             default_asof_date=default_asof_date,
             default_intended_trade_date=default_intended_trade_date,
+            system_qlib=True,
         )
 
     @staticmethod
@@ -599,6 +604,8 @@ class CacheAlphaProvider(BaseAlphaProvider):
         top_n: int,
         default_asof_date: date | None = None,
         default_intended_trade_date: date | None = None,
+        *,
+        system_qlib: bool = False,
     ) -> list[StockScore]:
         """
         解析原始评分数据
@@ -633,13 +640,14 @@ class CacheAlphaProvider(BaseAlphaProvider):
                     for field in ("score", "rank", "confidence")
                 ):
                     raise ValueError("boolean values are not valid score numerics")
+                payload["confidence"] = self._cached_confidence(
+                    payload.get("confidence"), system_qlib=system_qlib
+                )
                 score = StockScore.from_dict(payload)
                 if (
                     score.rank <= 0
                     or not math.isfinite(score.score)
                     or not -1.0 <= score.score <= 1.0
-                    or not math.isfinite(score.confidence)
-                    or not 0.0 <= score.confidence <= 1.0
                 ):
                     raise ValueError("score payload contains invalid numeric values")
                 if (

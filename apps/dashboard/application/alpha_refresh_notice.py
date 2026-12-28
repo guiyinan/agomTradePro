@@ -6,7 +6,7 @@ import ast
 import json
 import logging
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
 from django.db import DatabaseError
@@ -238,6 +238,7 @@ def build_refresh_notice(
     portfolio_id: int | None,
     universe_id: str,
     market_recovered_at: datetime | None = None,
+    market_stale_message: str = "",
 ) -> dict[str, object]:
     """Describe current and completed attempts without exposing raw exceptions."""
     market_active: TaskExecutionRecord | None = None
@@ -297,12 +298,23 @@ def build_refresh_notice(
             TaskStatus.TIMEOUT,
             TaskStatus.REVOKED,
         }
+        if market_refresh and failed and market_stale_message:
+            return {
+                "title": "全市场行情存在过期数据",
+                "code": "market_publication_stale",
+                "message": market_stale_message,
+                "must_not_use_for_decision": True,
+                "level": "warning",
+                "attempted_at": "",
+                "current_attempt": None,
+                "last_completed": None,
+            }
         if (
             market_refresh
             and failed
             and market_recovered_at is not None
             and record.finished_at is not None
-            and market_recovered_at >= record.finished_at
+            and market_recovered_at > record.finished_at
         ):
             return None
         if not failed:
@@ -377,6 +389,66 @@ def build_refresh_notice(
     return {}
 
 
+def _gate_time(value: object) -> datetime | None:
+    if not isinstance(value, str):
+        return None
+    parsed = datetime.fromisoformat(value)
+    return parsed if parsed.utcoffset() is not None else None
+
+
+def _market_publication_status(failed_at: datetime) -> tuple[datetime | None, str]:
+    """Distinguish a verified later publication from its decision freshness."""
+    from apps.data_center.application.public import get_decision_publication_gate
+
+    datasets = {
+        "equity.quote.snapshot": "行情快照",
+        "equity.price.bar": "日线",
+        "equity.valuation.fact": "估值",
+    }
+    sources = {"tushare": "Tushare", "tencent": "腾讯"}
+    published_at: datetime | None = None
+    observations: list[str] = []
+    stale_count = 0
+    now = datetime.now(UTC)
+    for key, label in datasets.items():
+        gate = get_decision_publication_gate(key)
+        if not gate or gate.get("dataset_key") != key or gate.get("publication_key") != "current":
+            return None, ""
+        published = _gate_time(gate.get("published_at"))
+        observed = _gate_time(gate.get("observed_at"))
+        if (
+            published is None
+            or observed is None
+            or not failed_at < published <= now
+            or observed > published
+            or (published_at is not None and published_at != published)
+        ):
+            return None, ""
+        published_at = published
+        blocked = gate.get("must_not_use_for_decision")
+        reason = gate.get("blocked_reason")
+        freshness = gate.get("freshness_status")
+        stale = blocked is True and reason == "canonical_publication_stale" and freshness == "stale"
+        if stale:
+            stale_count += 1
+        elif (
+            blocked is not False or reason or freshness not in ("fresh", "latest_completed_session")
+        ):
+            return None, ""
+        source = sources.get(str(gate.get("selected_source")), "数据中心")
+        observations.append(
+            f"{label}（{source}）{_localized_timestamp(observed)}{' 已过期' if stale else ''}"
+        )
+    if not stale_count:
+        return published_at, ""
+    scope = "全部" if stale_count == len(datasets) else "部分"
+    return None, (
+        f"全市场行情于 {_localized_timestamp(published_at)} 发布，{scope}数据已过期。"
+        f"观测时间（北京时间）为{'，'.join(observations)}。"
+        "本批数据不能用于交易决策。请补齐最近已收盘交易日的行情和估值，重新发布并核验。"
+    )
+
+
 def get_refresh_notice(
     *, portfolio_id: int | None, universe_id: str, request_failed: bool = False
 ) -> dict[str, object]:
@@ -401,7 +473,7 @@ def get_refresh_notice(
             "attempted_at": "",
         }
     market_recovered_at: datetime | None = None
-    requires_recovery_proof = False
+    market_stale_message = ""
     for record in records:
         if record.task_name != _MARKET_REFRESH:
             continue
@@ -413,42 +485,22 @@ def get_refresh_notice(
             "failed",
             "partial",
         } or record.status in {TaskStatus.FAILURE, TaskStatus.TIMEOUT, TaskStatus.REVOKED}
-        break
-    try:
-        if not requires_recovery_proof:
-            return build_refresh_notice(
-                records,
-                portfolio_id=portfolio_id,
-                universe_id=universe_id,
-            )
-        from apps.data_center.application.public import get_decision_publication_gate
-
-        publication_times: list[datetime] = []
-        for dataset_key in (
-            "equity.quote.snapshot",
-            "equity.price.bar",
-            "equity.valuation.fact",
+        if (
+            requires_recovery_proof
+            and record.finished_at
+            and record.finished_at.utcoffset() is not None
         ):
-            gate = get_decision_publication_gate(dataset_key)
-            if gate is None or bool(gate.get("must_not_use_for_decision")):
-                publication_times = []
-                break
-            raw_published_at = gate.get("published_at")
-            if not isinstance(raw_published_at, str):
-                publication_times = []
-                break
-            parsed = datetime.fromisoformat(raw_published_at.replace("Z", "+00:00"))
-            if parsed.tzinfo is None or parsed.utcoffset() is None:
-                publication_times = []
-                break
-            publication_times.append(parsed)
-        if len(publication_times) == 3:
-            market_recovered_at = min(publication_times)
-    except (DatabaseError, RuntimeError, TypeError, ValueError):
-        logger.warning("Market publication recovery diagnostics unavailable", exc_info=True)
+            try:
+                market_recovered_at, market_stale_message = _market_publication_status(
+                    record.finished_at
+                )
+            except (DatabaseError, RuntimeError, TypeError, ValueError, OverflowError):
+                logger.warning("Market publication recovery diagnostics unavailable", exc_info=True)
+        break
     return build_refresh_notice(
         records,
         portfolio_id=portfolio_id,
         universe_id=universe_id,
         market_recovered_at=market_recovered_at,
+        market_stale_message=market_stale_message,
     )

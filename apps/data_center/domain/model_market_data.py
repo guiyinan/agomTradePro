@@ -84,6 +84,17 @@ class ModelHistoryPreparationPort(Protocol):
 
 
 @runtime_checkable
+class PreparedSuspendedHistoryPort(Protocol):
+    """Optional historical evidence, separate from the current-price read contract."""
+
+    def prepared_suspended_history(
+        self, asset_code: str, start_date: date, end_date: date
+    ) -> tuple[ModelDailyBar, ...]:
+        """Return only audited observations preceding a verified full-day suspension."""
+        ...
+
+
+@runtime_checkable
 class TargetSessionSuspensionPort(Protocol):
     """Identify proven full-day halts among an exact set of target-session quote gaps."""
 

@@ -89,6 +89,17 @@ def test_collect_alpha_signals_emits_buy_and_degraded_alert(mocker) -> None:
     assert signals[1]["extra_data"]["staleness_days"] == 2
 
 
+def test_missing_alpha_confidence_never_creates_a_buy_signal(mocker) -> None:
+    service = _build_service(mocker)
+    service._alpha_service = lambda **kwargs: SimpleNamespace(
+        success=True,
+        scores=[SimpleNamespace(score=0.93, confidence=None, source="qlib")],
+        status="available",
+    )
+    assert service._collect_alpha_signals(date(2026, 5, 1)) == []
+    service.unified_repo.create_signal.assert_not_called()
+
+
 def test_collect_rotation_signals_uses_application_batch_provider(mocker) -> None:
     service = _build_service(mocker)
     calc_date = date(2026, 5, 1)

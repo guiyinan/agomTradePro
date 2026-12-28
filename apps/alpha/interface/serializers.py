@@ -41,7 +41,7 @@ class StockScoreSerializer(serializers.Serializer[StockScore]):
     factors = serializers.DictField(
         child=serializers.FloatField(), help_text="因子暴露", required=False, default=dict
     )
-    confidence = serializers.FloatField(help_text="置信度")
+    confidence = serializers.FloatField(allow_null=True, help_text="置信度，未提供时为空")
 
     # 审计字段
     model_id = serializers.CharField(help_text="模型标识", required=False, allow_null=True)

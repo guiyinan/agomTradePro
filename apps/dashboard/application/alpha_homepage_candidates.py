@@ -122,16 +122,13 @@ class AlphaCandidateMixin:
         else:
             score_value = resolved_score
 
-        resolved_confidence = self._finite_float(
+        confidence = self._finite_float(
             score.confidence,
             minimum=0.0,
             maximum=1.0,
         )
-        if resolved_confidence is None:
-            confidence = 0.0
-            data_quality_reasons.append("Alpha 置信度缺失、非有限或超出 [0, 1]。")
-        else:
-            confidence = resolved_confidence
+        if confidence is None:
+            data_quality_reasons.append("缺少有效的评分置信度，无法评估交易信号。")
 
         rank = score.rank if isinstance(score.rank, int) and not isinstance(score.rank, bool) else 0
         if rank <= 0:
@@ -261,16 +258,21 @@ class AlphaCandidateMixin:
         reliability_reasons.extend(data_quality_reasons)
 
         signal_strength = max(min((score_value + 1.0) / 2.0, 1.0), 0.0)
-        action, decision_codes, decision_text, _ = self.decision_engine.evaluate(
-            signal_strength=signal_strength,
-            signal_direction="bullish" if score_value >= 0 else "bearish",
-            signal_confidence=confidence,
-            regime=regime_name,
-            regime_confidence=regime_confidence,
-            daily_pnl_pct=0.0,
-            daily_trade_count=0,
-            target_regime=None,
-        )
+        if confidence is None:
+            action = "deny"
+            decision_codes = ["ALPHA_CONFIDENCE_UNAVAILABLE"]
+            decision_text = "缺少有效的评分置信度，无法评估交易信号。"
+        else:
+            action, decision_codes, decision_text, _ = self.decision_engine.evaluate(
+                signal_strength=signal_strength,
+                signal_direction="bullish" if score_value >= 0 else "bearish",
+                signal_confidence=confidence,
+                regime=regime_name,
+                regime_confidence=regime_confidence,
+                daily_pnl_pct=0.0,
+                daily_trade_count=0,
+                target_regime=None,
+            )
         signal_threshold = self._finite_float(
             getattr(self.decision_engine, "signal_threshold", None), minimum=0.0, maximum=1.0
         )
@@ -284,7 +286,7 @@ class AlphaCandidateMixin:
         suggested_quantity = 0.0
         suggested_position_pct = 0.0
         sizing_explain = "账户或价格上下文不足，未生成建议仓位。"
-        if account_equity > 0 and current_price > 0:
+        if confidence is not None and account_equity > 0 and current_price > 0:
             target_notional, qty, _, _, sizing_explain = self.sizing_engine.calculate(
                 method="fixed_fraction",
                 account_equity=account_equity,
@@ -374,9 +376,7 @@ class AlphaCandidateMixin:
             {
                 "code": "ALPHA_CONFIDENCE",
                 "text": (
-                    f"评分置信度 {confidence:.2f}"
-                    if resolved_confidence is not None
-                    else "评分置信度不可用"
+                    f"评分置信度 {confidence:.2f}" if confidence is not None else "模型未提供置信度"
                 ),
             },
             {
@@ -514,7 +514,7 @@ class AlphaCandidateMixin:
             ),
             "rank": rank,
             "source": score.source,
-            "confidence": (round(confidence, 3) if resolved_confidence is not None else None),
+            "confidence": round(confidence, 3) if confidence is not None else None,
             "factors": score.factors,
             "asof_date": score.asof_date.isoformat() if score.asof_date else None,
             "trade_date": stock_context.get("trade_date"),
@@ -559,7 +559,7 @@ class AlphaCandidateMixin:
                 "effective_asof_date": meta.get("effective_asof_date"),
                 "rank": rank,
                 "score": round(score_value, 4) if resolved_score is not None else None,
-                "confidence": (round(confidence, 3) if resolved_confidence is not None else None),
+                "confidence": round(confidence, 3) if confidence is not None else None,
                 "factor_basis": factor_basis,
                 "scope_verification_status": meta.get("scope_verification_status"),
                 "freshness_status": meta.get("freshness_status"),

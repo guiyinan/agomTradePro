@@ -24,6 +24,7 @@ from apps.data_center.domain.model_market_data import (
     ModelDailyBar,
     ModelHistoryPreparationPort,
     ModelMarketDataPort,
+    PreparedSuspendedHistoryPort,
 )
 from core.exceptions import DataFetchError
 
@@ -33,6 +34,15 @@ PandasDataFrame = Any
 PandasSeries = Any
 _DEFAULT_FETCH_WORKERS = 8
 _MAX_FETCH_WORKERS = 32
+
+
+@dataclass(frozen=True)
+class _HistoryAnchor:
+    """Prior actual observation and any adjustment already applied by today's build."""
+
+    day: date
+    target_factor_ratio: float | None
+    suspended_through: date | None
 
 
 @dataclass(frozen=True)
@@ -286,17 +296,15 @@ class DataCenterQlibBuilder:
         if not stock_codes:
             raise RuntimeError("数据中台未返回股票池成分股")
 
-        anchor_date: date | None = None
+        anchors: dict[str, _HistoryAnchor] = {}
         if (
             incremental
             and latest_before is not None
-            and requested_start_date < latest_before < target_date
+            and requested_start_date < latest_before <= target_date
         ):
-            if self._can_resume_history(stock_codes, latest_before):
-                # Include the anchor day so existing adjusted data and new raw factors
-                # are paired on exactly the same observation, even after a holiday.
-                requested_start_date = latest_before
-                anchor_date = latest_before
+            anchors = self._history_anchors(stock_codes, requested_start_date, target_date)
+            if anchors:
+                requested_start_date = min(anchor.day for anchor in anchors.values())
 
         if isinstance(self._data_port, ModelHistoryPreparationPort):
             self._data_port.prepare_stock_history(
@@ -319,16 +327,17 @@ class DataCenterQlibBuilder:
                     "suspended_asset_codes": sorted(suspended_codes),
                 },
             )
+        if suspended_codes == set(stock_codes):
+            raise DataFetchError(
+                "All requested instruments are suspended",
+                code="MODEL_MARKET_SUSPENDED",
+                details={"suspended_asset_codes": sorted(suspended_codes)},
+            )
         if stock_daily.empty:
-            if suspended_codes == set(stock_codes):
-                raise DataFetchError(
-                    "All requested instruments are suspended",
-                    code="MODEL_MARKET_SUSPENDED",
-                    details={"suspended_asset_codes": sorted(suspended_codes)},
-                )
             raise RuntimeError("未获取到股票日线，无法构建 Qlib 数据")
 
-        effective_target_date = stock_daily["trade_date"].max().date()
+        active_days = stock_daily.loc[~stock_daily["ts_code"].isin(suspended_codes), "trade_date"]
+        effective_target_date = active_days.max().date()
         if effective_target_date < target_date:
             logger.warning(
                 "Qlib builder requested %s but latest available stock date is %s",
@@ -342,18 +351,8 @@ class DataCenterQlibBuilder:
         stock_adj = self._fetch_stock_adj_factor(
             stock_codes, requested_start_date, effective_target_date
         )
-        if anchor_date is not None:
-            # A provider can return the new session while omitting the overlap.
-            # Check every active member before advancing the shared calendar.
-            anchors = stock_adj.loc[stock_adj["trade_date"] == pd.Timestamp(anchor_date)]
-            factors = pd.to_numeric(anchors["adj_factor"], errors="coerce")
-            anchored = set(anchors.loc[np.isfinite(factors) & (factors > 0), "ts_code"])
-            if missing_anchors := sorted(observed_codes - anchored):
-                raise DataFetchError(
-                    "Qlib incremental history lacks a matching adjustment anchor",
-                    code="MODEL_MARKET_SCOPE_INCOMPLETE",
-                    details={"missing_asset_codes": missing_anchors},
-                )
+        if anchors:
+            self._validate_history_anchors(anchors, stock_adj, target_date)
         scale_reference_adj_map: dict[str, float] = {}
         if latest_before is not None and latest_before < requested_start_date:
             scale_reference_df = self._fetch_stock_adj_factor(
@@ -369,11 +368,25 @@ class DataCenterQlibBuilder:
                     if pd.notna(row.adj_factor)
                 }
         trade_days = self._fetch_trade_days(requested_start_date, effective_target_date)
-        if effective_target_date not in trade_days:
+        if effective_target_date not in trade_days or (
+            observed_codes & suspended_codes
+            and not set(self._suspended_codes.values()).issubset(trade_days)
+        ):
             raise DataFetchError(
                 "Qlib calendar does not cover the latest price observation",
                 code="MODEL_MARKET_CALENDAR_UNAVAILABLE",
             )
+        if anchors:
+            # Inserting a session inside the existing calendar shifts every binary offset.
+            existing = _read_calendar_values(self._calendar_path)
+            overlap = [day for day in existing if day >= requested_start_date]
+            if [day for day in trade_days if day <= existing[-1]] != overlap or not set(
+                stock_daily["trade_date"].dt.date
+            ).issubset(trade_days):
+                raise DataFetchError(
+                    "Qlib incremental calendar conflicts with the local feature dates",
+                    code="MODEL_MARKET_CALENDAR_UNAVAILABLE",
+                )
 
         index_frames = {
             code: self._fetch_index_daily(code, requested_start_date, effective_target_date)
@@ -381,7 +394,7 @@ class DataCenterQlibBuilder:
         }
         # Reject corrupt existing scaling before advancing the shared calendar.
         for code in [*stock_codes, *index_frames]:
-            if code not in self._suspended_codes:
+            if code not in self._suspended_codes or code in observed_codes:
                 self._read_existing_factor_scale(code)
         self._ensure_layout()
         calendar_days_written = self._upsert_calendar(trade_days)
@@ -445,50 +458,142 @@ class DataCenterQlibBuilder:
             suspended_codes=tuple(sorted(self._suspended_codes)),
         )
 
-    def _can_resume_history(self, codes: list[str], previous: date) -> bool:
-        """Reuse a completed local scope only when every feature has the same valid tail."""
-        proof = self._provider_uri / "build_evidence" / f"{previous.isoformat()}.json"
+    def _completed_observations(self, day: date) -> dict[str, date]:
+        """Read the actual last observation of each member of a completed build."""
+        proof = self._provider_uri / "build_evidence" / f"{day.isoformat()}.json"
+        payload = json.loads(proof.read_text(encoding="utf-8"))
+        if not isinstance(payload, dict) or payload.get("target_date") != day.isoformat():
+            raise ValueError("Invalid Qlib build date")
+        members = payload.get("requested_codes")
+        suspended = payload.get("verified_suspensions")
+        if (
+            not isinstance(members, list)
+            or not members
+            or not all(isinstance(member, str) for member in members)
+            or not isinstance(suspended, dict)
+        ):
+            raise ValueError("Invalid Qlib build scope")
+        observed = dict.fromkeys(members, day)
+        for code, value in suspended.items():
+            if code not in observed or not isinstance(value, str):
+                raise ValueError("Invalid Qlib suspension scope")
+            last = date.fromisoformat(value)
+            if last >= day:
+                raise ValueError("Invalid Qlib suspension date")
+            observed[code] = last
+        return observed
+
+    def _history_anchors(
+        self, codes: list[str], window_start: date, target: date
+    ) -> dict[str, _HistoryAnchor]:
+        """Require the last completed prior scope even if another pool advanced today."""
         try:
-            payload = json.loads(proof.read_text(encoding="utf-8"))
-            if not isinstance(payload, dict) or payload.get("target_date") != previous.isoformat():
-                return False
-            members = payload.get("requested_codes")
-            suspended = payload.get("verified_suspensions")
-            if (
-                not isinstance(members, list)
-                or not all(isinstance(member, str) for member in members)
-                or not set(codes).issubset(members)
-                or not isinstance(suspended, dict)
-                or not set(codes).isdisjoint(suspended)
-            ):
-                return False
             calendar = _read_calendar_values(self._calendar_path)
-            if not calendar or calendar[-1] != previous or calendar != sorted(set(calendar)):
-                return False
+            if not calendar or calendar != sorted(set(calendar)) or calendar[0] >= target:
+                return {}
+            advanced = calendar[-1] == target
+            previous = calendar[-2] if advanced else calendar[-1]
+            prior = self._completed_observations(previous)
+            if not set(codes).issubset(prior):
+                return {}
+            today = self._completed_observations(target) if advanced else {}
+            positions = {day: index for index, day in enumerate(calendar)}
             instruments = self._read_instrument_ranges("all")
+            anchors: dict[str, _HistoryAnchor] = {}
             for code in codes:
+                day = prior[code]
+                tail = today.get(code, day)
                 span = instruments.get(normalize_qlib_symbol(code))
-                if span is None or span[0] > previous or span[1] != previous:
-                    return False
+                if (
+                    day <= window_start
+                    or day not in positions
+                    or tail not in (day, target)
+                    or span is None
+                    or span[0] > day
+                    or span[1] != tail
+                ):
+                    return {}
                 folder = self._features_dir / normalize_feature_symbol(code)
+                ratio = None
                 for feature in ("open", "close", "high", "low", "factor", "volume", "change"):
                     path = folder / f"{feature}.day.bin"
                     values = np.fromfile(path, dtype="<f")
+                    start = positions[tail] - values.size + 2
                     if (
                         values.size < 2
                         or path.stat().st_size != values.nbytes
-                        or values[0] < 0
-                        or float(values[0]) != len(calendar) - values.size + 1
-                        or not math.isfinite(float(values[-1]))
+                        or start < 0
+                        or start > positions[day]
+                        or float(values[0]) != start
                     ):
-                        return False
-                    if feature != "change" and (
-                        values[-1] < 0 or (feature != "volume" and values[-1] == 0)
-                    ):
-                        return False
+                        return {}
+                    first = float(values[positions[day] - start + 1])
+                    last = float(values[-1])
+                    for value in (first, last):
+                        if not math.isfinite(value) or (
+                            feature != "change"
+                            and (value < 0 or (feature != "volume" and not value))
+                        ):
+                            return {}
+                    if feature == "factor" and tail == target:
+                        ratio = last / first
+                suspended_through = previous if day < previous else None
+                if code in today and tail < target:
+                    suspended_through = target
+                anchors[code] = _HistoryAnchor(day, ratio, suspended_through)
+            return anchors
         except (OSError, ValueError):
-            return False
-        return True
+            return {}
+
+    def _validate_history_anchors(
+        self, anchors: dict[str, _HistoryAnchor], stock_adj: PandasDataFrame, target: date
+    ) -> None:
+        """Reject missing observations and conflicting adjustment scales before writes."""
+        factors = pd.to_numeric(stock_adj["adj_factor"], errors="coerce")
+        valid = stock_adj.loc[np.isfinite(factors) & (factors > 0)]
+        by_day = {
+            (row.ts_code, row.trade_date.date()): float(row.adj_factor)
+            for row in valid.itertuples(index=False)
+        }
+        conflicts = {
+            code
+            for code, day in by_day
+            if (through := anchors[code].suspended_through) is not None
+            and anchors[code].day < day <= through
+        }
+        missing: list[str] = []
+        for code, anchor in anchors.items():
+            if code in conflicts:
+                missing.append(code)
+                continue
+            if code in self._suspended_codes:
+                if anchor.target_factor_ratio is not None or (
+                    isinstance(self._data_port, PreparedSuspendedHistoryPort)
+                    and (code, anchor.day) not in by_day
+                ):
+                    missing.append(code)
+                continue
+            previous = by_day.get((code, anchor.day))
+            current = by_day.get((code, target))
+            if (
+                previous is None
+                or current is None
+                or (
+                    anchor.target_factor_ratio is not None
+                    and not math.isclose(
+                        current / previous,
+                        anchor.target_factor_ratio,
+                        rel_tol=2 * float(np.finfo(np.float32).eps),
+                    )
+                )
+            ):
+                missing.append(code)
+        if missing:
+            raise DataFetchError(
+                "Qlib incremental history lacks a matching adjustment anchor",
+                code="MODEL_MARKET_SCOPE_INCOMPLETE",
+                details={"missing_asset_codes": missing},
+            )
 
     def _ensure_layout(self) -> None:
         self._calendar_path.parent.mkdir(parents=True, exist_ok=True)
@@ -641,8 +746,30 @@ class DataCenterQlibBuilder:
                     or date.fromisoformat(last_observed) >= date.fromisoformat(through)
                 ):
                     raise
-                self._suspended_codes[code] = date.fromisoformat(last_observed)
-                return pd.DataFrame()
+                last = date.fromisoformat(last_observed)
+                self._suspended_codes[code] = last
+                if not isinstance(self._data_port, PreparedSuspendedHistoryPort):
+                    return pd.DataFrame()
+                rows = self._data_port.prepared_suspended_history(code, start_date, end_date)
+                if (
+                    not rows
+                    or rows[-1].trade_date != last
+                    or any(
+                        row.asset_code != code
+                        or not start_date <= row.trade_date <= last
+                        or row.adjustment_factor is None
+                        or not math.isfinite(row.adjustment_factor)
+                        or row.adjustment_factor <= 0
+                        for row in rows
+                    )
+                ):
+                    raise DataFetchError(
+                        "Suspension history does not match the verified last observation",
+                        code="MODEL_MARKET_SCOPE_INCOMPLETE",
+                        details={"missing_asset_codes": [code]},
+                    ) from exc
+                self._history_cache[(code, start_date, end_date)] = rows
+                return self._daily_frame(rows)
 
         frames = self._fetch_stock_frames(stock_codes, fetch_one)
         return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
@@ -652,8 +779,6 @@ class DataCenterQlibBuilder:
     ) -> PandasDataFrame:
         records: list[dict[str, object]] = []
         for code in stock_codes:
-            if code in self._suspended_codes:
-                continue
             covering = next(
                 (
                     rows
@@ -662,6 +787,8 @@ class DataCenterQlibBuilder:
                 ),
                 None,
             )
+            if code in self._suspended_codes and covering is None:
+                continue
             rows = (
                 covering if covering is not None else self._stock_rows(code, start_date, end_date)
             )
@@ -912,7 +1039,11 @@ class DataCenterQlibBuilder:
                     symbol = normalize_qlib_symbol(member)
                     last_observed = self._suspended_codes[member]
                     for target_ranges in (ranges, all_instruments):
-                        if symbol in target_ranges:
+                        if member in coverage_map:
+                            start, end = coverage_map[member]
+                            first = target_ranges.get(symbol, (start, end))[0]
+                            target_ranges[symbol] = (min(first, start), end)
+                        elif symbol in target_ranges:
                             first, last = target_ranges[symbol]
                             if first <= last_observed:
                                 target_ranges[symbol] = (first, min(last, last_observed))

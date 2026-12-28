@@ -11,6 +11,8 @@ from datetime import date
 from functools import wraps
 from typing import Any, ParamSpec, TypeVar, cast
 
+from shared.numeric import safe_float
+
 from ...domain.entities import AlphaPoolScope, AlphaResult, StockScore
 from ...domain.interfaces import AlphaProvider
 from ..cache_validation import cache_scope_matches, cache_source_date_error, fallback_dates_match
@@ -226,6 +228,16 @@ class BaseAlphaProvider(AlphaProvider):
             status=status,
             error_message=error_message,
         )
+
+    @staticmethod
+    def _cached_confidence(raw: object, *, system_qlib: bool) -> float | None:
+        """Validate input, then discard uncalibrated values from legacy Qlib predictions."""
+        if raw is None:
+            return None
+        value = safe_float(raw)
+        if isinstance(raw, bool) or value is None or not 0.0 <= value <= 1.0:
+            raise ValueError("invalid alpha score confidence")
+        return None if system_qlib else value
 
     def _cache_row_block(self, row: AlphaScoreCacheModel) -> AlphaResult | None:
         """Reject conflicting evidence without disclosing the other pool or its metrics."""

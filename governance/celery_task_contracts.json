@@ -1703,7 +1703,7 @@
         "blocked": {
           "test_file": "tests/unit/alpha/test_daily_inference_refresh_blocking.py",
           "test_function": "test_daily_refresh_block_does_not_queue_predictions",
-          "coverage_note": "Audit authority and explicit status or outcome denials block dispatch, including when the worker reports success."
+          "coverage_note": "Audit authority and explicit status or outcome denials block dispatch, including when the worker reports success. Incomplete member evidence blocks incremental refresh or falls back to a full history window before dispatch. See data_center.model_market_history."
         },
         "complete_failure": {
           "test_file": "tests/unit/alpha/test_daily_inference_refresh_blocking.py",

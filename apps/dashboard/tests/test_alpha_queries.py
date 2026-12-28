@@ -892,7 +892,7 @@ def test_alpha_homepage_meta_blocks_broad_price_pool_as_research_only():
     assert meta["recommendation_ready"] is False
     assert meta["must_not_use_for_decision"] is True
     assert meta["readiness_status"] == "blocked_broad_pool_research_only"
-    assert "broad pool" in meta["blocked_reason"]
+    assert "未纳入账户约束" in meta["blocked_reason"]
 
 
 def test_alpha_homepage_meta_marks_general_scope_as_research_only():
@@ -983,7 +983,7 @@ def test_alpha_homepage_meta_allows_weekend_request_latest_completed_session():
     )
     result = SimpleNamespace(
         success=True,
-        scores=[SimpleNamespace(code="000001.SZ")],
+        scores=[SimpleNamespace(code="000001.SZ", confidence=0.78)],
         source="cache",
         status="available",
         staleness_days=None,
@@ -1225,6 +1225,52 @@ def test_alpha_homepage_missing_sizing_context_is_research_only():
     assert item["suggested_notional"] == 0.0
     assert "宏观仓位上下文不可用" in item["blocked_reason"]
     assert item["no_buy_reasons"][0]["code"] == "ALPHA_RELIABILITY_BLOCK"
+
+
+def test_qlib_missing_confidence_blocks_portfolio_decision_and_sizing():
+    from apps.alpha.domain.entities import StockScore
+
+    query = object.__new__(AlphaHomepageQuery)
+    day = date(2026, 4, 21)
+    scope = _make_alpha_pool_scope(
+        pool_mode="strict_valuation", trade_date=day, display_label="账户池"
+    )
+    score = StockScore("000001.SZ", 0.91, 1, {}, "qlib", None, asof_date=day)
+    result = AlphaResult(
+        success=True,
+        scores=[score],
+        source="cache",
+        timestamp=day.isoformat(),
+        staleness_days=0,
+        metadata={
+            "provider_source": "qlib",
+            "requested_trade_date": day.isoformat(),
+            "effective_asof_date": day.isoformat(),
+            "latest_available_qlib_result": True,
+        },
+    )
+    meta = query._build_meta(alpha_result=result, scope=scope)
+    assert meta["readiness_status"] == "blocked_confidence_unavailable"
+    assert meta["must_not_use_for_decision"] and not meta["recommendation_ready"]
+    query.decision_engine = SimpleNamespace(
+        evaluate=lambda **kwargs: pytest.fail("unknown confidence entered decision policy")
+    )
+    query.risk_gate = SimpleNamespace(check=lambda **kwargs: (True, [], [], {}))
+    item = query._build_candidate_item(
+        score=score,
+        stock_context={"close": 10.0, "volume": 1000000.0},
+        actionable_candidate=None,
+        pending_request=None,
+        sizing_context=None,
+        portfolio_snapshot=SimpleNamespace(total_value=100000.0),
+        position_map={},
+        policy_state={},
+        meta=meta,
+    )
+    assert item["confidence"] is None
+    assert item["must_not_use_for_decision"] and item["suggested_quantity"] == 0
+    assert item["extra_payload"]["decision_action"] == "deny"
+    assert "未提供置信度" in item["buy_reason_summary"]
 
 
 def test_alpha_homepage_non_finite_score_never_becomes_actionable():

@@ -344,6 +344,121 @@ def test_verified_publications_newer_than_failed_task_clear_notice() -> None:
     assert notice == {}
 
 
+@pytest.fixture
+def market_publications(monkeypatch):
+    from apps.dashboard.application import alpha_refresh_notice
+    from apps.data_center.application import public
+
+    records = [
+        replace(
+            record("{'outcome': 'failed', 'error_code': 'LOCK_TIMEOUT'}"),
+            task_name="data_center.refresh_full_market_publications",
+            finished_at=datetime(2026, 10, 5, 1, 46, tzinfo=UTC),
+        )
+    ]
+    gates = {
+        key: {
+            "dataset_key": key,
+            "publication_key": "current",
+            "published_at": "2026-10-06T10:34:29.820133+00:00",
+            "observed_at": f"2026-09-30T{time}+00:00",
+            "as_of": "2026-09-30T08:15:00+00:00",
+            "selected_source": source,
+            "must_not_use_for_decision": True,
+            "freshness_status": "stale",
+            "blocked_reason": "canonical_publication_stale",
+        }
+        for key, time, source in (
+            ("equity.quote.snapshot", "07:00:00", "tushare"),
+            ("equity.price.bar", "07:00:00", "tushare"),
+            ("equity.valuation.fact", "07:34:18", "tencent"),
+        )
+    }
+    monkeypatch.setattr(alpha_refresh_notice, "list_task_executions", lambda *a, **kw: records)
+    monkeypatch.setattr(public, "get_decision_publication_gate", gates.get)
+
+    def read():
+        return alpha_refresh_notice.get_refresh_notice(portfolio_id=None, universe_id="csi300")
+
+    return gates, records, read
+
+
+def test_stale_publications_replace_old_attempt_with_observations(market_publications):
+    from django.template.loader import render_to_string
+
+    _, records, read = market_publications
+    records.insert(0, record("{'outcome': 'success', 'stored': 30}"))
+    notice = read()
+    assert notice["code"] == "market_publication_stale"
+    assert notice["level"] == "warning"
+    assert notice["must_not_use_for_decision"] is True
+    assert not notice["last_completed"] and not notice["attempted_at"]
+    html = render_to_string(
+        "dashboard/partials/alpha_stocks_table.html",
+        {"alpha_scope": "general", "alpha_meta": {"refresh_notice": notice}},
+    )
+    assert "2026-10-06 18:34:29" in html
+    assert "行情快照" in html and "日线" in html and "估值" in html
+    assert "Tushare" in html and "腾讯" in html
+    assert "2026-09-30 15:00:00" in html and "2026-09-30 15:34:18" in html
+    assert "16:15" not in html and "2026-10-05" not in html and "LOCK_TIMEOUT" not in html
+    assert "过期" in html and "不能用于" in html and "重新发布" in html
+
+
+@pytest.mark.parametrize("active", [True, False])
+def test_mixed_stale_market_preserves_separate_alpha_state(market_publications, active):
+    gates, records, read = market_publications
+    gates["equity.quote.snapshot"].update(
+        must_not_use_for_decision=False,
+        blocked_reason="",
+        freshness_status="fresh",
+        observed_at="2026-10-05T17:00:00Z",
+        selected_source="token=private",
+    )
+    alpha = record("{'outcome': 'blocked', 'reason': 'model_market_unavailable'}")
+    records.insert(0, replace(alpha, status=TaskStatus.STARTED) if active else alpha)
+    notice = read()
+    assert notice["code"] == "market_publication_stale"
+    assert "2026-10-06 01:00:00" in notice["message"]
+    assert "部分" in str(notice)
+    assert ("推理正在运行" if active else "行情数据源暂不可用") in notice["message"]
+    assert "private" not in str(notice)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        None,
+        {"dataset_key": "equity.quote.snapshot"},
+        {"publication_key": "previous"},
+        {"published_at": "2026-10-04T08:00:00Z"},
+        {"published_at": "2026-10-06T10:34:29"},
+        {"observed_at": None},
+        {"observed_at": "invalid"},
+        {"blocked_reason": "publication_member_snapshot_invalid"},
+        {"must_not_use_for_decision": None},
+    ],
+)
+def test_unverified_market_evidence_preserves_failed_attempt(market_publications, change):
+    gates, _, read = market_publications
+    if change is None:
+        del gates["equity.price.bar"]
+    else:
+        gates["equity.price.bar"].update(change)
+    notice = read()
+    assert notice["code"] == "market_publication_failed"
+    assert notice["last_completed"]["error_code"] == "LOCK_TIMEOUT"
+
+
+def test_only_explicitly_fresh_publications_clear_failure(market_publications):
+    gates, _, read = market_publications
+    for gate in gates.values():
+        gate.update(must_not_use_for_decision=False, blocked_reason="", freshness_status="fresh")
+    assert read() == {}
+    del gates["equity.price.bar"]["must_not_use_for_decision"]
+    assert read()["code"] == "market_publication_failed"
+
+
 @pytest.mark.parametrize(
     ("code", "keyword"),
     [

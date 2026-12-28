@@ -434,7 +434,7 @@ def test_qlib_prediction_drops_nonfinite_scores_and_deduplicates_codes(
             "rank": 1,
             "factors": {},
             "source": "qlib",
-            "confidence": 0.8,
+            "confidence": None,
             "asof_date": "2026-07-24",
             "intended_trade_date": "2026-07-24",
             "universe_id": "csi300",

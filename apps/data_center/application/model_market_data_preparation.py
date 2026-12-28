@@ -328,6 +328,7 @@ class ModelMarketDataPreparation(ModelMarketDataServiceState):
                     )
                 self._explicit_preparation_errors[(asset_code, start_date, end_date)] = exc
                 continue
+            self._explicit_preparation_errors.pop((asset_code, start_date, end_date), None)
             self._explicit_prepared_rows[(asset_code, start_date, end_date)] = rows
 
     def model_history_audit_references(

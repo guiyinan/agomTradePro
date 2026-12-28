@@ -310,6 +310,10 @@ def _enrich_result_metadata(result: AlphaResult, intended_trade_date: date) -> A
             "reliability_notice": notice,
         }
     )
+    if any(getattr(score, "confidence", None) is None for score in result.scores):
+        metadata["must_not_use_for_decision"] = True
+        if not metadata.get("blocked_reason"):
+            metadata["blocked_reason"] = "alpha_confidence_unavailable"
     scope_metadata = metadata.get("scope_metadata") or {}
     if scope_metadata:
         metadata.setdefault("scope_hash", scope_metadata.get("scope_hash"))

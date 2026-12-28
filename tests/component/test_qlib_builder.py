@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import threading
 import time
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -944,3 +944,207 @@ def test_incremental_qlib_refresh_checks_anchor_and_calendar_before_writes(
     assert np.fromfile(folder / "factor.day.bin", dtype="<f")[-1] == 2.0
     assert np.fromfile(folder / "close.day.bin", dtype="<f")[-1] == pytest.approx(20.36)
     assert np.fromfile(folder / "volume.day.bin", dtype="<f")[-1] == pytest.approx(70000)
+
+
+class _SharedCalendarPort(_PerAssetTusharePort):
+    """Two portfolios share one symbol, with an optional previous-day suspension."""
+
+    old = date(2026, 3, 31)
+    first = date(2026, 4, 1)
+    prior = date(2026, 4, 2)
+    target = date(2026, 4, 3)
+    codes = ("600000.SH", "600001.SH")
+
+    def __init__(self, suspended: bool) -> None:
+        super().__init__(_MockTushareProClient())
+        self.suspended = suspended
+        self.gap = ""
+        self.windows: list[tuple[tuple[str, ...], date, date]] = []
+
+    def prepare_stock_history(self, asset_codes, start_date, end_date):
+        self.windows.append((asset_codes, start_date, end_date))
+        if self.gap == "stop":
+            raise DataFetchError("stop at provider", code="MODEL_MARKET_UNAVAILABLE")
+
+    def trade_days(self, start_date, end_date):
+        return tuple(
+            day
+            for day in (self.old, self.first, self.prior, self.target)
+            if start_date <= day <= end_date and not (self.gap == "calendar" and day == self.prior)
+        )
+
+    def stock_history(self, asset_code, start_date, end_date):
+        account_only = asset_code == self.codes[1]
+        if self.suspended and account_only and end_date == self.prior:
+            raise DataFetchError(
+                "suspended",
+                code="MODEL_MARKET_SUSPENDED",
+                details={
+                    "asset_code": asset_code,
+                    "last_observed_date": self.first.isoformat(),
+                    "suspended_through": self.prior.isoformat(),
+                },
+            )
+        rows = []
+        for day in (self.old, self.first, self.prior, self.target):
+            if not start_date <= day <= end_date:
+                continue
+            if account_only and self.suspended and day == self.prior and self.gap != "conflict":
+                continue
+            if account_only and self.gap == "target" and day == self.target:
+                continue
+            if not account_only and self.gap == "anchor" and day == self.prior:
+                continue
+            factor = 2.0 if day == self.target else 1.0
+            if account_only and self.gap == "factor" and day == self.first:
+                factor = float("nan")
+            if not account_only and self.gap == "ratio" and day == self.target:
+                factor = 3.0
+            rows.append(ModelDailyBar(asset_code, day, 10, 11, 9, 10, 100, 0, factor, "tushare"))
+        return tuple(rows)
+
+    def seed(self, path: Path, *, advanced: bool = True) -> TushareQlibBuilder:
+        builder = TushareQlibBuilder(str(path), data_port=self)
+        for day in (self.first, self.prior):
+            builder.build_recent_data_for_codes(target_date=day, stock_codes=self.codes)
+        if advanced:
+            builder.build_recent_data_for_codes(
+                target_date=self.target, stock_codes=self.codes[:1], universe_id="general"
+            )
+        return builder
+
+
+@pytest.mark.parametrize(("advanced", "suspended"), [(True, False), (True, True), (False, True)])
+def test_incremental_account_uses_proven_member_overlaps(
+    tmp_path: Path, advanced: bool, suspended: bool
+) -> None:
+    port = _SharedCalendarPort(suspended)
+    builder = port.seed(tmp_path, advanced=advanced)
+    result = builder.build_recent_data_for_codes(
+        target_date=port.target, stock_codes=port.codes, incremental=True
+    )
+    assert port.windows[-1] == (port.codes, port.first if suspended else port.prior, port.target)
+    assert result.calendar_days_written == (0 if advanced else 1)
+    assert result.stock_count == 2
+    for symbol in ("sh600000", "sh600001"):
+        folder = tmp_path / "features" / symbol
+        factors = np.fromfile(folder / "factor.day.bin", dtype="<f")
+        assert factors[-1] == 2.0
+        assert np.isnan(factors[-2]) == (suspended and symbol == "sh600001")
+        assert np.fromfile(folder / "close.day.bin", dtype="<f")[-1] == 20.0
+
+
+@pytest.mark.parametrize("gap", ["anchor", "factor", "ratio", "target", "calendar", "conflict"])
+def test_incremental_account_rejects_an_unproven_overlap_before_writes(
+    tmp_path: Path, gap: str
+) -> None:
+    port = _SharedCalendarPort(suspended=True)
+    builder = port.seed(tmp_path)
+    port.gap = gap
+    before = {path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()}
+    with pytest.raises(DataFetchError) as caught:
+        builder.build_recent_data_for_codes(
+            target_date=port.target, stock_codes=port.codes, incremental=True
+        )
+    assert caught.value.code == (
+        "MODEL_MARKET_CALENDAR_UNAVAILABLE"
+        if gap == "calendar"
+        else "MODEL_MARKET_SCOPE_INCOMPLETE"
+    )
+    assert {path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()} == before
+
+
+@pytest.mark.parametrize("gap", ["prior", "today", "tail", "member"])
+def test_incremental_account_requires_completed_proofs_and_matching_feature_tails(
+    tmp_path: Path, gap: str
+) -> None:
+    port = _SharedCalendarPort(suspended=False)
+    builder = port.seed(tmp_path)
+    port.gap = "stop"
+    codes = port.codes
+    if gap in {"prior", "today"}:
+        day = port.prior if gap == "prior" else port.target
+        (tmp_path / "build_evidence" / f"{day.isoformat()}.json").unlink()
+    elif gap == "tail":
+        path = tmp_path / "features" / "sh600000" / "close.day.bin"
+        path.write_bytes(path.read_bytes()[:-4])
+    else:
+        codes = (*codes, "600002.SH")
+    with pytest.raises(DataFetchError, match="stop at provider"):
+        builder.build_recent_data_for_codes(
+            target_date=port.target, stock_codes=codes, incremental=True
+        )
+    assert port.windows[-1] == (codes, port.target - timedelta(days=120), port.target)
+
+
+class _AuditedSuspensionPort(_SharedCalendarPort):
+    def prepared_suspended_history(self, asset_code, start_date, end_date):
+        assert (asset_code, end_date) == (self.codes[1], self.prior)
+        rows = self.stock_history(asset_code, start_date, self.first)
+        return rows[:-1] if self.gap == "short" else rows
+
+
+@pytest.mark.parametrize("existing", [False, True])
+def test_suspended_history_stops_at_actual_last_observation_and_resumes_incrementally(
+    tmp_path: Path, existing: bool
+) -> None:
+    port = _AuditedSuspensionPort(suspended=True)
+    builder = TushareQlibBuilder(str(tmp_path), data_port=port)
+    if existing:
+        builder.build_recent_data_for_codes(target_date=port.old, stock_codes=port.codes)
+    summary = builder.build_recent_data_for_codes(target_date=port.prior, stock_codes=port.codes)
+    assert summary.suspended_codes == (port.codes[1],)
+    assert summary.stock_count == 1
+    assert summary.feature_series_written == 14
+    for market in ("all", "scoped_portfolios"):
+        assert builder._read_instrument_ranges(market)["SH600001"] == (port.old, port.first)
+    folder = tmp_path / "features" / "sh600001"
+    assert len(list(folder.glob("*.day.bin"))) == 7
+    for path in folder.glob("*.day.bin"):
+        assert np.fromfile(path, dtype="<f").size == 3
+    resumed = builder.build_recent_data_for_codes(
+        target_date=port.target, stock_codes=port.codes, incremental=True
+    )
+    assert port.windows[-1] == (port.codes, port.first, port.target)
+    assert resumed.stock_count == 2
+    assert resumed.suspended_codes == ()
+    close = np.fromfile(folder / "close.day.bin", dtype="<f")
+    assert np.isnan(close[-2])
+    assert close[-1] == 20.0
+
+
+def test_suspended_history_cannot_claim_a_later_last_observation(tmp_path: Path) -> None:
+    port = _AuditedSuspensionPort(suspended=True)
+    port.gap = "short"
+    builder = TushareQlibBuilder(str(tmp_path), data_port=port)
+    with pytest.raises(DataFetchError) as caught:
+        builder.build_recent_data_for_codes(target_date=port.prior, stock_codes=port.codes)
+    assert caught.value.code == "MODEL_MARKET_SCOPE_INCOMPLETE"
+    assert inspect_latest_trade_date(str(tmp_path)) is None
+    assert not (tmp_path / "features").exists()
+
+
+def test_continued_suspension_keeps_the_original_observation_as_incremental_anchor(
+    tmp_path: Path,
+) -> None:
+    class ContinuedHalt(_AuditedSuspensionPort):
+        def stock_history(self, asset_code, start_date, end_date):
+            if asset_code == self.codes[1] and end_date == self.target:
+                raise _suspension_for_qlib_builder(asset_code)
+            return super().stock_history(asset_code, start_date, end_date)
+
+        def prepared_suspended_history(self, asset_code, start_date, end_date):
+            return self.stock_history(asset_code, start_date, self.first)
+
+    port = ContinuedHalt(suspended=True)
+    builder = TushareQlibBuilder(str(tmp_path), data_port=port)
+    builder.build_recent_data_for_codes(target_date=port.prior, stock_codes=port.codes)
+    folder = tmp_path / "features" / "sh600001"
+    before = {path: path.read_bytes() for path in folder.glob("*.day.bin")}
+    result = builder.build_recent_data_for_codes(
+        target_date=port.target, stock_codes=port.codes, incremental=True
+    )
+    assert port.windows[-1] == (port.codes, port.first, port.target)
+    assert result.stock_count == 1 and result.suspended_codes == (port.codes[1],)
+    assert builder._read_instrument_ranges("all")["SH600001"] == (port.old, port.first)
+    assert len(before) == 7 and {path: path.read_bytes() for path in before} == before

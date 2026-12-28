@@ -43,7 +43,7 @@ class QlibScorePayload(TypedDict):
     rank: int
     factors: dict[str, Any]
     source: str
-    confidence: float
+    confidence: None
     asof_date: str
     intended_trade_date: str
     universe_id: str
@@ -104,6 +104,7 @@ def _normalize_reused_scores(
         score_item = dict(raw_score)
         score_item["rank"] = index
         score_item["source"] = "qlib"
+        score_item["confidence"] = None
         normalized_scores.append(score_item)
     return normalized_scores
 
@@ -465,7 +466,8 @@ def _execute_qlib_prediction_locked(
                                 rank=0,
                                 factors={},
                                 source="qlib",
-                                confidence=0.8,
+                                # The regression model returns a score only.
+                                confidence=None,
                                 asof_date=trade_date.isoformat(),
                                 intended_trade_date=trade_date.isoformat(),
                                 universe_id=universe_id,

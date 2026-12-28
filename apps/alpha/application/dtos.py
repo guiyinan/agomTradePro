@@ -15,7 +15,7 @@ class StockScoreDTO:
     rank: int
     factors: dict[str, float]
     source: str
-    confidence: float
+    confidence: float | None
 
     @classmethod
     def from_domain(cls, score: StockScore) -> "StockScoreDTO":

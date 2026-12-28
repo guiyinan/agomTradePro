@@ -86,6 +86,8 @@ def test_reuse_latest_qlib_cache_uses_broader_cache_for_scoped_pool():
     assert scoped_cache.status == AlphaScoreCacheModel.STATUS_DEGRADED
     assert scoped_cache.universe_id == pool_scope.universe_id
     assert scoped_cache.metrics_snapshot["scope_fallback"] is True
+    assert scoped_cache.scores
+    assert all(item["confidence"] is None for item in scoped_cache.scores)
 
 
 def test_qlib_refresh_cache_alias_forwards_top_n_without_type_error():

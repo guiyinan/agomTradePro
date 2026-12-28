@@ -381,7 +381,12 @@ Show the observation date and target session together for general Alpha research
 Label historical or degraded rows as review only and omit current-looking scores,
 ranks and confidence from the grid. General research has no portfolio identifier
 or suggested position. Keep an independent market publication warning separate
-from the scoring attempt and its time.
+from the scoring attempt and its time. When newer publications still carry old observations,
+show the observation dates and stale status. For an uncalibrated Qlib ranking,
+show that confidence is unavailable. Never substitute a default or infer
+confidence from rank. Keep portfolio readiness and sizing restrictions in force.
+When the pool expands, preserve the reason and both dates even with an active
+publication warning. Keep blocked portfolio rows hidden.
 
 Classic compatibility pages and cross-screen task links use
 `/tui/?screen=<screen-key>&action=<action-key>`. Additional query parameters

@@ -1833,7 +1833,7 @@
     "alpha": {
       "depended_by": {
         "dashboard": {
-          "imports": 54
+          "imports": 55
         },
         "decision_rhythm": {
           "imports": 5
@@ -3789,7 +3789,7 @@
           ]
         },
         "alpha": {
-          "imports": 54,
+          "imports": 55,
           "target_layers": [
             "application",
             "domain"
@@ -3901,7 +3901,7 @@
           ]
         },
         "terminal": {
-          "imports": 2,
+          "imports": 4,
           "target_layers": [
             "application",
             "infrastructure"
@@ -13088,7 +13088,7 @@
     "terminal": {
       "depended_by": {
         "dashboard": {
-          "imports": 2
+          "imports": 4
         }
       },
       "depends_on": {

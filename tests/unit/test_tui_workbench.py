@@ -992,6 +992,51 @@ def test_tui_dashboard_alpha_defaults_to_research_and_preserves_decision_block(t
     assert model["pager"]["total_rows"] == 1
 
 
+@pytest.mark.parametrize("with_notice", [False, True])
+def test_tui_account_research_scope_preserves_reason_and_date(tui_user, with_notice):
+    """An expanded scope must not look like an empty portfolio or hide its limitation."""
+
+    class FakeExecutor:
+        def execute(self, **kwargs):
+            return {
+                "status_code": 200,
+                "payload": {
+                    "success": True,
+                    "data": {
+                        "items": [],
+                        "count": 0,
+                        "meta": {
+                            "alpha_scope": "portfolio",
+                            "readiness_status": "blocked_scope_fallback",
+                            "blocked_reason": "原始股票池没有可用行情。",
+                            "effective_asof_date": "2026-08-21",
+                            "requested_trade_date": "2026-08-24",
+                            "effective_pool_size": 413,
+                            "refresh_notice": (
+                                {"title": "行情过期", "message": "行情尚未同步。"}
+                                if with_notice
+                                else {}
+                            ),
+                        },
+                    },
+                },
+            }
+
+    service = TuiWorkbenchService(
+        metadata_repository=PublishedTuiMetadataRepository(),
+        action_executor=FakeExecutor(),
+    )
+    model = service.run_action(action_key="dashboard.alpha-ranking", params={}, user=tui_user)[
+        "view_model"
+    ]
+    assert model["rows"] == []
+    assert "评分日 2026-08-21" in model["business_summary"]
+    assert "目标交易日 2026-08-24" in model["business_summary"]
+    assert "禁止用于决策" in model["business_summary"]
+    assert "原始股票池没有可用行情" in model["blocking_reason"]
+    assert ("行情尚未同步" in model["blocking_reason"]) == with_notice
+
+
 def test_tui_dashboard_alpha_does_not_turn_pool_size_into_placeholder_picks(tui_user):
     class FakeExecutor:
         def execute(self, **kwargs):

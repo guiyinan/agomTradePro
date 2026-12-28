@@ -1053,6 +1053,71 @@ def test_explicit_small_scope_uses_the_route_audited_per_asset_fetch_contract():
     assert len(service.take_model_history_audit_references()) == 2
 
 
+def test_audited_suspension_keeps_only_the_prepared_historical_rows() -> None:
+    through = date(2026, 9, 21)
+
+    class SuspendedClient(Client):
+        day = "20260918"
+
+        def daily(self, **kwargs):
+            return super().daily(**kwargs).assign(trade_date=self.day)
+
+        def adj_factor(self, **kwargs):
+            return super().adj_factor(**kwargs).assign(trade_date=self.day)
+
+        def trade_cal(self, **kwargs):
+            return pd.DataFrame([{"cal_date": "20260918"}, {"cal_date": "20260921"}])
+
+        def suspend_d(self, **kwargs):
+            self.calls.append(("suspension", kwargs))
+            return pd.DataFrame(
+                [
+                    {
+                        "ts_code": kwargs["ts_code"],
+                        "trade_date": "20260921",
+                        "suspend_type": "S",
+                        "suspend_timing": None,
+                    }
+                ]
+            )
+
+    client = SuspendedClient()
+    audit = AuditRecorder()
+    source = TushareModelMarketSource(client, source="tushare")
+    service = _service(
+        (ModelMarketRoute("tushare", source, source_type="tushare", provider_id=17),), audit
+    )
+    code = CODES[0]
+    service.prepare_stock_history((code,), DAY, through)
+    calls = tuple(client.calls)
+    with pytest.raises(DataFetchError) as caught:
+        service.stock_history(code, DAY, through)
+    assert caught.value.code == "MODEL_MARKET_SUSPENDED"
+    assert caught.value.details["last_observed_date"] == DAY.isoformat()
+    rows = service.prepared_suspended_history(code, DAY, through)
+    assert len(audit.successes) == 1
+    assert rows == audit.successes[0][2]
+    assert len(rows) == 1 and rows[0].trade_date == DAY
+    assert rows[0].adjustment_factor == 2.0
+    assert service.prepared_suspended_history(CODES[1], DAY, through) == ()
+    assert service.prepared_suspended_history(code, DAY, DAY) == ()
+    with pytest.raises(DataFetchError) as repeated:
+        service.stock_history(code, DAY, through)
+    assert repeated.value.code == "MODEL_MARKET_SUSPENDED"
+    references = service.model_history_audit_references(rows)
+    assert references == service.take_model_history_audit_references()
+    assert service.prepared_suspended_history(code, DAY, through) == ()
+    assert tuple(client.calls) == calls
+
+    # A subsequent successful preparation of this exact key supersedes its prior error.
+    service.prepare_stock_history((code,), DAY, through)
+    assert service.prepared_suspended_history(code, DAY, through) == rows
+    client.day = "20260921"
+    service.prepare_stock_history((code,), DAY, through)
+    assert service.stock_history(code, DAY, through)[0].trade_date == through
+    assert service.prepared_suspended_history(code, DAY, through) == ()
+
+
 def test_empty_provider_batch_is_audited_once_and_suspension_error_is_reused():
     class EmptySuspendedClient(Client):
         def __init__(self) -> None:
@@ -1140,6 +1205,7 @@ def test_empty_provider_batch_is_audited_once_and_suspension_error_is_reused():
             service.stock_history(code, DAY, DAY)
 
         assert first.value.code == second.value.code == "MODEL_MARKET_SUSPENDED"
+        assert service.prepared_suspended_history(code, DAY, DAY) == ()
         assert tuple(client.calls) == calls_after_first
 
     assert len(audit.successes) == 1

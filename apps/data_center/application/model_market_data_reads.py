@@ -55,7 +55,23 @@ def _merge_index_history(
     return tuple(bars[row.source, row.session] for row in merged)
 
 
+class _PreparedSuspension(DataFetchError):
+    """Keep audited prior observations out of the error's public details and fresh cache."""
+
+    rows: tuple[ModelDailyBar, ...] = ()
+
+
 class ModelMarketDataReads(ModelMarketDataServiceState):
+    def prepared_suspended_history(
+        self, asset_code: str, start_date: date, end_date: date
+    ) -> tuple[ModelDailyBar, ...]:
+        """Return only the audited prefix of the exact failed current-price preparation."""
+        error = self._explicit_preparation_errors.get((asset_code, start_date, end_date))
+        if not isinstance(error, _PreparedSuspension):
+            return ()
+        self.model_history_audit_bindings(error.rows)
+        return error.rows
+
     def index_history(
         self, asset_code: str, start_date: date, end_date: date
     ) -> tuple[ModelDailyBar, ...]:
@@ -153,6 +169,7 @@ class ModelMarketDataReads(ModelMarketDataServiceState):
         reference: tuple[ModelDailyBar, ...] = ()
         last_error: DataFetchError | None = None
         suspended: dict[str, str] | None = None
+        suspended_rows: tuple[ModelDailyBar, ...] = ()
         full_interval_suspension = False
         observed_history = False
         suspension_conflict: DataFetchError | None = None
@@ -291,6 +308,17 @@ class ModelMarketDataReads(ModelMarketDataServiceState):
                                 or any(row.source != rows[0].source for row in persisted)
                             ):
                                 self._check_consistency(persisted, rows)
+                            if audit_fetch:
+                                if not fetch_audit_written:
+                                    self._record_history_fetch_success(
+                                        route,
+                                        rows,
+                                        asset_code=asset_code,
+                                        start_date=start_date,
+                                        end_date=end_date,
+                                        cache_port=cache_port,
+                                    )
+                                suspended_rows = tuple(sorted(rows, key=lambda row: row.trade_date))
                             suspended = {
                                 "asset_code": asset_code,
                                 "last_observed_date": latest.isoformat(),
@@ -298,24 +326,20 @@ class ModelMarketDataReads(ModelMarketDataServiceState):
                                 "source": route.source_type,
                             }
                             suspension_proven = True
-                    if not is_index and audit_fetch:
-                        if suspension_proven:
-                            self._record_history_fetch_success(
-                                route,
-                                rows,
-                                asset_code=asset_code,
-                                start_date=start_date,
-                                end_date=end_date,
-                                cache_port=cache_port,
-                            )
-                        elif not is_prepared_cache and not fetch_audit_written:
-                            self._record_history_fetch_failure(
-                                route,
-                                asset_codes=(asset_code,),
-                                start_date=start_date,
-                                end_date=end_date,
-                                error=last_error,
-                            )
+                    if (
+                        not is_index
+                        and audit_fetch
+                        and not suspension_proven
+                        and not is_prepared_cache
+                        and not fetch_audit_written
+                    ):
+                        self._record_history_fetch_failure(
+                            route,
+                            asset_codes=(asset_code,),
+                            start_date=start_date,
+                            end_date=end_date,
+                            error=last_error,
+                        )
                     continue
                 persisted_reference = self._reference_history_for(asset_code, start_date, end_date)
                 source_changed = any(row.source != rows[0].source for row in persisted_reference)
@@ -416,6 +440,14 @@ class ModelMarketDataReads(ModelMarketDataServiceState):
                     )
                 logger.warning("Model market route %s failed: %s", route.name, type(exc).__name__)
         if suspended is not None and suspension_conflict is None:
+            if suspended_rows:
+                error = _PreparedSuspension(
+                    "No current observation: verified full-day suspension",
+                    code="MODEL_MARKET_SUSPENDED",
+                    details=suspended,
+                )
+                error.rows = suspended_rows
+                raise error
             raise DataFetchError(
                 "No current observation: verified full-day suspension",
                 code="MODEL_MARKET_SUSPENDED",

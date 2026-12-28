@@ -39,7 +39,7 @@
   "counts": {
     "approved_non_data_http_imports": 5,
     "cross_app_orm_imports": 47,
-    "current_surface_references": 8174,
+    "current_surface_references": 8183,
     "data_write_task_decorators": 66,
     "direct_data_center_imports_outside_data_center": 0,
     "external_http_imports_for_review": 0,
@@ -6175,6 +6175,18 @@
       "text": "\"\"\"Summary for a qlib data build run.\"\"\""
     },
     {
+      "path": "apps/alpha/infrastructure/qlib_builder.py",
+      "text": "current / previous,"
+    },
+    {
+      "path": "apps/alpha/infrastructure/qlib_builder.py",
+      "text": "current = by_day.get((code, target))"
+    },
+    {
+      "path": "apps/alpha/infrastructure/qlib_builder.py",
+      "text": "or current is None"
+    },
+    {
       "path": "apps/alpha/infrastructure/qlib_prediction_runtime.py",
       "text": "\"\"\"Extract the latest score series from a supported Qlib prediction value.\"\"\""
     },
@@ -8731,6 +8743,10 @@
       "text": "\"\"\"Return the non-sensitive attempt fields used by the Alpha summary.\"\"\""
     },
     {
+      "path": "apps/dashboard/application/alpha_refresh_notice.py",
+      "text": "if not gate or gate.get(\"dataset_key\") != key or gate.get(\"publication_key\") != \"current\":"
+    },
+    {
       "path": "apps/dashboard/application/beta_market_summary.py",
       "text": "\"\"\"Return current or diagnostic sentiment fields without hiding staleness.\"\"\""
     },
@@ -10780,6 +10796,14 @@
     },
     {
       "path": "apps/data_center/application/model_market_data_reads.py",
+      "text": "\"No current observation: verified full-day suspension\","
+    },
+    {
+      "path": "apps/data_center/application/model_market_data_reads.py",
+      "text": "\"\"\"Return only the audited prefix of the exact failed current-price preparation.\"\"\""
+    },
+    {
+      "path": "apps/data_center/application/model_market_data_reads.py",
       "text": "\"last_observed_date\": latest.isoformat(),"
     },
     {
@@ -12473,6 +12497,10 @@
     {
       "path": "apps/data_center/domain/market_time.py",
       "text": "\"\"\"Return the latest source-observed session on or before ``target_date``.\"\"\""
+    },
+    {
+      "path": "apps/data_center/domain/model_market_data.py",
+      "text": "\"\"\"Optional historical evidence, separate from the current-price read contract.\"\"\""
     },
     {
       "path": "apps/data_center/domain/protocols.py",
@@ -30941,6 +30969,14 @@
     {
       "path": "apps/terminal/application/tui_workbench_result_models_specialized.py",
       "text": "summary = f\"{label}，禁止用于决策。{summary}\""
+    },
+    {
+      "path": "apps/terminal/application/tui_workbench_result_models_specialized.py",
+      "text": "summary = f\"当前范围仅供研究，禁止用于决策。{summary}\""
+    },
+    {
+      "path": "apps/terminal/application/tui_workbench_result_models_specialized.py",
+      "text": "summary = f\"账户排名禁止用于决策。{summary}\""
     },
     {
       "path": "apps/terminal/application/use_cases.py",

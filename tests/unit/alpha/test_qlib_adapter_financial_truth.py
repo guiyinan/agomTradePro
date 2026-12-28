@@ -9,7 +9,10 @@ from unittest.mock import MagicMock
 import pandas as pd
 import pytest
 
-from apps.alpha.domain.entities import AlphaPoolScope
+from apps.alpha.application.dtos import StockScoreDTO
+from apps.alpha.application.services import _enrich_result_metadata
+from apps.alpha.domain.entities import AlphaPoolScope, StockScore
+from apps.alpha.domain.rules import is_actionable_score
 from apps.alpha.infrastructure.adapters import qlib_adapter
 from apps.alpha.infrastructure.adapters.cache_adapter import CacheAlphaProvider
 from apps.alpha.infrastructure.adapters.qlib_adapter import QlibAlphaProvider
@@ -127,6 +130,53 @@ def _stub_cache_query(
     monkeypatch.setattr(AlphaScoreCacheModel._default_manager, "filter", lambda **kwargs: query)
 
 
+@pytest.mark.parametrize("stored", [None, 0.8, "absent"])
+def test_uncalibrated_qlib_keeps_score_but_never_supplies_confidence(
+    monkeypatch: pytest.MonkeyPatch,
+    score_parser: QlibAlphaProvider | CacheAlphaProvider,
+    stored: float | str | None,
+) -> None:
+    day = date(2026, 7, 24)
+    payload = _score_row()
+    payload["source"] = "qlib"
+    if stored == "absent":
+        payload.pop("confidence")
+    else:
+        payload["confidence"] = stored
+    original = deepcopy(payload)
+    _stub_cache_query(monkeypatch, _cache_row([payload]))
+    if isinstance(score_parser, QlibAlphaProvider):
+        monkeypatch.setattr(
+            score_parser, "_get_active_model", lambda: {"artifact_hash": "test-model"}
+        )
+    result = score_parser.get_stock_scores("csi300", day, top_n=1)
+    assert result.success
+    score = result.scores[0]
+    assert score.score == 0.8 and score.rank == 1
+    assert score.confidence is None and StockScoreDTO.from_domain(score).confidence is None
+    assert StockScore.from_dict(score.to_dict()).confidence is None
+    assert not is_actionable_score(score, min_confidence=0.0)
+    meta = _enrich_result_metadata(result, day).metadata
+    assert meta["must_not_use_for_decision"] is True
+    assert meta["blocked_reason"] == "alpha_confidence_unavailable"
+    assert payload == original
+
+
+@pytest.mark.parametrize("confidence", [0.0, 0.8])
+def test_personal_cache_retains_explicit_confidence(
+    monkeypatch: pytest.MonkeyPatch, confidence: float
+) -> None:
+    payload = _score_row()
+    payload.update(confidence=confidence, source="local_qlib")
+    row = _cache_row([payload])
+    row.user_id = 1
+    _stub_cache_query(monkeypatch, row)
+    result = CacheAlphaProvider().get_stock_scores(
+        "csi300", date(2026, 7, 24), user=SimpleNamespace(is_authenticated=True, pk=1)
+    )
+    assert result.scores[0].confidence == confidence
+
+
 @pytest.mark.parametrize("conflict_index", [1, 5000])
 @pytest.mark.parametrize("source_date", ["2026-07-20", "2026-07-25", "invalid", ""])
 def test_cache_read_checks_source_dates_before_score_limits(
@@ -186,6 +236,7 @@ def test_broader_cache_checks_dates_before_scope_filter(
         assert [score.code for score in result.scores] == ["000001.SZ"]
         assert result.metadata["scope_hash"] == scope.scope_hash
         assert result.metadata["cache_identity"] == "valid"
+        assert result.scores[0].confidence is None
         assert result.metadata.get("must_not_use_for_decision") is not True
     else:
         assert result.scores == []

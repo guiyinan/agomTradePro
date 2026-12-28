@@ -541,8 +541,7 @@ class AlphaRuntimeMixin:
         elif broad_pool_research_only:
             readiness_status = "blocked_broad_pool_research_only"
             blocked_reason = (
-                "当前 Alpha 股票池仅为市场/价格覆盖研究池，不含账户特异约束；"
-                "系统不会把这类 broad pool 排名包装成账户推荐。"
+                "当前股票池仅按市场或价格覆盖范围筛选，未纳入账户约束，不能提供账户推荐。"
             )
             recommendation_ready = False
         elif fallback_mode == "forward_fill_latest_qlib_cache":
@@ -566,6 +565,12 @@ class AlphaRuntimeMixin:
         elif not latest_available_qlib_result and not data_driven_simple_result:
             readiness_status = "blocked_unverified_delivery"
             blocked_reason = "当前 Alpha 输出尚未验证为请求交易日的最新 scoped Qlib 结果。"
+            recommendation_ready = False
+        elif provider_source == "qlib" and any(
+            getattr(score, "confidence", None) is None for score in scores
+        ):
+            readiness_status = "blocked_confidence_unavailable"
+            blocked_reason = "模型未提供置信度，无法生成账户交易建议。可查看通用研究排名。"
             recommendation_ready = False
 
         verified_scope_hash = ""

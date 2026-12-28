@@ -109,7 +109,17 @@ class TuiWorkbenchSpecializedResultMixin(
             notice = self._mapping(meta.get("refresh_notice"))
             rows = payload.get("items")
             general = meta.get("alpha_scope") == "general"
-            if notice or (general and isinstance(rows, list) and rows):
+            no_confidence = meta.get("readiness_status") == "blocked_confidence_unavailable"
+            research_pool = meta.get("readiness_status") in (
+                "blocked_scope_fallback",
+                "blocked_broad_pool_research_only",
+            )
+            if (
+                notice
+                or no_confidence
+                or research_pool
+                or (general and isinstance(rows, list) and rows)
+            ):
                 result = self._datagrid_model(
                     action,
                     rows if isinstance(rows, list) else [],
@@ -135,15 +145,28 @@ class TuiWorkbenchSpecializedResultMixin(
                         if limitation
                         else "通用研究未绑定投资账户。选择账户后可查看该账户的候选。"
                     )
+                elif research_pool:
+                    result["status"] = "仅供研究"
+                    summary = f"当前范围仅供研究，禁止用于决策。{summary}"
+                    result["blocking_reason"] = str(
+                        meta.get("blocked_reason") or "当前股票池未满足账户推荐条件。"
+                    )
+                elif no_confidence:
+                    result["status"] = "置信度不可用"
+                    summary = f"账户排名禁止用于决策。{summary}"
+                    result["blocking_reason"] = str(
+                        meta.get("blocked_reason") or "模型未提供置信度。"
+                    )
                 if notice:
                     attempt = self._mapping(notice.get("current_attempt"))
                     completed = self._mapping(notice.get("last_completed"))
                     when = attempt.get("started_at_local") or completed.get("finished_at_local")
                     summary += f"{notice.get('title') or 'Alpha 自动更新异常'}"
                     summary += f"（北京时间 {when}）。" if when else "。"
-                    result["blocking_reason"] = str(
-                        notice.get("message") or "推理更新失败，请检查任务记录。"
-                    )
+                    message = str(notice.get("message") or "推理更新失败，请检查任务记录。")
+                    if not general and (research_pool or no_confidence):
+                        message = f"{result['blocking_reason']} {message}"
+                    result["blocking_reason"] = message
                 result["business_summary"] = summary
                 return result
         if action_key in {

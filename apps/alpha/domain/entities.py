@@ -145,7 +145,7 @@ class StockScore:
         rank: 排名（1 为最高）
         factors: 因子暴露度字典
         source: 评分来源（qlib/cache/simple/etf）
-        confidence: 置信度（0-1）
+        confidence: 置信度（0-1），未提供时为 None
         model_id: 模型标识
         model_artifact_hash: 模型文件哈希（用于追溯）
         asof_date: 信号真实生成日期（重要：避免前视偏差）
@@ -173,7 +173,7 @@ class StockScore:
     rank: int
     factors: dict[str, float]
     source: str
-    confidence: float
+    confidence: float | None
 
     # 审计字段（复现/排障必需）
     model_id: str | None = None
@@ -219,7 +219,7 @@ class StockScore:
             rank=int(data["rank"]),
             factors=factors if isinstance(factors, dict) else {},
             source=data["source"],
-            confidence=float(data.get("confidence", 0.5)),
+            confidence=float(data["confidence"]) if data.get("confidence") is not None else None,
             model_id=data.get("model_id"),
             model_artifact_hash=data.get("model_artifact_hash"),
             asof_date=date.fromisoformat(asof_date) if asof_date else None,

@@ -93,6 +93,16 @@ class AlphaHistoryMixin:
             stock_name = str(snapshot.stock_name or "").strip() or fallback_name
             if stock_name.upper() == snapshot_code:
                 stock_name = fallback_name
+            uncalibrated = snapshot.source == "qlib" or (
+                run.provider_source == "qlib" and snapshot.source == "cache"
+            )
+            buy_reasons = snapshot.buy_reasons
+            if uncalibrated and isinstance(buy_reasons, list):
+                buy_reasons = [
+                    reason
+                    for reason in buy_reasons
+                    if not isinstance(reason, dict) or reason.get("code") != "ALPHA_CONFIDENCE"
+                ]
             snapshots.append(
                 {
                     "code": snapshot_code,
@@ -101,9 +111,9 @@ class AlphaHistoryMixin:
                     "gate_status": snapshot.gate_status,
                     "rank": snapshot.rank,
                     "alpha_score": snapshot.alpha_score,
-                    "confidence": snapshot.confidence,
+                    "confidence": None if uncalibrated else snapshot.confidence,
                     "source": snapshot.source,
-                    "buy_reasons": snapshot.buy_reasons,
+                    "buy_reasons": buy_reasons,
                     "no_buy_reasons": snapshot.no_buy_reasons,
                     "invalidation_rule": snapshot.invalidation_rule,
                     "risk_snapshot": snapshot.risk_snapshot,
@@ -145,6 +155,11 @@ class AlphaHistoryMixin:
         meta: dict[str, Any],
         snapshots: list[dict[str, Any]],
     ) -> int | None:
+        # Recommendation snapshots require numeric confidence. Never replace a
+        # prior run with incomplete rows or a made-up numeric substitute.
+        if any(item.get("confidence") is None for item in snapshots):
+            logger.info("Skipping recommendation history without score confidence")
+            return None
         try:
             requested_trade_date, requested_date_invalid = _parse_optional_history_date(
                 meta.get("requested_trade_date")
@@ -191,7 +206,7 @@ class AlphaHistoryMixin:
                         "gate_status": item.get("gate_status", "blocked"),
                         "rank": item.get("rank", 0),
                         "alpha_score": item.get("alpha_score", 0.0),
-                        "confidence": item.get("confidence", 0.0),
+                        "confidence": item["confidence"],
                         "source": item.get("source", ""),
                         "buy_reasons": item.get("buy_reasons", []),
                         "no_buy_reasons": item.get("no_buy_reasons", []),

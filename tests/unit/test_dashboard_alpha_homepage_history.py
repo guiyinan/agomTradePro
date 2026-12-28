@@ -88,6 +88,25 @@ def test_persist_history_preserves_run_when_metadata_date_is_malformed() -> None
     }
 
 
+def test_history_skips_uncalibrated_recommendations_before_upsert() -> None:
+    repository = _HistoryRepository()
+    query = AlphaHistoryMixin()
+    query.history_repo = repository  # type: ignore[assignment]
+    assert (
+        query._persist_history(
+            user_id=3,
+            portfolio_id=None,
+            portfolio_name="",
+            scope=_scope(),
+            alpha_result=_alpha_result(),
+            meta={"provider_source": "qlib"},
+            snapshots=[{"code": "000001.SZ", "confidence": None}],
+        )
+        is None
+    )
+    assert not repository.run_payload
+
+
 def test_persist_history_log_redacts_repository_exception(caplog) -> None:
     class _FailingRepository(_HistoryRepository):
         def upsert_run(self, **kwargs: object) -> SimpleNamespace:
@@ -165,3 +184,12 @@ def test_history_detail_loads_snapshots_once_and_normalizes_fallback_name() -> N
     assert detail is not None
     assert detail["snapshots"][0]["code"] == "000001.SZ"
     assert detail["snapshots"][0]["name"] == "12345"
+    assert detail["snapshots"][0]["confidence"] == 0.9
+
+    run.provider_source = "qlib"
+    snapshot.buy_reasons = [{"code": "ALPHA_CONFIDENCE", "text": "评分置信度 0.80"}]
+    detail = query.get_history_detail(user_id=3, run_id=7)
+    assert detail is not None
+    assert detail["snapshots"][0]["confidence"] is None
+    assert not detail["snapshots"][0]["buy_reasons"]
+    assert snapshot.buy_reasons and snapshot.confidence == 0.9

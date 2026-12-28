@@ -166,7 +166,9 @@ class AlphaVisualizationQuery:
                             "score": round(score.score, 4),
                             "rank": score.rank,
                             "source": score.source,
-                            "confidence": round(score.confidence, 3),
+                            "confidence": (
+                                round(score.confidence, 3) if score.confidence is not None else None
+                            ),
                             "factors": score.factors,
                             "asof_date": score.asof_date.isoformat() if score.asof_date else None,
                         }

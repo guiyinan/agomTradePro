@@ -67,7 +67,7 @@ class AlphaStockScore(Protocol):
     rank: int
     factors: dict[str, float]
     source: str
-    confidence: float
+    confidence: float | None
     model_id: str | None
     model_artifact_hash: str | None
     asof_date: date | None
@@ -482,7 +482,7 @@ class UnifiedSignalService:
         # 为前 N 名股票生成买入信号
         for stock_score in alpha_result.scores[:10]:
             # 只对高分股票生成信号
-            if stock_score.score >= 0.6:  # 阈值可配置
+            if stock_score.confidence is not None and stock_score.score >= 0.6:  # 阈值可配置
                 signal = self.unified_repo.create_signal(
                     signal_date=calc_date,
                     signal_source="alpha",

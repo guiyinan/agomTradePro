@@ -500,29 +500,22 @@ class QlibAlphaProvider(BaseAlphaProvider):
                 payload["code"] = normalized_code
                 raw_score = payload.get("score")
                 raw_rank = payload.get("rank")
-                raw_confidence = payload.get("confidence", 0.5)
                 if (
                     raw_score is None
                     or raw_rank is None
                     or isinstance(raw_score, bool)
                     or isinstance(raw_rank, bool)
-                    or isinstance(raw_confidence, bool)
                 ):
                     continue
                 score_value = float(raw_score)
                 rank_value = int(raw_rank)
-                confidence_value = float(raw_confidence)
-                if (
-                    not math.isfinite(score_value)
-                    or not -1 <= score_value <= 1
-                    or rank_value <= 0
-                    or not math.isfinite(confidence_value)
-                    or not 0 <= confidence_value <= 1
-                ):
+                if not math.isfinite(score_value) or not -1 <= score_value <= 1 or rank_value <= 0:
                     continue
                 payload["score"] = score_value
                 payload["rank"] = rank_value
-                payload["confidence"] = confidence_value
+                payload["confidence"] = self._cached_confidence(
+                    payload.get("confidence"), system_qlib=True
+                )
                 raw_factors = payload.get("factors", {})
                 if not isinstance(raw_factors, dict):
                     continue
