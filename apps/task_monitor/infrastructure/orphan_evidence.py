@@ -2,6 +2,7 @@
 
 import re
 from collections.abc import Mapping, Sequence
+from importlib import import_module
 from typing import Any
 
 from django.conf import settings
@@ -169,10 +170,8 @@ class CeleryTaskOrphanEvidenceProvider:
         try:
             connection = self.celery_app.connection_for_read()
             channel = connection.channel()
-            # Kombu ships the Redis transport without PEP 561 annotations.
-            from kombu.transport.redis import Channel  # type: ignore[import-untyped]
-
-            if isinstance(channel, Channel):
+            redis_channel = import_module("kombu.transport.redis").Channel
+            if isinstance(channel, redis_channel):
                 total = self._redis_ready_message_count(channel, queue_names)
                 return None if total is None else (total, len(queue_names))
             total_messages = 0
