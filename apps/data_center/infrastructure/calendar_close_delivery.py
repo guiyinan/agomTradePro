@@ -6,7 +6,6 @@ import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
-from urllib.parse import urlsplit
 from uuid import UUID
 
 from requests import PreparedRequest, Response
@@ -35,18 +34,6 @@ def _matches_json(body: object, expected: dict[str, object]) -> bool:
         return False
 
 
-def validated_capture_url(value: str) -> str:
-    """Admit only the exact HTTPS capture route on the independently approved origin."""
-    url = urlsplit(value)
-    if (
-        not url.hostname
-        or url.username is not None
-        or value != f"https://{url.netloc}/api/data-center/exchange-calendars/snapshots/capture/"
-    ):
-        raise unavailable()
-    return value
-
-
 @dataclass(frozen=True, slots=True, repr=False)
 class CalendarDelivery:
     """Credential-free projection of a received 201 for the original task's protected archive."""
@@ -56,6 +43,7 @@ class CalendarDelivery:
     receipt_sha256: str
     body: bytes
     received_at: datetime
+    capture_url: str
 
     def matches_body(self, expected: dict[str, object]) -> bool:
         """Compare the entire original JSON envelope without lossy coercion."""
@@ -72,7 +60,9 @@ class CalendarDelivery:
     ) -> CalendarDelivery:
         """Require a single direct HTTP 201 and its exact outbound intent and request body."""
         if (
-            type(response) is not Response
+            type(capture_url) is not str
+            or capture_url != scope.capture_url
+            or type(response) is not Response
             or type(response.request) is not PreparedRequest
             or response.request.method != "POST"
             or response.request.url != capture_url
@@ -98,4 +88,4 @@ class CalendarDelivery:
             },
         ):
             raise unavailable()
-        return cls(scope.generation, intent, digest, response.content, clock())
+        return cls(scope.generation, intent, digest, response.content, clock(), capture_url)

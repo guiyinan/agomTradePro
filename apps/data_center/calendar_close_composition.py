@@ -38,11 +38,9 @@ from apps.data_center.infrastructure.calendar_close_controller import (
     CalendarCloseController,
     CalendarRound,
     CalendarWorkerInstance,
-)
-from apps.data_center.infrastructure.calendar_close_delivery import (
-    CalendarDelivery,
     validated_capture_url,
 )
+from apps.data_center.infrastructure.calendar_close_delivery import CalendarDelivery
 from apps.data_center.infrastructure.calendar_close_journal import CalendarJournal, unavailable
 from apps.data_center.infrastructure.calendar_egress_readback import CalendarReadbackCursor
 from apps.data_center.interface.calendar_publication_presenters import present_calendar_capture
@@ -61,12 +59,14 @@ class CalendarDeliveryReader(Protocol):
 
 
 def _matches(
-    delivery: CalendarDelivery, record: CalendarPendingReadback, generation: UUID, now: datetime
+    delivery: CalendarDelivery, record: CalendarPendingReadback, scope: CalendarRound, now: datetime
 ) -> bool:
     if (
         type(delivery) is not CalendarDelivery
         or type(delivery.generation) is not UUID
-        or delivery.generation != generation
+        or delivery.generation != scope.generation
+        or type(delivery.capture_url) is not str
+        or delivery.capture_url != scope.capture_url
         or type(delivery.intent_sha256) is not str
         or delivery.intent_sha256 != record.key.binding.intent_sha256
         or type(delivery.receipt_sha256) is not str
@@ -108,6 +108,8 @@ class CalendarCloseHandoff:
         if (worker is None) == (retain_once is None):
             raise unavailable()
         self._url = validated_capture_url(capture_url)
+        if self._url != scope.capture_url:
+            raise unavailable()
         self._originals = originals
         self._retain_once = retain_once
         self._controller = CalendarCloseController(
@@ -131,12 +133,12 @@ class CalendarCloseHandoff:
         return type(replies) is tuple and not replies
 
     def _confirm_delivery(self, record: CalendarPendingReadback) -> bool:
-        generation = self.controller.scope.generation
-        replies = self._originals.reopen(generation, record.key.binding.intent_sha256)
+        scope = self.controller.scope
+        replies = self._originals.reopen(scope.generation, record.key.binding.intent_sha256)
         return (
             type(replies) is tuple
             and len(replies) == 1
-            and _matches(replies[0], record, generation, self.controller.clock())
+            and _matches(replies[0], record, scope, self.controller.clock())
         )
 
     def accept_response(
@@ -157,7 +159,7 @@ class CalendarCloseHandoff:
         record = controller.pending_delivery(intent)
         binding = record.key.binding
         if not _matches(
-            reply, record, generation, controller.clock()
+            reply, record, controller.scope, controller.clock()
         ) or not self._confirm_no_reply(binding):
             raise unavailable()
         self._retain_once(reply)
@@ -200,6 +202,7 @@ def bind_calendar_capture_worker(handoff: CalendarCloseHandoff) -> None:
             or type(handoff) is not CalendarCloseHandoff
             or handoff._retain_once is not None
             or type(handoff.controller) is not CalendarCloseController
+            or handoff._url != handoff.controller.scope.capture_url
             or not callable(getattr(handoff._originals, "reopen", None))
         ):
             raise unavailable()
@@ -224,6 +227,7 @@ def calendar_worker_controller() -> CalendarCloseController | None:
         or worker.handoff._retain_once is not None
         or worker.handoff._originals is not worker.originals
         or worker.handoff._url != worker.url
+        or worker.controller.scope.capture_url != worker.url
         or getattr(settings, "CALENDAR_CAPTURE_CONTROLLER", None) is not worker.controller
     ):
         raise DataFetchError("Calendar controller unavailable", code="CALENDAR_DISPATCH_UNVERIFIED")

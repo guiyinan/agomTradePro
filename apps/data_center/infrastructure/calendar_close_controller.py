@@ -12,6 +12,7 @@ from datetime import datetime, time, timedelta
 from hashlib import sha256
 from threading import Lock
 from typing import cast
+from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 from apps.data_center.application.calendar_dispatch import (
@@ -52,12 +53,35 @@ def _utc(value: datetime) -> bool:
     return type(value) is datetime and value.utcoffset() == timedelta(0)
 
 
+def validated_capture_url(value: str) -> str:
+    """Admit only the exact HTTPS capture route on the independently approved origin."""
+    if type(value) is not str or not value.isascii() or not value.isprintable():
+        raise unavailable()
+    try:
+        url = urlsplit(value)
+        port = url.port
+    except ValueError as exc:
+        raise unavailable() from exc
+    if (
+        not url.hostname
+        or url.username is not None
+        or port == 0
+        or url.netloc.endswith(":")
+        or " " in url.netloc
+        or "\\" in url.netloc
+        or value != f"https://{url.netloc}/api/data-center/exchange-calendars/snapshots/capture/"
+    ):
+        raise unavailable()
+    return value
+
+
 @dataclass(frozen=True, slots=True, repr=False)
 class CalendarRound:
     """Original task's authenticated inputs. Writer PIDs are bound at debit time only."""
 
     generation: UUID
     worker_instance_id: UUID
+    capture_url: str
     actor_id: str
     actor_sha256: str
     authority_sha256: str
@@ -71,6 +95,7 @@ class CalendarRound:
 
     def __post_init__(self) -> None:
         """Reject incoherent approvals before the first quota charge."""
+        validated_capture_url(self.capture_url)
         if (
             type(self.generation) is not UUID
             or not self.generation.int

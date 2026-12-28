@@ -38,6 +38,7 @@ def approved(pin, worker):
     return CalendarRound(
         generation=uuid4(),
         worker_instance_id=worker.instance_id,
+        capture_url=URL,
         actor_id="django-user:17",
         actor_sha256=pin.actor_sha256,
         authority_sha256=pin.authority_sha256,
@@ -355,7 +356,7 @@ def _http(record):
     return r
 
 
-def _handoff(pair, originals, *, worker=False):
+def _handoff(pair, originals, *, worker=False, url=URL):
     _, start, _, clock, guard = pair
     base = start()
     return CalendarCloseHandoff(
@@ -367,8 +368,63 @@ def _handoff(pair, originals, *, worker=False):
         originals=originals,
         retain_once=None if worker else originals.retain_once,
         worker=base._worker if worker else None,
-        capture_url=URL,
+        capture_url=url,
     )
+
+
+@pytest.mark.parametrize("worker", [False, True])
+def test_capture_address_must_match_original_approval(pair, worker):
+    with pytest.raises(DataFetchError):
+        _handoff(pair, _Originals(), worker=worker, url=URL.replace("calendar.", "other."))
+    assert pair[2] == [[], []]
+
+
+def test_replacing_client_and_response_urls_together_cannot_steer_retention(pair):
+    pin, _, histories, _, _ = pair
+    originals = _Originals()
+    task = _handoff(pair, originals)
+    capture(_handoff(pair, originals, worker=True).controller, pin, 0)
+    reply = _http(pin.records[0])
+    task._url = reply.url = reply.request.url = URL.replace(".test/", ".test:8443/")
+    with pytest.raises(DataFetchError):
+        task.accept_response(reply, open_reader=Mock())
+    assert not originals.rows and list(map(len, histories)) == [2, 2]
+
+
+def test_origin_changes_both_store_approval_and_live_guard(pair):
+    pin, start, histories, clock, guard = pair
+    worker = start()
+    other = replace(worker.scope, capture_url=URL.replace("calendar.", "other."))
+    guard.return_value = other
+    alternate = CalendarCloseHandoff(
+        other,
+        worker._store,
+        worker._independent,
+        clock=clock,
+        reopen_guard=guard,
+        originals=_Originals(),
+        retain_once=Mock(),
+        capture_url=other.capture_url,
+    )
+    assert worker.approval != alternate.controller.approval
+    with pytest.raises(DataFetchError):
+        grant(worker, pin, 0)
+    assert histories == [[], []]
+
+
+def test_archived_origin_must_match_before_next_grant(pair):
+    pin, _, histories, _, _ = pair
+    originals = _Originals()
+    task = _handoff(pair, originals)
+    worker = _handoff(pair, originals, worker=True).controller
+    capture(worker, pin, 0)
+    task.accept_response(_http(pin.records[0]), open_reader=Mock())
+    key, (saved,) = next(iter(originals.rows.items()))
+    assert saved.capture_url == URL
+    originals.rows[key] = (replace(saved, capture_url=URL.replace("calendar.", "other.")),)
+    with pytest.raises(DataFetchError):
+        grant(worker, pin, 1)
+    assert list(map(len, histories)) == [2, 2]
 
 
 def test_ordinary_setting_cannot_substitute_worker(pair):
