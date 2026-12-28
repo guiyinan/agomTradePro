@@ -342,3 +342,42 @@ def test_verified_publications_newer_than_failed_task_clear_notice() -> None:
     )
 
     assert notice == {}
+
+
+@pytest.mark.parametrize(
+    ("code", "keyword"),
+    [
+        ("model_market_system_audit_authority_unavailable", "审计授权"),
+        ("model_market_system_audit_unavailable", "审计"),
+        ("model_market_refresh_blocked", "行情更新"),
+        ("model_market_session_incomplete", "交易日"),
+        ("model_market_calendar_unavailable", "交易日历"),
+    ],
+)
+def test_alpha_refresh_notice_reports_source_block_without_private_detail(code, keyword):
+    notice = build_refresh_notice(
+        [record(repr({"outcome": "blocked", "blocked_reason": code, "error": "private detail"}))],
+        portfolio_id=None,
+        universe_id="csi300",
+    )
+    assert notice["code"] == code
+    assert keyword in notice["message"]
+    assert "private detail" not in str(notice)
+
+
+def test_market_warning_and_alpha_refresh_have_distinct_attempt_times():
+    market = replace(
+        record("{'outcome':'blocked','reason':'system_audit_unavailable'}"),
+        task_name="data_center.refresh_full_market_publications",
+        finished_at=datetime(2026, 10, 5, 1, 46, tzinfo=UTC),
+    )
+    alpha = replace(
+        record("{'outcome':'blocked','reason':'model_market_unavailable'}"),
+        finished_at=datetime(2026, 12, 28, 9, 54, tzinfo=UTC),
+    )
+    notice = build_refresh_notice([alpha, market], portfolio_id=None, universe_id="csi300")
+    assert notice["code"] == "system_audit_unavailable"
+    assert "全市场" in notice["title"]
+    assert "Alpha" in notice["message"]
+    assert "2026-12-28 17:54" in notice["message"]
+    assert "行情数据源" in notice["message"]

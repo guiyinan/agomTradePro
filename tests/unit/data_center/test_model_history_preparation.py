@@ -1177,3 +1177,44 @@ def test_generic_stock_history_read_never_writes_audit_even_when_provider_is_con
     assert len(client.calls) == 4
     assert audit.successes == []
     assert audit.failures == []
+
+
+@pytest.mark.parametrize("count", [2, 300])
+def test_long_window_market_history_uses_session_rows_when_multi_symbol_daily_is_empty(count):
+    """A relay may return prices only by session, while multi-code factors still work."""
+    codes = tuple(f"{i:06d}.SZ" for i in range(1, count + 1))
+    other = "600000.SH"
+    start = date(2025, 8, 14)
+
+    class Relay(Client):
+        def daily(self, **kwargs):
+            self.calls.append(("daily", kwargs))
+            if "ts_code" in kwargs:
+                return pd.DataFrame()
+            return Client().daily(ts_code=",".join((*codes, other)))
+
+        def adj_factor(self, **kwargs):
+            self.calls.append(("factor", kwargs))
+            return Client().adj_factor(ts_code=kwargs.get("ts_code", ",".join((*codes, other))))
+
+    client = Relay()
+    source = TushareModelMarketSource(client)
+    source.prepare_stock_history(codes, start, DAY)
+    fetched = source.drain_model_history_prepared_fetches()
+    assert len(client.calls) == (2 if count == 300 else 4)
+    assert [args for _, args in client.calls[-2:]] == [{"trade_date": "20260918"}] * 2
+    assert len(fetched) == len(client.calls) // 2
+    if count == 2:
+        assert not fetched[0].rows
+    assert fetched[-1].asset_codes == codes
+    assert fetched[-1].start_date == fetched[-1].end_date == DAY
+    assert {row.asset_code for row in fetched[-1].rows} == set(codes)
+    assert not source.has_prepared_model_history(other, start, DAY)
+    for code in codes:
+        (row,) = source.stock_history(code, start, DAY)
+        assert (row.asset_code, row.trade_date, row.adjustment_factor, row.volume) == (
+            code,
+            DAY,
+            2,
+            10000,
+        )

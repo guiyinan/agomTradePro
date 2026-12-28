@@ -107,8 +107,9 @@ class TuiWorkbenchSpecializedResultMixin(
         if action_key == "dashboard.alpha-ranking" and isinstance(payload, dict):
             meta = self._mapping(payload.get("meta"))
             notice = self._mapping(meta.get("refresh_notice"))
-            if notice:
-                rows = payload.get("items")
+            rows = payload.get("items")
+            general = meta.get("alpha_scope") == "general"
+            if notice or (general and isinstance(rows, list) and rows):
                 result = self._datagrid_model(
                     action,
                     rows if isinstance(rows, list) else [],
@@ -116,14 +117,34 @@ class TuiWorkbenchSpecializedResultMixin(
                     envelope=payload,
                     request_params=request_params,
                 )
-                result["business_summary"] = (
-                    f"Alpha 自动更新异常。当前评分日期：{meta.get('effective_asof_date') or meta.get('cache_date') or '暂无可用评分'}；"
-                    f"目标日期：{meta.get('requested_trade_date') or '未知'}；"
-                    f"最近尝试：{notice.get('attempted_at') or '未知'}。"
+                summary = (
+                    f"评分日 {meta.get('effective_asof_date') or '未知'}，"
+                    f"目标交易日 {meta.get('requested_trade_date') or '未知'}。"
                 )
-                result["blocking_reason"] = str(
-                    notice.get("message") or "推理更新失败，请检查任务记录。"
-                )
+                if general:
+                    limitation = meta.get("research_ranking_notice")
+                    for row in result.get("rows", []):
+                        if isinstance(row, dict):
+                            row["gate_status"] = "仅供回顾" if limitation else "仅供研究"
+                            row["suggested_position_pct"] = None
+                    result["status"] = str(limitation or "通用研究")
+                    label = f"{limitation}，仅供回顾" if limitation else "通用研究"
+                    summary = f"{label}，禁止用于决策。{summary}"
+                    result["blocking_reason"] = (
+                        "暂无可用的当期排名，请在评分更新后重新查看。"
+                        if limitation
+                        else "通用研究未绑定投资账户。选择账户后可查看该账户的候选。"
+                    )
+                if notice:
+                    attempt = self._mapping(notice.get("current_attempt"))
+                    completed = self._mapping(notice.get("last_completed"))
+                    when = attempt.get("started_at_local") or completed.get("finished_at_local")
+                    summary += f"{notice.get('title') or 'Alpha 自动更新异常'}"
+                    summary += f"（北京时间 {when}）。" if when else "。"
+                    result["blocking_reason"] = str(
+                        notice.get("message") or "推理更新失败，请检查任务记录。"
+                    )
+                result["business_summary"] = summary
                 return result
         if action_key in {
             "data-center.egress-preview",

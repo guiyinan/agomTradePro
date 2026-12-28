@@ -2,17 +2,47 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import date
 from typing import Any
 
 from apps.alpha.domain.entities import AlphaPoolScope
 from core.exceptions import ConfigurationError, DataFetchError
+from core.integration.data_center_audit import SystemAuditCompositionUnavailable
 
 RefreshUniverses = Callable[..., dict[str, Any]]
 RefreshCodes = Callable[..., dict[str, Any]]
 LatestDateLoader = Callable[[], date | None]
 JsonSerializer = Callable[[Any], Any]
+
+
+def refresh_exception_block_code(exc: Exception) -> str | None:
+    """Classify refresh failures that prohibit inference and historical cache reuse."""
+    if isinstance(exc, SystemAuditCompositionUnavailable):
+        if exc.reason_code == "authority_unavailable":
+            return "MODEL_MARKET_SYSTEM_AUDIT_AUTHORITY_UNAVAILABLE"
+        return "MODEL_MARKET_SYSTEM_AUDIT_UNAVAILABLE"
+    if isinstance(exc, (DataFetchError, ConfigurationError)) and (
+        exc.code == "TUSHARE_DAILY_QUOTA_EXHAUSTED" or exc.code.startswith("MODEL_MARKET_")
+    ):
+        return exc.code
+    return None
+
+
+def refresh_summary_is_blocked(summary: Mapping[str, object]) -> bool:
+    """Honor an explicit denial in either the runtime status or the task outcome."""
+    return any(
+        str(summary.get(key) or "").strip().lower() == "blocked" for key in ("status", "outcome")
+    )
+
+
+def _summary_block_code(summary: Mapping[str, object]) -> str:
+    """Map a denied refresh to a hard-stop code recognized by the prediction task."""
+    for key in ("error_code", "blocked_reason", "reason"):
+        code = str(summary.get(key) or "").strip().upper()
+        if code == "TUSHARE_DAILY_QUOTA_EXHAUSTED" or code.startswith("MODEL_MARKET_"):
+            return code
+    return "MODEL_MARKET_REFRESH_BLOCKED"
 
 
 def refresh_runtime_for_prediction(
@@ -51,10 +81,20 @@ def refresh_runtime_for_prediction(
                 lookback_days=400,
             )
     except Exception as exc:
+        block_code = refresh_exception_block_code(exc)
+        if block_code is not None:
+            metadata["qlib_runtime_refresh_status"] = "blocked"
+            metadata["qlib_runtime_refresh_error_code"] = block_code
+            return latest_qlib_data_date, metadata
         metadata["qlib_runtime_refresh_status"] = "failed"
         metadata["qlib_runtime_refresh_error"] = str(exc)
         if isinstance(exc, (DataFetchError, ConfigurationError)):
             metadata["qlib_runtime_refresh_error_code"] = exc.code
+        return latest_qlib_data_date, metadata
+
+    if refresh_summary_is_blocked(refresh_summary):
+        metadata["qlib_runtime_refresh_status"] = "blocked"
+        metadata["qlib_runtime_refresh_error_code"] = _summary_block_code(refresh_summary)
         return latest_qlib_data_date, metadata
 
     metadata["qlib_runtime_refresh_status"] = str(refresh_summary.get("status") or "unknown")
@@ -70,4 +110,8 @@ def refresh_runtime_for_prediction(
     return latest_after_refresh, metadata
 
 
-__all__ = ["refresh_runtime_for_prediction"]
+__all__ = [
+    "refresh_exception_block_code",
+    "refresh_runtime_for_prediction",
+    "refresh_summary_is_blocked",
+]

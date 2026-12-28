@@ -130,7 +130,10 @@ class TushareModelMarketSource:
         self._target_halts.clear()
         self._preparation_fetches.clear()
         codes = tuple(sorted(set(asset_codes)))
-        if len(codes) > max(200, (end_date - start_date).days):
+        # A wide universe needs session requests even for a long training window.
+        # Some relays accept comma-separated adj_factor but return a schema-less
+        # empty daily table for the very same symbols.
+        if len(codes) > 200:
             if self._prepare_by_session(codes, start_date, end_date):
                 return
         # Calendar days bound trading rows conservatively; retain headroom below 6000 rows.
@@ -239,6 +242,15 @@ class TushareModelMarketSource:
                     (),
                     request_details=request_details,
                 )
+                if len(batch) > 1 and not len(daily.columns) and not factors.empty:
+                    # Retain the empty attempt for audit. Recover only unprocessed
+                    # members via dated batches, never fan out to per-stock reads.
+                    if self._prepare_by_session(codes[offset:], start_date, end_date):
+                        return
+                    raise DataFetchError(
+                        "No sessions for model history preparation",
+                        code="MODEL_MARKET_CALENDAR_UNAVAILABLE",
+                    )
                 for code in batch:
                     self._prepared[(code, start_date, end_date)] = ()
                 continue
@@ -410,53 +422,39 @@ class TushareModelMarketSource:
                 factor_frame["adj_factor"] = pd.to_numeric(
                     factor_frame["adj_factor"], errors="coerce"
                 )
-                factor_groups = dict(iter(factor_frame.groupby("ts_code")))
-                current_rows: list[ModelDailyBar] = []
-                session_error: DataFetchError | None = None
-                for code, frame in daily_frame.groupby("ts_code"):
-                    normalized = self._normalize_daily_frame(
-                        frame,
-                        requested_code=str(code),
-                        start_date=day,
-                        end_date=day,
-                    )
-                    if exact_session and (len(frame) != 1 or len(normalized) != 1):
-                        session_error = DataFetchError(
-                            "Invalid or duplicate target price cannot be classified as a suspension",
-                            code="MODEL_MARKET_SESSION_INVALID",
+                # Validate and join the entire filtered session once. A merge
+                # per symbol would perform tens of thousands of joins per refresh.
+                try:
+                    current_rows: tuple[ModelDailyBar, ...] = ()
+                    if not daily_frame.empty:
+                        normalized = self._normalize_daily_frame(
+                            daily_frame, requested_code=None, start_date=day, end_date=day
                         )
-                        break
-                    if normalized.empty:
-                        continue
-                    factors_for_code = factor_groups.get(
-                        code,
-                        pd.DataFrame(columns=["ts_code", "trade_date", "adj_factor"]),
-                    )
-                    try:
+                        if (
+                            len(normalized) != len(daily_frame)
+                            or normalized.duplicated(["ts_code", "trade_date"]).any()
+                        ):
+                            raise DataFetchError(
+                                "Invalid or duplicate price cannot be classified as a suspension",
+                                code="MODEL_MARKET_SESSION_INVALID",
+                            )
                         joined = join_daily_factor_rows(
                             normalized,
-                            factors_for_code[["ts_code", "trade_date", "adj_factor"]],
+                            factor_frame,
                             duplicate_code="MODEL_MARKET_SESSION_DUPLICATE_FACTOR",
                             missing_code="MODEL_MARKET_SESSION_FACTORS_MISSING",
                         )
-                    except DataFetchError as error:
-                        session_error = error
-                        break
-                    current_rows.extend(self._rows(joined, volume_multiplier=100.0))
-                if session_error is not None:
+                        current_rows = self._rows(joined, volume_multiplier=100.0)
+                except DataFetchError as error:
                     self._record_preparation_failure(
-                        asset_codes,
-                        day,
-                        day,
-                        request_details=request_details,
-                        error=session_error,
+                        asset_codes, day, day, request_details=request_details, error=error
                     )
                     continue
                 self._record_preparation_success(
                     asset_codes,
                     day,
                     day,
-                    tuple(current_rows),
+                    current_rows,
                     request_details=request_details,
                     captured_session=capture,
                 )
@@ -953,7 +951,7 @@ class TushareModelMarketSource:
     def _normalize_daily_frame(
         frame: PandasDataFrame,
         *,
-        requested_code: str,
+        requested_code: str | None,
         start_date: date,
         end_date: date,
     ) -> PandasDataFrame:
@@ -996,7 +994,11 @@ class TushareModelMarketSource:
             normalized["trade_date"].notna()
             & (normalized["trade_date"] >= pd.Timestamp(start_date))
             & (normalized["trade_date"] <= pd.Timestamp(end_date))
-            & (normalized["ts_code"] == requested_code)
+            & (
+                normalized["ts_code"].notna()
+                if requested_code is None
+                else normalized["ts_code"] == requested_code
+            )
             & valid_prices
             & valid_volume
             & valid_change

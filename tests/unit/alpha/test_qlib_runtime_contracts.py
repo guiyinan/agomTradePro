@@ -287,6 +287,42 @@ def test_qlib_runtime_rebinds_when_provider_binding_changes() -> None:
     ]
 
 
+def test_qlib_worker_reloads_calendar_changed_by_another_process(tmp_path, monkeypatch) -> None:
+    """A worker must observe a build that did not reset this process's Qlib binding."""
+    calendar = tmp_path / "calendars" / "day.txt"
+    calendar.parent.mkdir()
+    calendar.write_text("2026-11-10\n", encoding="utf-8")
+    snapshots: list[list[str]] = []
+
+    def init(**kwargs: object) -> None:
+        if snapshots:
+            assert kwargs["kernels"] == 1
+            assert kwargs["joblib_backend"] == "threading"
+        snapshots.append(calendar.read_text(encoding="utf-8").splitlines())
+
+    module = ModuleType("qlib")
+    module.init = init
+    data = ModuleType("qlib.data")
+    data.D = SimpleNamespace(calendar=lambda **kwargs: snapshots[-1])
+    monkeypatch.setitem(sys.modules, "qlib", module)
+    monkeypatch.setitem(sys.modules, "qlib.data", data)
+
+    def latest() -> date | None:
+        return runtime._get_qlib_data_latest_date_for_provider(str(tmp_path), "cn")
+
+    assert latest() == latest() == date(2026, 11, 10)
+    assert len(snapshots) == 1
+    monkeypatch.setattr(runtime._install_qlib_pandas_compat, "_installed", True, raising=False)
+    calendar.write_text("2026-11-10\n2026-12-25\n", encoding="utf-8")
+    assert latest() == latest() == date(2026, 12, 25)
+    assert len(snapshots) == 2
+    replacement = calendar.with_suffix(".tmp")
+    replacement.write_text("2026-11-10\n2026-12-28\n", encoding="utf-8")
+    replacement.replace(calendar)
+    assert latest() == date(2026, 12, 28)
+    assert len(snapshots) == 3
+
+
 def test_qlib_latest_date_blocks_without_typed_runtime_snapshot(monkeypatch) -> None:
     """Calendar probes must not fall back to the legacy/default provider URI."""
     _install_fake_qlib(monkeypatch)

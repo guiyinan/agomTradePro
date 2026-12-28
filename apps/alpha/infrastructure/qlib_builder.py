@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 import math
 import re
@@ -178,6 +179,7 @@ class DataCenterQlibBuilder:
         target_date: date,
         universes: Iterable[str],
         lookback_days: int = 400,
+        incremental: bool = False,
     ) -> QlibBuildSummary:
         """Build recent daily qlib data for selected universes."""
         self._validate_build_window(target_date, lookback_days)
@@ -198,6 +200,7 @@ class DataCenterQlibBuilder:
             target_date=target_date,
             universe_members=universe_members,
             lookback_days=lookback_days,
+            incremental=incremental,
             index_codes=index_codes,
         )
 
@@ -208,6 +211,7 @@ class DataCenterQlibBuilder:
         stock_codes: Iterable[str],
         universe_id: str = "scoped_portfolios",
         lookback_days: int = 120,
+        incremental: bool = False,
     ) -> QlibBuildSummary:
         """Build recent daily qlib data for an explicit stock-code scope."""
         self._validate_build_window(target_date, lookback_days)
@@ -228,6 +232,7 @@ class DataCenterQlibBuilder:
             target_date=target_date,
             universe_members={normalized_universe_id: sorted(normalized_codes)},
             lookback_days=lookback_days,
+            incremental=incremental,
             index_codes=(),
         )
 
@@ -250,6 +255,7 @@ class DataCenterQlibBuilder:
         universe_members: dict[str, list[str]],
         lookback_days: int,
         index_codes: Iterable[str],
+        incremental: bool = False,
     ) -> QlibBuildSummary:
         """Build qlib data for already-resolved universe members."""
         with qlib_runtime_lock(self._provider_uri):
@@ -257,6 +263,7 @@ class DataCenterQlibBuilder:
                 target_date=target_date,
                 universe_members=universe_members,
                 lookback_days=lookback_days,
+                incremental=incremental,
                 index_codes=index_codes,
             )
 
@@ -267,6 +274,7 @@ class DataCenterQlibBuilder:
         universe_members: dict[str, list[str]],
         lookback_days: int,
         index_codes: Iterable[str],
+        incremental: bool = False,
     ) -> QlibBuildSummary:
         """Keep feature writes and completed-scope evidence in one exclusive operation."""
         self._history_cache.clear()
@@ -277,6 +285,18 @@ class DataCenterQlibBuilder:
         stock_codes = sorted({code for members in universe_members.values() for code in members})
         if not stock_codes:
             raise RuntimeError("数据中台未返回股票池成分股")
+
+        anchor_date: date | None = None
+        if (
+            incremental
+            and latest_before is not None
+            and requested_start_date < latest_before < target_date
+        ):
+            if self._can_resume_history(stock_codes, latest_before):
+                # Include the anchor day so existing adjusted data and new raw factors
+                # are paired on exactly the same observation, even after a holiday.
+                requested_start_date = latest_before
+                anchor_date = latest_before
 
         if isinstance(self._data_port, ModelHistoryPreparationPort):
             self._data_port.prepare_stock_history(
@@ -322,6 +342,18 @@ class DataCenterQlibBuilder:
         stock_adj = self._fetch_stock_adj_factor(
             stock_codes, requested_start_date, effective_target_date
         )
+        if anchor_date is not None:
+            # A provider can return the new session while omitting the overlap.
+            # Check every active member before advancing the shared calendar.
+            anchors = stock_adj.loc[stock_adj["trade_date"] == pd.Timestamp(anchor_date)]
+            factors = pd.to_numeric(anchors["adj_factor"], errors="coerce")
+            anchored = set(anchors.loc[np.isfinite(factors) & (factors > 0), "ts_code"])
+            if missing_anchors := sorted(observed_codes - anchored):
+                raise DataFetchError(
+                    "Qlib incremental history lacks a matching adjustment anchor",
+                    code="MODEL_MARKET_SCOPE_INCOMPLETE",
+                    details={"missing_asset_codes": missing_anchors},
+                )
         scale_reference_adj_map: dict[str, float] = {}
         if latest_before is not None and latest_before < requested_start_date:
             scale_reference_df = self._fetch_stock_adj_factor(
@@ -337,8 +369,11 @@ class DataCenterQlibBuilder:
                     if pd.notna(row.adj_factor)
                 }
         trade_days = self._fetch_trade_days(requested_start_date, effective_target_date)
-        if not trade_days:
-            raise RuntimeError("未获取到交易日历，无法构建 Qlib 数据")
+        if effective_target_date not in trade_days:
+            raise DataFetchError(
+                "Qlib calendar does not cover the latest price observation",
+                code="MODEL_MARKET_CALENDAR_UNAVAILABLE",
+            )
 
         index_frames = {
             code: self._fetch_index_daily(code, requested_start_date, effective_target_date)
@@ -409,6 +444,51 @@ class DataCenterQlibBuilder:
             warning_messages=tuple(warnings),
             suspended_codes=tuple(sorted(self._suspended_codes)),
         )
+
+    def _can_resume_history(self, codes: list[str], previous: date) -> bool:
+        """Reuse a completed local scope only when every feature has the same valid tail."""
+        proof = self._provider_uri / "build_evidence" / f"{previous.isoformat()}.json"
+        try:
+            payload = json.loads(proof.read_text(encoding="utf-8"))
+            if not isinstance(payload, dict) or payload.get("target_date") != previous.isoformat():
+                return False
+            members = payload.get("requested_codes")
+            suspended = payload.get("verified_suspensions")
+            if (
+                not isinstance(members, list)
+                or not all(isinstance(member, str) for member in members)
+                or not set(codes).issubset(members)
+                or not isinstance(suspended, dict)
+                or not set(codes).isdisjoint(suspended)
+            ):
+                return False
+            calendar = _read_calendar_values(self._calendar_path)
+            if not calendar or calendar[-1] != previous or calendar != sorted(set(calendar)):
+                return False
+            instruments = self._read_instrument_ranges("all")
+            for code in codes:
+                span = instruments.get(normalize_qlib_symbol(code))
+                if span is None or span[0] > previous or span[1] != previous:
+                    return False
+                folder = self._features_dir / normalize_feature_symbol(code)
+                for feature in ("open", "close", "high", "low", "factor", "volume", "change"):
+                    path = folder / f"{feature}.day.bin"
+                    values = np.fromfile(path, dtype="<f")
+                    if (
+                        values.size < 2
+                        or path.stat().st_size != values.nbytes
+                        or values[0] < 0
+                        or float(values[0]) != len(calendar) - values.size + 1
+                        or not math.isfinite(float(values[-1]))
+                    ):
+                        return False
+                    if feature != "change" and (
+                        values[-1] < 0 or (feature != "volume" and values[-1] == 0)
+                    ):
+                        return False
+        except (OSError, ValueError):
+            return False
+        return True
 
     def _ensure_layout(self) -> None:
         self._calendar_path.parent.mkdir(parents=True, exist_ok=True)

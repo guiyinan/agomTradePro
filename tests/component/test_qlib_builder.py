@@ -834,3 +834,113 @@ def test_qlib_feature_float32_overflow_is_rejected():
     with pytest.raises(DataFetchError) as caught:
         TushareQlibBuilder._build_feature_array(frame, "close", scale_column="scale")
     assert caught.value.code == "MODEL_MARKET_LOCAL_FEATURE_INVALID"
+
+
+@pytest.mark.parametrize(
+    "invalid", ["", "missing", "broken", "other_scope", "expired", "suspended"]
+)
+def test_incremental_qlib_refresh_requires_a_completed_feature_overlap(
+    tmp_path: Path, invalid: str
+) -> None:
+    """Only a proven prior scope with all features can narrow scheduled history."""
+    from apps.alpha.infrastructure.qlib_scope_evidence import write_scope_evidence
+
+    prior = date(2026, 4, 3)
+    target = date(2026, 4, 6)
+    stock = "600000.SH"
+    codes = [stock]
+    windows = []
+
+    class RecordWindow(TushareModelMarketSource):
+        def prepare_stock_history(self, asset_codes, start_date, end_date):
+            windows.append((asset_codes, start_date, end_date))
+            raise DataFetchError("stop at provider", code="MODEL_MARKET_UNAVAILABLE")
+
+    builder = TushareQlibBuilder(str(tmp_path), data_port=RecordWindow(_MockTushareProClient()))
+    builder._ensure_layout()
+    first = date(2025, 2, 28)
+    builder._upsert_calendar([first, date(2026, 4, 2), prior])
+    builder._write_instrument_ranges("all", {"SH600000": (first, prior)})
+    write_scope_evidence(
+        tmp_path,
+        prior,
+        ["000001.SZ"] if invalid == "other_scope" else codes,
+        {stock: date(2026, 4, 2)} if invalid == "suspended" else {},
+    )
+    folder = tmp_path / "features" / "sh600000"
+    folder.mkdir()
+    for feature in ("open", "close", "high", "low", "factor", "volume", "change"):
+        if invalid == "missing" and feature == "volume":
+            continue
+        tail = float("nan") if invalid == "broken" and feature == "close" else 1.0
+        values = [0, 1, 1] if invalid == "expired" and feature == "factor" else [0, 1, 1, tail]
+        np.array(values, dtype="<f").tofile(folder / f"{feature}.day.bin")
+    for incremental in (True, False):
+        with pytest.raises(DataFetchError, match="stop at provider"):
+            builder.build_recent_data_for_codes(
+                target_date=target, stock_codes=codes, lookback_days=120, incremental=incremental
+            )
+    full = date(2025, 12, 7)
+    assert windows == [((stock,), full if invalid else prior, target), ((stock,), full, target)]
+
+
+@pytest.mark.parametrize(
+    ("gap", "error_code"),
+    [
+        ("anchor", "MODEL_MARKET_SCOPE_INCOMPLETE"),
+        ("calendar", "MODEL_MARKET_CALENDAR_UNAVAILABLE"),
+        ("", None),
+    ],
+)
+def test_incremental_qlib_refresh_checks_anchor_and_calendar_before_writes(
+    tmp_path: Path, gap: str, error_code: str | None
+) -> None:
+    """Do not advance existing features or the calendar after a partial incremental read."""
+    prior = date(2026, 4, 1)
+    target = date(2026, 4, 3)
+    codes = ["600000.SH"]
+
+    class IncrementalClient(_MockTushareProClient):
+        def daily(self, ts_code, start_date, end_date):
+            frame = super().daily(ts_code, start_date, end_date)
+            if end_date == "20260403":
+                assert start_date == "20260401"
+                if gap == "anchor":
+                    return frame.loc[frame["trade_date"] == end_date]
+            return frame
+
+        def adj_factor(self, ts_code, start_date, end_date):
+            frame = super().adj_factor(ts_code, start_date, end_date)
+            frame.loc[frame["trade_date"] == "20260403", "adj_factor"] = 33.0
+            return frame
+
+        def trade_cal(self, exchange, start_date, end_date, is_open):
+            frame = super().trade_cal(exchange, start_date, end_date, is_open)
+            if gap == "calendar":
+                return frame.loc[frame["cal_date"] != "20260403"]
+            return frame
+
+    builder = TushareQlibBuilder(
+        str(tmp_path), data_port=TushareModelMarketSource(IncrementalClient())
+    )
+    builder.build_recent_data_for_codes(target_date=prior, stock_codes=codes)
+
+    def snapshot() -> dict[Path, bytes]:
+        return {path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()}
+
+    if error_code:
+        before = snapshot()
+        with pytest.raises(DataFetchError) as caught:
+            builder.build_recent_data_for_codes(
+                target_date=target, stock_codes=codes, incremental=True
+            )
+        assert caught.value.code == error_code
+        assert snapshot() == before
+        return
+
+    builder.build_recent_data_for_codes(target_date=target, stock_codes=codes, incremental=True)
+    assert inspect_latest_trade_date(str(tmp_path)) == target
+    folder = tmp_path / "features" / "sh600000"
+    assert np.fromfile(folder / "factor.day.bin", dtype="<f")[-1] == 2.0
+    assert np.fromfile(folder / "close.day.bin", dtype="<f")[-1] == pytest.approx(20.36)
+    assert np.fromfile(folder / "volume.day.bin", dtype="<f")[-1] == pytest.approx(70000)

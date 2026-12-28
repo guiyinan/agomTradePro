@@ -112,7 +112,7 @@ class AlphaRuntimeMixin:
                     "level": "info",
                     "code": "general_alpha_research_only",
                     "title": "通用 Alpha 仅供研究",
-                    "message": "通用 Alpha 使用 broader/universe 级结果，只展示研究排名，不作为账户专属可执行建议。",
+                    "message": "通用研究未绑定投资账户，禁止用于交易决策。",
                 },
             }
         )
@@ -487,6 +487,20 @@ class AlphaRuntimeMixin:
         elif is_degraded or not latest_available_qlib_result:
             freshness_status = "degraded"
 
+        research_ranking_notice = ""
+        if research_only and scores:
+            if effective_asof_date is None or requested_trade_date is None:
+                research_ranking_notice = "评分日期未核实"
+            elif effective_asof_date < requested_trade_date:
+                research_ranking_notice = "评分已过期"
+            elif (
+                effective_asof_date != requested_trade_date
+                or freshness_status != "fresh"
+                or is_degraded
+                or alpha_result.status != "available"
+            ):
+                research_ranking_notice = "评分已降级"
+
         blocked_reason = ""
         readiness_status = "ready"
         recommendation_ready = bool(scores)
@@ -496,7 +510,9 @@ class AlphaRuntimeMixin:
             recommendation_ready = False
         elif research_only:
             readiness_status = "research_only"
-            blocked_reason = "通用 Alpha 仅用于研究排名；未绑定账户 scope，不能作为真实交易决策。"
+            blocked_reason = "通用研究未绑定投资账户，禁止用于交易决策。"
+            if research_ranking_notice:
+                blocked_reason = f"{research_ranking_notice}，仅供回顾，禁止用于交易决策。"
             recommendation_ready = False
         elif hardcoded_fallback_used:
             readiness_status = "blocked_hardcoded_fallback"
@@ -562,6 +578,7 @@ class AlphaRuntimeMixin:
 
         return {
             "result_age_days": result_age_days,
+            "research_ranking_notice": research_ranking_notice,
             "freshness_status": freshness_status,
             "is_stale": result_age_days not in (None, 0)
             and not adjusted_to_latest_completed_session,

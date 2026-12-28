@@ -8,8 +8,11 @@ from datetime import date
 from typing import Any
 
 from apps.alpha.application import task_outcome_contracts as _outcomes
+from apps.alpha.application.prediction_refresh_orchestration import (
+    refresh_exception_block_code,
+    refresh_summary_is_blocked,
+)
 from apps.alpha.domain.entities import AlphaPoolScope, normalize_stock_code
-from core.exceptions import ConfigurationError, DataFetchError
 
 logger = logging.getLogger(__name__)
 
@@ -21,10 +24,9 @@ CacheFreshnessChecker = Callable[[Any | None, date], bool]
 
 
 def _refresh_failure(exc: Exception) -> dict[str, object]:
-    if isinstance(exc, (DataFetchError, ConfigurationError)) and (
-        exc.code == "TUSHARE_DAILY_QUOTA_EXHAUSTED" or exc.code.startswith("MODEL_MARKET_")
-    ):
-        return {"status": "blocked", "reason": exc.code.lower(), "error_code": exc.code}
+    block_code = refresh_exception_block_code(exc)
+    if block_code is not None:
+        return {"status": "blocked", "reason": block_code.lower(), "error_code": block_code}
     return {"status": "failed", "error": str(exc)}
 
 
@@ -128,7 +130,7 @@ def run_daily_inference(
             logger.warning("Qlib daily refresh did not complete: %s", refresh_result["status"])
 
     normalized_trade_date = trade_date_obj.isoformat()
-    if refresh_result.get("status") == "blocked":
+    if refresh_summary_is_blocked(refresh_result):
         return {
             "universe_id": universe_id,
             "trade_date": normalized_trade_date,

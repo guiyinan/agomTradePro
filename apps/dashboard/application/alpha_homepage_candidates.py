@@ -349,13 +349,18 @@ class AlphaCandidateMixin:
         elif reliability_blocked and passed:
             gate_status = "warn"
 
+        general_research = meta.get("alpha_scope") == "general"
+        ranking_notice = str(meta.get("research_ranking_notice") or "")
+        pool_label = (
+            "通用研究" if general_research else f"账户池 {meta.get('scope_hash') or '未标记'}"
+        )
         buy_reasons = [
             {
                 "code": "MODEL_SOURCE",
                 "text": (
                     f"来源 {meta.get('provider_source') or score.source}，"
                     f"评分日 {score.asof_date.isoformat() if score.asof_date else meta.get('effective_asof_date') or '未知'}，"
-                    f"账户池 {meta.get('scope_hash') or '未标记'}"
+                    f"{pool_label}"
                 ),
             },
             {
@@ -380,6 +385,11 @@ class AlphaCandidateMixin:
             },
             {"code": "PULSE_CONTEXT", "text": f"Pulse 综合分 {pulse_composite:+.2f}"},
         ]
+        if ranking_notice:
+            buy_reasons = [
+                buy_reasons[0],
+                {"code": "RESEARCH_ONLY", "text": f"{ranking_notice}，仅供回顾，禁止用于决策。"},
+            ]
         if market_temperature_band:
             temperature_text = (
                 f"市场温度 {market_temperature_band} {market_temperature_score:.1f}"
@@ -499,7 +509,9 @@ class AlphaCandidateMixin:
             "report_date": stock_context.get("report_date"),
             "valuation_trade_date": stock_context.get("valuation_trade_date"),
             "score": round(score_value, 4) if resolved_score is not None else None,
-            "alpha_score": round(score_value, 4) if resolved_score is not None else None,
+            "alpha_score": (
+                round(score_value, 4) if resolved_score is not None and not ranking_notice else None
+            ),
             "rank": rank,
             "source": score.source,
             "confidence": (round(confidence, 3) if resolved_confidence is not None else None),
@@ -571,7 +583,11 @@ class AlphaCandidateMixin:
                 "market_temperature_blocks_new_position": market_temperature_blocks_new_position,
             },
             "no_buy_reasons": no_buy_reasons,
-            "no_buy_reason_summary": "；".join(reason["text"] for reason in no_buy_reasons[:3]),
+            "no_buy_reason_summary": (
+                metadata_blocked_reason
+                if general_research and metadata_blocked_reason
+                else "；".join(reason["text"] for reason in no_buy_reasons[:3])
+            ),
             "invalidation_rule": invalidation_rule,
             "invalidation_summary": invalidation_rule["summary"],
             "source_candidate_id": getattr(actionable_candidate, "id", None),

@@ -223,6 +223,7 @@ class QlibRuntimeDataRefreshService:
             target_date=target_date,
             universes=normalized_universes,
             lookback_days=lookback_days,
+            incremental=True,
         )
         return {
             "status": "success",
@@ -275,6 +276,7 @@ class QlibRuntimeDataRefreshService:
             stock_codes=normalized_codes,
             universe_id=universe_id,
             lookback_days=lookback_days,
+            incremental=True,
         )
         result: dict[str, Any] = {
             "status": "success",

@@ -188,8 +188,8 @@ def _initialize_qlib_runtime(
     Qlib keeps process-global provider state.  A boolean ``initialized`` flag is
     insufficient for long-lived workers because a Config Center profile may
     switch the provider directory or region while the worker remains alive.
-    The binding key is stored on the Qlib module so every runtime consumer uses
-    the same process-global decision.
+    A builder in another worker can also publish a new calendar at the same
+    path. Reinitializing clears Qlib's process-local calendar and feature caches.
     """
 
     normalized_provider_uri = str(provider_uri or "").strip()
@@ -197,13 +197,26 @@ def _initialize_qlib_runtime(
         raise ValueError("Qlib provider_uri must be non-empty")
     normalized_region = _normalize_qlib_region(region)
     module = cast(Any, qlib_module if qlib_module is not None else import_module("qlib"))
-    binding = (str(Path(normalized_provider_uri).expanduser()), normalized_region)
+    provider_path = Path(normalized_provider_uri).expanduser()
+    try:
+        calendar = (provider_path / "calendars" / "day.txt").stat()
+    except FileNotFoundError:
+        revision = None
+    else:
+        revision = (calendar.st_ino, calendar.st_size, calendar.st_mtime_ns)
+    binding = (str(provider_path), normalized_region, revision)
     if getattr(module, "_agomtradepro_qlib_binding", None) == binding:
         return
     init = getattr(module, "init", None)
     if not callable(init):
         raise RuntimeError("Qlib runtime does not expose init()")
-    cast(Callable[..., Any], init)(provider_uri=normalized_provider_uri, region=normalized_region)
+    # init resets the global config even when the pandas patches are already installed.
+    options: dict[str, object] = {}
+    if getattr(_install_qlib_pandas_compat, "_installed", False):
+        options.update(kernels=1, joblib_backend="threading")
+    cast(Callable[..., Any], init)(
+        provider_uri=normalized_provider_uri, region=normalized_region, **options
+    )
     module._agomtradepro_qlib_binding = binding
 
 

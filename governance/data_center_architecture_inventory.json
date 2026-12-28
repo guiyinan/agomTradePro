@@ -39,7 +39,7 @@
   "counts": {
     "approved_non_data_http_imports": 5,
     "cross_app_orm_imports": 47,
-    "current_surface_references": 8163,
+    "current_surface_references": 8174,
     "data_write_task_decorators": 66,
     "direct_data_center_imports_outside_data_center": 0,
     "external_http_imports_for_review": 0,
@@ -6051,6 +6051,22 @@
       "text": "\"\"\"Resolve the homepage Alpha pool from the current portfolio context.\"\"\""
     },
     {
+      "path": "apps/alpha/application/prediction_refresh_orchestration.py",
+      "text": "code = str(summary.get(key) or \"\").strip().upper()"
+    },
+    {
+      "path": "apps/alpha/application/prediction_refresh_orchestration.py",
+      "text": "def _summary_block_code(summary: Mapping[str, object]) -> str:"
+    },
+    {
+      "path": "apps/alpha/application/prediction_refresh_orchestration.py",
+      "text": "def refresh_summary_is_blocked(summary: Mapping[str, object]) -> bool:"
+    },
+    {
+      "path": "apps/alpha/application/prediction_refresh_orchestration.py",
+      "text": "str(summary.get(key) or \"\").strip().lower() == \"blocked\" for key in (\"status\", \"outcome\")"
+    },
+    {
       "path": "apps/alpha/application/services.py",
       "text": "\"\"\"Return True when the cache row is only the delivery channel for the latest Qlib output.\"\"\""
     },
@@ -6145,6 +6161,10 @@
     {
       "path": "apps/alpha/infrastructure/qlib_builder.py",
       "text": "\"Qlib builder requested %s but latest available stock date is %s\","
+    },
+    {
+      "path": "apps/alpha/infrastructure/qlib_builder.py",
+      "text": "\"Qlib calendar does not cover the latest price observation\","
     },
     {
       "path": "apps/alpha/infrastructure/qlib_builder.py",
@@ -9045,6 +9065,10 @@
     {
       "path": "apps/dashboard/interface/views.py",
       "text": "summary = dashboard_interface_services.get_valuation_repair_config_summary(use_cache=False)"
+    },
+    {
+      "path": "apps/dashboard/tests/test_alpha_views.py",
+      "text": "\"\"\"A dated research row survives, but a stale ranking cannot appear current.\"\"\""
     },
     {
       "path": "apps/dashboard/tests/test_alpha_views.py",
@@ -30897,6 +30921,26 @@
     {
       "path": "apps/terminal/application/tui_workbench_result_models_specialized.py",
       "text": "latest = sorted(rows, key=lambda row: str(row.get(\"date\") or \"\"), reverse=True)[:1]"
+    },
+    {
+      "path": "apps/terminal/application/tui_workbench_result_models_specialized.py",
+      "text": "result[\"business_summary\"] = summary"
+    },
+    {
+      "path": "apps/terminal/application/tui_workbench_result_models_specialized.py",
+      "text": "summary += f\"{notice.get('title') or 'Alpha 自动更新异常'}\""
+    },
+    {
+      "path": "apps/terminal/application/tui_workbench_result_models_specialized.py",
+      "text": "summary += f\"（北京时间 {when}）。\" if when else \"。\""
+    },
+    {
+      "path": "apps/terminal/application/tui_workbench_result_models_specialized.py",
+      "text": "summary = ("
+    },
+    {
+      "path": "apps/terminal/application/tui_workbench_result_models_specialized.py",
+      "text": "summary = f\"{label}，禁止用于决策。{summary}\""
     },
     {
       "path": "apps/terminal/application/use_cases.py",

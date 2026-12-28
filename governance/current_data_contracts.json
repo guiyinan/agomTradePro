@@ -650,7 +650,8 @@
         "apps/data_center/infrastructure/model_market_wiring.py",
         "apps/alpha/infrastructure/qlib_runtime_lock.py",
         "apps/alpha/infrastructure/qlib_scope_evidence.py",
-        "apps/data_center/application/price_session_capture.py"
+        "apps/data_center/application/price_session_capture.py",
+        "apps/alpha/application/ops_services.py"
       ],
       "required_markers": {
         "apps/data_center/application/model_market_data_reads.py": [
@@ -668,6 +669,15 @@
           "def replay_price_session(",
           "reference.verifies(raw)",
           "audit.content_hash != raw_audit_content_hash(audit)"
+        ],
+        "apps/data_center/infrastructure/tushare_model_market_source.py": [
+          "_prepare_by_session("
+        ],
+        "apps/alpha/infrastructure/qlib_builder.py": [
+          "_can_resume_history("
+        ],
+        "apps/alpha/application/ops_services.py": [
+          "incremental=True"
         ]
       },
       "required_tests": [
@@ -840,6 +850,21 @@
           "case": "target_session_raw_daily_matches_audited_model_prices",
           "test_file": "tests/unit/data_center/test_target_price_session_capture.py",
           "test_function": "test_normal_target_prepare_carries_the_physical_daily_body_to_the_audited_writer"
+        },
+        {
+          "case": "qlib_session_history_long_window",
+          "test_file": "tests/unit/data_center/test_model_history_preparation.py",
+          "test_function": "test_long_window_market_history_uses_session_rows_when_multi_symbol_daily_is_empty"
+        },
+        {
+          "case": "qlib_resume_from_verified_features",
+          "test_file": "tests/component/test_qlib_builder.py",
+          "test_function": "test_incremental_qlib_refresh_requires_a_completed_feature_overlap"
+        },
+        {
+          "case": "qlib_anchor_coverage_before_writes",
+          "test_file": "tests/component/test_qlib_builder.py",
+          "test_function": "test_incremental_qlib_refresh_checks_anchor_and_calendar_before_writes"
         }
       ]
     },
@@ -860,7 +885,8 @@
         "apps/alpha/infrastructure/repositories.py",
         "apps/alpha/infrastructure/qlib_prediction_runtime.py",
         "apps/alpha/infrastructure/qlib_runtime_init.py",
-        "apps/alpha/application/services.py"
+        "apps/alpha/application/services.py",
+        "apps/alpha/application/prediction_refresh_orchestration.py"
       ],
       "required_markers": {
         "apps/alpha/application/tasks.py": [
@@ -898,7 +924,11 @@
         ],
         "apps/alpha/infrastructure/qlib_runtime_init.py": [
           "_cache_is_fresh_for_trade_date(",
-          "must_not_use_for_decision"
+          "must_not_use_for_decision",
+          "calendar.st_mtime_ns"
+        ],
+        "apps/alpha/application/prediction_refresh_orchestration.py": [
+          "MODEL_MARKET_SYSTEM_AUDIT_AUTHORITY_UNAVAILABLE"
         ]
       },
       "required_tests": [
@@ -1056,6 +1086,16 @@
           "case": "scoped_same_day_denial_cannot_skip_refresh",
           "test_file": "apps/alpha/tests/test_tasks_cache_fallback.py",
           "test_function": "test_scoped_dispatch_respects_same_day_cache_restrictions"
+        },
+        {
+          "case": "worker_calendar_revision",
+          "test_file": "tests/unit/alpha/test_qlib_runtime_contracts.py",
+          "test_function": "test_qlib_worker_reloads_calendar_changed_by_another_process"
+        },
+        {
+          "case": "blocked_refresh_cannot_forward_fill",
+          "test_file": "tests/unit/alpha/test_daily_inference_refresh_blocking.py",
+          "test_function": "test_prediction_refresh_block_never_reuses_old_scores"
         }
       ]
     },
@@ -2769,7 +2809,9 @@
         "apps/dashboard/application/interface_services.py",
         "apps/dashboard/interface/tui_views.py",
         "apps/dashboard/application/alpha_refresh_notice.py",
-        "apps/dashboard/application/alpha_homepage_runtime.py"
+        "apps/dashboard/application/alpha_homepage_runtime.py",
+        "apps/dashboard/application/alpha_homepage_candidates.py",
+        "apps/terminal/application/tui_workbench_result_models_specialized.py"
       ],
       "required_markers": {
         "apps/dashboard/application/beta_market_summary.py": [
@@ -2791,6 +2833,15 @@
         "apps/dashboard/application/alpha_refresh_notice.py": [
           "market_recovered_at",
           "get_decision_publication_gate"
+        ],
+        "apps/dashboard/application/alpha_homepage_runtime.py": [
+          "research_ranking_notice"
+        ],
+        "apps/dashboard/application/alpha_homepage_candidates.py": [
+          "research_ranking_notice"
+        ],
+        "apps/terminal/application/tui_workbench_result_models_specialized.py": [
+          "research_ranking_notice"
         ]
       },
       "required_tests": [
@@ -2838,6 +2889,16 @@
           "case": "newer_verified_publications_reconcile_old_market_failure",
           "test_file": "tests/unit/dashboard/test_alpha_refresh_notice.py",
           "test_function": "test_verified_publications_newer_than_failed_task_clear_notice"
+        },
+        {
+          "case": "general_research_stale_rank_hidden",
+          "test_file": "apps/dashboard/tests/test_alpha_views.py",
+          "test_function": "test_general_alpha_research_ranking_distinguishes_old_scores"
+        },
+        {
+          "case": "alpha_refresh_source_notice",
+          "test_file": "tests/unit/dashboard/test_alpha_refresh_notice.py",
+          "test_function": "test_alpha_refresh_notice_reports_source_block_without_private_detail"
         }
       ]
     },

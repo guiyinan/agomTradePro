@@ -1613,7 +1613,7 @@
         "blocked": {
           "test_file": "apps/alpha/tests/test_tasks_prediction.py",
           "test_function": "test_qlib_quota_exhaustion_blocks_without_prediction_or_write",
-          "coverage_note": "Quota and MODEL_MARKET stale/conflict/unverified/config rejection must block before prediction and writes"
+          "coverage_note": "Quota and MODEL_MARKET failures stop prediction and storage. Explicit audit and runtime denials also forbid fallback (test_prediction_refresh_block_never_reuses_old_scores in the Alpha freshness contract)."
         },
         "all_success": {
           "test_file": "tests/unit/alpha/test_qlib_task_outcome_contracts.py",
@@ -1682,7 +1682,8 @@
         },
         "blocked": {
           "test_file": "tests/unit/alpha/test_daily_inference_refresh_blocking.py",
-          "test_function": "test_daily_refresh_block_does_not_queue_predictions"
+          "test_function": "test_daily_refresh_block_does_not_queue_predictions",
+          "coverage_note": "Audit authority and explicit status or outcome denials block dispatch, including when the worker reports success."
         }
       }
     },
@@ -1701,7 +1702,8 @@
         },
         "blocked": {
           "test_file": "tests/unit/alpha/test_daily_inference_refresh_blocking.py",
-          "test_function": "test_daily_refresh_block_does_not_queue_predictions"
+          "test_function": "test_daily_refresh_block_does_not_queue_predictions",
+          "coverage_note": "Audit authority and explicit status or outcome denials block dispatch, including when the worker reports success."
         },
         "complete_failure": {
           "test_file": "tests/unit/alpha/test_daily_inference_refresh_blocking.py",

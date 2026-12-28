@@ -377,6 +377,12 @@ reason. Users can explicitly select portfolio scope; its readiness gate still
 controls which portfolio candidates are returned. Never fabricate candidate rows
 from stock-pool size or relax the owner service's decision gate to fill the table.
 
+Show the observation date and target session together for general Alpha research.
+Label historical or degraded rows as review only and omit current-looking scores,
+ranks and confidence from the grid. General research has no portfolio identifier
+or suggested position. Keep an independent market publication warning separate
+from the scoring attempt and its time.
+
 Classic compatibility pages and cross-screen task links use
 `/tui/?screen=<screen-key>&action=<action-key>`. Additional query parameters
 may prefill fields declared by that action.

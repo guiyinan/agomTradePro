@@ -1833,7 +1833,7 @@
     "alpha": {
       "depended_by": {
         "dashboard": {
-          "imports": 53
+          "imports": 54
         },
         "decision_rhythm": {
           "imports": 5
@@ -1987,7 +1987,9 @@
           "normalize_alpha_pool_mode"
         ],
         "application/prediction_refresh_orchestration.py": [
-          "refresh_runtime_for_prediction"
+          "refresh_exception_block_code",
+          "refresh_runtime_for_prediction",
+          "refresh_summary_is_blocked"
         ],
         "application/query_services.py": [
           "collect_alpha_cache_codes",
@@ -3787,7 +3789,7 @@
           ]
         },
         "alpha": {
-          "imports": 53,
+          "imports": 54,
           "target_layers": [
             "application",
             "domain"
@@ -3896,6 +3898,13 @@
           "target_layers": [
             "application",
             "domain"
+          ]
+        },
+        "terminal": {
+          "imports": 2,
+          "target_layers": [
+            "application",
+            "infrastructure"
           ]
         }
       },
@@ -13077,6 +13086,11 @@
       }
     },
     "terminal": {
+      "depended_by": {
+        "dashboard": {
+          "imports": 2
+        }
+      },
       "depends_on": {
         "account": {
           "imports": 7,

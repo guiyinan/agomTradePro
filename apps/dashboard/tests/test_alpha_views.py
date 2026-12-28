@@ -761,6 +761,102 @@ def test_alpha_stocks_htmx_general_scope_is_research_only(monkeypatch):
     assert contract["readiness_status"] == "research_only"
 
 
+@pytest.mark.parametrize(
+    ("observed", "degraded", "notice", "limitation"),
+    [
+        ("2026-11-10", True, {"message": "行情尚未齐备。"}, "评分已过期"),
+        ("2026-12-25", False, {}, "评分已过期"),
+        ("2026-12-28", True, {}, "评分已降级"),
+        ("2026-12-28", False, {}, ""),
+    ],
+)
+def test_general_alpha_research_ranking_distinguishes_old_scores(
+    monkeypatch, observed, degraded, notice, limitation
+):
+    """A dated research row survives, but a stale ranking cannot appear current."""
+    from apps.alpha.domain.entities import AlphaResult, StockScore
+    from apps.dashboard.application.alpha_homepage import AlphaHomepageQuery
+    from apps.terminal.application.tui_workbench import TuiWorkbenchService
+    from apps.terminal.infrastructure.tui_metadata_runtime_injection_dashboard_alpha import (
+        RUNTIME_DASHBOARD_ALPHA_ACTIONS,
+    )
+
+    target = date(2026, 12, 28)
+    asof = date.fromisoformat(observed)
+    query = object.__new__(AlphaHomepageQuery)
+    query.decision_engine = SimpleNamespace(evaluate=lambda **kwargs: ("allow", [], "", {}))
+    query.risk_gate = SimpleNamespace(check=lambda **kwargs: (True, [], [], {}))
+    result = AlphaResult(
+        success=True,
+        source="cache",
+        timestamp=observed,
+        status="degraded" if degraded else "available",
+        scores=[StockScore("000001.SZ", 0.177, 1, {}, "qlib", 0.8, asof_date=asof)],
+        staleness_days=(target - asof).days,
+        metadata={
+            "provider_source": "qlib",
+            "effective_asof_date": observed,
+            "requested_trade_date": target.isoformat(),
+            "is_degraded": degraded,
+            "latest_available_qlib_result": not degraded and target == asof,
+        },
+    )
+    query.alpha_service = SimpleNamespace(get_stock_scores=lambda **kwargs: result)
+    monkeypatch.setattr(query, "_load_policy_state", lambda: {})
+    monkeypatch.setattr(query, "_load_research_stock_context", lambda codes: {})
+    monkeypatch.setattr(views, "get_alpha_homepage_query", lambda: query)
+    monkeypatch.setattr(
+        "apps.dashboard.application.alpha_homepage.resolve_recent_closed_trade_date", lambda: target
+    )
+    monkeypatch.setattr(
+        "apps.dashboard.application.alpha_homepage_runtime.get_refresh_notice",
+        lambda **kwargs: notice,
+    )
+    request = RequestFactory().get(
+        "/api/dashboard/alpha/stocks/", {"format": "json", "alpha_scope": "general"}
+    )
+    request.user = SimpleNamespace(id=7, pk=7, is_authenticated=True, is_active=True)
+    response = views.alpha_stocks_htmx(request)
+    data = _response_json_payload(response)["data"]
+    assert response.status_code == 200
+    assert response["Content-Type"].startswith("application/json")
+    assert data["contract"]["must_not_use_for_decision"] is True
+    assert data["actionable_candidates"] == []
+    row = data["items"][0]
+    assert row["asof_date"] == observed
+    assert row["must_not_use_for_decision"] is True
+    assert "通用研究" in row["buy_reason_summary"]
+    assert "账户池" not in row["buy_reason_summary"]
+    assert data["pool"]["scope_hash"] not in row["buy_reason_summary"]
+
+    service = TuiWorkbenchService.__new__(TuiWorkbenchService)
+    service._resolve_asset_names = lambda codes: {}
+    action = next(
+        item for item in RUNTIME_DASHBOARD_ALPHA_ACTIONS if item["key"] == "dashboard.alpha-ranking"
+    )
+    model = service._to_view_model(action=action, status_code=200, payload=data)
+    assert observed in model["business_summary"]
+    assert target.isoformat() in model["business_summary"]
+    assert "禁止用于决策" in model["business_summary"]
+    assert model["blocking_reason"]
+    assert model["rows"][0]["asof_date"] == observed
+    assert model["rows"][0]["gate_status"] == ("仅供回顾" if limitation else "仅供研究")
+    assert model["rows"][0]["suggested_position_pct"] is None
+    if limitation:
+        assert limitation in model["business_summary"]
+        assert limitation in row["no_buy_reason_summary"]
+        assert "排名第" not in row["buy_reason_summary"]
+        assert "置信度" not in row["buy_reason_summary"]
+        assert "0.177" not in str(model["rows"][0])
+        assert row["recommendation_basis"]["score"] == 0.177
+    else:
+        assert "排名第 1" in row["buy_reason_summary"]
+        assert "0.177" in str(model["rows"][0])
+        assert "已过期" not in model["business_summary"]
+    if notice:
+        assert notice["message"] in model["blocking_reason"]
+
+
 def test_alpha_stocks_htmx_json_contract_exposes_trade_date_adjustment(monkeypatch):
     class FakeQuery:
         def execute(

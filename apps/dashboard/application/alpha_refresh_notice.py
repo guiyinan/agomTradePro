@@ -77,6 +77,11 @@ _MESSAGES = {
     "system_audit_unavailable": "全市场行情自动发布被审计配置或服务身份阻断。请修复审计配置并绑定有效的任务身份；现有行情日期仍以页面标注为准。",
     "market_publication_failed": "全市场行情更新或正式发布未完成。现有已发布行情仍为上一版本；请重新读取状态后再试。",
     "market_publication_validation_failed": "全市场数据已经抓取，但发布证据未通过校验。系统已保留旧版本，请检查数据可用时间、质量状态和发布策略后重试。",
+    "model_market_system_audit_authority_unavailable": "行情更新缺少有效的审计授权。请在恢复授权后重新评分。",
+    "model_market_system_audit_unavailable": "行情审计暂不可用，已暂停评分。请在审计服务恢复后重试。",
+    "model_market_refresh_blocked": "行情更新受阻，未生成新评分。请核对行情配置后重试。",
+    "model_market_session_incomplete": "部分交易日的日线或复权数据不完整，已暂停评分。请补齐数据后重试。",
+    "model_market_calendar_unavailable": "交易日历暂不可用，已暂停评分。请在日历恢复后重试。",
     "model_market_refresh_busy": "模型特征正在更新或被其他推理任务读取，本次更新已暂缓。后续定时任务会重试。",
     "inference_queue_failed": "后台暂时无法接收 Alpha 更新请求，请稍后重试；当前展示的仍是原有评分。",
     "model_market_unverified_failover": "备用行情缺少同口径原始数据用于校验，更新已阻断。请补齐可信原始行情后重试。",
@@ -333,7 +338,7 @@ def build_refresh_notice(
                 "inference_timeout" if record.status == TaskStatus.TIMEOUT else "inference_failed"
             )
         return {
-            "title": "行情自动发布异常" if market_refresh else "Alpha 自动更新异常",
+            "title": "全市场行情发布异常" if market_refresh else "Alpha 自动更新异常",
             "code": code,
             "message": _MESSAGES[code],
             "attempted_at": record.finished_at.isoformat() if record.finished_at else "",
@@ -345,6 +350,19 @@ def build_refresh_notice(
     if market_completed is not None:
         market_notice = completed_notice(market_completed, market_refresh=True)
         if market_notice is not None:
+            # A publication failure and a scoring attempt have independent clocks.
+            if inference_active is not None:
+                market_notice["message"] = (
+                    f"{_MESSAGES['inference_in_progress']} {market_notice['message']}"
+                )
+            elif inference_completed is not None:
+                scoring_notice = completed_notice(inference_completed, market_refresh=False)
+                if scoring_notice is not None:
+                    when = _localized_timestamp(inference_completed.finished_at)
+                    label = f"Alpha 评分（北京时间 {when}）" if when else "Alpha 评分"
+                    market_notice["message"] = (
+                        f"{label}未完成。{scoring_notice['message']} {market_notice['message']}"
+                    )
             return market_notice
     if inference_active is not None:
         return _notice_for_active_attempt(
