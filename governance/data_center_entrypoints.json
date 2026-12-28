@@ -26,17 +26,17 @@
       "script": 41,
       "sdk": 57,
       "terminal_tui": 32,
-      "test_evidence": 178,
+      "test_evidence": 179,
       "workflow_step": 18
     },
     "by_status": {
       "active_public": 985,
       "adjacent_operational": 351,
-      "candidate-review": 115,
+      "candidate-review": 116,
       "compatibility": 140,
       "retired_blocked": 0
     },
-    "total": 1591
+    "total": 1592
   },
   "entries": [
     {
@@ -14347,6 +14347,16 @@
       "path": "tests/component/data_center/test_calendar_capture_configuration_postgres.py",
       "status": "candidate-review",
       "symbol": "test_calendar_capture_configuration_postgres",
+      "target": ""
+    },
+    {
+      "category": "test_evidence",
+      "evidence": "executable operational test/migration evidence; governance review required",
+      "id": "test_evidence:tests/component/data_center/test_calendar_close_journal_postgres.py:test_calendar_close_journal_postgres:",
+      "locator": "",
+      "path": "tests/component/data_center/test_calendar_close_journal_postgres.py",
+      "status": "candidate-review",
+      "symbol": "test_calendar_close_journal_postgres",
       "target": ""
     },
     {

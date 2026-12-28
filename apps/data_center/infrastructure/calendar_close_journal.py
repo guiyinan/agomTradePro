@@ -71,19 +71,34 @@ _Connection: TypeAlias = psycopg.Connection[tuple[object, ...]]
 _Append = Callable[[Entry], None]
 _Snapshot = tuple[tuple[Entry, ...], _Append | None]
 
+# Check the effective login and the underlying ACLs. PUBLIC grants may leave this
+# login's effective rights unchanged while opening the journal to another role.
 _IDENTITY = """
 SELECT s.system_identifier::text, d.datname, d.oid::bigint, current_user, session_user,
        current_setting('transaction_read_only'), current_setting('transaction_isolation'),
        current_setting('fsync'), current_setting('synchronous_commit'), pg_is_in_recovery(),
-       NOT (r.rolsuper OR r.rolbypassrls OR r.rolreplication OR r.rolcreaterole OR r.rolcreatedb
+       r.rolcanlogin AND NOT (
+            r.rolsuper OR r.rolbypassrls OR r.rolreplication OR r.rolcreaterole OR r.rolcreatedb
             OR pg_has_role(d.datdba,'MEMBER')
+            OR has_database_privilege(d.oid,'CREATE,TEMPORARY,CONNECT WITH GRANT OPTION')
+            OR EXISTS (SELECT FROM aclexplode(coalesce(d.datacl,acldefault('d',d.datdba))) a
+                       WHERE a.grantee=0)
+            OR has_function_privilege('pg_catalog.pg_control_system()','EXECUTE WITH GRANT OPTION')
             OR EXISTS (SELECT FROM pg_auth_members WHERE member=r.oid)),
        (SELECT count(*)=2 FROM pg_class c JOIN pg_namespace n ON c.relnamespace=n.oid
         WHERE n.nspname='calendar_control' AND c.relname IN ('lease','history')
+          AND NOT pg_has_role(n.nspowner,'MEMBER')
+          AND NOT has_schema_privilege(n.oid,'CREATE,USAGE WITH GRANT OPTION')
+          AND NOT EXISTS (SELECT FROM aclexplode(n.nspacl) a WHERE a.grantee=0)
           AND c.relkind='r' AND c.relpersistence='p' AND NOT c.relispartition
           AND NOT c.relhassubclass AND NOT c.relrowsecurity AND NOT c.relhasrules
           AND NOT c.relhastriggers AND NOT pg_has_role(c.relowner,'MEMBER')
           AND has_table_privilege(c.oid,'SELECT')
+          AND NOT EXISTS (SELECT FROM aclexplode(c.relacl) a
+                          WHERE a.grantee=0 OR (a.grantee=r.oid AND a.is_grantable))
+          AND NOT EXISTS (SELECT FROM pg_attribute col CROSS JOIN LATERAL aclexplode(col.attacl) a
+                          WHERE col.attrelid=c.oid AND col.attnum>0 AND NOT col.attisdropped
+                            AND (a.grantee=0 OR (a.grantee=r.oid AND a.is_grantable)))
           AND NOT has_table_privilege(c.oid,'UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
           AND NOT has_any_column_privilege(c.oid,'REFERENCES')),
        has_table_privilege('calendar_control.history','INSERT'),
@@ -140,7 +155,7 @@ def _read(
 ) -> tuple[Entry, ...]:
     if not write:
         db.execute("SET TRANSACTION READ ONLY")
-    db.execute("SET LOCAL search_path = pg_catalog")
+    db.execute("SET LOCAL search_path = pg_catalog, pg_temp")
     db.execute("SET LOCAL TIME ZONE 'UTC'")
     db.execute("SET LOCAL lock_timeout = '2s'")
     db.execute("SET LOCAL statement_timeout = '5s'")
