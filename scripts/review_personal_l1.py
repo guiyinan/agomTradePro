@@ -8,7 +8,7 @@ comparisons never activate a runtime, publish facts or certify an observation da
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from decimal import Decimal
@@ -21,6 +21,18 @@ from apps.data_center.application.financial_v3_e1_verification import (
 from apps.data_center.application.formal_exchange_calendar_publication import (
     CurrentPublishedExchangeCalendar,
 )
+from apps.data_center.application.personal_research_nav_execution import (
+    NavPoolKind,
+    _digest,
+    _uuid,
+    nav_publication_members_hash,
+)
+from apps.data_center.application.personal_research_nav_ledger import (
+    NavLedgerScope,
+    NavReadback,
+    ServedNav,
+    _validate_book,
+)
 from apps.data_center.domain.enums import AssetType
 from apps.data_center.domain.financial_market_dates import MarketFiling
 from apps.data_center.domain.provider_response import ProviderResponseCapture
@@ -30,6 +42,7 @@ from scripts.review_personal_etf_close import (
     EtfNavEvidence,
     _compare_daily_bar_readback,
     _instant,
+    _verify_nav_original,
     verify_etf_nav_readback,
 )
 from scripts.review_personal_financial import (
@@ -59,6 +72,8 @@ class FrozenResearchScope:
     funds: frozenset[str]
     period_end: date
     metrics: frozenset[str]
+    nav_book: NavLedgerScope | None = None
+    reopen_nav: Callable[[date, datetime], NavReadback | None] | None = None
 
     def __post_init__(self) -> None:
         _require(
@@ -81,6 +96,17 @@ class FrozenResearchScope:
             and bool(self.metrics)
             and all(isinstance(k, str) and k.strip() == k and k for k in self.metrics),
             "l1_metrics",
+        )
+        if self.nav_book is None:
+            _require(self.reopen_nav is None, "l1_nav_scope")
+            return
+        _validate_book(self.nav_book)
+        members = self.nav_book.pool.members
+        _require(
+            callable(self.reopen_nav)
+            and self.funds == {m.fund_code for m in members if m.kind is NavPoolKind.LISTED_ETF}
+            and self.stocks == {m.fund_code for m in members if m.kind is NavPoolKind.EQUITY},
+            "l1_nav_scope",
         )
 
 
@@ -109,10 +135,10 @@ class StockEvidence:
 
 @dataclass(frozen=True, slots=True, repr=False)
 class FundEvidence:
-    """Original NAV and the authenticated published NAV API response."""
+    """Original NAV and the authenticated response for the selected publication route."""
 
     original: EtfNavEvidence
-    payload: Mapping[str, object]
+    payload: Mapping[str, object] | NavReadback
 
 
 @dataclass(frozen=True, slots=True)
@@ -249,6 +275,63 @@ def _compare_market(m: DailyMarketEvidence, session: date, cutoff: datetime) -> 
     return daily_close
 
 
+def _compare_fund(
+    scope: FrozenResearchScope,
+    evidence: FundEvidence,
+    calendar: CurrentPublishedExchangeCalendar,
+    cutoff: datetime,
+) -> None:
+    original, payload = evidence.original, evidence.payload
+    book, reopen = scope.nav_book, scope.reopen_nav
+    if not isinstance(payload, NavReadback):
+        _require(book is None, "l1_nav_route")
+        verify_etf_nav_readback(payload, original, calendar=calendar, cutoff=cutoff)
+        return
+    if book is None or reopen is None or type(payload) is not NavReadback:
+        raise ValueError("l1_nav_route")
+    _verify_nav_original(original, payload.published_at, calendar, cutoff)
+    retained = reopen(original.nav_date, cutoff)
+    release = payload.publication
+    expected = tuple(
+        (m.fund_code, m.nav_source) for m in book.pool.members if m.kind is NavPoolKind.LISTED_ETF
+    )
+    _require(
+        type(retained) is NavReadback
+        and retained == payload
+        and _uuid(payload.operation_id)
+        and _digest(payload.journal_digest)
+        and _digest(payload.binding_hash)
+        and _uuid(release.publication_id)
+        and _digest(release.publication_hash)
+        and payload.policy_hash == book.digest
+        and payload.publication_key == book.publication_key
+        and payload.cutoff == cutoff
+        and payload.observed_at.utcoffset() is not None
+        and payload.published_at <= payload.observed_at <= cutoff
+        and release.publication_id == original.publication_id
+        and release.nav_date == original.nav_date
+        and release.pool_id == book.pool.pool_id
+        and release.pool_hash == book.pool.pool_hash
+        and release.etf_hash == book.pool.etf_hash
+        and release.members_hash == nav_publication_members_hash(release.members)
+        and all(m.nav_date == original.nav_date for m in release.members)
+        and tuple((m.fund_code, m.source) for m in release.members) == expected
+        and type(payload.rows) is tuple
+        and all(type(r) is ServedNav and r.nav_date == original.nav_date for r in payload.rows)
+        and tuple((r.fund_code, r.source) for r in payload.rows) == expected,
+        "l1_nav_readback",
+    )
+    row = next(r for r in payload.rows if r.fund_code == original.fund_code)
+    _require(
+        type(row.nav) is Decimal
+        and row.nav == original.nav
+        and row.source == original.source
+        and row.available_at == original.available_at
+        and row.fetched_at == original.fetched_at,
+        "l1_nav_original",
+    )
+
+
 def compare_research_member(
     scope: FrozenResearchScope,
     market: DailyMarketEvidence,
@@ -273,9 +356,7 @@ def compare_research_member(
     if is_fund:
         if not isinstance(evidence, FundEvidence) or evidence.original.fund_code != code:
             raise ValueError("l1_nav_binding")
-        verify_etf_nav_readback(
-            evidence.payload, evidence.original, calendar=market.calendar, cutoff=cutoff
-        )
+        _compare_fund(scope, evidence, market.calendar, cutoff)
         return DataComparison(2 + 7 + 3, 1, reason)
     if not isinstance(evidence, StockEvidence):
         raise ValueError("l1_stock_evidence")
@@ -310,11 +391,14 @@ class _ReadIdentities:
     audits: set[str] = field(default_factory=set)
     publications: dict[str, tuple[str, date]] = field(default_factory=dict)
     nav_releases: dict[date, tuple[str, datetime]] = field(default_factory=dict)
+    dedicated_reads: dict[date, NavReadback] = field(default_factory=dict)
     listing_requests: set[str] = field(default_factory=set)
 
     def bind_member(self, evidence: FundEvidence | StockEvidence) -> FundEvidence | StockEvidence:
         """Use the same NAV contract or audited listing pair for member and pool checks."""
         if isinstance(evidence, FundEvidence):
+            if isinstance(evidence.payload, NavReadback):
+                return evidence
             payload = dict(evidence.payload)
             contract = payload.get("contract")
             if isinstance(contract, dict):
@@ -376,6 +460,17 @@ class _ReadIdentities:
             if self.publications.setdefault(key, (kind, session)) != (kind, session):
                 raise ValueError("l1_window_publication")
             if kind == "nav" and isinstance(evidence, FundEvidence):
+                if isinstance(evidence.payload, NavReadback):
+                    batch = evidence.payload
+                    _require(
+                        self.dedicated_reads.setdefault(session, batch) == batch
+                        and all(
+                            day == session or prior.operation_id != batch.operation_id
+                            for day, prior in self.dedicated_reads.items()
+                        ),
+                        "l1_nav_publication_drift",
+                    )
+                    continue
                 contract = evidence.payload["contract"]
                 if not isinstance(contract, dict):
                     raise ValueError("Unpublished ETF NAV")

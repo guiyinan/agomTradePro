@@ -10,8 +10,9 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import Counter
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import date, datetime
+from decimal import Decimal
 from uuid import UUID
 
 from apps.data_center.application.personal_research_nav_execution import (
@@ -125,6 +126,34 @@ class NavLedgerRow:
     digest: str
 
 
+@dataclass(frozen=True, slots=True, repr=False)
+class ServedNav:
+    """One value returned by the published query, independent of the expected original."""
+
+    fund_code: str
+    source: str
+    nav_date: date
+    nav: Decimal
+    available_at: datetime
+    fetched_at: datetime
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class NavReadback:
+    """Independent activation read. Its provenance still requires the controller's evidence."""
+
+    operation_id: str
+    journal_digest: str
+    policy_hash: str
+    binding_hash: str
+    publication_key: str
+    publication: NavPublication
+    published_at: datetime
+    observed_at: datetime
+    cutoff: datetime
+    rows: tuple[ServedNav, ...]
+
+
 @dataclass(frozen=True, slots=True)
 class NavReplay:
     """Exact observed state, including invisible releases and prior charges."""
@@ -134,6 +163,8 @@ class NavReplay:
     charged: frozenset[NavMeterKey]
     publications: tuple[NavPublication, ...]
     rows: tuple[NavLedgerRow, ...]
+    # Replaying a ledger cannot recreate a live observation.
+    readback: NavReadback | None = field(default=None, repr=False)
 
 
 def _validate_book(book: NavLedgerScope) -> None:

@@ -39,7 +39,7 @@
   "counts": {
     "approved_non_data_http_imports": 5,
     "cross_app_orm_imports": 47,
-    "current_surface_references": 8160,
+    "current_surface_references": 8162,
     "data_write_task_decorators": 66,
     "direct_data_center_imports_outside_data_center": 0,
     "external_http_imports_for_review": 0,
@@ -15064,15 +15064,15 @@
     },
     {
       "path": "apps/data_center/infrastructure/personal_research_nav_writer.py",
-      "text": "_confirm_readback(m, verifier.fresh, verifier.latest, authority)"
-    },
-    {
-      "path": "apps/data_center/infrastructure/personal_research_nav_writer.py",
       "text": "_verify_history(m, verifier.fresh, verifier.latest.observed_at, authority)"
     },
     {
       "path": "apps/data_center/infrastructure/personal_research_nav_writer.py",
       "text": "active = release == state.head.current.publication"
+    },
+    {
+      "path": "apps/data_center/infrastructure/personal_research_nav_writer.py",
+      "text": "active = state.head.current.publication"
     },
     {
       "path": "apps/data_center/infrastructure/personal_research_nav_writer.py",
@@ -15128,6 +15128,10 @@
     },
     {
       "path": "apps/data_center/infrastructure/personal_research_nav_writer.py",
+      "text": "readback = _confirm_readback(m, verifier.fresh, verifier.latest, authority)"
+    },
+    {
+      "path": "apps/data_center/infrastructure/personal_research_nav_writer.py",
       "text": "require_nav((current is None) == (state.head.current.publication is None))"
     },
     {
@@ -15165,6 +15169,10 @@
     {
       "path": "apps/data_center/infrastructure/personal_research_nav_writer.py",
       "text": "self.verify_group(scope, group, self.latest.observed_at)"
+    },
+    {
+      "path": "apps/data_center/infrastructure/personal_research_nav_writer.py",
+      "text": "state.head.current.epoch"
     },
     {
       "path": "apps/data_center/infrastructure/pit_repository.py",

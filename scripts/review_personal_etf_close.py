@@ -112,10 +112,6 @@ def verify_etf_nav_readback(
     review date is in scope. Its close cannot supply a missing NAV clock.
     """
     _require(payload.get("success") is True and payload.get("fund_code") == expected.fund_code)
-    _require(_CODE.fullmatch(expected.fund_code) is not None)
-    _require(expected.source.strip().casefold() not in {"", "unknown"})
-    _require(expected.nav.is_finite() and expected.nav > 0)
-    _require(bool(expected.publication_id.strip()))
     contract, rows = payload.get("contract"), payload.get("nav_data")
     if not isinstance(contract, dict) or not isinstance(rows, list):
         raise ValueError("Unpublished ETF NAV")
@@ -124,22 +120,7 @@ def verify_etf_nav_readback(
     _require(
         contract.get("must_not_use_for_decision") is False and contract.get("blocked_reason") == ""
     )
-    published = _instant(contract.get("published_at"))
-    _require(
-        all(
-            isinstance(t, datetime) and t.utcoffset() is not None
-            for t in (expected.available_at, expected.fetched_at, cutoff)
-        )
-    )
-    _verify_session(calendar, expected.fund_code, expected.nav_date, cutoff)
-    session = expected.nav_date
-    _require(
-        cn_market_session_close_utc(session)
-        <= expected.available_at
-        <= expected.fetched_at
-        <= published
-        <= cutoff
-    )
+    _verify_nav_original(expected, _instant(contract.get("published_at")), calendar, cutoff)
     _require(type(payload.get("count")) is int and payload["count"] == len(rows))
     matches = 0
     for row in rows:
@@ -160,6 +141,32 @@ def verify_etf_nav_readback(
             raise ValueError("Missing or invalid NAV amount")
         _require(Decimal(value) == expected.nav)
     _require(matches == 1)
+
+
+def _verify_nav_original(
+    expected: EtfNavEvidence,
+    published: datetime,
+    calendar: CurrentPublishedExchangeCalendar,
+    cutoff: datetime,
+) -> None:
+    _require(_CODE.fullmatch(expected.fund_code) is not None)
+    _require(expected.source.strip().casefold() not in {"", "unknown"})
+    _require(expected.nav.is_finite() and expected.nav > 0)
+    _require(bool(expected.publication_id.strip()))
+    _require(
+        all(
+            isinstance(t, datetime) and t.utcoffset() is not None
+            for t in (expected.available_at, expected.fetched_at, published, cutoff)
+        )
+    )
+    _verify_session(calendar, expected.fund_code, expected.nav_date, cutoff)
+    _require(
+        cn_market_session_close_utc(expected.nav_date)
+        <= expected.available_at
+        <= expected.fetched_at
+        <= published
+        <= cutoff
+    )
 
 
 def _unique(pairs: list[tuple[str, object]]) -> dict[str, object]:

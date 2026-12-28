@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Protocol, cast
 from uuid import UUID
@@ -40,7 +40,9 @@ from apps.data_center.application.personal_research_nav_group import (
 from apps.data_center.application.personal_research_nav_ledger import (
     NavChange,
     NavLedgerScope,
+    NavReadback,
     NavReplay,
+    ServedNav,
     SharedBatch,
     SharedCharge,
     replay_nav_ledger,
@@ -449,7 +451,7 @@ def _reader_snapshot(
 
 def _verify_readback(
     m: NavMandate, state: NavReplay, observed_at: datetime, archive: NavGroupArchive
-) -> None:
+) -> tuple[datetime, datetime, tuple[ServedNav, ...]] | None:
     """Check the original publication, ten served members and all retained receipts."""
     verified = _verify_history(m, state, observed_at, archive)
     candidate = m.pending.request.target
@@ -468,6 +470,7 @@ def _verify_readback(
             originals=_originals(m, candidate, archive),
         )
     active = state.head.current.publication
+    served: list[ServedNav] = []
     if verified is not None:
         originals, published = verified
         sources = {b.primary.fund_code: b.primary for b in originals.bindings}
@@ -508,13 +511,32 @@ def _verify_readback(
                 and row.get("nav_date") == active.nav_date.isoformat()
             )
             value = row.get("nav")
+            available_at = _read_clock(row.get("available_at"))
+            fetched_at = _read_clock(row.get("fetched_at"))
             require_nav(
                 type(value) is float
                 and safe_float(value) is not None
                 and Decimal(str(value)) == source.nav_decimal
-                and _read_clock(row.get("available_at")) == clocks[source.request_id]
-                and _read_clock(row.get("fetched_at")) == source.fetched_at
+                and available_at == clocks[source.request_id]
+                and fetched_at == source.fetched_at
             )
+            served.append(
+                ServedNav(
+                    row["fund_code"],
+                    row["source"],
+                    date.fromisoformat(row["nav_date"]),
+                    Decimal(str(value)),
+                    available_at,
+                    fetched_at,
+                )
+            )
+    if verified is None or m.pending.request.action is not NavExecutionAction.ACTIVATE:
+        return None
+    if active != candidate:
+        # Reconciliation can be reading the prior release after an aborted activation.
+        return None
+    require_nav(len(served) == len({item.fund_code for item in served}) == 10)
+    return verified[1], verified[0].times.cutoff, tuple(served)
 
 
 def _read_clock(value: object) -> datetime:
@@ -523,11 +545,43 @@ def _read_clock(value: object) -> datetime:
     return parse_nav_evidence_timestamp(value)
 
 
+def _read_finished_at() -> datetime:
+    with connections["default"].cursor() as cursor:
+        cursor.execute("SELECT pg_catalog.clock_timestamp()")
+        return cast(datetime, cursor.fetchone()[0])
+
+
 def _confirm_readback(
     m: NavMandate, state: NavReplay, writer: NavPostgresObservation, archive: NavGroupArchive
-) -> None:
+) -> NavReadback | None:
     with _reader_snapshot(m, writer.backend_pid, writer.wrapper_token) as stamp:
-        _verify_readback(m, state, stamp, archive)
+        read = _verify_readback(m, state, stamp, archive)
+        if m.pending.request.action is not NavExecutionAction.ACTIVATE:
+            return None
+        active = state.head.current.publication
+        if read is None or active is None:
+            raise NavExecutionError("missing activation readback")
+        published, cutoff, rows = read
+        finished = _read_finished_at()
+        require_nav(
+            state.head.current.epoch
+            == state.rows[-1].operation_id
+            == m.pending.request.operation_id
+            and writer.observed_at <= stamp
+            and published <= stamp <= finished <= cutoff
+        )
+        return NavReadback(
+            m.pending.request.operation_id,
+            state.rows[-1].digest,
+            m.book.digest,
+            m.binding.binding_hash,
+            m.book.publication_key,
+            active,
+            published,
+            finished,
+            cutoff,
+            rows,
+        )
 
 
 def _prepare(
@@ -637,9 +691,9 @@ def execute_research_nav(
                 _verify_history(m, verifier.fresh, verifier.latest.observed_at, authority)
                 _checkpoint(verifier, capture_fence)
         with authority.independent_reader():
-            _confirm_readback(m, verifier.fresh, verifier.latest, authority)
+            readback = _confirm_readback(m, verifier.fresh, verifier.latest, authority)
         require_nav(authority.confirm(operation_id, digest))
-        return verifier.fresh
+        return replace(verifier.fresh, readback=readback)
     except Exception as exc:
         if releasing:
             raise NavSettlementUnconfirmed(

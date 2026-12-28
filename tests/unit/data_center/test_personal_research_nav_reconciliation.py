@@ -1,5 +1,6 @@
 """A reservation, a transaction and the independently retained final witness must agree."""
 
+from contextlib import nullcontext
 from dataclasses import replace
 from datetime import timedelta, timezone
 from unittest.mock import Mock
@@ -44,6 +45,9 @@ WITNESS = NavWitness(
     "delta",
     [
         {},
+        {"writer_backwards": True},
+        {"finished_late": True},
+        {"finished_backwards": True},
         {"nav": 1.234568},
         {"nav": True},
         {"available_at": "2026-12-25T15:00:00+08:00"},
@@ -73,6 +77,7 @@ def test_independent_read_matches_original_on_last_fund(monkeypatch, delta):
     archive.open_group.return_value = replace(original, availability=original.availability[::-1])
     monkeypatch.setattr(writer, "verify_nav_storage", Mock())
     monkeypatch.setattr(writer, "verify_nav_release", Mock(return_value=published))
+    timing = set(delta) & {"writer_backwards", "finished_late", "finished_backwards"}
     reads = []
 
     def read(code, *, publication_key):
@@ -101,18 +106,38 @@ def test_independent_read_matches_original_on_last_fund(monkeypatch, delta):
             "must_not_use_for_decision": False,
             "rows": [row],
         }
-        if i == 9:
+        if i == 9 and not timing:
             for key, value in delta.items():
                 (row if key in row else result)[key] = value
         return result
 
     monkeypatch.setattr(writer, "query_published_fund_nav_series", read)
-    args = replace(MANDATE, pending=change), state, published, archive
+    mandate = replace(MANDATE, pending=change)
+    tick = timedelta(microseconds=1)
+    deadline = original.times.cutoff
+    end = deadline
+    if "finished_late" in timing:
+        end = deadline + tick
+    if "finished_backwards" in timing:
+        end = published - tick
+    writer_state = Mock(observed_at=published + tick if "writer_backwards" in timing else published)
+    monkeypatch.setattr(writer, "_reader_snapshot", lambda *a: nullcontext(published))
+    monkeypatch.setattr(writer, "_read_finished_at", lambda: end)
     if delta:
         with pytest.raises((NavExecutionError, ValueError)):
-            writer._verify_readback(*args)
+            writer._confirm_readback(mandate, state, writer_state, archive)
     else:
-        writer._verify_readback(*args)
+        observed = writer._confirm_readback(mandate, state, writer_state, archive)
+        assert observed is not None and state.readback is None
+        assert observed.operation_id == OP and observed.journal_digest == DIGEST
+        assert observed.publication == release and observed.publication_key == BOOK.publication_key
+        assert observed.policy_hash == BOOK.digest and observed.binding_hash == BINDING.binding_hash
+        assert observed.published_at == published and observed.observed_at == deadline
+        assert observed.cutoff == original.times.cutoff
+        assert tuple(r.fund_code for r in observed.rows) == tuple(reads)
+        assert observed.rows[-1].nav == original.bindings[-1].primary.nav_decimal
+        assert observed.rows[-1].available_at == original.availability[-1].available_at
+        assert observed.rows[-1].fetched_at == original.bindings[-1].primary.fetched_at
     assert reads == [member.fund_code for member in original.scope.members]
     archive.open_group.assert_called_once_with(release.publication_id)
 

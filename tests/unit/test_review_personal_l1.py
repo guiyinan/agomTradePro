@@ -118,6 +118,7 @@ def test_real_snapshot_stays_blocked_when_etf_inputs_match(monkeypatch):
     result = _compare(market, fund)
     assert result.compared_fields == 12 and result.must_not_use_for_decision
     assert result.snapshot_block_reason == "decision_readiness_blocked"
+
     assert result.days_credited == 0 and CODE not in repr(result)
     assert market.snapshot.to_payload() == before
     with pytest.raises(ValueError):
@@ -336,3 +337,100 @@ def test_duplicate_physical_receipt_and_calendar_drift_are_held(monkeypatch):
         run(replace(m, receipt=new, calendar=prices._calendar(is_open=False)))
     with pytest.raises(ValueError, match="l1_runtime_drift"):
         run(replace(m, receipt=new, snapshot=replace(m.snapshot, decision_readiness={})))
+
+
+def test_dedicated_nav_consumes_confirmed_read_without_http_fallback(monkeypatch):
+    from apps.data_center.application.personal_research_nav_execution import (
+        nav_pool_etf_hash,
+        nav_pool_hash,
+    )
+    from apps.data_center.application.personal_research_nav_ledger import NavReadback, ServedNav
+    from tests.unit.data_center.test_personal_research_nav_execution import publication
+    from tests.unit.data_center.test_personal_research_nav_ledger import BOOK
+    from tests.unit.data_center.test_personal_research_nav_ledger import SCOPE as GROUP
+
+    market, fund = _fixture(monkeypatch)
+    stocks = tuple(f"60{i:04}.SH" for i in range(14))
+    funds = tuple(f"{i:06}.SH" for i in range(10))
+    members = tuple(
+        sorted(
+            (
+                replace(m, fund_code=c, nav_source=fund.original.source if c in funds else None)
+                for m, c in zip(BOOK.pool.members, stocks + funds, strict=True)
+            ),
+            key=lambda m: m.fund_code,
+        )
+    )
+    pool = replace(
+        BOOK.pool,
+        members=members,
+        pool_hash=nav_pool_hash(BOOK.pool.pool_id, members),
+        etf_hash=nav_pool_etf_hash(members),
+    )
+    book = replace(BOOK, pool=pool)
+    group = replace(
+        GROUP,
+        nav_date=DAY,
+        members=tuple(
+            replace(m, fund_code=c, source=fund.original.source)
+            for m, c in zip(GROUP.members, funds, strict=True)
+        ),
+    )
+    release = replace(
+        publication(group, "b" * 64, 71), pool_hash=pool.pool_hash, etf_hash=pool.etf_hash
+    )
+    origin = replace(fund.original, publication_id=release.publication_id)
+    rows = tuple(
+        ServedNav(c, origin.source, DAY, origin.nav, origin.available_at, origin.fetched_at)
+        for c in funds
+    )
+    batch = NavReadback(
+        str(uuid4()),
+        "a" * 64,
+        book.digest,
+        "b" * 64,
+        book.publication_key,
+        release,
+        END - timedelta(seconds=2),
+        END - timedelta(seconds=1),
+        END,
+        rows,
+    )
+    scope = replace(
+        SCOPE,
+        stocks=frozenset(stocks),
+        funds=frozenset(funds),
+        nav_book=book,
+        reopen_nav=lambda day, cutoff: batch if (day, cutoff) == (DAY, END) else None,
+    )
+    observed = FundEvidence(origin, batch)
+    assert _compare(market, observed, scope).compared_fields == 12
+    with pytest.raises(ValueError):
+        _compare(market, observed)
+    with pytest.raises(ValueError):
+        _compare(market, fund, scope)
+    with pytest.raises(ValueError):
+        _compare(market, observed, replace(scope, reopen_nav=lambda *_: None))
+    with pytest.raises(ValueError):
+        _compare(market, observed, replace(scope, funds=frozenset(funds[:-1])))
+    with pytest.raises(ValueError):
+        _compare(
+            market, replace(observed, payload=replace(batch, operation_id=str(uuid4()))), scope
+        )
+    for wrong in (
+        replace(batch, publication_key="current"),
+        replace(batch, operation_id=""),
+        replace(batch, journal_digest=""),
+        replace(batch, binding_hash=""),
+        replace(batch, policy_hash="c" * 64),
+        replace(batch, observed_at=END + timedelta(microseconds=1)),
+        replace(batch, cutoff=END + timedelta(seconds=1)),
+        replace(batch, rows=rows[:-1] + (rows[0],)),
+        replace(batch, rows=(replace(rows[0], nav=origin.nav * 2), *rows[1:])),
+    ):
+        with pytest.raises(ValueError):
+            _compare(
+                market,
+                FundEvidence(origin, wrong),
+                replace(scope, reopen_nav=Mock(return_value=wrong)),
+            )

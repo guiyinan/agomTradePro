@@ -527,16 +527,23 @@ def test_native_nav_chain(isolated_nav, reader_settings):
     first = controller.stage("v1")
     a = controller.run(first)
     assert len(a.charged) == 10 and a.head.current.publication == first
+    assert a.readback is not None and a.readback.publication == first
+    assert a.readback.operation_id == a.head.current.epoch
+    assert a.readback.journal_digest == a.rows[-1].digest
+    assert len(a.readback.rows) == 10
+    assert a.readback.published_at <= a.readback.observed_at <= a.readback.cutoff
     with pytest.raises(NavExecutionError, match="reserved"):
         controller.run(first, op=a.head.current.epoch)
     empty = controller.run(None, rollback=True)
     assert empty.activation_id is None and empty.charged == a.charged
+    assert empty.readback is None
     second = controller.stage("v2")
     b = controller.run(second)
     third = controller.stage("v3")
     c = controller.run(third)
     controller.policy("v2")
     d = controller.run(second, rollback=True)
+    assert d.readback is None
     assert d.activation_id == b.activation_id != c.activation_id
     assert d.head.current.publication == second and d.charged == a.charged and len(d.rows) == 5
     assert controller.read_count == 5 and controller.lock_checked

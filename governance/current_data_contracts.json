@@ -6094,6 +6094,11 @@
           "test_function": "test_daily_nav_cannot_reuse_another_dataset_publication"
         },
         {
+          "case": "daily_pool_requires_confirmed_dedicated_nav",
+          "test_file": "tests/unit/test_review_personal_l1.py",
+          "test_function": "test_dedicated_nav_consumes_confirmed_read_without_http_fallback"
+        },
+        {
           "case": "daily_pool_requires_one_nav_publication_across_exchanges",
           "test_file": "tests/unit/test_review_personal_window.py",
           "test_function": "test_one_nav_publication_per_session_across_exchanges"
@@ -12870,8 +12875,13 @@
           "evidence = _originals(m, release, archive)",
           "originals=evidence",
           "Decimal(str(value)) == source.nav_decimal",
-          "_read_clock(row.get(\"available_at\")) == clocks[source.request_id]",
-          "_read_clock(row.get(\"fetched_at\")) == source.fetched_at",
+          "available_at = _read_clock(row.get(\"available_at\"))",
+          "available_at == clocks[source.request_id]",
+          "fetched_at = _read_clock(row.get(\"fetched_at\"))",
+          "fetched_at == source.fetched_at",
+          "published <= stamp <= finished <= cutoff",
+          "require_nav(authority.confirm(operation_id, digest))",
+          "return replace(verifier.fresh, readback=readback)",
           "_read_clock(result.get(\"published_at\")) == published",
           "evidence.scope == original.scope"
         ],
