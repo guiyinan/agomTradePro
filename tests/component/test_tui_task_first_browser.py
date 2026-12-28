@@ -86,7 +86,9 @@ def test_task_shell_on_real_local_django(live_server, _playwright_subprocess_pol
         try:
             for administrator, session_cookie in sessions:
                 for width, height in ((1440, 1000), (390, 844)):
-                    context = browser.new_context(viewport={"width": width, "height": height})
+                    context = browser.new_context(
+                        viewport={"width": width, "height": height}, timezone_id="Asia/Shanghai"
+                    )
                     context.add_cookies(
                         [
                             {
@@ -169,12 +171,12 @@ def test_task_shell_on_real_local_django(live_server, _playwright_subprocess_pol
 
                     assert any(
                         urlsplit(url).path == "/static/css/tui-workbench.css"
-                        and urlsplit(url).query == "v=tui-task-first-20261018"
+                        and urlsplit(url).query == "v=tui-language-20261228"
                         for _, url in requests
                     )
                     assert any(
                         urlsplit(url).path == "/static/js/tui-workbench.js"
-                        and urlsplit(url).query == "v=tui-task-first-20261018"
+                        and urlsplit(url).query == "v=tui-language-20261228"
                         for _, url in requests
                     )
                     catalog = page.request.get(f"{live_server.url}/api/tui/catalog/").json()
@@ -182,6 +184,18 @@ def test_task_shell_on_real_local_django(live_server, _playwright_subprocess_pol
                     before = list(requests)
                     route = page.url
                     history_length = page.evaluate("history.length")
+                    language_toggle = page.locator("[data-language-toggle]")
+                    expect(language_toggle).to_be_visible()
+                    expect(language_toggle).to_contain_text("English")
+                    language_toggle.click()
+                    expect(page.locator("html")).to_have_attribute("lang", "en")
+                    expect(language_toggle).to_contain_text("中文")
+                    expect(page.locator("[data-task-home]")).to_contain_text("Research a security")
+                    page.screenshot(path=output / f"english-{role}-{width}.png")
+                    page.keyboard.press("Shift+F2")
+                    expect(page.locator("html")).to_have_attribute("lang", "zh-CN")
+                    expect(page.locator("[data-task-home]")).to_contain_text("研究标的")
+                    assert requests == before
                     page.keyboard.press("F6")
                     page.keyboard.press("Control+Enter")
                     assert requests == before
@@ -277,6 +291,19 @@ def test_task_shell_on_real_local_django(live_server, _playwright_subprocess_pol
                         or path == "/api/tui/operator/governance-queue/"
                         for path in api_paths
                     ), api_paths
+                    page.locator("[data-experience-home]").click()
+                    language_toggle.click()
+                    page.locator('[data-task-home] [data-experience-entry="research"]').click()
+                    form = page.locator("[data-main-panel] .tui-action-entry-form")
+                    expect(form.locator(".tui-entry-submit")).to_have_text("Start research")
+                    draft = form.locator('[name="stock_code"]')
+                    draft.fill("600000.SH")
+                    page.screenshot(path=output / f"research-{role}-{width}.png")
+                    page.keyboard.press("Shift+F2")
+                    expect(form.locator(".tui-entry-submit")).to_have_text("开始研究")
+                    expect(draft).to_have_value("600000.SH")
+                    assert all(method == "GET" for method, _ in requests)
+                    assert not failures
                     forbidden = ["broker-execution.qmt-setup"] if not administrator else []
                     for target in ["unknown.workspace", *forbidden]:
                         page.goto(

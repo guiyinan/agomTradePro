@@ -1250,7 +1250,7 @@
                 event.preventDefault();
                 event.stopPropagation();
                 const label = String(button.dataset.copyLabel || "内容").trim();
-                const originalText = button.textContent;
+                const originalText = sourceCopy(button.firstChild);
                 try {
                     await writeClipboardText(button.dataset.copyValue || "");
                     button.textContent = "已复制";
@@ -1301,7 +1301,7 @@
                 <tbody>
                     ${rows.map((row, index) => `
                         <tr class="${index === selectedIndex ? "is-hot" : ""}">
-                            ${row.map((cell, cellIndex) => `<td class="${cellClass(cell, headers[cellIndex])}">${escapeHtml(cell)}</td>`).join("")}
+                            ${row.map((cell, cellIndex) => `<td class="${cellClass(cell, headers[cellIndex])}"${cellIndex === 0 ? " data-ui-label" : ""}>${escapeHtml(cell)}</td>`).join("")}
                         </tr>
                     `).join("")}
                 </tbody>

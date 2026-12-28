@@ -310,6 +310,7 @@
             <div class="tui-help-grid">
                 <span>F1</span><span>打开帮助</span>
                 <span>F2</span><span>展开或收起模块导航</span>
+                <span>Shift+F2</span><span>切换中英文，点击右上角时钟设置语言和时区</span>
                 <span>F3</span><span>进入流程上一屏</span>
                 <span>F4</span><span>进入流程下一屏</span>
                 <span>F5</span><span>刷新当前工作区或任务</span>
@@ -1074,6 +1075,9 @@
     function keyboardCommandForEvent(event) {
         const key = String(event.key || "");
         const lowerKey = key.toLowerCase();
+        if (key === "F2" && event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey) {
+            return "toggle-language";
+        }
         if (event.altKey && !event.ctrlKey && !event.shiftKey && lowerKey === "t") {
             return "cycle-theme";
         }
@@ -1111,6 +1115,8 @@
             if (button) {
                 openMenu(menuName, button);
             }
+        } else if (command === "toggle-language") {
+            if (!event.repeat) toggleLanguage();
         } else if (command === "cycle-theme") {
             cycleTheme();
         } else if (command === "theme-status") {
@@ -1308,13 +1314,6 @@
         }, { capture: true });
     }
 
-    function updateClock() {
-        if (!els.clock) {
-            return;
-        }
-        els.clock.textContent = currentDateTime();
-    }
-
     async function bootstrap() {
         runtimeCore.mark?.("bootstrap-start");
         try {
@@ -1476,7 +1475,7 @@
                 });
             }
         });
-        updateClock();
+        initializeDisplayPreferences();
         window.setInterval(updateClock, 1000);
         bootstrap();
     }

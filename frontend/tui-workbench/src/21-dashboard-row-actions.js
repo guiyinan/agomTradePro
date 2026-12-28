@@ -12,11 +12,13 @@
                 Object.entries(descriptor.param_map || {}).map(([paramKey, rowKey]) => [paramKey, row?.[rowKey]]),
             );
             const label = interpolateRowActionLabel(descriptor.label_template, row);
+            const englishLabel = interpolateRowActionLabel(englishUiText(descriptor.label_template || "操作"), row);
             return `
                 <button
                     class="tui-row-action"
                     type="button"
                     data-dashboard-row-action
+                    data-row-action-english="${escapeHtml(englishLabel)}"
                     data-row-action-key="${escapeHtml(descriptor.action_key)}"
                     data-row-action-params="${escapeHtml(JSON.stringify(params))}"
                     data-row-action-row="${escapeHtml(JSON.stringify(row))}"

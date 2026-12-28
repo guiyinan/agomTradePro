@@ -401,7 +401,7 @@
         const immersiveDashboard = isImmersiveDashboardScreen(screen);
         els.actions.closest(".tui-panel").hidden = immersiveDashboard || quietExperienceHome;
         els.inspector.closest(".tui-panel").hidden = immersiveDashboard || quietExperienceHome;
-        els.main.closest(".tui-workspace-grid").classList.toggle("is-dashboard", dashboardScreen);
+        els.main.closest(".tui-workspace-grid").classList.toggle("is-dashboard", dashboardScreen || quietExperienceHome);
         setWorkspaceViewKind(dashboardScreen ? "dashboard" : "idle");
         state.showSupportTasks = false;
         state.showAdvancedQueries = false;

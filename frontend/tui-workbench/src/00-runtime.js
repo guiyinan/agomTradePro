@@ -70,6 +70,10 @@
         rawClose: document.querySelector("[data-raw-close]"),
         pager: document.querySelector("[data-pager-status]"),
         clock: document.querySelector("[data-tui-clock]"),
+        displaySettings: document.querySelector("[data-display-settings]"),
+        zoneOffset: document.querySelector("[data-zone-offset]"),
+        languageToggle: document.querySelector("[data-language-toggle]"),
+        languageLabel: document.querySelector("[data-language-label]"),
         menuPopover: document.querySelector("[data-menu-popover]"),
         filterBar: document.querySelector("[data-filter-bar]"),
         filterInput: document.querySelector("[data-filter-input]"),
@@ -586,26 +590,10 @@
         setStatus(`主题已切换: ${nextKey}`);
     }
 
-    function twoDigits(value) {
-        return String(value).padStart(2, "0");
-    }
-
-    function currentDateTime() {
-        const now = new Date();
-        return [
-            now.getFullYear(),
-            twoDigits(now.getMonth() + 1),
-            twoDigits(now.getDate()),
-        ].join("-") + " " + [
-            twoDigits(now.getHours()),
-            twoDigits(now.getMinutes()),
-            twoDigits(now.getSeconds()),
-        ].join(":");
-    }
-
     function setLastRefresh() {
         if (els.lastRefresh) {
-            els.lastRefresh.textContent = currentDateTime();
+            lastRefreshAt = new Date();
+            els.lastRefresh.textContent = clockFormatter.format(lastRefreshAt);
         }
     }
 

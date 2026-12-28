@@ -343,7 +343,9 @@ def local_browser(
     session_cookie = _session_cookie(broker_import_book.owner)
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True)
-        context = browser.new_context(viewport={"width": 1440, "height": 1000})
+        context = browser.new_context(
+            viewport={"width": 1440, "height": 1000}, timezone_id="Asia/Shanghai"
+        )
         context.add_cookies(
             [
                 {

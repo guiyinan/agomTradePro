@@ -279,6 +279,116 @@ a {
     overflow-y: hidden;
 }
 
+.tui-menu-right {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    margin-left: auto;
+}
+
+.tui-language-toggle,
+.tui-display-settings {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 22px;
+    padding: 1px 7px;
+    border: 0;
+    background: transparent;
+    font: 700 13px/1.2 var(--tui-mono);
+    cursor: pointer;
+}
+
+.tui-language-toggle,
+.tui-display-form [data-apply-display] {
+    background: var(--tui-accent);
+    color: var(--tui-inverse);
+}
+
+.tui-language-toggle kbd {
+    padding-left: 6px;
+    border-left: 1px solid currentColor;
+    font: 600 11px/1.2 var(--tui-mono);
+}
+
+.tui-display-settings [data-zone-offset] {
+    color: var(--tui-system-source-accent);
+}
+
+.tui-display-settings:hover,
+.tui-display-settings:focus-visible {
+    background: var(--tui-bg);
+}
+
+.tui-language-toggle:hover,
+.tui-language-toggle:focus-visible {
+    background: var(--tui-accent-strong);
+}
+
+.tui-menu-right button:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -3px;
+}
+
+.tui-display-form {
+    display: grid;
+    gap: 14px;
+}
+
+.tui-display-form .tui-field {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+    margin: 0;
+    font-size: 13px;
+}
+
+.tui-display-form p {
+    margin: 0;
+    color: var(--tui-muted);
+    line-height: 1.5;
+}
+
+.tui-display-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+}
+
+.tui-display-form :focus-visible {
+    outline: 2px solid var(--tui-accent-strong);
+    outline-offset: 2px;
+}
+
+@media (max-width: 980px) {
+    .tui-menubar .tui-menu-left { flex: 1 1 0; }
+    .tui-display-settings [data-tui-clock] { display: none; }
+}
+
+@media (max-width: 640px) {
+    .tui-app .tui-menubar {
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        gap: 2px;
+    }
+
+    .tui-menubar .tui-menu-left { display: contents; }
+    .tui-menubar .tui-brand { grid-area: 1 / 1 / 2 / 3; white-space: nowrap; }
+    .tui-menubar .tui-menu-right { grid-area: 1 / 3 / 2 / -1; }
+    .tui-menubar .tui-menu-item { padding-inline: 0; }
+    .tui-display-settings,
+    .tui-language-toggle { font-size: 12px; padding-inline: 4px; }
+    .tui-app .tui-status-strip > span:last-child { display: none; }
+}
+
+@media (max-width: 360px) {
+    .tui-language-toggle kbd { display: none; }
+    .tui-menubar .tui-menu-item { font-size: 11px; }
+}
+
+html[lang="en"] .tui-function-bar > * {
+    min-width: max-content;
+}
+
 .tui-menu-center {
     flex: 0 0 auto;
     color: var(--tui-menubar-text);
@@ -3592,10 +3702,6 @@ a {
         scrollbar-gutter: auto;
     }
 
-    .tui-menu-right {
-        display: none;
-    }
-
     .tui-brand {
         min-width: 86px;
     }
@@ -3781,10 +3887,6 @@ a {
         flex: 1 1 auto;
         overflow-x: auto;
         scrollbar-gutter: auto;
-    }
-
-    .tui-menu-right {
-        display: none;
     }
 
     .tui-brand {

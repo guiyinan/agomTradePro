@@ -394,7 +394,10 @@ def test_tui_workbench_page_is_standalone(client, tui_user):
     assert 'id="tui-location-input"' in html
     assert "data-current-location" in html
     assert 'aria-label="TUI屏幕地址"' in html
-    assert "用户: tui_user" in html
+    assert '用户: <bdi translate="no">tui_user</bdi>' in html
+    assert "data-language-toggle" in html
+    assert 'aria-keyshortcuts="Shift+F2"' in html
+    assert "data-display-settings" in html
     assert "工作台:" in html
     assert "DEBUG ONLY" not in html
     assert "data-theme-status" in html

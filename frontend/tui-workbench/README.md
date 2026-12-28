@@ -5,6 +5,8 @@ The browser workbench is maintained in responsibility-owned source segments unde
 Source ownership:
 
 - `00-runtime.js`: shared state, persistence, request coordination, errors, and runtime integration.
+- `01-display-preferences.js`: user-scoped language and clock settings, device defaults and switching.
+- `02-localization.js`: reversible UI text and accessibility labels for newly rendered and existing controls. Add English copy to `locales/en.json` using the exact Chinese source. The build embeds the catalog and checks its digest. Mark original values with `translate="no"` when they share a UI label container. Table cells and detail values are excluded unless explicitly marked `data-ui-label`.
 - `10-navigation.js`: catalog, screen entry, user-experience metadata, and workflow navigation.
 - `15-workspace-state.js`: safe session-local state restoration and read-only run observation.
 - `20-dashboard.js`: dashboard layout, panels, semantic detail rendering, and panel actions.

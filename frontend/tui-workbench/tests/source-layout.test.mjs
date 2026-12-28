@@ -8,6 +8,8 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const sourceNames = [
     "05-result-continuation.js",
     "00-runtime.js",
+    "01-display-preferences.js",
+    "02-localization.js",
     "10-navigation.js",
     "12-experience.js",
     "15-workspace-state.js",

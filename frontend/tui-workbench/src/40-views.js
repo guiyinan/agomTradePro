@@ -986,9 +986,9 @@
                 <section class="tui-inspector-card">
                     <div class="tui-inspector-title">${escapeHtml(rowsTitle)}</div>
                     <dl class="tui-inspector-grid">
-                        ${rows.map((row) => `
+                        ${rows.map((row, index) => `
                             <dt>${escapeHtml(row.label)}</dt>
-                            <dd>${escapeHtml(row.value)}</dd>
+                            <dd${index < (info.uiRowCount ?? rows.length) ? " data-ui-label" : ""}>${escapeHtml(row.value)}</dd>
                         `).join("")}
                     </dl>
                 </section>
@@ -1013,7 +1013,7 @@
                                 <dl class="tui-message-fields">
                                     ${normalizeInspectorRows(section.rows).map((row) => `
                                         <dt>${escapeHtml(row.label)}</dt>
-                                        <dd>${escapeHtml(row.value)}</dd>
+                                        <dd data-ui-label>${escapeHtml(row.value)}</dd>
                                     `).join("")}
                                 </dl>
                             ` : ""}
@@ -1216,6 +1216,7 @@
             title: row ? `选中记录 ${state.selectedRowIndex + 1}/${state.visibleRows.length}` : "表格状态",
             body: state.currentViewModel.title || "",
             rows: [...prefixRows, ...rows],
+            uiRowCount: row ? prefixRows.length : rows.length + prefixRows.length,
             sections,
         });
     }

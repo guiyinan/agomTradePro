@@ -232,6 +232,7 @@ The workbench uses one DOS/PCTOOLS-style operation model across user work areas:
 - `File`, `Module`, `Action`, `View`, and `Help` open terminal-style menu panels instead of navigating to separate Django pages.
 - `F1` opens keyboard help.
 - `F2` expands or collapses the module tree; expanding it focuses the active screen.
+- `Shift+F2` switches between Chinese and English. The highlighted control in the top right shows the language it will switch to. The clock beside it opens language and time zone settings.
 - `F3` moves to the previous published workflow screen, falling back to the previous visible screen when workflow metadata is absent.
 - `F4` moves to the next published workflow screen, falling back to the next visible screen when workflow metadata is absent.
 - `F5` refreshes the current action result, or the current screen when no action has run.
@@ -250,6 +251,10 @@ The visible hotkey bar should only advertise workbench-owned commands. Do not ex
 The workbench uses the operating-system cursor. Do not hide it or replace it with a simulated block cursor. Left module navigation and the right Inspector are first-class keyboard targets and must remain collapsible through `F2` and `F10` plus their titlebar buttons. Scrollable regions should use square DOS-style scrollbar tracks, thumbs, buttons, and corners without gradients or rounded shapes.
 
 The TUI shell now exposes a runtime theme system with three reviewed modes: `A` (Norton PCTOOLS-style blue/cyan/yellow shell), `B` (neutral professional terminal, default), and `C` (risk-control console). Theme state is runtime-only UI state: switching must not reload the page, reset the current screen, move the selected row, clear filters, or rerun tasks. `Alt+T` cycles themes, the footer shows a low-key status item (`T:A/B/C`), and the current mode is also visible in the system strip as `STYLE: A/B/C`.
+
+On first use, the browser's current UTC offset selects Chinese at UTC+8 and English elsewhere. The clock initially follows the device. Open the clock to choose a language and a time zone independently or return either to automatic selection. Preferences are stored per signed-in user in the current browser. If browser storage is blocked, changes last until the page reloads. The server installer needs no language or time zone configuration.
+
+The selected time zone affects the workbench clock and last receipt time only. Data timestamps, business dates and task inputs keep their original meaning. Switching language preserves the current screen, filters and drafts. The task filter accepts both English and Chinese labels. The local English catalog covers workbench controls and published task metadata. Unrecognized copy, source records and user content retain their original wording.
 
 All renderer colors must resolve from one shared theme token set: `background`, `panelBackground`, `primaryText`, `secondaryText`, `border`, `highlight`, `accent`, `success`, `warning`, `error`, and `grid`. Do not hardcode new per-component colors in `tui-workbench.css` or invent per-screen color logic in JavaScript. Runtime theme switching is implemented by replacing root CSS variables only; the renderer remains a dumb client.
 

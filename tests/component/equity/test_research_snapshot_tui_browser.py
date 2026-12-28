@@ -421,7 +421,9 @@ def browser_journey(
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True)
         width, height = request.param
-        context = browser.new_context(viewport={"width": width, "height": height})
+        context = browser.new_context(
+            viewport={"width": width, "height": height}, timezone_id="Asia/Shanghai"
+        )
         context.add_cookies(
             [
                 {

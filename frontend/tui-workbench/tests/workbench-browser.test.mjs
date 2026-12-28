@@ -2565,7 +2565,7 @@ function listResult() {
 
 async function openHarness(url = "https://app.test/", options = {}) {
     const browser = await chromium.launch({ headless: true });
-    const context = await browser.newContext();
+    const context = await browser.newContext({ timezoneId: options.timezoneId || "Asia/Shanghai" });
     const page = await context.newPage();
     page.setDefaultTimeout(5_000);
     const browserErrors = [];
@@ -3207,13 +3207,123 @@ test("next steps without params do not inherit the previous action form", async 
     }
 });
 
-test("production shell exposes screen address and restores it after Escape", async () => {
+async function workbenchTemplate() {
     const template = await readFile(resolve(root, "core/templates/terminal/tui_workbench.html"), "utf8");
-    const html = template
+    return template
         .replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, "")
         .replace(/<link\b[^>]*>/g, "")
         .replace(/{%[\s\S]*?%}/g, "")
         .replace(/{{[\s\S]*?}}/g, "test-user");
+}
+
+test("language switch preserves drafts, table values, focus and request count", async () => {
+    const html = await workbenchTemplate();
+    const { browser, page, requestLog, browserErrors } = await openHarness("https://app.test/", { html });
+    try {
+        const toggle = page.locator("[data-language-toggle]");
+        const label = page.locator("[data-language-label]");
+        assert.equal(await label.textContent(), "English");
+        const draft = page.locator("[data-current-location]");
+        await draft.fill("screen:unfinished");
+        const cell = page.locator("[data-row-index='0'] td").first();
+        await cell.evaluate(node => { node.textContent = "帮助"; });
+        const requests = requestLog.filter(line => line.startsWith("REQ "));
+        await draft.press("Shift+F2");
+        assert.equal(await page.locator("html").getAttribute("lang"), "en");
+        assert.equal(await label.textContent(), "中文");
+        assert.equal(await page.locator("[data-menu-command='help']").textContent(), "Help(H)");
+        assert.equal(await draft.inputValue(), "screen:unfinished");
+        assert.equal(await draft.evaluate(node => node === document.activeElement), true);
+        assert.equal(await cell.textContent(), "帮助");
+        const filter = page.locator("[data-action-filter]");
+        await filter.fill("Edit record");
+        const edit = page.locator('form[data-action-ui-key="test.edit"]');
+        assert.equal(await edit.isVisible(), true);
+        const code = edit.locator('[name="code"]');
+        await code.fill("帮助");
+        await code.press("Shift+F2");
+        assert.equal(await filter.inputValue(), "Edit record");
+        assert.equal(await code.inputValue(), "帮助");
+        assert.equal(await edit.isVisible(), true);
+        await code.press("Shift+F2");
+        await page.keyboard.press("F1");
+        assert.match(await page.locator("[data-modal-body]").innerText(), /Switch language/);
+        await page.keyboard.press("Escape");
+        for (const width of [1440, 768, 390]) {
+            await page.setViewportSize({ width, height: 720 });
+            const box = await toggle.boundingBox();
+            assert.ok(box && box.x >= width / 2 && box.x + box.width <= width);
+        }
+        await toggle.click();
+        assert.equal(await label.textContent(), "English");
+        assert.equal(await page.locator("[data-menu-command='help']").textContent(), "帮助(H)");
+        assert.equal(await draft.inputValue(), "screen:unfinished");
+        assert.deepEqual(requestLog.filter(line => line.startsWith("REQ ")), requests);
+        assert.deepEqual(browserErrors, []);
+    } finally {
+        await browser.close();
+    }
+});
+
+test("display preferences follow the browser offset, persist by user and reset independently", async () => {
+    const html = await workbenchTemplate();
+    const ia = JSON.parse(await readFile(resolve(root, "config/tui/ia/tui_information_architecture.v1.json"), "utf8"));
+    const { browser, page, browserErrors } = await openHarness("https://app.test/", {
+        html, timezoneId: "America/New_York", waitForInitialRows: false,
+        catalog: { ...experienceCatalog, experience: {
+            ...ia.experience, home_screen_key: "test.dashboard",
+        } },
+    });
+    const refresh = async () => {
+        await page.reload();
+        await page.addStyleTag({ path: cssPath });
+        await page.addScriptTag({ path: bundlePath });
+        await page.locator("[data-task-home]").waitFor();
+    };
+    try {
+        const toggle = page.locator("[data-language-toggle]");
+        const clock = page.locator("[data-display-settings]");
+        const home = page.locator("[data-task-home]");
+        await home.waitFor();
+        assert.equal(await page.locator("html").getAttribute("lang"), "en");
+        assert.doesNotMatch(await home.innerText(), /\p{Script=Han}/u);
+        assert.equal(await page.locator("[data-experience-mode='professional']").innerText(), "Professional");
+        await toggle.click();
+        await clock.click();
+        // ICU versions differ on Katmandu vs Kathmandu, both are UTC+05:45.
+        await page.locator("[data-time-zone]").selectOption(await page.evaluate(() =>
+            Intl.supportedValuesOf("timeZone").find(name => /^Asia\/Kath?mandu$/.test(name))));
+        await page.locator("[data-apply-display]").click();
+        await refresh();
+        assert.equal(await page.locator("html").getAttribute("lang"), "zh-CN");
+        assert.match(await home.innerText(), /今日关注/);
+        assert.match(await clock.innerText(), /UTC\+05:45/);
+        await clock.click();
+        await page.locator("[data-language-select]").selectOption("auto");
+        await page.locator("[data-apply-display]").click();
+        assert.equal(await page.locator("html").getAttribute("lang"), "en");
+        assert.match(await clock.innerText(), /UTC\+05:45/);
+        await page.route("https://app.test/", route => route.fulfill({
+            contentType: "text/html", body: html.replace('data-user-key="test-user"', 'data-user-key="other"'),
+        }));
+        await refresh();
+        assert.match(await clock.innerText(), /UTC-0[45]:00/);
+        await page.addInitScript(() => {
+            Object.defineProperty(window, "localStorage", {
+                get() { throw new DOMException("Disabled", "SecurityError"); },
+            });
+        });
+        await refresh();
+        await toggle.click();
+        assert.equal(await page.locator("html").getAttribute("lang"), "zh-CN");
+        assert.deepEqual(browserErrors, []);
+    } finally {
+        await browser.close();
+    }
+});
+
+test("production shell exposes screen address and restores it after Escape", async () => {
+    const html = await workbenchTemplate();
     const { browser, page } = await openHarness("https://app.test/", { html });
     try {
         const location = page.getByRole("textbox", { name: "TUI屏幕地址" });

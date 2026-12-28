@@ -793,7 +793,7 @@ function offerFeeFencedResolution(action, actions, result) {
         const container = panel
             ? els.main.querySelector(`[data-dashboard-panel="${CSS.escape(panel.key)}"]`)
             : null;
-        return container?.innerHTML || "";
+        return sourcePanelMarkup(container);
     }
 
     function restoreDashboardActionPanel(options = {}) {

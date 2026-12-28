@@ -465,7 +465,9 @@ def _new_context(
     """Create a local browser context authenticated by a pre-created session."""
 
     browser = playwright.chromium.launch(headless=True)
-    context = browser.new_context(viewport={"width": width, "height": height})
+    context = browser.new_context(
+        viewport={"width": width, "height": height}, timezone_id="Asia/Shanghai"
+    )
     context.add_cookies(
         [
             {

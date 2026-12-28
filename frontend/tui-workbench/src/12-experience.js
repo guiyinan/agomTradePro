@@ -277,7 +277,7 @@
             action.task_group,
             actionRoleLabel(action),
             actionVerbLabel(action),
-            ...(action.fields || []).map((field) => `${field.label} ${field.key}`),
-        ].join(" ").toLowerCase();
+            ...(action.fields || []).flatMap((field) => [field.label, field.key]),
+        ].flatMap((text) => [text, englishUiText(text)]).join(" ").toLowerCase();
         return haystack.includes(needle);
     }

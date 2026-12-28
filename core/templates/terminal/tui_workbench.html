@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>TUI Workbench - AgomTradePro</title>
     <link rel="icon" type="image/x-icon" href="{% static 'img/brand/agomtradepro.ico' %}">
-    <link rel="stylesheet" href="{% static 'css/tui-workbench.css' %}?v=tui-task-first-20261018">
+    <link rel="stylesheet" href="{% static 'css/tui-workbench.css' %}?v=tui-language-20261228">
 </head>
 <body>
     <div
@@ -26,7 +26,16 @@
                 <button class="tui-menu-item" role="menuitem" type="button" data-menu-command="help" aria-haspopup="menu" aria-expanded="false">帮助(H)</button>
             </div>
             <div class="tui-menu-right">
-                <span data-tui-clock>就绪</span>
+                <button class="tui-display-settings" type="button" data-display-settings
+                        aria-haspopup="dialog" aria-label="语言和时区" title="语言和时区">
+                    <span data-tui-clock></span>
+                    <span data-zone-offset>UTC</span> ▾
+                </button>
+                <button class="tui-language-toggle" type="button" data-language-toggle
+                        aria-keyshortcuts="Shift+F2" translate="no">
+                    <span data-language-label lang="en">English</span>
+                    <kbd aria-hidden="true">Shift+F2</kbd>
+                </button>
             </div>
         </header>
 
@@ -41,7 +50,7 @@
         <section class="tui-system-strip" aria-label="System status">
             <div class="tui-system-primary">
                 <span>工作台: <strong class="tui-green">界面已载入</strong></span>
-                <span>用户: {{ request.user.username }}</span>
+                <span>用户: <bdi translate="no">{{ request.user.username }}</bdi></span>
             </div>
             <div class="tui-system-location">
                 <label for="tui-location-input">位置</label>
@@ -147,6 +156,6 @@
 
     <script src="{% static 'js/agomtui-runtime-core.js' %}?v=agomtui-design-review-20260725-2"></script>
     <script src="{% static 'js/tui-agomtradepro-adapter.js' %}?v=tux05-presentation-20260828-1"></script>
-    <script src="{% static 'js/tui-workbench.js' %}?v=tui-task-first-20261018"></script>
+    <script src="{% static 'js/tui-workbench.js' %}?v=tui-language-20261228"></script>
 </body>
 </html>

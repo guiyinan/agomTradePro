@@ -27,6 +27,8 @@ const targets = [
 const workbenchSegments = [
     "frontend/tui-workbench/src/05-result-continuation.js",
     "frontend/tui-workbench/src/00-runtime.js",
+    "frontend/tui-workbench/src/01-display-preferences.js",
+    "frontend/tui-workbench/src/02-localization.js",
     "frontend/tui-workbench/src/10-navigation.js",
     "frontend/tui-workbench/src/12-experience.js",
     "frontend/tui-workbench/src/15-workspace-state.js",
@@ -45,6 +47,7 @@ const workbenchSegments = [
     "frontend/tui-workbench/src/50-shell.js",
 ];
 const workbenchOutfile = resolve(root, "static/js/tui-workbench.js");
+const englishCatalog = "frontend/tui-workbench/locales/en.json";
 
 async function bundle(target, write) {
     const result = await build({
@@ -80,7 +83,8 @@ async function buildWorkbenchBundle() {
     const body = (await Promise.all(
         workbenchSegments.map((relative) => readFile(resolve(root, relative), "utf8")),
     )).map((content) => content.trimEnd()).join("\n\n");
-    const wrapped = `(function () {\n    "use strict";\n${body}\n})();\n`;
+    const messages = JSON.parse(await readFile(resolve(root, englishCatalog), "utf8"));
+    const wrapped = `(function () {\n    "use strict";\nconst englishMessages = ${JSON.stringify(messages)};\n${body}\n})();\n`;
     const result = await transform(wrapped, {
         loader: "js",
         minify: true,
@@ -157,6 +161,7 @@ for (const absolutePath of [
     "frontend/agomtui-runtime/src/performance.js",
     "frontend/agomtui-runtime/src/state.js",
     ...workbenchSegments,
+    englishCatalog,
     "static/js/agomtui-runtime-core.js",
     "static/js/tui-workbench.js",
     "static/css/tui-workbench.css",

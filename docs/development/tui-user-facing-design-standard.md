@@ -606,6 +606,8 @@ Hard rules:
 
 ## Market Direction Colors And User Preferences
 
+The workbench language button shows the other language, with `Shift+F2` as its keyboard shortcut. Keep the button and the clock's display settings accessible on narrow screens and across all three themes. Automatic language follows the browser's current offset (UTC+8 selects Chinese, all other offsets select English). The clock zone and language are independent, browser-local preferences scoped to the signed-in user. Only the clock and last receipt time use the display zone. Do not change market direction colors, source timestamps, form values, task identities or permissions when switching languages. A language change must never dispatch a task or replace a live form.
+
 系统默认采用 A 股配色：**涨红跌绿、盈利红色、亏损绿色**。此约定适用于
 行情、涨跌幅、收益与盈亏的表格、摘要和具有涨跌语义的图表；零值使用中性文字色，
 缺失或无效值保持未知，不能渲染成零或暗示上涨/下跌。颜色必须同时配合数值符号、
