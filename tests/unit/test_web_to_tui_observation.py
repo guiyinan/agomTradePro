@@ -330,7 +330,7 @@ def test_loader_rejects_uncommitted_or_drifted_attestation(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Only byte-exact proof already committed at HEAD can start observation."""
+    """Uncommitted or materially changed proof cannot start observation."""
 
     attestation = tmp_path / "deployment.json"
     attestation.write_text(json.dumps(_attestation_payload()), encoding="utf-8")
@@ -425,3 +425,29 @@ def test_validate_candidate_rejects_dirty_worktree(
             require_clean=True,
             root=tmp_path,
         )
+
+
+@pytest.mark.parametrize("newline", [b"\n", b"\r\n"], ids=["lf", "crlf"])
+def test_loader_accepts_git_equivalent_line_endings_but_rejects_content_drift(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    newline: bytes,
+) -> None:
+    """A checkout's line endings must not change the committed proof identity."""
+    committed = (json.dumps(_attestation_payload(), indent=2) + "\n").encode("utf-8")
+    attestation = tmp_path / "deployment.json"
+    attestation.write_bytes(committed.replace(b"\n", newline))
+    monkeypatch.setattr(
+        observation.subprocess,
+        "run",
+        lambda *args, **kwargs: subprocess.CompletedProcess(
+            args=[], returncode=0, stdout=committed
+        ),
+    )
+
+    proof = observation._load_committed_deployment_preflight(attestation, now=NOW, root=tmp_path)
+    assert proof.evidence_sha256 == hashlib.sha256(committed).hexdigest()
+
+    attestation.write_bytes(committed.replace(b"0.9.0-rc1", b"0.9.0-rc2").replace(b"\n", newline))
+    with pytest.raises(observation.ObservationStartError, match="differs"):
+        observation._load_committed_deployment_preflight(attestation, now=NOW, root=tmp_path)

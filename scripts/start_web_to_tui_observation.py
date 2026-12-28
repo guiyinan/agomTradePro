@@ -323,7 +323,7 @@ def _load_committed_deployment_preflight(
     now: datetime,
     root: Path = ROOT,
 ) -> DeploymentPreflight:
-    """Load deployment proof only when its current bytes are committed at HEAD."""
+    """Load proof matching HEAD after normalizing checkout line endings."""
 
     try:
         relative = path.resolve().relative_to(root.resolve()).as_posix()
@@ -342,7 +342,9 @@ def _load_committed_deployment_preflight(
         raise ObservationStartError(
             "Deployment preflight evidence must be committed before observation starts"
         )
-    if result.stdout != current:
+    normalized_current = current.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+    normalized_committed = result.stdout.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+    if normalized_committed != normalized_current:
         raise ObservationStartError(
             "Deployment preflight evidence differs from its committed HEAD bytes"
         )
@@ -354,7 +356,7 @@ def _load_committed_deployment_preflight(
         ) from exc
     if not isinstance(payload, dict):
         raise ObservationStartError("Deployment preflight evidence must be a JSON object")
-    digest = hashlib.sha256(current).hexdigest()
+    digest = hashlib.sha256(normalized_current).hexdigest()
     return parse_deployment_preflight(
         cast(dict[str, Any], payload),
         now=now,
