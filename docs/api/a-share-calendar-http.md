@@ -44,7 +44,13 @@
 
 仅专用采集进程使用 `core.settings.calendar_capture`。它继承生产配置，初始控制器为空，未绑定时拒绝采集。普通 Web、工作台和原收盘任务继续使用各自的原配置。将控制器名称或意图摘要放在环境变量中不能启用专项。
 
-受管启动方须在导入项目之前指定专用配置。在最终服务进程完成 `django.setup()` 后，将只持有原件读端、不带 `retain_once` 的 `CalendarCloseHandoff` 传给 [`build_calendar_capture_application`](../../apps/data_center/calendar_close_composition.py)，只把返回的 ASGI 应用交给监听器。该函数内部调用一次 `bind_calendar_capture_worker`，不签发租约、不占额、不发送请求。不得预先绑定、派生子进程、自动重载或直接暴露内部 Django 应用。专用配置下普通 `core.asgi` 和 `core.wsgi` 均拒绝启动。原任务持续负责授权与独占。
+受管启动方须在导入项目之前指定专用配置。在最终服务进程完成 `django.setup()` 后，按以下顺序办理当轮绑定。
+
+1. 在最终进程创建一个新的 `CalendarWorkerInstance()`，只通过已认证的受管通道向原任务交接其公开的 `instance_id`。原任务独立核对实际进程和部署，将该值作为 `CalendarRound.worker_instance_id` 纳入当轮审批和两库租约摘要。它与授权代次 `generation` 分开，不接受请求头、环境变量、旧租约或历史回执提供的实例身份。实例编号本身不能授予权限。
+2. 原任务构造的 `CalendarCloseHandoff` 只持有该编号、原件读端与 `retain_once`，不传 `worker`。它接收原始响应并核销，不能发放采集许可。专用进程把步骤 1 的原实例作为 `worker` 传入同一批准范围下的 `CalendarCloseHandoff`，只持有原件读端，不传 `retain_once`，不能核销。
+3. 将专用进程的交接对象传给 [`build_calendar_capture_application`](../../apps/data_center/calendar_close_composition.py)，只把返回的 ASGI 应用交给监听器。该函数内部调用一次 `bind_calendar_capture_worker`，不签发租约、不占额、不发送请求。不得预先绑定、派生子进程、自动重载或直接暴露内部 Django 应用。专用配置下普通 `core.asgi` 和 `core.wsgi` 均拒绝启动。原任务持续负责授权与独占。
+
+写入沪深每次认领和提交通知前，工作进程先在内存中锁定预期后继摘要。首次写入报错、提交结果不明或重建控制器都不撤销该预期。两库一起退回旧位置或改成同长度的另一段历史，仍须拒绝旧许可和新认领。进程重启后新实例不能接手旧租约。停机时由原任务先独立核对授权代次、历史、在途和原始回执，未决即停，禁止以重新批准或更换进程为由重发。此保护只用于否决请求，不能证明两库持久化、恢复域独立或整机连同进程内存一起还原后的历史连续性。
 
 默认只接受直连 HTTPS。若由受管网关终止 TLS，启动时须将独立核准的网关单一 IP 作为 `gateway_ip` 传入。此模式逐次比对 ASGI 实际对端和网关重设的唯一 `X-Forwarded-Proto: https`。禁用服务器从代理头改写对端或协议的选项。只允许该网关访问监听器，保留原始 Host、路径及意图头。启用前须单独核验网关身份、TLS、路由及网络隔离，IP 匹配本身不提供身份认证。
 

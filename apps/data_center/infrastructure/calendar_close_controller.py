@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, time, timedelta
 from hashlib import sha256
+from threading import Lock
 from typing import cast
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from apps.data_center.application.calendar_dispatch import (
     CalendarBinding,
@@ -55,6 +57,7 @@ class CalendarRound:
     """Original task's authenticated inputs. Writer PIDs are bound at debit time only."""
 
     generation: UUID
+    worker_instance_id: UUID
     actor_id: str
     actor_sha256: str
     authority_sha256: str
@@ -71,6 +74,9 @@ class CalendarRound:
         if (
             type(self.generation) is not UUID
             or not self.generation.int
+            or type(self.worker_instance_id) is not UUID
+            or self.worker_instance_id.version != 4
+            or self.worker_instance_id == self.generation
             or type(self.actor_id) is not str
             or not self.actor_id.strip()
             or not all(
@@ -296,6 +302,51 @@ def _history(s: CalendarRound, approval: str, rows: tuple[Entry, ...]) -> _Histo
     return state
 
 
+class CalendarWorkerInstance:
+    """One live worker's veto against a joint rewind before the task sees a reply."""
+
+    def __init__(self) -> None:
+        """Create a new challenge in the final process, before independent approval."""
+        self._pid = os.getpid()
+        self._id = uuid4()
+        self._lock = Lock()
+        self._bound: tuple[str, str] | None = None
+
+    @property
+    def instance_id(self) -> UUID:
+        """Return the public challenge only to the process that created it."""
+        if self._pid != os.getpid():
+            raise unavailable()
+        return self._id
+
+    def __getstate__(self) -> None:
+        raise unavailable()
+
+    def _bind(self, scope: CalendarRound, approval: str) -> None:
+        if self.instance_id != scope.worker_instance_id:
+            raise unavailable()
+        with self._lock:
+            if self._bound is None:
+                self._bound = (approval, scope.prior_head)
+            elif self._bound[0] != approval:
+                raise unavailable()
+
+    def _check(self, state: _History, approval: str, append: Entry | None = None) -> None:
+        if self.instance_id != state.scope.worker_instance_id:
+            raise unavailable()
+        # Only the first four rows belong to this worker. Settlement is owned by the task.
+        prior_count = len(state.rows) - len(state.current)
+        prefix = state.rows[: prior_count + 4]
+        with self._lock:
+            if self._bound != (approval, history_head(prefix)):
+                raise unavailable()
+            if append is not None:
+                if append.step >= 4:
+                    raise unavailable()
+                # Never roll back this expectation, even on an ambiguous first INSERT.
+                self._bound = (approval, history_head((*state.rows, append)))
+
+
 class CalendarCloseController:
     """Resolve only the original two approved slots. Never issue or refresh a lease."""
 
@@ -309,6 +360,7 @@ class CalendarCloseController:
         reopen_guard: Callable[[], CalendarRound],
         confirm_delivery: Callable[[CalendarPendingReadback], bool],
         confirm_no_reply: Callable[[CalendarBinding], bool],
+        worker: CalendarWorkerInstance | None = None,
     ) -> None:
         if (
             len(
@@ -334,13 +386,25 @@ class CalendarCloseController:
                 "ascii"
             )
         ).hexdigest()
+        if worker is not None:
+            if type(worker) is not CalendarWorkerInstance:
+                raise unavailable()
+            worker._bind(scope, self.approval)
+        self._worker = worker
         self.witness = _Witness(self)
+
+    def require_worker(self) -> None:
+        """Prevent a task-side reader or a different process from issuing a grant."""
+        if self._worker is None or self._worker.instance_id != self.scope.worker_instance_id:
+            raise unavailable()
 
     def clock(self) -> datetime:
         """Use a shared monotonic lower bound for dispatch, independent reads and CAS."""
         return self._sample(self.scope.cutoff)
 
     def _sample(self, floor: datetime) -> datetime:
+        if self._worker is not None:
+            self.require_worker()
         at = self._clock()
         local = self.scope.cutoff.astimezone(SHANGHAI)
         if (
@@ -362,17 +426,25 @@ class CalendarCloseController:
 
     @contextmanager
     def _locked(self, *, write: bool) -> Iterator[tuple[_History, Callable[[Entry], None]]]:
+        if self._worker is not None:
+            self.require_worker()
         with self._store.transaction(self.approval, write=write) as (left, write_left):
             with self._independent.transaction(self.approval, write=write) as (right, write_right):
                 if left != right:
                     raise unavailable()
                 state = _history(self.scope, self.approval, left)
+                if self._worker is not None:
+                    self._worker._check(state, self.approval)
                 self._live(left)
 
                 def append(row: Entry) -> None:
                     if write_left is None or write_right is None:
                         raise unavailable()
                     _history(self.scope, self.approval, (*left, row))
+                    if row.step < 4:
+                        self.require_worker()
+                    if self._worker is not None:
+                        self._worker._check(state, self.approval, row)
                     write_left(row)
                     write_right(row)
                     self._live((*left, row))
@@ -429,6 +501,7 @@ class CalendarCloseController:
         self, *, actor_id: str, writer_pid: int, intent_sha256: str
     ) -> CalendarCaptureGrant:
         """Resolve the dedicated worker's authenticated publisher, PID and daily intent."""
+        self.require_worker()
         s = self.scope
         if (
             actor_id != s.actor_id
@@ -471,7 +544,7 @@ class CalendarCloseController:
 
     def _settle_once(self, pin: CalendarReadbackSeal) -> str:
         """Consume a single settlement attempt before committing the joint successor."""
-        if self.reopen() != pin:
+        if self._worker is not None or self.reopen() != pin:
             raise unavailable()
         body = canonical(asdict(pin))
         prepared = self._append(4, pin.head_sha256, body)

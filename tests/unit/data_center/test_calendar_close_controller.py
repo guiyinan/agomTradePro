@@ -19,6 +19,7 @@ from apps.data_center.calendar_readback_composition import settle_calendar_close
 from apps.data_center.infrastructure.calendar_close_controller import (
     CalendarCloseController,
     CalendarRound,
+    CalendarWorkerInstance,
 )
 from apps.data_center.infrastructure.calendar_close_journal import (
     CalendarJournal,
@@ -33,9 +34,10 @@ from tests.unit.data_center.test_calendar_egress_readback import NOW, _rows, _se
 from tests.unit.data_center.test_calendar_readback_fact import _case
 
 
-def approved(pin):
+def approved(pin, worker):
     return CalendarRound(
         generation=uuid4(),
+        worker_instance_id=worker.instance_id,
         actor_id="django-user:17",
         actor_sha256=pin.actor_sha256,
         authority_sha256=pin.authority_sha256,
@@ -56,7 +58,8 @@ def pair(monkeypatch):
 
 
 def _pair(monkeypatch, pin):
-    scope = approved(pin)
+    worker = CalendarWorkerInstance()
+    scope = approved(pin, worker)
     clock = Mock(return_value=pin.cutoff)
     live = Mock(return_value=scope)
     histories = [[], []]
@@ -73,7 +76,7 @@ def _pair(monkeypatch, pin):
 
     monkeypatch.setattr(CalendarJournal, "transaction", transaction)
 
-    def start(confirm=pin.records.__contains__):
+    def start(confirm=pin.records.__contains__, *, task=False):
         return CalendarCloseController(
             scope,
             *stores,
@@ -81,6 +84,7 @@ def _pair(monkeypatch, pin):
             reopen_guard=live,
             confirm_delivery=confirm,
             confirm_no_reply=lambda _: True,
+            worker=None if task else worker,
         )
 
     return pin, start, histories, clock, live
@@ -121,7 +125,7 @@ def test_original_ids_survive_restart_and_only_one_pair_can_settle(pair):
     with pytest.raises(DataFetchError):
         grant(start(), pin, 0)
     capture(start(), pin, 1)
-    controller = start()
+    controller = start(task=True)
     seal = controller.reopen()
     assert seal == replace(pin, head_sha256=seal.head_sha256)
     assert seal == controller.witness.reopen()
@@ -135,7 +139,7 @@ def test_original_ids_survive_restart_and_only_one_pair_can_settle(pair):
     assert head == start().witness.reopen_settlement(seal)
     assert rows[0] == rows[1] and len(rows[0]) == 6
     with pytest.raises(DataFetchError):
-        settle(start(), seal)
+        settle(start(task=True), seal)
 
 
 def test_competing_claims_and_unconfirmed_attempts_never_release_quota(pair):
@@ -158,7 +162,7 @@ def test_failed_settlement_cannot_be_invoked_twice(pair):
     pin, start, rows, _, _ = pair
     for n in (0, 1):
         capture(start(), pin, n)
-    controller = start()
+    controller = start(task=True)
     seal = controller.reopen()
     with pytest.raises(ValueError):
         settle(controller, replace(seal, attempts=tuple(reversed(seal.attempts))))
@@ -168,7 +172,7 @@ def test_failed_settlement_cannot_be_invoked_twice(pair):
             settle(controller, seal)
     assert len(rows[0]) == len(rows[1]) == 5
     with pytest.raises(DataFetchError):
-        settle(start(), seal)
+        settle(start(task=True), seal)
     with pytest.raises(DataFetchError):
         start().witness.reopen_settlement(seal)
 
@@ -247,9 +251,11 @@ def test_next_day_requires_full_settled_history_and_unused_budget(pair):
     )
 
     def next_slot(limit, prior, requested=bindings):
+        worker = CalendarWorkerInstance()
         scope = replace(
             base,
             generation=uuid4(),
+            worker_instance_id=worker.instance_id,
             cutoff=later,
             valid_until=later + timedelta(minutes=5),
             bindings=requested,
@@ -264,6 +270,7 @@ def test_next_day_requires_full_settled_history_and_unused_budget(pair):
             reopen_guard=lambda: scope,
             confirm_delivery=lambda _: False,
             confirm_no_reply=lambda _: True,
+            worker=worker,
         )
         return service(
             actor_id=scope.actor_id, writer_pid=29, intent_sha256=requested[0].intent_sha256
@@ -272,7 +279,7 @@ def test_next_day_requires_full_settled_history_and_unused_budget(pair):
     partial = history_head(tuple(rows[1]))
     with pytest.raises(DataFetchError):
         next_slot(4, partial)
-    head = settle(controller, controller.reopen())
+    head = settle(start(task=True), controller.reopen())
     with pytest.raises(DataFetchError):
         next_slot(4, partial)
     with pytest.raises(DataFetchError):
@@ -359,6 +366,7 @@ def _handoff(pair, originals, *, worker=False):
         reopen_guard=guard,
         originals=originals,
         retain_once=None if worker else originals.retain_once,
+        worker=base._worker if worker else None,
         capture_url=URL,
     )
 
@@ -543,11 +551,112 @@ def test_real_five_table_validation_after_only_the_two_received_replies(monkeypa
     cursor.execute.assert_called_once()
 
 
+@pytest.mark.parametrize("index", [0, 1])
+@pytest.mark.parametrize("notice", [False, True])
+def test_double_rewind_before_http_reply_refuses_new_and_outstanding_grants(pair, index, notice):
+    pin, start, histories, _, _ = pair
+    if index:
+        capture(start(), pin, 0)
+    prefix = [rows.copy() for rows in histories]
+    stale = grant(start(), pin, index)
+    first = grant(start(), pin, index)
+    record = pin.records[index]
+    first.owner.bind_once(record.key)
+    if notice:
+        first.owner.await_readback(record)
+    for rows, old in zip(histories, prefix, strict=True):
+        rows[:] = old
+    with pytest.raises(DataFetchError):
+        grant(start(), pin, index)
+    with pytest.raises(DataFetchError):
+        stale.owner.bind_once(replace(record.key, request_id=uuid4()))
+    assert histories == prefix
+
+
+def test_uncertain_first_append_cannot_reset_the_worker(pair):
+    pin, start, histories, _, _ = pair
+    first = grant(start(), pin, 0)
+
+    @contextmanager
+    def lost_commit(store, digest, *, write):
+        assert write
+        yield (), Mock()
+        raise TimeoutError
+
+    with patch.object(CalendarJournal, "transaction", lost_commit), pytest.raises(TimeoutError):
+        first.owner.bind_once(pin.records[0].key)
+    assert histories == [[], []]
+    with pytest.raises(DataFetchError):
+        grant(start(), pin, 0)
+
+
+def test_task_cannot_act_as_the_worker(pair):
+    pin = pair[0]
+    task = _handoff(pair, _Originals())
+    with pytest.raises(DataFetchError):
+        grant(task.controller, pin, 0)
+
+
+def test_capture_worker_cannot_settle_the_pair(pair):
+    pin, start, rows, _, _ = pair
+    worker = start()
+    for n in (0, 1):
+        capture(worker, pin, n)
+    with pytest.raises(DataFetchError):
+        settle(worker, worker.reopen())
+    assert len(rows[0]) == len(rows[1]) == 4
+
+
+def test_copied_inherited_and_new_workers_cannot_reuse_approval(pair):
+    from copy import copy, deepcopy
+
+    pin, start, rows, _, _ = pair
+    controller = start()
+    worker = controller._worker
+    g = grant(controller, pin, 0)
+    for clone in (copy, deepcopy):
+        with pytest.raises(DataFetchError):
+            clone(worker)
+    with patch.object(worker, "_pid", -1):
+        with pytest.raises(DataFetchError):
+            grant(controller, pin, 0)
+        with pytest.raises(DataFetchError):
+            g.owner.bind_once(pin.records[0].key)
+    assert rows == [[], []]
+    replacement = CalendarWorkerInstance()
+    with pytest.raises(DataFetchError):
+        replacement._bind(controller.scope, controller.approval)
+    with pytest.raises(DataFetchError):
+        worker._bind(controller.scope, "f" * 64)
+    with pytest.raises(DataFetchError):
+        replace(controller.scope, worker_instance_id=controller.scope.generation)
+    renewed = replace(controller.scope, worker_instance_id=replacement.instance_id)
+    task = CalendarCloseController(
+        renewed,
+        controller._store,
+        controller._independent,
+        clock=controller.clock,
+        reopen_guard=lambda: renewed,
+        confirm_delivery=lambda _: False,
+        confirm_no_reply=lambda _: True,
+    )
+    assert task.approval != controller.approval
+
+
+def test_joint_same_length_replacement_cannot_issue_shenzhen_grant(pair):
+    pin, start, histories, _, _ = pair
+    capture(start(), pin, 0)
+    for rows in histories:
+        rows[0] = rows[0]._replace(writer_pid=rows[0].writer_pid + 1)
+    with pytest.raises(DataFetchError):
+        grant(start(), pin, 1)
+
+
 def test_rewound_journals_do_not_overrule_an_original_received_reply(pair):
     pin, _, histories, _, _ = pair
     originals = _Originals()
     task = _handoff(pair, originals)
-    worker = _handoff(pair, originals).controller
+    worker = _handoff(pair, originals, worker=True).controller
     stale = grant(worker, pin, 0)
     capture(worker, pin, 0)
     assert task.accept_response(_http(pin.records[0]), open_reader=Mock()) is None
@@ -565,7 +674,7 @@ def test_no_second_handoff_or_replay_on_uncertain_settlement(pair, fault):
     pin, _, histories, _, _ = pair
     originals = _Originals()
     task = _handoff(pair, originals)
-    worker = _handoff(pair, originals).controller
+    worker = _handoff(pair, originals, worker=True).controller
     cursor = Mock()
     cursor.fetchall.return_value = []
     reader = Mock(return_value=nullcontext(cursor))
@@ -626,7 +735,7 @@ def test_first_reply_fault_blocks_shenzhen_before_any_independent_read(pair, fau
     pin, _, histories, clock, guard = pair
     original = _Originals()
     client = _handoff(pair, original)
-    worker = _handoff(pair, original).controller
+    worker = _handoff(pair, original, worker=True).controller
     a = pin.records[0]
     if fault == "rollback":
         grant(worker, pin, 0).owner.bind_once(a.key)

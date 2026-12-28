@@ -37,6 +37,7 @@ from apps.data_center.calendar_readback_composition import settle_calendar_close
 from apps.data_center.infrastructure.calendar_close_controller import (
     CalendarCloseController,
     CalendarRound,
+    CalendarWorkerInstance,
 )
 from apps.data_center.infrastructure.calendar_close_delivery import (
     CalendarDelivery,
@@ -101,8 +102,11 @@ class CalendarCloseHandoff:
         originals: CalendarDeliveryReader,
         capture_url: str,
         retain_once: Callable[[CalendarDelivery], None] | None = None,
+        worker: CalendarWorkerInstance | None = None,
     ) -> None:
         """Pin the approved endpoint and use the existing two-store dispatch controller."""
+        if (worker is None) == (retain_once is None):
+            raise unavailable()
         self._url = validated_capture_url(capture_url)
         self._originals = originals
         self._retain_once = retain_once
@@ -114,6 +118,7 @@ class CalendarCloseHandoff:
             reopen_guard=reopen_guard,
             confirm_delivery=self._confirm_delivery,
             confirm_no_reply=self._confirm_no_reply,
+            worker=worker,
         )
 
     @property
@@ -198,6 +203,7 @@ def bind_calendar_capture_worker(handoff: CalendarCloseHandoff) -> None:
             or not callable(getattr(handoff._originals, "reopen", None))
         ):
             raise unavailable()
+        handoff.controller.require_worker()
         _worker = _Worker(
             os.getpid(), handoff, handoff.controller, handoff._originals, handoff._url
         )
@@ -221,6 +227,7 @@ def calendar_worker_controller() -> CalendarCloseController | None:
         or getattr(settings, "CALENDAR_CAPTURE_CONTROLLER", None) is not worker.controller
     ):
         raise DataFetchError("Calendar controller unavailable", code="CALENDAR_DISPATCH_UNVERIFIED")
+    worker.controller.require_worker()
     return worker.controller
 
 
