@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-28.v746",
+  "version": "2026-12-28.v747",
   "updated_at": "2026-12-28",
   "execution_focus": {
     "unit_id": "DATA-18",
@@ -435,7 +435,7 @@
   ],
   "review_queue": [],
   "closure_backlog": {
-    "version": "2026-12-23.v100",
+    "version": "2026-12-28.v101",
     "legacy_unchecked_count": 142,
     "legacy_unchecked_by_workstream": {
       "evidence-hard-gate": 0,
@@ -2096,6 +2096,19 @@
           "TUX-10"
         ],
         "exit_gate": "An ordinary user can select two distinct authorized portfolios and one common period, then read side-by-side cash-flow-aware performance metrics, overlaid normalized equity curves, excess return, holding overlap and sector differences with explicit unknown/partial states. Owner, observer, cross-account, same-account, invalid-period and missing-history contracts pass; no order, ledger, corporate-action or production mutation occurs. Focused API/Application, metadata/runtime, architecture and actual browser journeys pass on the integrated candidate."
+      },
+      {
+        "id": "TUX-12",
+        "workstream_id": "tui-usability-governance",
+        "wave": 5,
+        "priority": "P2",
+        "execution_mode": "repository",
+        "status": "planned",
+        "title": "Offer opt-in AI review and scoped approval in the pending policy panel",
+        "depends_on": [
+          "TUX-10"
+        ],
+        "exit_gate": "See docs/plans/tui-task-first-experience-plan-2026-10-17.md §10.1. Users can opt out, preview evidence and costs, copy versioned presets, edit private prompts and thresholds and withdraw consent. The Policy application separates RSS classification, review and gate activation. Only explicitly delegated assignees may automate eligible pending reviews. Prove no implicit calls or activation, no cross-user writes, safe handling of missing evidence, revoked authority and concurrent human review, calibrated thresholds, deduplicated retries, audit and reversal. Cover policy, API, task and TUI browser journeys on one repository candidate. Planning grants no implementation window, paid calls, production writes or trading authority."
       },
       {
         "id": "REF-01",

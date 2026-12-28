@@ -1,7 +1,7 @@
 # Policy 工作台模块指南
 
 > **模块路径**: `apps/policy/`
-> **最后更新**: 2026-02-28
+> **最后更新**: 2026-12-28
 > **状态**: ✅ 生产就绪
 
 ---
@@ -116,6 +116,8 @@ def calculate_gate_level(heat_score, sentiment_score, thresholds) -> GateLevel:
 | L3 | 85 | -0.8 |
 
 ### 自动生效规则
+
+下列规则描述[领域函数](../../../apps/policy/domain/rules.py)的判断条件。[RSS 分类器](../../../apps/policy/infrastructure/adapters/ai_policy_classifier.py)另读全局分类阈值，[采集用例](../../../apps/policy/application/rss_fetch_use_cases.py)可写入审核状态，但未调用该函数或同时设置 `gate_effective`。核对事件是否生效时请单独查看闸门状态。
 
 ```python
 def should_auto_approve(policy_level, ai_confidence, config) -> Tuple[bool, str]:
@@ -268,7 +270,7 @@ A: 只要事件已生效（`gate_effective=True`），都可参与当前政策�
 
 ### Q: 如何修改自动生效阈值？
 
-A: 通过 API `/api/policy/ingestion-config/` 修改 `auto_approve_threshold` 字段。
+A: `/api/policy/ingestion-config/` 的 `auto_approve_threshold` 属于共享摄入配置，修改它不会切换个人审批模式或重审积压记录。个人开关、预置与自定义提示词、阈值及试审见 [TUX-12 规划 §10.1](../../plans/tui-task-first-experience-plan-2026-10-17.md#101-待处理政策的-ai-审批)。
 
 ### Q: SLA 超时后会发生什么？
 
