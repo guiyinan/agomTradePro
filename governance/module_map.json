@@ -5336,11 +5336,14 @@
           "NavGroupEvidenceVerifier",
           "NavGroupManifest",
           "NavGroupTimes",
+          "NavSourceBatch",
+          "NavSourceVerifier",
           "PhysicalNavRequest",
           "PrimaryNavEvidence",
           "nav_group_scope_hash",
           "parse_nav_evidence_decimal",
           "parse_nav_evidence_timestamp",
+          "validate_nav_sources",
           "validate_personal_research_nav_group"
         ],
         "application/personal_research_nav_ledger.py": [
@@ -5356,6 +5359,9 @@
         ],
         "application/personal_research_nav_originals.py": [
           "NavGroupArchive",
+          "NavIngestionAudit",
+          "NavIngestionReplay",
+          "NavIngestionVerifier",
           "NavOriginals",
           "verify_nav_originals"
         ],

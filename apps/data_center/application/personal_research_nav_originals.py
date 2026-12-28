@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+from decimal import Decimal
 from typing import Protocol
 
 from apps.data_center.application.personal_research_nav_execution import (
@@ -18,12 +19,129 @@ from apps.data_center.application.personal_research_nav_group import (
     FrozenNavGroupScope,
     NavAvailabilityBinding,
     NavExecutionBinding,
+    NavGroupError,
     NavGroupEvidenceVerifier,
     NavGroupManifest,
     NavGroupTimes,
+    NavSourceBatch,
+    NavSourceVerifier,
     PhysicalNavRequest,
+    PrimaryNavEvidence,
+    _digest,
+    _positive_id,
+    _uuid,
+    validate_nav_sources,
     validate_personal_research_nav_group,
 )
+from apps.data_center.domain.entities import FundNavFact, RawAuditReference
+from shared.numeric import safe_float
+
+
+@dataclass(frozen=True, slots=True)
+class NavIngestionAudit:
+    """An independent raw audit and payload digest, never derived from the NAV body."""
+
+    reference: RawAuditReference
+    payload_hash: str
+
+
+class NavIngestionVerifier(NavSourceVerifier, Protocol):
+    """The authenticated ingest controller owns approvals, originals and actual runs."""
+
+    def reopen_ingestion(
+        self, source: NavSourceBatch, primary: PrimaryNavEvidence
+    ) -> NavIngestionAudit | None:
+        """Reopen the exact primary request, availability link, clocks and ingest runs.
+
+        Authenticate the complete batch, verified_at and cutoff against the active
+        registration on each read. Never substitute an audit selected by the caller.
+        """
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class _IngestionRow:
+    primary: PrimaryNavEvidence
+    released: datetime
+    audit: NavIngestionAudit
+
+    def fact(self) -> FundNavFact:
+        """Construct only the verified unit NAV, without mutable shared metadata."""
+        p = self.primary
+        value = safe_float(p.nav_decimal)
+        if value is None or Decimal(str(value)) != p.nav_decimal:
+            raise NavGroupError("NAV conversion would change the original value")
+        return FundNavFact(
+            fund_code=p.fund_code,
+            nav_date=p.nav_date,
+            source=p.source,
+            nav=value,
+            available_at=self.released,
+            fetched_at=p.fetched_at,
+            source_record_id=p.source_record_id,
+            raw_payload_hash=self.audit.payload_hash,
+        )
+
+
+class NavIngestionReplay:
+    """Bind the existing NAV repository callbacks before database-assigned fact IDs exist.
+
+    This is source evidence only. It grants no write, lease or publication authority.
+    """
+
+    def __init__(self, source: NavSourceBatch, verifier: NavIngestionVerifier) -> None:
+        """Require a complete authenticated ten-member source batch before exposing rows."""
+        validate_nav_sources(source, verifier)
+        requests = {r.request_id: r for r in source.requests}
+        times = {a.primary_request_id: a.available_at for a in source.availability}
+        rows: dict[str, _IngestionRow] = {}
+        for p in sorted(source.primaries, key=lambda row: row.fund_code):
+            request = requests[p.request_id]
+            audit = verifier.reopen_ingestion(source, p)
+            if (
+                type(audit) is not NavIngestionAudit
+                or type(audit.reference) is not RawAuditReference
+            ):
+                raise NavGroupError("authenticated NAV ingestion audit is missing")
+            ref = audit.reference
+            if not (
+                _digest(audit.payload_hash)
+                and _positive_id(ref.raw_audit_id)
+                and ref.raw_audit_id == request.audit_ref
+                and ref.content_hash == request.audit_hash
+                and ref.version == "1"
+                and _uuid(ref.run_id)
+                and _uuid(ref.ingested_run_id)
+            ):
+                raise NavGroupError("NAV ingestion audit does not match the original request")
+            row = _IngestionRow(p, times[p.request_id], audit)
+            row.fact()
+            rows[p.fund_code] = row
+        self._source = source
+        self._verifier = verifier
+        self._rows = rows
+
+    @property
+    def facts(self) -> tuple[FundNavFact, ...]:
+        """Return fresh copies in frozen code order for a single batch operation."""
+        return tuple(row.fact() for row in self._rows.values())
+
+    def verify(self, fact: FundNavFact) -> bool:
+        """Accept only an exact pre-ingestion row, including both original clocks."""
+        if type(fact) is not FundNavFact or type(fact.nav) is not float:
+            return False
+        row = self._rows.get(fact.fund_code)
+        return row is not None and row.fact() == fact
+
+    def reopen_audit(self, fact: FundNavFact) -> RawAuditReference | None:
+        """Recheck the independent ingest mapping on each repository audit lookup."""
+        if not self.verify(fact):
+            return None
+        row = self._rows[fact.fund_code]
+        fresh = self._verifier.reopen_ingestion(self._source, row.primary)
+        if type(fresh) is not NavIngestionAudit or fresh != row.audit:
+            raise NavGroupError("NAV ingestion evidence changed after verification")
+        return row.audit.reference
 
 
 @dataclass(frozen=True, slots=True)

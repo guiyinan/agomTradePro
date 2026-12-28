@@ -178,16 +178,20 @@ class NavGroupManifest:
     supplement_request_count: int
 
 
-class NavGroupEvidenceVerifier(Protocol):
-    """Trusted, source-specific validation against independently pinned inputs.
+@dataclass(frozen=True, slots=True)
+class NavSourceBatch:
+    """Originals available before any fact, publication or execution digest exists."""
 
-    Implementations must verify the frozen approval and calendar, the complete
-    physical-request ledger including retries, the actual execution mappings,
-    and all supplied clocks. Decoders must authenticate the original source
-    and any official identity linkage, then locate exact original byte spans.
-    Every method must bind its evidence to the same independently approved
-    scope. No default verifier or self-signing implementation is provided.
-    """
+    scope: FrozenNavGroupScope
+    requests: tuple[PhysicalNavRequest, ...]
+    primaries: tuple[PrimaryNavEvidence, ...]
+    availability: tuple[NavAvailabilityBinding, ...]
+    verified_at: datetime
+    cutoff: datetime
+
+
+class NavSourceVerifier(Protocol):
+    """Authenticate the scope, full physical ledger and original source bytes."""
 
     def verify_scope(self, scope: FrozenNavGroupScope) -> bool:
         """Verify the independent frozen approval and session."""
@@ -203,14 +207,6 @@ class NavGroupEvidenceVerifier(Protocol):
         """
         ...
 
-    def verify_execution(self, scope: FrozenNavGroupScope, binding: NavExecutionBinding) -> bool:
-        """Verify the real run, ingestion, audit and fact mapping independently."""
-        ...
-
-    def verify_times(self, scope: FrozenNavGroupScope, times: NavGroupTimes) -> bool:
-        """Verify the actual verification, issuance, publication and cutoff clocks."""
-        ...
-
     def decode_primary(
         self, scope: FrozenNavGroupScope, request: PhysicalNavRequest
     ) -> tuple[DecodedPrimaryNavRow, ...]:
@@ -221,6 +217,26 @@ class NavGroupEvidenceVerifier(Protocol):
         self, scope: FrozenNavGroupScope, request: PhysicalNavRequest
     ) -> tuple[DecodedAvailabilityRow, ...]:
         """Decode authenticated availability evidence and exact original links."""
+        ...
+
+
+class NavGroupEvidenceVerifier(NavSourceVerifier, Protocol):
+    """Trusted, source-specific validation against independently pinned inputs.
+
+    Implementations must verify the frozen approval and calendar, the complete
+    physical-request ledger including retries, the actual execution mappings,
+    and all supplied clocks. Decoders must authenticate the original source
+    and any official identity linkage, then locate exact original byte spans.
+    Every method must bind its evidence to the same independently approved
+    scope. No default verifier or self-signing implementation is provided.
+    """
+
+    def verify_execution(self, scope: FrozenNavGroupScope, binding: NavExecutionBinding) -> bool:
+        """Verify the real run, ingestion, audit and fact mapping independently."""
+        ...
+
+    def verify_times(self, scope: FrozenNavGroupScope, times: NavGroupTimes) -> bool:
+        """Verify the actual verification, issuance, publication and cutoff clocks."""
         ...
 
 
@@ -403,11 +419,10 @@ def _validate_request(request: PhysicalNavRequest, verified_at: datetime) -> Non
 
 def _validate_primary(
     scope: FrozenNavGroupScope,
-    binding: NavExecutionBinding,
+    primary: PrimaryNavEvidence,
     request: PhysicalNavRequest,
-    verifier: NavGroupEvidenceVerifier,
+    verifier: NavSourceVerifier,
 ) -> None:
-    primary = binding.primary
     _require(type(primary) is PrimaryNavEvidence, "invalid original NAV evidence")
     _require(
         _text(primary.fund_code)
@@ -423,20 +438,6 @@ def _validate_primary(
         and _utc(primary.fetched_at) == _utc(request.completed_at)
         and cn_market_session_close_utc(primary.nav_date) <= _utc(request.requested_at),
         "original NAV request binding differs",
-    )
-    _require(
-        _uuid(binding.run_id)
-        and _uuid(binding.ingested_run_id)
-        and _positive_id(binding.fact_id)
-        and _positive_id(binding.raw_audit_id)
-        and binding.raw_audit_id == request.audit_ref
-        and binding.raw_audit_hash == request.audit_hash
-        and _digest(binding.raw_payload_hash)
-        and _digest(binding.fact_content_hash)
-        and _decimal(binding.fact_nav_decimal)
-        and binding.fact_nav_decimal == primary.nav_decimal
-        and verifier.verify_execution(scope, binding) is True,
-        "independent run, audit or fact binding differs",
     )
     rows = verifier.decode_primary(scope, request)
     _require(
@@ -498,23 +499,18 @@ def _validate_availability(
     )
 
 
-def validate_personal_research_nav_group(
-    scope: FrozenNavGroupScope,
-    requests: tuple[PhysicalNavRequest, ...],
-    bindings: tuple[NavExecutionBinding, ...],
-    availability: tuple[NavAvailabilityBinding, ...],
-    times: NavGroupTimes,
-    verifier: NavGroupEvidenceVerifier,
-) -> NavGroupManifest:
-    """Validate one complete frozen group without fetching or writing anything.
+def validate_nav_sources(batch: NavSourceBatch, verifier: NavSourceVerifier) -> None:
+    """Check exact original rows before ingestion and again at publication.
 
-    The verifier is a mandatory trust boundary. Its independent source and
-    execution attestations must be available before this result is used.
+    Callers separately authenticate the stage-specific clocks and identities.
+    This check grants neither an ingest permission nor a publication manifest.
     """
-
-    _require(
-        type(scope) is FrozenNavGroupScope and type(times) is NavGroupTimes, "invalid group context"
-    )
+    _require(type(batch) is NavSourceBatch, "invalid NAV source batch")
+    scope, requests = batch.scope, batch.requests
+    primaries, availability = batch.primaries, batch.availability
+    verified, cutoff = _utc(batch.verified_at), _utc(batch.cutoff)
+    _require(verified <= cutoff, "NAV source verification after cutoff")
+    _require(type(scope) is FrozenNavGroupScope, "invalid group context")
     _require(
         _text(scope.approval_id)
         and type(scope.nav_date) is date
@@ -542,15 +538,6 @@ def validate_personal_research_nav_group(
         and verifier.verify_scope(scope) is True,
         "frozen scope is invalid or not independently approved",
     )
-    verified, issued, published, cutoff = map(
-        _utc,
-        (
-            times.verified_at,
-            times.issued_at,
-            times.published_at,
-            times.cutoff,
-        ),
-    )
     window_start = parse_nav_evidence_timestamp(scope.window_start_literal)
     window_end = parse_nav_evidence_timestamp(scope.window_end_literal)
     _require(
@@ -561,17 +548,13 @@ def validate_personal_research_nav_group(
         "approved same-session request window is invalid",
     )
     _require(
-        verified <= issued <= published <= cutoff and verifier.verify_times(scope, times) is True,
-        "verification, issuance, publication or cutoff clock differs",
-    )
-    _require(
         type(requests) is tuple
         and bool(requests)
-        and type(bindings) is tuple
-        and len(bindings) == 10
+        and type(primaries) is tuple
+        and len(primaries) == 10
         and type(availability) is tuple
         and len(availability) == 10
-        and all(type(b) is NavExecutionBinding for b in bindings)
+        and all(type(b) is PrimaryNavEvidence for b in primaries)
         and all(type(a) is NavAvailabilityBinding for a in availability),
         "incomplete group evidence",
     )
@@ -590,30 +573,24 @@ def validate_personal_research_nav_group(
         and verifier.verify_requests(scope, requests) is True,
         "physical request ledger is incomplete or duplicated",
     )
-    _require(
-        all(type(b.primary) is PrimaryNavEvidence for b in bindings), "invalid primary binding"
-    )
-    by_primary = {b.primary.request_id: b for b in bindings}
-    by_code = {b.primary.fund_code: b for b in bindings}
+    by_primary = {b.request_id: b for b in primaries}
+    by_code = {b.fund_code: b for b in primaries}
     _require(
         len(by_primary) == len(by_code) == 10
         and set(by_code) == set(codes)
-        and len({b.fact_id for b in bindings}) == 10
-        and len({b.raw_audit_id for b in bindings}) == 10
-        and len({(b.primary.body_hash, b.primary.row_hash) for b in bindings}) == 10
-        and len({(b.primary.source, b.primary.source_record_id) for b in bindings}) == 10,
+        and len({(b.body_hash, b.row_hash) for b in primaries}) == 10
+        and len({(b.source, b.source_record_id) for b in primaries}) == 10,
         "NAV group has missing, substituted or duplicate originals",
     )
     sources = {m.fund_code: m.source for m in scope.members}
-    for binding in bindings:
-        primary = binding.primary
+    for primary in primaries:
         _require(
             primary.nav_date == scope.nav_date
             and primary.source == sources[primary.fund_code]
             and primary.request_id in by_request,
             "original NAV is outside the frozen scope",
         )
-        _validate_primary(scope, binding, by_request[primary.request_id], verifier)
+        _validate_primary(scope, primary, by_request[primary.request_id], verifier)
     by_availability = {a.primary_request_id: a for a in availability}
     _require(
         set(by_availability) == set(by_primary)
@@ -658,12 +635,78 @@ def validate_personal_research_nav_group(
         )
         decoded[request_id] = rows
     for primary_id, link in by_availability.items():
-        primary = by_primary[primary_id].primary
+        primary = by_primary[primary_id]
         _validate_availability(
             link,
             primary,
             by_request[link.supplement_request_id],
             decoded[link.supplement_request_id],
+        )
+
+
+def validate_personal_research_nav_group(
+    scope: FrozenNavGroupScope,
+    requests: tuple[PhysicalNavRequest, ...],
+    bindings: tuple[NavExecutionBinding, ...],
+    availability: tuple[NavAvailabilityBinding, ...],
+    times: NavGroupTimes,
+    verifier: NavGroupEvidenceVerifier,
+) -> NavGroupManifest:
+    """Validate one complete frozen group without fetching or writing anything.
+
+    The verifier is a mandatory trust boundary. Its independent source and
+    execution attestations must be available before this result is used.
+    """
+
+    _require(
+        type(scope) is FrozenNavGroupScope
+        and type(times) is NavGroupTimes
+        and type(bindings) is tuple
+        and len(bindings) == 10
+        and all(type(b) is NavExecutionBinding for b in bindings),
+        "invalid group context",
+    )
+    _require(
+        _utc(times.verified_at)
+        <= _utc(times.issued_at)
+        <= _utc(times.published_at)
+        <= _utc(times.cutoff),
+        "verification, issuance, publication or cutoff clock differs",
+    )
+    batch = NavSourceBatch(
+        scope,
+        requests,
+        tuple(b.primary for b in bindings),
+        availability,
+        times.verified_at,
+        times.cutoff,
+    )
+    validate_nav_sources(batch, verifier)
+    _require(verifier.verify_times(scope, times) is True, "independent group clock differs")
+    _require(
+        len({b.fact_id for b in bindings}) == 10 and len({b.raw_audit_id for b in bindings}) == 10,
+        "duplicate NAV facts or audits",
+    )
+    by_request = {r.request_id: r for r in requests}
+    by_code = {b.primary.fund_code: b for b in bindings}
+    codes = tuple(m.fund_code for m in scope.members)
+    by_availability = {a.primary_request_id: a for a in availability}
+    for binding in bindings:
+        primary = binding.primary
+        request = by_request[primary.request_id]
+        _require(
+            _uuid(binding.run_id)
+            and _uuid(binding.ingested_run_id)
+            and _positive_id(binding.fact_id)
+            and _positive_id(binding.raw_audit_id)
+            and binding.raw_audit_id == request.audit_ref
+            and binding.raw_audit_hash == request.audit_hash
+            and _digest(binding.raw_payload_hash)
+            and _digest(binding.fact_content_hash)
+            and _decimal(binding.fact_nav_decimal)
+            and binding.fact_nav_decimal == primary.nav_decimal
+            and verifier.verify_execution(scope, binding) is True,
+            "independent run, audit or fact binding differs",
         )
     request_metadata = tuple(
         {
@@ -692,5 +735,10 @@ def validate_personal_research_nav_group(
         )
     )
     return NavGroupManifest(
-        scope.scope_hash, manifest_hash, 10, len(requests), len(by_primary), len(supplement_ids)
+        scope.scope_hash,
+        manifest_hash,
+        10,
+        len(requests),
+        len(bindings),
+        len(requests) - len(bindings),
     )

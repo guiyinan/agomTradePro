@@ -3,7 +3,7 @@
 import os
 from contextlib import contextmanager
 from copy import deepcopy
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -27,6 +27,8 @@ from apps.data_center.application.personal_research_nav_execution import (
     nav_publication_members_hash,
 )
 from apps.data_center.application.personal_research_nav_group import (
+    NavGroupError,
+    NavSourceBatch,
     validate_personal_research_nav_group,
 )
 from apps.data_center.application.personal_research_nav_ledger import (
@@ -35,12 +37,16 @@ from apps.data_center.application.personal_research_nav_ledger import (
     SharedCharge,
     replay_nav_ledger,
 )
-from apps.data_center.application.personal_research_nav_originals import NavOriginals
+from apps.data_center.application.personal_research_nav_originals import (
+    NavIngestionAudit,
+    NavIngestionReplay,
+    NavOriginals,
+)
 from apps.data_center.application.publication_utils import (
     publication_member_from_reference,
     publication_member_manifest_hash,
 )
-from apps.data_center.domain.entities import FundNavFact, raw_audit_content_hash
+from apps.data_center.domain.entities import raw_audit_content_hash
 from apps.data_center.domain.market_time import (
     cn_market_date_from_observation,
     cn_market_session_close_utc,
@@ -77,6 +83,7 @@ from tests.unit.data_center.test_personal_research_nav_execution import fixture
 from tests.unit.data_center.test_personal_research_nav_group import SyntheticTrust
 from tests.unit.data_center.test_personal_research_nav_group import fixture as group_fixture
 from tests.unit.data_center.test_personal_research_nav_ledger import BOOK
+from tests.unit.data_center.test_personal_research_nav_originals import IngestArchive
 
 pytest_plugins = ["tests.component.account.test_account_authority_generation_postgres"]
 TABLES = (
@@ -177,14 +184,6 @@ def reader_settings(isolated_nav):
             cur.execute(f"DROP ROLE {role}")
 
 
-@dataclass(frozen=True)
-class _SourceReplay:
-    expected: FundNavFact
-
-    def verify(self, fact: FundNavFact) -> bool:
-        return fact == self.expected
-
-
 class SyntheticController:
     """Test-only approvals. All persisted facts and reads use native PostgreSQL."""
 
@@ -213,6 +212,7 @@ class SyntheticController:
         self.scope, requests, bindings, links, times, _ = group_fixture(day)
         times = replace(times, cutoff=close + timedelta(hours=9, microseconds=-1))
         originals = []
+        pins = {}
         actual = []
         self.archive = {}
         target = NavDatabaseIdentity("ephemeral", sysid, oid, name)
@@ -238,16 +238,6 @@ class SyntheticController:
             raw = original.primary.body_hash
             run = uuid4()
             ingested = uuid4()
-            observed = FundNavFact(
-                fund_code=member.fund_code,
-                source=member.source,
-                nav_date=day,
-                nav=float(original.primary.nav_decimal),
-                source_record_id=original.primary.source_record_id,
-                raw_payload_hash=raw,
-                available_at=links[i].available_at,
-                fetched_at=original.primary.fetched_at,
-            )
             audit = RawAuditModel.objects.using(self.alias).create(
                 provider_name=member.source,
                 capability="fund_nav",
@@ -256,26 +246,56 @@ class SyntheticController:
                 response_payload_hash=raw,
                 run_id=run,
                 ingested_run_id=ingested,
-                fetched_at=observed.fetched_at,
+                fetched_at=original.primary.fetched_at,
             )
             audit.content_hash = raw_audit_content_hash(RawAuditRepository._from_model(audit))
             audit.save(using=self.alias, update_fields=["content_hash"])
             pin = RawAuditRepository._from_model(audit).exact_reference()
-            # Only the isolated fixture loader can insert facts. Return to the
-            # constrained publication connection before staging any candidate.
-            assert connections["default"] is self.db
-            connections["default"] = self.admin
-            try:
-                repository = FundNavRepository(
-                    _SourceReplay(observed),
-                    reopen_audit=lambda f, expected=observed, ref=pin: (
-                        ref if f == expected else None
-                    ),
-                )
-                assert repository.bulk_upsert([observed]) == 1
-                (candidate,) = repository.list_publication_candidates([observed])
-            finally:
-                connections["default"] = self.db
+            pins[original.primary.request_id] = NavIngestionAudit(pin, raw)
+            originals.append(
+                replace(requests[i], audit_ref=str(audit.pk), audit_hash=audit.content_hash)
+            )
+
+        originals = (*originals, requests[-1])
+        batch = NavSourceBatch(
+            self.scope,
+            originals,
+            tuple(b.primary for b in bindings),
+            links,
+            times.verified_at,
+            times.cutoff,
+        )
+        custody = IngestArchive(batch, pins.copy())
+        replay = NavIngestionReplay(batch, custody)
+        # Only this isolated fixture loader inserts facts. The publication
+        # connection has no fact mutation permission.
+        assert connections["default"] is self.db
+        connections["default"] = self.admin
+        try:
+            repository = FundNavRepository(replay, reopen_audit=replay.reopen_audit)
+            with transaction.atomic():
+                assert repository.bulk_upsert(list(replay.facts)) == 10
+                if mismatch in ("revoked", "changed_run", "changed_payload"):
+                    assert FundNavFactModel.objects.count() == 10
+                    uid = batch.primaries[-1].request_id
+                    prior = custody.audits.pop(uid)
+                    if mismatch == "changed_run":
+                        custody.audits[uid] = replace(
+                            prior, reference=replace(prior.reference, ingested_run_id=str(uuid4()))
+                        )
+                    if mismatch == "changed_payload":
+                        custody.audits[uid] = replace(prior, payload_hash="7" * 64)
+                candidates = repository.list_publication_candidates(replay.facts)
+        finally:
+            connections["default"] = self.db
+        for i, (member, candidate, original) in enumerate(
+            zip(self.scope.members, candidates, bindings, strict=True)
+        ):
+            mapping = pins[original.primary.request_id]
+            pin = mapping.reference
+            raw = mapping.payload_hash
+            run = UUID(pin.run_id)
+            ingested = UUID(pin.ingested_run_id)
             fact = FundNavFactModel.objects.using(self.alias).get(pk=candidate.fact_pk)
             assert fact.ingested_run_id == ingested
             if i == 0 and mismatch:
@@ -292,16 +312,13 @@ class SyntheticController:
                 )
             ref = publication_fact_reference_for_dataset(fact, dataset_key="fund.nav")
             self.facts.append(ref)
-            originals.append(
-                replace(requests[i], audit_ref=str(audit.pk), audit_hash=audit.content_hash)
-            )
             actual.append(
                 replace(
                     original,
                     run_id=str(run),
                     ingested_run_id=str(ingested),
-                    raw_audit_id=str(audit.pk),
-                    raw_audit_hash=audit.content_hash,
+                    raw_audit_id=pin.raw_audit_id,
+                    raw_audit_hash=pin.content_hash,
                     fact_id=str(fact.pk),
                     raw_payload_hash=raw,
                     fact_content_hash=ref.fact_content_hash,
@@ -314,15 +331,14 @@ class SyntheticController:
                     member.source,
                     str(fact.pk),
                     ref.fact_content_hash,
-                    str(audit.pk),
-                    audit.content_hash,
+                    pin.raw_audit_id,
+                    pin.content_hash,
                     str(run),
                     str(ingested),
                     raw,
                 )
             )
 
-        originals = (*originals, requests[-1])
         actual = tuple(actual)
         trust = SyntheticTrust(self.scope, originals, actual, times)
         self.sources = (self.scope, originals, actual, links, times, trust)
@@ -911,3 +927,22 @@ def test_sealed_candidate_must_match_source_original(isolated_nav, reader_settin
             "SELECT (SELECT count(*) FROM research_nav.approval),(SELECT count(*) FROM research_nav.journal)"
         )
         assert cur.fetchone() == (0, 0)
+
+
+@pytest.mark.parametrize("fault", ["revoked", "changed_run", "changed_payload"])
+def test_native_ingest_change_before_candidate_rolls_back_whole_group(
+    isolated_nav, reader_settings, fault
+):
+    admin, db, book = isolated_nav
+    pointers = CanonicalPublicationPointerModel.objects.using("default")
+    before = pointers.values().get()
+    assert before["pointer_id"] == book.pointer_id and before["publication_id"] is None
+    with pytest.raises(NavGroupError, match="changed after verification"):
+        SyntheticController(isolated_nav, reader_settings, mismatch=fault)
+    assert connections["default"] is db
+    assert RawAuditModel.objects.using(admin.alias).count() == 10
+    assert not FundNavFactModel.objects.using(admin.alias).exists()
+    assert not FundNavFactModel.objects.using("default").exists()
+    assert pointers.values().get() == before
+    assert not CanonicalPublicationModel.objects.using("default").exists()
+    assert not PublicationMemberModel.objects.using("default").exists()

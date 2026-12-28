@@ -12877,12 +12877,23 @@
       "id": "data_center.personal_research_nav_original_members",
       "surface": "Exact personal NAV source originals and approved history for each publication member",
       "source_files": [
+        "apps/data_center/application/personal_research_nav_group.py",
         "apps/data_center/application/personal_research_nav_originals.py",
         "apps/data_center/infrastructure/personal_research_nav_writer.py",
         "apps/data_center/infrastructure/personal_research_nav_store.py"
       ],
       "required_markers": {
+        "apps/data_center/application/personal_research_nav_group.py": [
+          "class NavSourceBatch:",
+          "validate_nav_sources(batch, verifier)",
+          "verifier.verify_execution(scope, binding)"
+        ],
         "apps/data_center/application/personal_research_nav_originals.py": [
+          "class NavIngestionReplay:",
+          "validate_nav_sources(source, verifier)",
+          "ref.raw_audit_id == request.audit_ref",
+          "ref.content_hash == request.audit_hash",
+          "fresh != row.audit",
           "verified = validate_personal_research_nav_group(",
           "exact == release.members",
           "original.publication == release"
@@ -12909,6 +12920,21 @@
         ]
       },
       "required_tests": [
+        {
+          "case": "nav_ingest_source_replay_before_fact",
+          "test_file": "tests/unit/data_center/test_personal_research_nav_originals.py",
+          "test_function": "test_replay_nav_sources_before_fact_identity_exists"
+        },
+        {
+          "case": "nav_ingest_transaction_drift",
+          "test_file": "tests/component/data_center/test_personal_research_nav_writer_postgres.py",
+          "test_function": "test_native_ingest_change_before_candidate_rolls_back_whole_group"
+        },
+        {
+          "case": "nav_ingest_source_custody",
+          "test_file": "tests/unit/data_center/test_personal_research_nav_originals.py",
+          "test_function": "test_nav_source_replay_rejects_incomplete_or_mixed_custody"
+        },
         {
           "case": "nav_original_group_binding",
           "test_file": "tests/unit/data_center/test_personal_research_nav_originals.py",

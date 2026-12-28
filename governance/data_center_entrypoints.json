@@ -5621,7 +5621,7 @@
     },
     {
       "category": "current_data_surface",
-      "evidence": "governed current-data contract; source_files=3",
+      "evidence": "governed current-data contract; source_files=4",
       "id": "current_data_surface:governance/current_data_contracts.json:data_center.personal_research_nav_original_members:Exact personal NAV source originals and approved history for each publication member",
       "locator": "Exact personal NAV source originals and approved history for each publication member",
       "path": "governance/current_data_contracts.json",
