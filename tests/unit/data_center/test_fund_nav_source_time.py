@@ -4,12 +4,20 @@ from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import cast
+from uuid import UUID, uuid4
 
 import pytest
+from django.core.exceptions import ValidationError
 
-from apps.data_center.domain.entities import FundNavFact
+from apps.data_center.domain.entities import (
+    FundNavFact,
+    RawAudit,
+    RawAuditReference,
+    raw_audit_content_hash,
+)
 from apps.data_center.infrastructure.fund_nav_repository import FundNavRepository
-from apps.data_center.infrastructure.models import FundNavFactModel
+from apps.data_center.infrastructure.models import FundNavFactModel, RawAuditModel
+from apps.data_center.infrastructure.provider_state_repositories import RawAuditRepository
 from core.exceptions import DataFetchError
 
 AVAILABLE = datetime(2026, 8, 3, 12, tzinfo=UTC)
@@ -217,3 +225,126 @@ def test_nav_malformed_historical_clock_never_becomes_publication_evidence(
     assert actual is not None and actual.available_at is None
     with pytest.raises(ValueError, match="fund_nav_source_time_unverified"):
         repo.list_publication_candidates([fact])
+
+
+def _audit(fact: FundNavFact, **changes: object) -> RawAuditReference:
+    audit = RawAudit(
+        provider_name=fact.source,
+        capability="fund_nav",
+        status="ok",
+        request_params={"code": fact.fund_code},
+        row_count=1,
+        fetched_at=fact.fetched_at,
+        response_payload_hash=fact.raw_payload_hash,
+        run_id=str(uuid4()),
+        ingested_run_id=str(uuid4()),
+    )
+    return RawAuditRepository().log(replace(audit, **changes)).exact_reference()
+
+
+@pytest.mark.django_db
+def test_nav_ingestion_follows_the_authenticated_raw_audit() -> None:
+    fact = _fact()
+    ref = _audit(fact)
+    repo = FundNavRepository(_Verifier(), reopen_audit=lambda f: ref if f == fact else None)
+    assert repo.bulk_upsert([fact]) == 1
+    row = FundNavFactModel.objects.get()
+    assert row.ingested_run_id == UUID(ref.ingested_run_id) != UUID(ref.run_id)
+    assert repo.bulk_upsert([fact]) == 1
+    assert FundNavFactModel.objects.count() == 1
+    assert len(repo.list_publication_candidates([fact])) == 1
+    other = _audit(fact)
+    drift = FundNavRepository(_Verifier(), reopen_audit=lambda f: other)
+    for check in (drift.bulk_upsert, drift.list_publication_candidates):
+        with pytest.raises(ValueError, match="fund_nav_ingestion"):
+            check([fact])
+    row.refresh_from_db()
+    assert row.ingested_run_id == UUID(ref.ingested_run_id)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"provider_name": "other"},
+        {"capability": "quote"},
+        {"status": "error"},
+        {"row_count": 0},
+        {"redacted": False},
+        {"fetched_at": FETCHED + timedelta(microseconds=1)},
+        {"response_payload_hash": "0" * 64},
+        {"run_id": str(UUID(int=0))},
+        {"ingested_run_id": str(UUID(int=0))},
+    ],
+)
+def test_nav_ingestion_requires_the_exact_successful_response(changes) -> None:
+    fact = _fact()
+    if changes.get("redacted") is False:
+        with pytest.raises(ValidationError, match="must be marked redacted"):
+            _audit(fact, **changes)
+        # An already corrupt audit can carry a matching content digest.
+        ref = _audit(fact)
+        original = RawAuditRepository().get_by_id(ref.raw_audit_id)
+        assert original is not None
+        digest = raw_audit_content_hash(replace(original, redacted=False))
+        assert (
+            RawAuditModel.objects.filter(pk=ref.raw_audit_id).update(
+                redacted=False, content_hash=digest
+            )
+            == 1
+        )
+        ref = replace(ref, content_hash=digest)
+    else:
+        ref = _audit(fact, **changes)
+    with pytest.raises(ValueError, match="fund_nav_ingestion"):
+        FundNavRepository(_Verifier(), reopen_audit=lambda f: ref).bulk_upsert([fact])
+    assert not FundNavFactModel.objects.exists()
+
+
+@pytest.mark.django_db
+def test_nav_ingestion_cannot_promote_unbound_rows_or_use_tampered_audits() -> None:
+    fact = _fact()
+    ref = _audit(fact)
+    with pytest.raises(ValueError, match="fund_nav_source_time_unverified"):
+        FundNavRepository(reopen_audit=lambda f: ref).bulk_upsert([fact])
+    for bad in (
+        None,
+        replace(ref, version="2"),
+        replace(ref, run_id=str(uuid4())),
+        replace(ref, ingested_run_id=str(uuid4())),
+        replace(ref, raw_audit_id="0" + ref.raw_audit_id),
+    ):
+        with pytest.raises(ValueError, match="fund_nav_ingestion"):
+            FundNavRepository(_Verifier(), reopen_audit=lambda f, pin=bad: pin).bulk_upsert([fact])
+    assert not FundNavFactModel.objects.exists()
+    repo = FundNavRepository(_Verifier(), reopen_audit=lambda f: ref)
+    legacy = replace(fact, available_at=None, source_record_id="", raw_payload_hash="")
+    with pytest.raises(ValueError, match="fund_nav_ingestion"):
+        repo.bulk_upsert([legacy])
+    FundNavRepository(_Verifier()).bulk_upsert([fact])
+    with pytest.raises(ValueError, match="fund_nav_ingestion"):
+        repo.bulk_upsert([fact])
+    assert FundNavFactModel.objects.get().ingested_run_id is None
+    RawAuditModel.objects.filter(pk=ref.raw_audit_id).update(request_params={"code": "other"})
+    with pytest.raises(ValueError, match="fund_nav_ingestion_audit"):
+        repo.bulk_upsert([fact])
+
+
+@pytest.mark.django_db
+def test_nav_ingestion_duplicate_or_changed_audit_rolls_back_batch() -> None:
+    first = _fact()
+    second = replace(first, fund_code="F000002")
+    ref = _audit(first)
+
+    class Both:
+        def verify(self, fact: FundNavFact) -> bool:
+            return fact in (first, second)
+
+    repo = FundNavRepository(Both(), reopen_audit=lambda f: ref)
+    with pytest.raises(ValueError, match="fund_nav_ingestion"):
+        repo.bulk_upsert([first, second])
+    assert not FundNavFactModel.objects.exists()
+    pins = iter([ref, _audit(first)])
+    with pytest.raises(ValueError, match="fund_nav_ingestion"):
+        FundNavRepository(Both(), reopen_audit=lambda f: next(pins)).bulk_upsert([first])
+    assert not FundNavFactModel.objects.exists()

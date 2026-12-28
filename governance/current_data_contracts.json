@@ -4444,6 +4444,8 @@
         "apps/data_center/infrastructure/fund_nav_repository.py": [
           "FUND_NAV_PRECISION_LOSS",
           "fund_nav_source_time_unverified",
+          "fund_nav_ingestion_audit_mismatch",
+          "fund_nav_ingestion_conflict",
           "fund_nav_verified_row_conflict",
           "fund_nav_legacy_row_requires_revision"
         ],
@@ -4557,6 +4559,21 @@
         ]
       },
       "required_tests": [
+        {
+          "case": "nav_ingestion_follows_the_authenticated_raw_audit",
+          "test_file": "tests/unit/data_center/test_fund_nav_source_time.py",
+          "test_function": "test_nav_ingestion_follows_the_authenticated_raw_audit"
+        },
+        {
+          "case": "nav_ingestion_duplicate_or_changed_audit_rolls_back_batch",
+          "test_file": "tests/unit/data_center/test_fund_nav_source_time.py",
+          "test_function": "test_nav_ingestion_duplicate_or_changed_audit_rolls_back_batch"
+        },
+        {
+          "case": "nav_ingestion_cannot_promote_unbound_rows_or_use_tampered_audits",
+          "test_file": "tests/unit/data_center/test_fund_nav_source_time.py",
+          "test_function": "test_nav_ingestion_cannot_promote_unbound_rows_or_use_tampered_audits"
+        },
         {
           "case": "nav_explicit_verifier_success",
           "test_file": "tests/unit/data_center/test_fund_nav_source_time.py",

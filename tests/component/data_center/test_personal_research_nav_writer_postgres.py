@@ -3,7 +3,7 @@
 import os
 from contextlib import contextmanager
 from copy import deepcopy
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -40,7 +40,7 @@ from apps.data_center.application.publication_utils import (
     publication_member_from_reference,
     publication_member_manifest_hash,
 )
-from apps.data_center.domain.entities import raw_audit_content_hash
+from apps.data_center.domain.entities import FundNavFact, raw_audit_content_hash
 from apps.data_center.domain.market_time import (
     cn_market_date_from_observation,
     cn_market_session_close_utc,
@@ -49,6 +49,7 @@ from apps.data_center.infrastructure.catalog_models import (
     DatasetContractModel,
     DatasetPublicationPolicyModel,
 )
+from apps.data_center.infrastructure.fund_nav_repository import FundNavRepository
 from apps.data_center.infrastructure.models import FundNavFactModel, RawAuditModel
 from apps.data_center.infrastructure.personal_research_nav_reconciliation import (
     NavReservation,
@@ -176,6 +177,14 @@ def reader_settings(isolated_nav):
             cur.execute(f"DROP ROLE {role}")
 
 
+@dataclass(frozen=True)
+class _SourceReplay:
+    expected: FundNavFact
+
+    def verify(self, fact: FundNavFact) -> bool:
+        return fact == self.expected
+
+
 class SyntheticController:
     """Test-only approvals. All persisted facts and reads use native PostgreSQL."""
 
@@ -229,27 +238,16 @@ class SyntheticController:
             raw = original.primary.body_hash
             run = uuid4()
             ingested = uuid4()
-            fact = FundNavFactModel.objects.using(self.alias).create(
+            observed = FundNavFact(
                 fund_code=member.fund_code,
                 source=member.source,
                 nav_date=day,
-                nav=(
-                    Decimal("1.234568")
-                    if i == 0 and mismatch == "nav"
-                    else original.primary.nav_decimal
-                ),
-                source_record_id=(
-                    "wrong-record"
-                    if i == 0 and mismatch == "record"
-                    else original.primary.source_record_id
-                ),
+                nav=float(original.primary.nav_decimal),
+                source_record_id=original.primary.source_record_id,
                 raw_payload_hash=raw,
-                available_at=links[i].available_at
-                + timedelta(seconds=int(i == 0 and mismatch == "time")),
-                ingested_run_id=ingested,
+                available_at=links[i].available_at,
+                fetched_at=original.primary.fetched_at,
             )
-            fact.fetched_at = original.primary.fetched_at
-            fact.save(using=self.alias, update_fields=["fetched_at"])
             audit = RawAuditModel.objects.using(self.alias).create(
                 provider_name=member.source,
                 capability="fund_nav",
@@ -258,10 +256,40 @@ class SyntheticController:
                 response_payload_hash=raw,
                 run_id=run,
                 ingested_run_id=ingested,
-                fetched_at=fact.fetched_at,
+                fetched_at=observed.fetched_at,
             )
             audit.content_hash = raw_audit_content_hash(RawAuditRepository._from_model(audit))
             audit.save(using=self.alias, update_fields=["content_hash"])
+            pin = RawAuditRepository._from_model(audit).exact_reference()
+            # Only the isolated fixture loader can insert facts. Return to the
+            # constrained publication connection before staging any candidate.
+            assert connections["default"] is self.db
+            connections["default"] = self.admin
+            try:
+                repository = FundNavRepository(
+                    _SourceReplay(observed),
+                    reopen_audit=lambda f, expected=observed, ref=pin: (
+                        ref if f == expected else None
+                    ),
+                )
+                assert repository.bulk_upsert([observed]) == 1
+                (candidate,) = repository.list_publication_candidates([observed])
+            finally:
+                connections["default"] = self.db
+            fact = FundNavFactModel.objects.using(self.alias).get(pk=candidate.fact_pk)
+            assert fact.ingested_run_id == ingested
+            if i == 0 and mismatch:
+                if mismatch == "nav":
+                    fact.nav = Decimal("1.234568")
+                elif mismatch == "record":
+                    fact.source_record_id = "wrong-record"
+                elif mismatch == "time":
+                    fact.available_at += timedelta(seconds=1)
+                else:
+                    raise AssertionError(mismatch)
+                fact.save(
+                    using=self.alias, update_fields=["nav", "source_record_id", "available_at"]
+                )
             ref = publication_fact_reference_for_dataset(fact, dataset_key="fund.nav")
             self.facts.append(ref)
             originals.append(
