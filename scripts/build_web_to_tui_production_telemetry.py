@@ -116,6 +116,16 @@ APPROVED_QUERIES = {
 }
 
 
+def queries_for_observation(minimum_seconds: int) -> dict[str, str]:
+    """Return the approved queries for the validated retained window."""
+
+    if minimum_seconds == 14 * 86400:
+        return dict(APPROVED_QUERIES)
+    if minimum_seconds == 3 * 86400:
+        return {key: query.replace("[14d]", "[3d]") for key, query in APPROVED_QUERIES.items()}
+    raise ProductionTelemetryError("Unsupported observation window")
+
+
 class ProductionTelemetryError(RuntimeError):
     """Raised when a production telemetry snapshot is incomplete or unsafe."""
 
@@ -713,7 +723,7 @@ def _normalize_query(value: str) -> str:
     return " ".join(value.split())
 
 
-def _validate_collection_metadata(snapshot: dict[str, Any]) -> None:
+def _validate_collection_metadata(snapshot: dict[str, Any], *, minimum_seconds: int) -> None:
     """Require an auditable, secret-free Prometheus collection description."""
 
     collection = _mapping(snapshot.get("collection"))
@@ -733,9 +743,10 @@ def _validate_collection_metadata(snapshot: dict[str, Any]) -> None:
     queries = _mapping(collection.get("queries"))
     if set(queries) != QUERY_KEYS:
         raise ProductionTelemetryError("collection.queries must contain the exact six query keys")
+    approved_queries = queries_for_observation(minimum_seconds)
     for query_key in sorted(QUERY_KEYS):
         expression = queries.get(query_key)
-        approved = APPROVED_QUERIES[query_key]
+        approved = approved_queries[query_key]
         if not isinstance(expression, str) or _normalize_query(expression) != _normalize_query(
             approved
         ):
@@ -974,14 +985,25 @@ def build_production_telemetry_evidence(
         or window_end != expected_window_end
     ):
         raise ProductionTelemetryError("Snapshot window must exactly match the candidate window")
-    if (window_end - window_start).days < 14:
-        raise ProductionTelemetryError("Candidate telemetry window is shorter than 14 days")
+    if (
+        window_end - window_start
+    ).total_seconds() < retained_observation.minimum_observation_seconds:
+        raise ProductionTelemetryError(
+            "Candidate telemetry window is shorter than the approved window"
+        )
     if not retained_observation.eligible_at <= collected_at <= reviewed_at:
         raise ProductionTelemetryError(
             "Snapshot collection timestamp is outside the exact review window"
         )
 
-    _validate_collection_metadata(snapshot)
+    if (
+        retained_observation.minimum_observation_seconds == 3 * 86400
+        and snapshot.get("version") != LOW_FREQUENCY_SNAPSHOT_VERSION
+    ):
+        raise ProductionTelemetryError("Three-day observation requires raw v3 telemetry")
+    _validate_collection_metadata(
+        snapshot, minimum_seconds=retained_observation.minimum_observation_seconds
+    )
     if snapshot.get("version") == LOW_FREQUENCY_SNAPSHOT_VERSION:
         _validate_v3_binding(evidence)
     task_records = _validated_task_records(

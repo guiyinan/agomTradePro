@@ -13,6 +13,7 @@ from scripts import web_to_tui_retained_observation as retained
 
 COMMIT = "a" * 40
 IMAGE = f"sha256:{'b' * 64}"
+APPROVED_COMMIT = "c692a1b5d9d8127edff5a14549547c858d6e98c3"
 
 
 def _checkpoint() -> dict[str, Any]:
@@ -190,6 +191,136 @@ def test_binds_exact_sample_and_clears_only_post_window_results(tmp_path: Path) 
     assert prepared["approvals"] == {"owner": None, "reviewer": None}
 
 
+@pytest.fixture
+def approved_policy(monkeypatch: pytest.MonkeyPatch) -> str:
+    """Use the reviewed policy bytes while the development change is uncommitted."""
+
+    policy = retained._canonical_text_bytes(
+        retained.ROOT / "config/tui/migration/tui02_observation_exception.v1.json"
+    )
+    monkeypatch.setattr(retained, "_committed_policy_bytes", lambda: policy, raising=False)
+    return hashlib.sha256(policy).hexdigest()
+
+
+def _exception_checkpoint(policy_sha256: str, root: Path) -> dict[str, Any]:
+    """Build a synthetic three-day checkpoint for the approved candidate only."""
+
+    source = _checkpoint()
+    for identity in ("expected", "observed"):
+        source["candidate"][identity]["commit"] = APPROVED_COMMIT
+    source_path = root / "source-checkpoint.json"
+    source_path.write_text(json.dumps(source), encoding="utf-8")
+    candidate = _evidence()["candidate"]
+    candidate["candidate_commit"] = APPROVED_COMMIT
+    checkpoint = retained.build_exception_checkpoint(
+        candidate, source_checkpoint_path=source_path, root=root
+    )
+    assert checkpoint["observation"]["observation_policy_sha256"] == policy_sha256
+    return checkpoint
+
+
+def test_approved_candidate_binds_exact_three_day_checkpoint(
+    tmp_path: Path, approved_policy: str
+) -> None:
+    """Only the approved production candidate can bind the exact shorter window."""
+
+    evidence = _evidence()
+    evidence["candidate"]["candidate_commit"] = APPROVED_COMMIT
+    checkpoint = _write_checkpoint(tmp_path, _exception_checkpoint(approved_policy, tmp_path))
+    prepared = retained.bind_retained_observation(
+        evidence, checkpoint_path=checkpoint, replace=False, root=tmp_path
+    )
+    binding = retained.validate_retained_observation_checkpoint(
+        prepared["candidate"], root=tmp_path
+    )
+    assert binding.minimum_observation_seconds == 259200
+    assert retained.utc_text(binding.eligible_at) == "2026-09-02T15:09:35.034000Z"
+    assert (
+        prepared["candidate"]["retained_observation"]["observation_policy_sha256"]
+        == approved_policy
+    )
+    assert retained.observation_policy_for(COMMIT).minimum_seconds == 1209600
+
+
+@pytest.mark.parametrize("fault", ["policy_hash", "version", "backfill", "restart", "candidate"])
+def test_three_day_exception_rejects_unqualified_checkpoint(
+    tmp_path: Path, approved_policy: str, fault: str
+) -> None:
+    """A shorter window never bypasses identity, provenance or reset checks."""
+
+    evidence = _evidence()
+    evidence["candidate"]["candidate_commit"] = APPROVED_COMMIT
+    checkpoint = _exception_checkpoint(approved_policy, tmp_path)
+    if fault == "policy_hash":
+        checkpoint["observation"]["observation_policy_sha256"] = "0" * 64
+    elif fault == "version":
+        checkpoint["version"] = retained.CHECKPOINT_VERSION
+    elif fault == "backfill":
+        checkpoint["observation"]["historical_backfill_used"] = True
+    elif fault == "restart":
+        checkpoint["gate"]["prometheus_unexpected_restart"] = True
+    else:
+        evidence["candidate"]["candidate_commit"] = COMMIT
+    with pytest.raises(retained.RetainedObservationError):
+        retained.bind_retained_observation(
+            evidence,
+            checkpoint_path=_write_checkpoint(tmp_path, checkpoint),
+            replace=False,
+            root=tmp_path,
+        )
+
+
+def test_uncommitted_policy_change_cannot_grant_exception(
+    monkeypatch: pytest.MonkeyPatch, approved_policy: str
+) -> None:
+    """The approved policy must match the checked-in policy bytes."""
+
+    assert approved_policy
+    monkeypatch.setattr(retained, "_committed_policy_bytes", lambda: b"different policy")
+    with pytest.raises(retained.RetainedObservationError, match="committed"):
+        retained.observation_policy_for(APPROVED_COMMIT)
+
+
+def test_three_day_checkpoint_rejects_source_drift(tmp_path: Path, approved_policy: str) -> None:
+    """A converted checkpoint cannot outlive its original source bytes."""
+
+    evidence = _evidence()
+    evidence["candidate"]["candidate_commit"] = APPROVED_COMMIT
+    checkpoint = _write_checkpoint(tmp_path, _exception_checkpoint(approved_policy, tmp_path))
+    prepared = retained.bind_retained_observation(
+        evidence, checkpoint_path=checkpoint, replace=False, root=tmp_path
+    )
+    source = tmp_path / "source-checkpoint.json"
+    payload = json.loads(source.read_text(encoding="utf-8"))
+    payload["gate"]["target_ok"] = False
+    source.write_text(json.dumps(payload), encoding="utf-8")
+    with pytest.raises(retained.RetainedObservationError):
+        retained.validate_retained_observation_checkpoint(prepared["candidate"], root=tmp_path)
+
+
+def test_three_day_reset_requires_a_new_real_sample(tmp_path: Path, approved_policy: str) -> None:
+    """A restart invalidates the short window and cannot reuse its source sample."""
+
+    evidence = _evidence()
+    evidence["candidate"]["candidate_commit"] = APPROVED_COMMIT
+    checkpoint = _write_checkpoint(tmp_path, _exception_checkpoint(approved_policy, tmp_path))
+    bound = retained.bind_retained_observation(
+        evidence, checkpoint_path=checkpoint, replace=False, root=tmp_path
+    )
+    artifact = _reset_artifact(checkpoint)
+    for identity in ("expected", "observed"):
+        artifact["candidate"][identity]["commit"] = APPROVED_COMMIT
+    artifact["previous_observation"]["eligible_at"] = "2026-09-02T15:09:35.034000Z"
+    reset_path = tmp_path / "reset.json"
+    reset_path.write_text(json.dumps(artifact), encoding="utf-8")
+    reset = retained.bind_observation_reset(bound, reset_artifact_path=reset_path, root=tmp_path)
+    assert retained.validate_observation_reset(reset["candidate"], root=tmp_path).reset_at
+    with pytest.raises(retained.RetainedObservationError, match="reset"):
+        retained.bind_retained_observation(
+            reset, checkpoint_path=checkpoint, replace=False, root=tmp_path
+        )
+
+
 def test_checkpoint_hash_drift_fails_closed(tmp_path: Path) -> None:
     """A projection cannot survive mutation of its retained source evidence."""
 
@@ -328,6 +459,21 @@ def test_restart_reset_is_idempotent_after_binding(tmp_path: Path) -> None:
     )
 
     assert second == first
+
+
+def test_reset_cannot_rebind_the_previous_sample(tmp_path: Path) -> None:
+    """A reset cannot be undone by rebinding its old checkpoint."""
+
+    checkpoint = _write_checkpoint(tmp_path)
+    artifact = tmp_path / "reset.json"
+    artifact.write_text(json.dumps(_reset_artifact(checkpoint)), encoding="utf-8")
+    reset = retained.bind_observation_reset(
+        _evidence_with_retained_checkpoint(checkpoint), reset_artifact_path=artifact, root=tmp_path
+    )
+    with pytest.raises(retained.RetainedObservationError, match="reset"):
+        retained.bind_retained_observation(
+            reset, checkpoint_path=checkpoint, replace=False, root=tmp_path
+        )
 
 
 def test_authorized_evid09_web_only_rehearsal_is_a_supported_reset_reason(

@@ -231,11 +231,17 @@ A 股已接收监控反馈的 98d 历史候选 CI 问题，负责核对 Architec
 
 ## 6. 正式观察与 TUI-02 完成标准
 
+Owner 已批准本轮生产候选 `c692a1b5d9d8127edff5a14549547c858d6e98c3` 的三天观察例外。仅将该候选的连续保留遥测最低时长从 1,209,600 秒改为 259,200 秒，政策真源为 `config/tui/migration/tui02_observation_exception.v1.json`。其他候选及环境继续执行原门槛。批准不构成部署、任务风险签收或最终验收。
+
+三天可能遗漏周周期和低频任务异常，须保留逐任务 UAT、独立复核、缺陷检查、备份恢复、分波观察和回滚。以部署核验后的首个真实保留原始样本为 T0，精确加 259,200 秒；候选或来源漂移、异常监控重启、样本缺失或阻断缺陷使窗口失效，须取得新的合格样本重新起算。撤销例外或更换候选时恢复 14 天，原三天绑定不得复用。三天 checkpoint 使用 `tui02-production-retained-observation-checkpoint.v2`，同时绑定已提交政策的规范化 SHA-256 和 `earliest_full_observation_at`；三天查询使用 `[3d]` 并保留原始查询回执。其余条件仍须同 SHA 的适用 CI、完整 RC、独立 Publication PostgreSQL、fresh S6、迁移与兼容回滚、普通用户 UAT 和真实监控全部满足。
+
+本次仅修改仓库契约，尚未取得合格部署、真实 T0 或生产验收。操作时先依既有部署确认流程取得实际材料，以候选证据文件和真实 v1 checkpoint 执行 `python scripts/web_to_tui_retained_observation.py --evidence <候选证据> --checkpoint <真实v1文件> --convert-to <新v2文件>`。转换核验并保留原件摘要，目标已存在时拒绝覆盖。再用 `--evidence <候选证据> --checkpoint <新v2文件>` 预检绑定，确认后才加 `--write-evidence`。只有精确到期且其余证据齐备后运行 `scripts/check_web_to_tui_cutover_readiness.py --require-allow`。新工具提交本身不为其他候选授予例外。
+
 起算工具比较已提交的部署预检 JSON 时按 LF 规范化换行并记录规范化摘要，其他内容变化仍拒绝。外部原件的原始字节摘要须单独保留。
 
 
 
-测试部署成功不等于正式生产资格。目标资格、同候选身份、认证与真实采集成立后，按已批准冻结例外生成官方 deployment attestation、retained checkpoint 和绑定，开始真实 14 天。开发、隔离 QA、下一版构建继续；观察对象冻结，紧急修复或升级按真实重置处理。
+测试部署成功不等于正式生产资格。目标资格、同候选身份、认证与真实采集成立后，按已批准冻结例外生成官方 deployment attestation、retained checkpoint 和绑定，开始对应候选的真实观察。开发、隔离 QA、下一版构建继续；观察对象冻结，紧急修复或升级按真实重置处理。
 
 
 
@@ -243,7 +249,7 @@ eligible instant 后以 `python scripts/check_web_to_tui_cutover_readiness.py --
 
 
 
-TUI-02 只有在 registry 全部退出项、应完成波次和观察、正式备份/回滚与 sole-owner 最终签字均成立后关闭；不能以认证恢复、本地测试、等待满 14 天或普通测试升级替代。当前未删除 Classic，未生成任何实际 UAT 或任务批准，未关闭 TUI-02。
+TUI-02 只有在 registry 全部退出项、应完成波次和观察、正式备份/回滚与 sole-owner 最终签字均成立后关闭；不能以认证恢复、本地测试、单纯等待或普通测试升级替代。当前未删除 Classic，未生成任何实际 UAT 或任务批准，未关闭 TUI-02。
 
 
 

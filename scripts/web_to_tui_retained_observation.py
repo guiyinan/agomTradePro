@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 import re
+import subprocess
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -18,6 +19,10 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_EVIDENCE = ROOT / "config/tui/migration/web_to_tui_cutover_evidence.v1.json"
 BINDING_VERSION = "web-to-tui-retained-observation-binding.v1"
 CHECKPOINT_VERSION = "tui02-production-retained-observation-checkpoint.v1"
+EXCEPTION_BINDING_VERSION = "web-to-tui-retained-observation-binding.v2"
+EXCEPTION_CHECKPOINT_VERSION = "tui02-production-retained-observation-checkpoint.v2"
+EXCEPTION_POLICY_PATH = ROOT / "config/tui/migration/tui02_observation_exception.v1.json"
+EXCEPTION_SECONDS = 3 * 24 * 60 * 60
 RESET_VERSION = "tui02-production-observation-reset.v1"
 MINIMUM_OBSERVATION_SECONDS = 14 * 24 * 60 * 60
 SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
@@ -32,6 +37,14 @@ RESET_REASON_CODES = frozenset(
 
 class RetainedObservationError(RuntimeError):
     """Raised when retained monitoring cannot safely start the M5 time gate."""
+
+
+@dataclass(frozen=True)
+class ObservationPolicy:
+    """The permitted duration and, for an exception, its committed policy digest."""
+
+    minimum_seconds: int
+    policy_sha256: str | None
 
 
 @dataclass(frozen=True)
@@ -62,6 +75,63 @@ def _canonical_text_bytes(path: Path) -> bytes:
 
     text = path.read_text(encoding="utf-8")
     return text.replace("\r\n", "\n").replace("\r", "\n").encode("utf-8")
+
+
+def _committed_policy_bytes() -> bytes:
+    """Read the policy from the current Git commit without changing the index."""
+
+    relative = EXCEPTION_POLICY_PATH.relative_to(ROOT).as_posix()
+    try:
+        result = subprocess.run(
+            ["git", "--no-optional-locks", "show", f"HEAD:{relative}"],
+            cwd=ROOT,
+            capture_output=True,
+            check=False,
+        )
+    except OSError as exc:
+        raise RetainedObservationError("Cannot verify the committed observation policy") from exc
+    if result.returncode:
+        raise RetainedObservationError("Cannot verify the committed observation policy")
+    return result.stdout.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+
+
+def observation_policy_for(candidate_commit: str) -> ObservationPolicy:
+    """Return the default window or the exact approved production exception."""
+
+    try:
+        policy_bytes = _canonical_text_bytes(EXCEPTION_POLICY_PATH)
+        value = json.loads(policy_bytes)
+    except (OSError, ValueError) as exc:
+        raise RetainedObservationError("Cannot read the observation policy") from exc
+    policy = _mapping(value)
+    required_text = (
+        "replaces",
+        "approval_reference",
+        "risk_acceptance",
+        "reset_conditions",
+        "restore_default_when",
+    )
+    if (
+        policy.get("version") != "tui02-observation-exception.v1"
+        or policy.get("unit_id") != "TUI-02"
+        or policy.get("environment") != "production"
+        or policy.get("status") not in ("approved", "withdrawn")
+        or not isinstance(policy.get("candidate_commit"), str)
+        or not re.fullmatch(r"[0-9a-f]{40}", policy["candidate_commit"])
+        or type(policy.get("minimum_observation_seconds")) is not int
+        or policy["minimum_observation_seconds"] != EXCEPTION_SECONDS
+        or any(
+            not isinstance(policy.get(key), str) or not policy[key].strip() for key in required_text
+        )
+    ):
+        raise RetainedObservationError("Invalid observation exception policy")
+    if policy["status"] != "approved" or candidate_commit != policy["candidate_commit"]:
+        return ObservationPolicy(MINIMUM_OBSERVATION_SECONDS, None)
+    if policy_bytes != _committed_policy_bytes():
+        raise RetainedObservationError(
+            "Observation exception policy differs from the committed file"
+        )
+    return ObservationPolicy(EXCEPTION_SECONDS, hashlib.sha256(policy_bytes).hexdigest())
 
 
 def _mapping(value: object) -> dict[str, Any]:
@@ -96,8 +166,19 @@ def parse_retained_observation(candidate: dict[str, Any]) -> RetainedObservation
     """Validate the exact retained-observation projection on a candidate."""
 
     raw = _mapping(candidate.get("retained_observation"))
-    if raw.get("version") != BINDING_VERSION:
+    version = raw.get("version")
+    if version not in (BINDING_VERSION, EXCEPTION_BINDING_VERSION):
         raise RetainedObservationError("Candidate lacks a supported retained-observation binding")
+    if version == EXCEPTION_BINDING_VERSION:
+        policy = observation_policy_for(str(candidate.get("candidate_commit") or ""))
+        if (
+            policy.policy_sha256 is None
+            or raw.get("observation_policy_sha256") != policy.policy_sha256
+        ):
+            raise RetainedObservationError("Three-day binding lacks the approved candidate policy")
+        required_seconds = policy.minimum_seconds
+    else:
+        required_seconds = MINIMUM_OBSERVATION_SECONDS
     evidence = str(raw.get("evidence") or "").strip()
     evidence_sha256 = str(raw.get("evidence_sha256") or "").strip()
     if not evidence or Path(evidence).is_absolute():
@@ -108,11 +189,9 @@ def parse_retained_observation(candidate: dict[str, Any]) -> RetainedObservation
     if (
         isinstance(minimum_seconds, bool)
         or not isinstance(minimum_seconds, int)
-        or minimum_seconds != MINIMUM_OBSERVATION_SECONDS
+        or minimum_seconds != required_seconds
     ):
-        raise RetainedObservationError(
-            f"minimum_observation_seconds must equal {MINIMUM_OBSERVATION_SECONDS}"
-        )
+        raise RetainedObservationError(f"minimum_observation_seconds must equal {required_seconds}")
     first_sample = parse_utc_timestamp(
         raw.get("first_retained_sample_at"),
         field="candidate.retained_observation.first_retained_sample_at",
@@ -123,7 +202,7 @@ def parse_retained_observation(candidate: dict[str, Any]) -> RetainedObservation
     )
     if eligible_at != first_sample + timedelta(seconds=minimum_seconds):
         raise RetainedObservationError(
-            "Retained-observation eligibility must be exactly 14 days after the first sample"
+            f"Retained-observation eligibility must be exactly {required_seconds // 86400} days after the first sample"
         )
     reset_marker = _mapping(candidate.get("observation_reset"))
     if reset_marker:
@@ -164,7 +243,10 @@ def parse_observation_reset(candidate: dict[str, Any]) -> RetainedObservationRes
     if raw.get("new_sample_required") is not True:
         raise RetainedObservationError("Observation reset must require a new real sample")
     previous = parse_retained_observation(
-        {"retained_observation": _mapping(raw.get("previous_retained_observation"))}
+        {
+            "candidate_commit": candidate.get("candidate_commit"),
+            "retained_observation": _mapping(raw.get("previous_retained_observation")),
+        }
     )
     if reset_at <= previous.first_retained_sample_at:
         raise RetainedObservationError(
@@ -350,7 +432,10 @@ def validate_observation_reset(
         raise RetainedObservationError("Observation-reset evidence must be a JSON object")
     marker_payload = _mapping(candidate.get("observation_reset"))
     previous = parse_retained_observation(
-        {"retained_observation": _mapping(marker_payload.get("previous_retained_observation"))}
+        {
+            "candidate_commit": candidate.get("candidate_commit"),
+            "retained_observation": _mapping(marker_payload.get("previous_retained_observation")),
+        }
     )
     reset_at, reason_code = _validate_reset_artifact_payload(
         cast(dict[str, Any], payload_value),
@@ -436,8 +521,20 @@ def validate_retained_observation_checkpoint(
     if not isinstance(payload_value, dict):
         raise RetainedObservationError("Retained-observation checkpoint must be a JSON object")
     payload = cast(dict[str, Any], payload_value)
-    if payload.get("version") != CHECKPOINT_VERSION:
+    is_exception = (
+        _mapping(candidate.get("retained_observation")).get("version") == EXCEPTION_BINDING_VERSION
+    )
+    expected_version = EXCEPTION_CHECKPOINT_VERSION if is_exception else CHECKPOINT_VERSION
+    if payload.get("version") != expected_version:
         raise RetainedObservationError("Unsupported retained-observation checkpoint version")
+    if is_exception:
+        source = _mapping(payload.get("source_checkpoint"))
+        source_path = _repository_evidence_path(str(source.get("evidence") or ""), root=root)
+        expected = build_exception_checkpoint(
+            candidate, source_checkpoint_path=source_path, root=root
+        )
+        if payload != expected:
+            raise RetainedObservationError("Three-day checkpoint differs from its real source")
     if payload.get("environment") != "production" or payload.get("collection_mode") != "read_only":
         raise RetainedObservationError(
             "Retained-observation checkpoint is not production read-only"
@@ -466,6 +563,13 @@ def validate_retained_observation_checkpoint(
         raise RetainedObservationError("Checkpoint identity does not match the cutover candidate")
 
     observation = _mapping(payload.get("observation"))
+    eligibility_field = (
+        "earliest_full_observation_at" if is_exception else "earliest_full_14d_telemetry_at"
+    )
+    if is_exception and observation.get("observation_policy_sha256") != _mapping(
+        candidate.get("retained_observation")
+    ).get("observation_policy_sha256"):
+        raise RetainedObservationError("Checkpoint observation policy does not match the binding")
     if (
         parse_utc_timestamp(
             observation.get("first_retained_raw_sample_at"),
@@ -473,8 +577,8 @@ def validate_retained_observation_checkpoint(
         )
         != binding.first_retained_sample_at
         or parse_utc_timestamp(
-            observation.get("earliest_full_14d_telemetry_at"),
-            field="checkpoint.observation.earliest_full_14d_telemetry_at",
+            observation.get(eligibility_field),
+            field=f"checkpoint.observation.{eligibility_field}",
         )
         != binding.eligible_at
         or observation.get("minimum_observation_seconds") != binding.minimum_observation_seconds
@@ -524,6 +628,7 @@ def validate_retained_observation_checkpoint(
 def _projection_from_checkpoint(
     checkpoint: dict[str, Any],
     *,
+    candidate_commit: str,
     evidence: str,
     evidence_sha256: str,
 ) -> dict[str, Any]:
@@ -534,18 +639,74 @@ def _projection_from_checkpoint(
         observation.get("first_retained_raw_sample_at"),
         field="checkpoint.observation.first_retained_raw_sample_at",
     )
-    minimum_seconds = observation.get("minimum_observation_seconds")
-    if minimum_seconds != MINIMUM_OBSERVATION_SECONDS:
-        raise RetainedObservationError("Checkpoint does not require the exact 14-day window")
-    eligible_at = first_sample + timedelta(seconds=MINIMUM_OBSERVATION_SECONDS)
-    return {
-        "version": BINDING_VERSION,
+    version = checkpoint.get("version")
+    policy_sha256: str | None = None
+    if version == EXCEPTION_CHECKPOINT_VERSION:
+        policy = observation_policy_for(candidate_commit)
+        policy_sha256 = policy.policy_sha256
+        if policy_sha256 is None or observation.get("observation_policy_sha256") != policy_sha256:
+            raise RetainedObservationError("Checkpoint lacks the approved candidate policy")
+        minimum_seconds = policy.minimum_seconds
+    elif version == CHECKPOINT_VERSION:
+        minimum_seconds = MINIMUM_OBSERVATION_SECONDS
+    else:
+        raise RetainedObservationError("Unsupported retained-observation checkpoint version")
+    if observation.get("minimum_observation_seconds") != minimum_seconds:
+        raise RetainedObservationError("Checkpoint does not require the exact approved window")
+    eligible_at = first_sample + timedelta(seconds=minimum_seconds)
+    projection: dict[str, Any] = {
+        "version": EXCEPTION_BINDING_VERSION if policy_sha256 else BINDING_VERSION,
         "evidence": evidence,
         "evidence_sha256": evidence_sha256,
         "first_retained_sample_at": utc_text(first_sample),
-        "minimum_observation_seconds": MINIMUM_OBSERVATION_SECONDS,
+        "minimum_observation_seconds": minimum_seconds,
         "eligible_at": utc_text(eligible_at),
     }
+    if policy_sha256:
+        projection["observation_policy_sha256"] = policy_sha256
+    return projection
+
+
+def build_exception_checkpoint(
+    candidate: dict[str, Any], *, source_checkpoint_path: Path, root: Path = ROOT
+) -> dict[str, Any]:
+    """Convert a validated real checkpoint without changing its source evidence."""
+
+    resolved = source_checkpoint_path.resolve()
+    if not resolved.is_relative_to(root.resolve()) or not resolved.is_file():
+        raise RetainedObservationError("Source checkpoint must be an existing repository file")
+    relative = resolved.relative_to(root.resolve()).as_posix()
+    source_bytes = _canonical_text_bytes(resolved)
+    source_value = cast(Any, json.loads(source_bytes))
+    if not isinstance(source_value, dict) or source_value.get("version") != CHECKPOINT_VERSION:
+        raise RetainedObservationError("Exception conversion requires a v1 source checkpoint")
+    source = cast(dict[str, Any], source_value)
+    commit = str(candidate.get("candidate_commit") or "")
+    policy = observation_policy_for(commit)
+    if policy.policy_sha256 is None:
+        raise RetainedObservationError("Candidate has no approved observation exception")
+    source_candidate = copy.deepcopy(candidate)
+    source_candidate["retained_observation"] = _projection_from_checkpoint(
+        source,
+        candidate_commit=commit,
+        evidence=relative,
+        evidence_sha256=hashlib.sha256(source_bytes).hexdigest(),
+    )
+    binding = validate_retained_observation_checkpoint(source_candidate, root=root)
+    converted = copy.deepcopy(source)
+    converted["version"] = EXCEPTION_CHECKPOINT_VERSION
+    converted["source_checkpoint"] = {
+        "evidence": relative,
+        "evidence_sha256": hashlib.sha256(source_bytes).hexdigest(),
+    }
+    observation = _mapping(converted.get("observation"))
+    observation.pop("earliest_full_14d_telemetry_at", None)
+    observation["minimum_observation_seconds"] = policy.minimum_seconds
+    observation["earliest_full_observation_at"] = utc_text(
+        binding.first_retained_sample_at + timedelta(seconds=policy.minimum_seconds)
+    )
+    observation["observation_policy_sha256"] = policy.policy_sha256
+    return converted
 
 
 def _clear_post_window_evidence(payload: dict[str, Any]) -> None:
@@ -606,6 +767,7 @@ def bind_retained_observation(
     candidate = _mapping(prepared.get("candidate"))
     projection = _projection_from_checkpoint(
         checkpoint,
+        candidate_commit=str(candidate.get("candidate_commit") or ""),
         evidence=relative,
         evidence_sha256=checkpoint_sha256,
     )
@@ -614,6 +776,16 @@ def bind_retained_observation(
         raise RetainedObservationError(
             "A different retained-observation binding exists; use --replace to reset post-window evidence"
         )
+    if candidate.get("observation_reset"):
+        reset = validate_observation_reset(candidate, root=root)
+        first_sample = parse_utc_timestamp(
+            projection["first_retained_sample_at"],
+            field="candidate.retained_observation.first_retained_sample_at",
+        )
+        if first_sample <= reset.reset_at:
+            raise RetainedObservationError(
+                "Retained-observation sample predates the latest observation reset"
+            )
     changed = current != projection
     candidate["retained_observation"] = projection
     candidate.pop("observation_reset", None)
@@ -661,12 +833,26 @@ def main() -> int:
     parser.add_argument("--checkpoint", required=True, type=Path)
     parser.add_argument("--evidence", type=Path, default=DEFAULT_EVIDENCE)
     parser.add_argument("--replace", action="store_true")
-    parser.add_argument("--write-evidence", action="store_true")
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument("--write-evidence", action="store_true")
+    output.add_argument("--convert-to", type=Path, help="Create a new exception checkpoint.")
     args = parser.parse_args()
     try:
         evidence_path = args.evidence.resolve()
+        evidence = _load_object(evidence_path)
+        if args.convert_to:
+            converted = build_exception_checkpoint(
+                _mapping(evidence.get("candidate")), source_checkpoint_path=args.checkpoint
+            )
+            destination = args.convert_to.resolve()
+            if not destination.is_relative_to(ROOT):
+                raise RetainedObservationError("Converted checkpoint must be repository-relative")
+            with destination.open("x", encoding="utf-8") as handle:
+                handle.write(json.dumps(converted, ensure_ascii=False, indent=2) + "\n")
+            print(f"Web-to-TUI retained observation: CREATED - {destination}")
+            return 0
         prepared = bind_retained_observation(
-            _load_object(evidence_path),
+            evidence,
             checkpoint_path=args.checkpoint.resolve(),
             replace=args.replace,
         )

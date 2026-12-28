@@ -25,12 +25,15 @@ from scripts.web_to_tui_candidate_binding import (  # noqa: E402
     build_candidate_binding,
     source_sha256,
 )
+from scripts.web_to_tui_retained_observation import (  # noqa: E402
+    RetainedObservationError,
+    observation_policy_for,
+)
 
 DEFAULT_MATRIX = ROOT / "docs/plans/web-to-tui-migration-matrix-2026-07-25.csv"
 DEFAULT_EVIDENCE = ROOT / "config/tui/migration/web_to_tui_cutover_evidence.v1.json"
 DEFAULT_GRAPH = ROOT / "config/tui/published/tui_operation_graph.published.json"
 DEFAULT_RUNTIME_MANIFEST = ROOT / "config/tui/agomtui-runtime.manifest.json"
-MINIMUM_OBSERVATION_DAYS = 14
 DEPLOYMENT_ATTESTATION_VERSION = "web-to-tui-production-deployment-preflight.v1"
 MAXIMUM_DEPLOYMENT_AGE = timedelta(hours=24)
 MAXIMUM_PREFLIGHT_AGE = timedelta(minutes=30)
@@ -485,7 +488,7 @@ def prepare_observation_evidence(
     candidate_binding: CandidateBinding,
     replace: bool,
 ) -> dict[str, Any]:
-    """Return evidence bound to one candidate and a complete 14-day window."""
+    """Return evidence bound to one candidate and its permitted observation window."""
 
     if (
         candidate_binding["candidate_version"] != deployment.stable_version
@@ -493,7 +496,8 @@ def prepare_observation_evidence(
     ):
         raise ObservationStartError("Candidate binding does not match deployment version/commit")
     released_at = deployment.released_at
-    observation_end = released_at + timedelta(days=MINIMUM_OBSERVATION_DAYS)
+    policy = observation_policy_for(deployment.source_commit)
+    observation_end = released_at + timedelta(seconds=policy.minimum_seconds)
     requested = {
         "stable_version": deployment.stable_version,
         "candidate_commit": deployment.source_commit,
@@ -612,7 +616,13 @@ def main() -> int:
         )
         if args.write:
             _write_json_atomic(evidence_path, prepared)
-    except (OSError, json.JSONDecodeError, ObservationStartError, ValueError) as exc:
+    except (
+        OSError,
+        json.JSONDecodeError,
+        ObservationStartError,
+        RetainedObservationError,
+        ValueError,
+    ) as exc:
         print(f"Web-to-TUI M5 observation: FAIL - {exc}")
         return 1
 

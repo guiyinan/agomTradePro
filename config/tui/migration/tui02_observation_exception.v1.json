@@ -1,0 +1,13 @@
+{
+  "version": "tui02-observation-exception.v1",
+  "unit_id": "TUI-02",
+  "status": "approved",
+  "environment": "production",
+  "candidate_commit": "c692a1b5d9d8127edff5a14549547c858d6e98c3",
+  "minimum_observation_seconds": 259200,
+  "replaces": "The 14-day retained telemetry minimum only, for this exact candidate in production.",
+  "approval_reference": "Owner approval in the TUI-02 coordination conversation.",
+  "risk_acceptance": "A three-day window can miss weekly and rare-task behavior. Keep per-task UAT, independent review, defect checks and all other release and cleanup gates.",
+  "reset_conditions": "Candidate or source drift, unexpected monitoring restart, missing retained samples or blocking defects invalidate the window. Require a new qualifying real sample before timing again.",
+  "restore_default_when": "A different candidate or environment is used, or the Owner withdraws this exception. Restore the 14-day minimum; do not reuse a three-day binding."
+}

@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
 from datetime import UTC, datetime
 from typing import Any
 
 import pytest
 
 from scripts import build_web_to_tui_defect_evidence as defect_evidence
+from scripts import web_to_tui_retained_observation as retained
 
 SOURCE_SHA256 = "a" * 64
 CANDIDATE_COMMIT = "b" * 40
@@ -94,6 +96,47 @@ def test_builds_clear_candidate_bound_defect_evidence() -> None:
     assert defects["query_scope"] == defect_evidence.QUERY_SCOPE
     assert {defects[key] for key in ("new_p0", "new_p1", "open_p0", "open_p1")} == {0}
     assert defects["snapshot_sha256"] == "c" * 64
+
+
+def test_three_day_defects_require_approved_candidate_and_full_window(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The issue query covers the approved window and cannot move its start."""
+
+    policy_bytes = retained._canonical_text_bytes(retained.EXCEPTION_POLICY_PATH)
+    monkeypatch.setattr(retained, "_committed_policy_bytes", lambda: policy_bytes)
+    commit = "c692a1b5d9d8127edff5a14549547c858d6e98c3"
+    evidence = _evidence()
+    candidate = evidence["candidate"]
+    candidate["candidate_commit"] = commit
+    candidate["observation_end"] = "2026-08-11"
+    candidate["retained_observation"].update(
+        version=retained.EXCEPTION_BINDING_VERSION,
+        first_retained_sample_at="2026-08-08T12:00:00Z",
+        minimum_observation_seconds=259200,
+        observation_policy_sha256=hashlib.sha256(policy_bytes).hexdigest(),
+    )
+    snapshot = _snapshot()
+    snapshot.update(candidate_commit=commit)
+    snapshot["tracker"][
+        "query_filter"
+    ] = "candidate=0.9.0-rc1 priority in (P0,P1) created-or-open=2026-07-28..2026-08-11"
+
+    def build() -> dict[str, Any]:
+        """Build the candidate-bound synthetic issue snapshot."""
+
+        return defect_evidence.build_defect_evidence(
+            snapshot=snapshot,
+            evidence=evidence,
+            snapshot_evidence_path="defects.json",
+            snapshot_sha256="c" * 64,
+            as_of=datetime(2026, 8, 11, 13, tzinfo=UTC),
+        )
+
+    assert build()["defects"]["window_start"] == "2026-07-28"
+    snapshot["window_start"] = "2026-08-09"
+    with pytest.raises(defect_evidence.DefectEvidenceError, match="exactly match"):
+        build()
 
 
 def test_rejects_snapshot_for_another_candidate_or_window() -> None:

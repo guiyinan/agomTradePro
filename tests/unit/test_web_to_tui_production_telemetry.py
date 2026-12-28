@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 
 from scripts import build_web_to_tui_production_telemetry as production_telemetry
+from scripts import web_to_tui_retained_observation as retained
 from scripts.build_web_to_tui_telemetry_catalog import build_catalog
 
 SOURCE_SHA256 = "a" * 64
@@ -326,6 +327,84 @@ def test_v3_accepts_independently_reviewed_task_without_inventing_zero(tmp_path:
     assert task["classic_task_requests"] is None
     assert task["tui_task_requests"] == 3
     assert task["tui_task_errors"] is None
+
+
+def test_three_day_telemetry_uses_exact_raw_queries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The exception requires raw three-day queries at the exact eligible instant."""
+
+    policy_bytes = retained._canonical_text_bytes(retained.EXCEPTION_POLICY_PATH)
+    monkeypatch.setattr(retained, "_committed_policy_bytes", lambda: policy_bytes)
+    commit = "c692a1b5d9d8127edff5a14549547c858d6e98c3"
+    evidence = _evidence()
+    candidate = evidence["candidate"]
+    candidate["candidate_commit"] = commit
+    candidate["binding"]["candidate_commit"] = commit
+    candidate["retained_observation"].update(
+        version=retained.EXCEPTION_BINDING_VERSION,
+        first_retained_sample_at="2026-08-08T12:00:00Z",
+        minimum_observation_seconds=259200,
+        observation_policy_sha256=hashlib.sha256(policy_bytes).hexdigest(),
+    )
+    snapshot = _snapshot()
+    snapshot.update(
+        version=production_telemetry.LOW_FREQUENCY_SNAPSHOT_VERSION,
+        candidate_commit=commit,
+        window_start="2026-08-08",
+    )
+    snapshot["collection"]["queries"] = production_telemetry.queries_for_observation(259200)
+    snapshot["collection"]["query_at"] = snapshot["collected_at"]
+    raw = {
+        "version": production_telemetry.RAW_RESULTS_VERSION,
+        "candidate_binding": candidate["binding"],
+        "endpoint": snapshot["collection"]["endpoint"],
+        "queries": snapshot["collection"]["queries"],
+        "query_at": snapshot["collected_at"],
+        **{key: snapshot[key] for key in ("window_start", "window_end", "collected_at")},
+        "results": {
+            key: {
+                "status": "success",
+                "data": {
+                    "resultType": "vector",
+                    "result": [
+                        {
+                            "metric": {"task_key": row["task_key"]},
+                            "value": [
+                                datetime(2026, 8, 11, 12, tzinfo=UTC).timestamp(),
+                                str(row[key]),
+                            ],
+                        }
+                        for row in snapshot["tasks"]
+                    ],
+                },
+            }
+            for key in production_telemetry.QUERY_KEYS
+        },
+    }
+    snapshot["collection"]["raw_results"] = _artifact(tmp_path, "three-day-raw.json", raw)
+
+    def build() -> dict[str, Any]:
+        """Build evidence using the synthetic candidate and raw artifact."""
+
+        return production_telemetry.build_production_telemetry_evidence(
+            snapshot=snapshot,
+            catalog=_catalog(),
+            evidence=evidence,
+            snapshot_evidence_path="telemetry.json",
+            snapshot_sha256="c" * 64,
+            as_of=datetime(2026, 8, 11, 13, tzinfo=UTC),
+            evidence_root=tmp_path,
+        )
+
+    assert build()["telemetry"]["window_start"] == "2026-08-08"
+    assert all("[3d]" in query for query in snapshot["collection"]["queries"].values())
+    snapshot["collection"]["queries"] = production_telemetry.APPROVED_QUERIES
+    with pytest.raises(production_telemetry.ProductionTelemetryError, match="approved contract"):
+        build()
+    snapshot["version"] = production_telemetry.SNAPSHOT_VERSION
+    with pytest.raises(production_telemetry.ProductionTelemetryError, match="raw v3"):
+        build()
 
 
 @pytest.mark.parametrize(

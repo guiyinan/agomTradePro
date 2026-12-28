@@ -489,6 +489,96 @@ def test_authorized_post_deletion_candidate_and_wave_are_allowed(
     assert "current_snapshot=true" in result.detail
 
 
+def test_cleanup_accepts_only_verified_three_day_authorization(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Cleanup verifies the shorter window and its original checkpoint."""
+
+    from scripts import web_to_tui_retained_observation as retained
+
+    fixture = _build_authorized_fixture(tmp_path, monkeypatch)
+    candidate = fixture.evidence["candidate"]
+    monkeypatch.setattr(
+        retained,
+        "observation_policy_for",
+        lambda commit: (
+            retained.ObservationPolicy(259200, "d" * 64)
+            if commit == BASE_COMMIT
+            else retained.ObservationPolicy(1209600, None)
+        ),
+    )
+    image = f"sha256:{'e' * 64}"
+    candidate["released_at"] = "2026-07-22"
+    candidate["deployment_preflight"] = {"image_id": image}
+    identity = {"commit": BASE_COMMIT, "release_id": candidate["stable_version"], "image_id": image}
+    source = {
+        "version": retained.CHECKPOINT_VERSION,
+        "environment": "production",
+        "collection_mode": "read_only",
+        "candidate": {"expected": identity, "observed": identity, "candidate_drift": False},
+        "observation": {
+            "first_retained_raw_sample_at": "2026-07-22T12:00:00Z",
+            "earliest_full_14d_telemetry_at": "2026-08-05T12:00:00Z",
+            "minimum_observation_seconds": 1209600,
+            "historical_backfill_used": False,
+            "synthetic_zero_used": False,
+            "window_reset_required": False,
+        },
+        "gate": {
+            **dict.fromkeys(
+                (
+                    "candidate_unchanged",
+                    "target_ok",
+                    "rules_ok",
+                    "retention_ok",
+                    "storage_ok",
+                    "protected_query_ok",
+                ),
+                True,
+            ),
+            **dict.fromkeys(
+                (
+                    "prometheus_unexpected_restart",
+                    "window_reset_required",
+                    "tui02_final_authorized",
+                ),
+                False,
+            ),
+        },
+        "side_effects": dict.fromkeys(
+            (
+                "remote_write",
+                "deployment",
+                "restart",
+                "configuration_change",
+                "backup",
+                "load_test",
+                "business_request",
+            ),
+            False,
+        ),
+    }
+    source_path = fixture.repository_root / "source-checkpoint.json"
+    _write(source_path, _json_bytes(source))
+    converted = retained.build_exception_checkpoint(
+        candidate, source_checkpoint_path=source_path, root=fixture.repository_root
+    )
+    checkpoint_path = fixture.repository_root / "three-day-checkpoint.json"
+    _write(checkpoint_path, _json_bytes(converted))
+    bound = retained.bind_retained_observation(
+        fixture.evidence,
+        checkpoint_path=checkpoint_path,
+        replace=False,
+        root=fixture.repository_root,
+    )
+    fixture.evidence["candidate"] = bound["candidate"]
+    _write(fixture.evidence_path, _json_bytes(fixture.evidence))
+    assert _evaluate(fixture).allowed is True
+
+    _write(source_path, _json_bytes({**source, "environment": "local"}))
+    assert _evaluate(fixture).allowed is False
+
+
 def test_tampered_final_approval_cannot_authorize_cleanup(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

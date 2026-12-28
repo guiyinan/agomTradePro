@@ -45,7 +45,11 @@ from scripts.web_to_tui_candidate_binding import (  # noqa: E402
     build_candidate_binding,
     normalized_source_bytes,
 )
-from scripts.web_to_tui_retained_observation import RetainedObservationError  # noqa: E402
+from scripts.web_to_tui_retained_observation import (  # noqa: E402
+    EXCEPTION_BINDING_VERSION,
+    RetainedObservationError,
+    validate_retained_observation_checkpoint,
+)
 
 DEFAULT_MATRIX = ROOT / "docs/plans/web-to-tui-migration-matrix-2026-07-25.csv"
 DEFAULT_CATALOG = ROOT / "config/tui/migration/web_to_tui_telemetry.v1.json"
@@ -868,10 +872,23 @@ def _final_authorization(
         or source_sha256 != binding["matrix_sha256"]
         or released_at is None
         or observation_end is None
-        or (observation_end - released_at).days < 14
         or observation_end > as_of
     ):
         return None
+    retained_projection = _mapping(candidate.get("retained_observation"))
+    if (observation_end - released_at).days < 14 or retained_projection.get(
+        "version"
+    ) == EXCEPTION_BINDING_VERSION:
+        try:
+            retained = validate_retained_observation_checkpoint(candidate, root=evidence_root)
+        except (OSError, ValueError, RetainedObservationError):
+            return None
+        if (
+            retained.minimum_observation_seconds != 3 * 86400
+            or retained.first_retained_sample_at.date() < released_at
+            or retained.eligible_at.date() != observation_end
+        ):
+            return None
 
     review_projection = _mapping(evidence.get("review_snapshot"))
     review_reference = str(review_projection.get("evidence") or "").strip()

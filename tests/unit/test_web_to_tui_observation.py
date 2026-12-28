@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import subprocess
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -13,6 +14,7 @@ import pytest
 from jsonschema import Draft202012Validator
 
 from scripts import start_web_to_tui_observation as observation
+from scripts import web_to_tui_retained_observation as retained
 from scripts.web_to_tui_candidate_binding import CandidateBinding
 
 NOW = datetime(2026, 7, 28, 12, 10, tzinfo=UTC)
@@ -223,6 +225,25 @@ def test_prepare_starts_fourteen_day_window_and_clears_stale_evidence() -> None:
     assert prepared["rollback"]["production_registry_backup"] is None
     assert prepared["review_snapshot"] == {"evidence": None, "sha256": None}
     assert prepared["approvals"] == {"owner": None, "reviewer": None}
+
+
+def test_prepare_uses_three_days_only_for_approved_candidate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A fresh deployment gets the exception only for the approved source."""
+
+    policy_bytes = retained._canonical_text_bytes(retained.EXCEPTION_POLICY_PATH)
+    monkeypatch.setattr(retained, "_committed_policy_bytes", lambda: policy_bytes)
+    commit = "c692a1b5d9d8127edff5a14549547c858d6e98c3"
+    deployment = replace(_deployment(), source_commit=commit, oci_revision=commit)
+    prepared = observation.prepare_observation_evidence(
+        _evidence(),
+        deployment=deployment,
+        candidate_binding=_candidate_binding(deployment),
+        replace=False,
+    )
+    assert prepared["candidate"]["observation_end"] == "2026-07-31"
+    assert "retained_observation" not in prepared["candidate"]
 
 
 def test_prepare_is_idempotent_for_same_deployment_proof() -> None:

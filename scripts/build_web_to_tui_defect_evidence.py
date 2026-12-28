@@ -222,15 +222,17 @@ def build_defect_evidence(
         raise DefectEvidenceError(str(exc)) from exc
     expected_window_start = retained_observation.first_retained_sample_at.date()
     expected_window_end = retained_observation.eligible_at.date()
+    # Defects between deployment and the first retained sample must also be reviewed.
     if (
-        released_at > expected_window_start
-        or observation_end != expected_window_end
-        or window_start != expected_window_start
+        observation_end != expected_window_end
+        or window_start != min(released_at, expected_window_start)
         or window_end != expected_window_end
     ):
         raise DefectEvidenceError("Snapshot window must exactly match the candidate window")
-    if (window_end - window_start).days < 14:
-        raise DefectEvidenceError("Candidate defect window is shorter than 14 days")
+    if (
+        window_end - window_start
+    ).total_seconds() < retained_observation.minimum_observation_seconds:
+        raise DefectEvidenceError("Candidate defect window is shorter than the approved window")
     if not retained_observation.eligible_at <= queried_at <= reviewed_at:
         raise DefectEvidenceError("Snapshot query timestamp is outside the exact review window")
 

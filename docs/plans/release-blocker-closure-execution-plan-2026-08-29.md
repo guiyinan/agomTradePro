@@ -477,6 +477,9 @@ Research 测试切片完成和审查，再从空 coverage 数据执行。
   `TUI-02` 观察及清理门，内测可用不得记作 `TUI-02=completed`。若所有者选择三天方案，须
   另行记录所替代的条款、适用候选与环境、真实起算样本、重置条件、风险接受和恢复原门的条件，
   同步 checker/config/registry/测试后才生效；不得仅把历史时间或状态改成通过。
+  Owner 已批准本轮候选的三天例外，适用 SHA、环境、风险、重置及恢复条件见
+  [TUI-02 专项计划 §6](tui02-production-closure-and-observation-plan-2026-10-18.md#6-正式观察与-tui-02-完成标准)
+  与 `config/tui/migration/tui02_observation_exception.v1.json`。其余候选仍执行 14 天，其他退出门保持。
 - Terminal：全局并发 5 是待测上限，不是既定安全容量。先验证 1，再验证至多 5 的受限内测
   envelope；通过 Web SLO、队列背压、去重、Worker 存活、资源与恢复/回滚检查后，才能按实测
   接受的上限启用。现有 TAR-06 runner 只接受 staging，不能把 VPS production 目标伪装为 staging。

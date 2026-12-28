@@ -528,6 +528,7 @@ def _telemetry_gate(
     *,
     evidence_root: Path,
     structured_snapshot_ok: bool,
+    minimum_observation_seconds: int,
 ) -> GateResult:
     """Evaluate per-task traffic, error regression, and low-frequency exceptions."""
 
@@ -569,7 +570,7 @@ def _telemetry_gate(
         and observation_end
         and window_start <= observation_start
         and window_end >= observation_end
-        and (window_end - window_start).days >= 14
+        and (window_end - window_start).total_seconds() >= minimum_observation_seconds
         and collected_at
         and observation_eligible_at
         and observation_eligible_at <= collected_at <= evaluated_at
@@ -920,6 +921,7 @@ def evaluate_readiness(
         and observation_start
         and observation_eligible_at
         and first_retained_sample_at
+        and retained_observation is not None
         and deployment_verified_at
         and released_at == deployment_verified_at.date()
         and deployment_verified_at <= first_retained_sample_at
@@ -928,7 +930,7 @@ def evaluate_readiness(
         and (
             observation_eligible_at - cast(datetime, retained_observation.first_retained_sample_at)
         ).total_seconds()
-        >= 14 * 24 * 60 * 60
+        == retained_observation.minimum_observation_seconds
     )
     gates.append(
         GateResult(
@@ -941,7 +943,8 @@ def evaluate_readiness(
             f"deployment_verified_at={deployment_verified_at}; "
             f"first_retained_sample_at={getattr(retained_observation, 'first_retained_sample_at', None)}; "
             f"eligible_at={observation_eligible_at}; evaluated_at={exact_evaluated_at}; "
-            f"retained_source={str(retained_observation is not None).lower()}; minimum_seconds=1209600; "
+            f"retained_source={str(retained_observation is not None).lower()}; "
+            f"minimum_seconds={getattr(retained_observation, 'minimum_observation_seconds', None)}; "
             f"reset_source={str(observation_reset is not None).lower()}; "
             f"reset_at={getattr(observation_reset, 'reset_at', None)}",
         )
@@ -1051,6 +1054,11 @@ def evaluate_readiness(
             observation_eligible_at,
             exact_evaluated_at,
             evidence_root=evidence_root,
+            minimum_observation_seconds=(
+                retained_observation.minimum_observation_seconds
+                if retained_observation is not None
+                else 14 * 86400
+            ),
             structured_snapshot_ok=_telemetry_snapshot_matches(
                 telemetry=telemetry,
                 catalog=catalog_payload,

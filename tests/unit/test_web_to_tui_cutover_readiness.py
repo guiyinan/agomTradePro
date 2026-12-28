@@ -660,6 +660,160 @@ def test_cutover_denies_one_microsecond_before_exact_retained_window(tmp_path: P
     assert gates["production_telemetry"].passed is False
 
 
+def test_three_day_window_requires_exact_instant_and_keeps_other_gates(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An approved three-day binding changes only the time gate."""
+
+    payload = _complete_evidence(tmp_path)
+    candidate = payload["candidate"]
+    commit = candidate["candidate_commit"]
+    monkeypatch.setattr(
+        retained_observation,
+        "observation_policy_for",
+        lambda value: (
+            retained_observation.ObservationPolicy(259200, "d" * 64)
+            if value == commit
+            else retained_observation.ObservationPolicy(1209600, None)
+        ),
+    )
+    checkpoint_path = tmp_path / candidate["retained_observation"]["evidence"]
+    checkpoint = json.loads(checkpoint_path.read_text(encoding="utf-8"))
+    observation = checkpoint["observation"]
+    observation.update(
+        first_retained_raw_sample_at="2026-08-06T12:00:00Z",
+        earliest_full_14d_telemetry_at="2026-08-20T12:00:00Z",
+    )
+    checkpoint_path.write_text(json.dumps(checkpoint), encoding="utf-8")
+    converted = retained_observation.build_exception_checkpoint(
+        candidate, source_checkpoint_path=checkpoint_path, root=tmp_path
+    )
+    converted_path = tmp_path / "three-day-checkpoint.json"
+    converted_path.write_text(json.dumps(converted), encoding="utf-8")
+    candidate["retained_observation"].update(
+        version=retained_observation.EXCEPTION_BINDING_VERSION,
+        evidence=converted_path.name,
+        first_retained_sample_at="2026-08-06T12:00:00Z",
+        minimum_observation_seconds=259200,
+        observation_policy_sha256="d" * 64,
+        evidence_sha256=_file_digest(converted_path),
+    )
+    path = tmp_path / "three-day-evidence.json"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    def evaluate(instant: datetime):
+        """Evaluate the same synthetic evidence at one exact instant."""
+
+        return evaluate_readiness(
+            matrix_path=MATRIX_PATH,
+            catalog_path=tmp_path / "catalog.json",
+            evidence_path=path,
+            as_of=date(2026, 8, 9),
+            evaluated_at=instant,
+            plan_registry_path=_write_plan_registry(tmp_path),
+            evidence_root=tmp_path,
+        )
+
+    early = evaluate(datetime(2026, 8, 9, 11, 59, 59, 999999, tzinfo=UTC))
+    assert next(gate for gate in early.gates if gate.key == "stable_version_window").passed is False
+    on_time = evaluate(datetime(2026, 8, 9, 13, tzinfo=UTC))
+    gates = {gate.key: gate for gate in on_time.gates}
+    assert gates["stable_version_window"].passed is True
+    assert gates["production_telemetry"].passed is False
+    assert gates["blocking_defects"].passed is True
+    assert on_time.decision == "DENY"
+
+    defects_path = tmp_path / payload["defects"]["evidence"]
+    defects = json.loads(defects_path.read_text(encoding="utf-8"))
+    defects_name, defects_hash = _write_fixture(tmp_path, defects_path.name, defects)
+    payload = build_defect_evidence(
+        snapshot=defects,
+        evidence=payload,
+        snapshot_evidence_path=defects_name,
+        snapshot_sha256=defects_hash,
+        as_of=datetime(2026, 8, 9, 13, tzinfo=UTC),
+    )
+    telemetry_path = tmp_path / payload["telemetry"]["evidence"]
+    telemetry = json.loads(telemetry_path.read_text(encoding="utf-8"))
+    telemetry.update(
+        version=telemetry_builder.LOW_FREQUENCY_SNAPSHOT_VERSION, window_start="2026-08-06"
+    )
+    collection = telemetry["collection"]
+    collection["queries"] = telemetry_builder.queries_for_observation(259200)
+    collection["query_at"] = telemetry["collected_at"]
+    raw = {
+        "version": telemetry_builder.RAW_RESULTS_VERSION,
+        "candidate_binding": candidate["binding"],
+        "endpoint": collection["endpoint"],
+        "queries": collection["queries"],
+        "query_at": collection["query_at"],
+        **{key: telemetry[key] for key in ("window_start", "window_end", "collected_at")},
+        "results": {
+            key: {
+                "status": "success",
+                "data": {
+                    "resultType": "vector",
+                    "result": [
+                        {
+                            "metric": {"task_key": row["task_key"]},
+                            "value": [
+                                datetime(2026, 8, 9, 12, tzinfo=UTC).timestamp(),
+                                str(row[key]),
+                            ],
+                        }
+                        for row in telemetry["tasks"]
+                    ],
+                },
+            }
+            for key in telemetry_builder.QUERY_KEYS
+        },
+    }
+    raw_name, raw_hash = _write_fixture(tmp_path, "three-day-raw.json", raw)
+    collection["raw_results"] = {"evidence": raw_name, "sha256": raw_hash}
+    telemetry_name, telemetry_hash = _write_fixture(tmp_path, telemetry_path.name, telemetry)
+    payload = build_production_telemetry_evidence(
+        snapshot=telemetry,
+        catalog=json.loads((tmp_path / "catalog.json").read_text(encoding="utf-8")),
+        evidence=payload,
+        snapshot_evidence_path=telemetry_name,
+        snapshot_sha256=telemetry_hash,
+        as_of=datetime(2026, 8, 9, 13, tzinfo=UTC),
+        evidence_root=tmp_path,
+    )
+    payload["review_snapshot"] = {"evidence": None, "sha256": None}
+    payload["approvals"] = {"owner": None, "reviewer": None}
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    readiness = evaluate(datetime(2026, 8, 9, 13, tzinfo=UTC))
+    assert not [
+        (gate.key, gate.detail)
+        for gate in readiness.gates
+        if gate.key != "cutover_approvals" and not gate.passed
+    ]
+    review = build_review_snapshot(
+        evidence=payload, readiness=readiness, reviewed_at=date(2026, 8, 9)
+    )
+    review_name, review_hash = _write_fixture(tmp_path, "three-day-review.json", review)
+    payload["review_snapshot"] = {"evidence": review_name, "sha256": review_hash}
+    for role, name in (("owner", "terminal-owner"), ("reviewer", "independent-reviewer")):
+        approval = build_approval_attestation(
+            evidence=payload,
+            review_snapshot=review,
+            review_reference=review_name,
+            review_sha256=review_hash,
+            role=role,
+            name=name,
+            approved_at=date(2026, 8, 9),
+            as_of=date(2026, 8, 9),
+        )
+        approval_name, approval_hash = _write_fixture(tmp_path, f"three-day-{role}.json", approval)
+        projection = dict(approval)
+        projection.pop("version")
+        projection.update(evidence=approval_name, evidence_sha256=approval_hash)
+        payload["approvals"][role] = projection
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    assert evaluate(datetime(2026, 8, 9, 13, tzinfo=UTC)).decision == "ALLOW"
+
+
 def test_cutover_denies_retained_sample_before_exact_deployment_verification(
     tmp_path: Path,
 ) -> None:
