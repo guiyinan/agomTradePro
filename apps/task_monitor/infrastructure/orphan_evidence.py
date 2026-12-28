@@ -116,6 +116,38 @@ class CeleryTaskOrphanEvidenceProvider:
             return None
         return value
 
+    @staticmethod
+    def _redis_ready_message_count(channel: Any, queues: set[str]) -> int | None:
+        """Read every configured Redis priority list without declaring missing queues."""
+        steps: object = getattr(channel, "priority_steps", None)
+        if not isinstance(steps, (list, tuple)) or not steps:
+            return None
+        if any(type(step) is not int or step < 0 for step in steps):
+            return None
+        if list(steps) != sorted(set(steps)) or steps[0] != 0:
+            return None
+        keys: set[str] = set()
+        for queue in queues:
+            for priority in steps:
+                key = channel._q_for_pri(queue, priority)
+                if not isinstance(key, str) or not key or key in keys:
+                    return None
+                keys.add(key)
+        # Redis removes a list when the last message is consumed. Kombu's
+        # passive declaration raises 404 then. LLEN still returns a real count.
+        with channel.conn_or_acquire() as client, client.pipeline() as pipe:
+            for key in sorted(keys):
+                pipe.llen(key)
+            sizes: object = pipe.execute()
+        if not isinstance(sizes, (list, tuple)) or len(sizes) != len(keys):
+            return None
+        total = 0
+        for size in sizes:
+            if type(size) is not int or size < 0:
+                return None
+            total += size
+        return total
+
     def _ready_message_count(self) -> tuple[int, int] | None:
         """Read passive message counts for every configured Celery task queue."""
 
@@ -137,6 +169,12 @@ class CeleryTaskOrphanEvidenceProvider:
         try:
             connection = self.celery_app.connection_for_read()
             channel = connection.channel()
+            # Kombu ships the Redis transport without PEP 561 annotations.
+            from kombu.transport.redis import Channel  # type: ignore[import-untyped]
+
+            if isinstance(channel, Channel):
+                total = self._redis_ready_message_count(channel, queue_names)
+                return None if total is None else (total, len(queue_names))
             total_messages = 0
             for queue_name in sorted(queue_names):
                 declaration = channel.queue_declare(queue=queue_name, passive=True)

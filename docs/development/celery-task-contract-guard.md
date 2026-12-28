@@ -160,6 +160,8 @@ Celery 的 `task_retry` 从 `request.id` 取任务编号，核对任务名、执
 
 只评估有当前 `attempt_id`、worker identity、首次尝试（`retries=0`）和 aware `started_at` 的 `started` 行。任务必须超过其注册 hard time limit、broker `visibility_timeout` 与默认 300 秒 grace 之和；可用 `TASK_MONITOR_ORPHAN_GRACE_SECONDS` 调整 grace，范围为 0–3600 秒。每轮只读快照必须覆盖全部配置队列的 passive ready 数，以及 worker ping、active、reserved、scheduled；worker 响应集合须一致，所有 ready 队列合计必须为零，且任务 ID 不得出现在任何 worker 列表中。Celery backend 的终态阻止 timeout；`PENDING`、`STARTED`、`RETRY` 或 `UNKNOWN` 只能作为非终态证据使用，backend 查询失败或状态无法识别时保留原行。
 
+Redis 消费完最后一条消息后会移除队列列表。维护任务按 Kombu 当前配置解析所有受管队列及优先级键，使用只读 `LLEN` 批量取数。只有每个键均返回有效非负整数时才认定队列快照完整。队列声明失败不能直接推定为零，键冲突、读取异常或结果缺项均保留原状态。其他传输仍逐队列被动声明核实。
+
 候选记录的原 worker 必须不在当前 worker 响应集合内；任务专属 domain lease 必须明确 absent，cache 不可用或 owner 输入缺失时保留原行。金融续批 lease 按记录中的 `workflow_id` 精确查验；全市场刷新检查 task-wide lease key。无 domain lease 声明的任务记录为 `not_required`。任何运行中、排队中、ready queue 非空、证据不完整或第 1 次以外的尝试都不做状态转换。
 
 `data_center.refresh_financial_publication_capacity` 使用持久 workflow checkpoint 作为只读 domain lease 真源。完整且未过期的 in-flight slice claim 是 `active`；checkpoint 缺失或不可读、running 状态缺少 claim、claim 过期/不完整，以及任一 `*_outcome_indeterminate` 状态都为 `unknown`，必须保留 Task Monitor 原行。只有校验通过、没有 claim 且带有效完成时间的 workflow 终态 checkpoint 才是 `absent`。此规则不改变兼容任务 `data_center.refresh_financial_publications_batch` 的精确 cache owner 检查。

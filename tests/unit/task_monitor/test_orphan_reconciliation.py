@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Callable
+from contextlib import nullcontext
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
@@ -10,6 +11,7 @@ from uuid import uuid4
 
 import pytest
 from django.utils import timezone
+from kombu.transport.redis import Channel as RedisChannel
 
 from apps.task_monitor.application.orphan_reconciliation import (
     ReconcileOrphanedTaskRecordsUseCase,
@@ -569,6 +571,89 @@ def test_celery_provider_requires_complete_read_only_queue_and_worker_snapshot()
     incomplete_snapshot = provider.capture_cluster_snapshot()
     assert incomplete_snapshot.complete is False
     assert incomplete_snapshot.ready_message_count is None
+
+
+def _capture_redis_queue_snapshot(
+    lengths: dict[str, object],
+) -> tuple[TaskOrphanClusterSnapshot, list[str]]:
+    """Exercise Kombu's priority key mapping without connecting to a broker."""
+    app = _make_capacity_celery_app()
+    app.conf.task_queues = (SimpleNamespace(name="celery"), SimpleNamespace(name="priority"))
+    connection = app.connection_for_read.return_value
+    channel = object.__new__(RedisChannel)
+    channel.priority_steps = [0, 2, 7]
+    channel.sep = "::"
+    channel.close = Mock()
+    channel.queue_declare = Mock(side_effect=AssertionError("empty queues can return 404"))
+    connection.channel.return_value = channel
+    queried: list[str] = []
+
+    def pipeline(*args, **kwargs):
+        pending: list[str] = []
+        pipe = Mock(spec_set=["llen", "execute"])
+
+        def llen(key: str) -> Mock:
+            pending.append(key)
+            return pipe
+
+        def execute() -> list[object]:
+            queried.extend(pending)
+            replies = [lengths[key] for key in pending if key in lengths]
+            for reply in replies:
+                if isinstance(reply, Exception):
+                    raise reply
+            return replies
+
+        pipe.llen.side_effect = llen
+        pipe.execute.side_effect = execute
+        return nullcontext(pipe)
+
+    client = SimpleNamespace(pipeline=pipeline)
+    channel.conn_or_acquire = Mock(return_value=nullcontext(client))
+    snapshot = CeleryTaskOrphanEvidenceProvider(celery_app=app).capture_cluster_snapshot()
+    channel.conn_or_acquire.assert_called()
+    channel.queue_declare.assert_not_called()
+    channel.close.assert_called_once()
+    connection.release.assert_called_once()
+    return snapshot, queried
+
+
+@pytest.mark.parametrize(("ordinary", "highest"), [(0, 0), (2, 5)])
+def test_redis_queue_snapshot_counts_all_configured_queues_and_priorities(
+    ordinary: int, highest: int
+) -> None:
+    lengths = {
+        "celery": ordinary,
+        "celery::2": 0,
+        "celery::7": 0,
+        "priority": 0,
+        "priority::2": 0,
+        "priority::7": highest,
+    }
+    snapshot, queried = _capture_redis_queue_snapshot(lengths)
+    assert sorted(queried) == sorted(lengths)
+    assert snapshot.complete is True
+    assert snapshot.managed_queue_count == 2
+    assert snapshot.ready_message_count == ordinary + highest
+
+
+@pytest.mark.parametrize(
+    "reply", [False, -1, 0.0, "0", None, pytest.param(..., id="short"), ConnectionError()]
+)
+def test_redis_queue_snapshot_rejects_incomplete_or_invalid_priority_counts(reply: object) -> None:
+    lengths: dict[str, object] = {
+        "celery": 0,
+        "celery::2": 0,
+        "celery::7": 0,
+        "priority": 0,
+        "priority::2": 0,
+    }
+    if reply is not ...:
+        lengths["priority::7"] = reply
+    snapshot, queried = _capture_redis_queue_snapshot(lengths)
+    assert "priority::7" in queried
+    assert snapshot.complete is False
+    assert snapshot.ready_message_count is None
 
 
 @pytest.mark.parametrize(
