@@ -12862,7 +12862,12 @@
         ],
         "apps/data_center/infrastructure/personal_research_nav_writer.py": [
           "archive.open_group(release.publication_id)",
-          "originals=_originals(m, release, archive)",
+          "evidence = _originals(m, release, archive)",
+          "originals=evidence",
+          "Decimal(str(value)) == source.nav_decimal",
+          "_read_clock(row.get(\"available_at\")) == clocks[source.request_id]",
+          "_read_clock(row.get(\"fetched_at\")) == source.fetched_at",
+          "_read_clock(result.get(\"published_at\")) == published",
           "evidence.scope == original.scope"
         ],
         "apps/data_center/infrastructure/personal_research_nav_store.py": [
@@ -12886,6 +12891,11 @@
           "case": "nav_original_version",
           "test_file": "tests/unit/data_center/test_personal_research_nav_originals.py",
           "test_function": "test_original_approval_time_and_identity_cannot_be_replaced"
+        },
+        {
+          "case": "nav_independent_served_values_and_clocks",
+          "test_file": "tests/unit/data_center/test_personal_research_nav_reconciliation.py",
+          "test_function": "test_independent_read_matches_original_on_last_fund"
         },
         {
           "case": "nav_sql_source_mismatch",

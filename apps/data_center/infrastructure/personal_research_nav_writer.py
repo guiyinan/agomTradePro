@@ -11,6 +11,7 @@ from collections.abc import Iterator
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime
+from decimal import Decimal
 from typing import Protocol, cast
 from uuid import UUID
 
@@ -34,6 +35,7 @@ from apps.data_center.application.personal_research_nav_execution import (
 from apps.data_center.application.personal_research_nav_group import (
     FrozenNavGroupScope,
     NavGroupManifest,
+    parse_nav_evidence_timestamp,
 )
 from apps.data_center.application.personal_research_nav_ledger import (
     NavChange,
@@ -50,6 +52,7 @@ from apps.data_center.application.personal_research_nav_originals import (
 )
 from apps.data_center.application.query_services import query_published_fund_nav_series
 from apps.data_center.domain.market_time import cn_market_date_from_observation
+from shared.numeric import safe_float
 
 from .personal_research_nav_postgres_probe import (
     NavAccountFenceCapture,
@@ -375,18 +378,27 @@ def _originals(m: NavMandate, release: NavPublication, archive: NavGroupArchive)
 
 def _verify_history(
     m: NavMandate, state: NavReplay, at: datetime, archive: NavGroupArchive
-) -> None:
+) -> tuple[NavOriginals, datetime] | None:
+    """Keep the current release's verified originals and actual publication clock together."""
     verify_nav_storage(m.book, state)
+    current = None
     for release in state.publications:
         active = release == state.head.current.publication
-        verify_nav_release(
+        evidence = _originals(m, release, archive)
+        published = verify_nav_release(
             m.book,
             release,
             "published" if active else "superseded",
             at,
             active_policy=False,
-            originals=_originals(m, release, archive),
+            originals=evidence,
         )
+        if active:
+            if current is not None or published is None or published > at:
+                raise NavExecutionError("inconsistent active NAV publication")
+            current = evidence, published
+    require_nav((current is None) == (state.head.current.publication is None))
+    return current
 
 
 @contextmanager
@@ -439,7 +451,7 @@ def _verify_readback(
     m: NavMandate, state: NavReplay, observed_at: datetime, archive: NavGroupArchive
 ) -> None:
     """Check the original publication, ten served members and all retained receipts."""
-    _verify_history(m, state, observed_at, archive)
+    verified = _verify_history(m, state, observed_at, archive)
     candidate = m.pending.request.target
     if (
         m.pending.request.action is NavExecutionAction.ACTIVATE
@@ -456,6 +468,10 @@ def _verify_readback(
             originals=_originals(m, candidate, archive),
         )
     active = state.head.current.publication
+    if verified is not None:
+        originals, published = verified
+        sources = {b.primary.fund_code: b.primary for b in originals.bindings}
+        clocks = {a.primary_request_id: a.available_at for a in originals.availability}
     for member in m.pending.scope.members:
         result = query_published_fund_nav_series(
             member.fund_code, publication_key=m.book.publication_key
@@ -469,19 +485,42 @@ def _verify_readback(
                 and rows == []
             )
         else:
+            source = sources.get(member.fund_code)
+            if (
+                source is None
+                or type(rows) is not list
+                or len(rows) != 1
+                or type(rows[0]) is not dict
+            ):
+                raise NavExecutionError("missing or ambiguous NAV readback member")
+            row = rows[0]
             require_nav(
                 result.get("must_not_use_for_decision") is False
+                and result.get("dataset_key") == "fund.nav"
+                and result.get("freshness_status") == "fresh"
+                and result.get("blocked_reason") == ""
+                and _read_clock(result.get("published_at")) == published
                 and result.get("publication_key") == m.book.publication_key
                 and result.get("publication_id") == active.publication_id
                 and result.get("publication_hash") == active.publication_hash
-                and type(rows) is list
-                and len(rows) == 1
-                and type(rows[0]) is dict
-                and rows[0].get("fund_code") == member.fund_code
-                and rows[0].get("source") == member.source
-                and rows[0].get("nav_date") == active.nav_date.isoformat()
-                and bool(rows[0].get("available_at"))
+                and row.get("fund_code") == member.fund_code
+                and row.get("source") == member.source
+                and row.get("nav_date") == active.nav_date.isoformat()
             )
+            value = row.get("nav")
+            require_nav(
+                type(value) is float
+                and safe_float(value) is not None
+                and Decimal(str(value)) == source.nav_decimal
+                and _read_clock(row.get("available_at")) == clocks[source.request_id]
+                and _read_clock(row.get("fetched_at")) == source.fetched_at
+            )
+
+
+def _read_clock(value: object) -> datetime:
+    if not isinstance(value, str):
+        raise NavExecutionError("missing NAV readback clock")
+    return parse_nav_evidence_timestamp(value)
 
 
 def _confirm_readback(

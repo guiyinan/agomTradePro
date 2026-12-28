@@ -120,8 +120,8 @@ def verify_nav_release(
     *,
     active_policy: bool,
     originals: NavOriginals,
-) -> None:
-    """Re-read the original policy, immutable seal, facts and successful raw audits."""
+) -> datetime | None:
+    """Verify the sealed release and return its stored publication time, if published."""
     pk = UUID(release.publication_id)
     row = CanonicalPublicationModel.objects.using("default").get(publication_id=pk)
     require_nav(
@@ -222,3 +222,4 @@ def verify_nav_release(
             == expected.raw_audit_hash
             == raw_audit_content_hash(RawAuditRepository._from_model(audit))
         )
+    return row.published_at

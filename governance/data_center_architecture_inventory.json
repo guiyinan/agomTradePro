@@ -39,7 +39,7 @@
   "counts": {
     "approved_non_data_http_imports": 5,
     "cross_app_orm_imports": 47,
-    "current_surface_references": 8154,
+    "current_surface_references": 8160,
     "data_write_task_decorators": 66,
     "direct_data_center_imports_outside_data_center": 0,
     "external_http_imports_for_review": 0,
@@ -15056,6 +15056,10 @@
     },
     {
       "path": "apps/data_center/infrastructure/personal_research_nav_writer.py",
+      "text": "\"\"\"Keep the current release's verified originals and actual publication clock together.\"\"\""
+    },
+    {
+      "path": "apps/data_center/infrastructure/personal_research_nav_writer.py",
       "text": "\"\"\"Reopen the current independently authenticated deployment and approval.\"\"\""
     },
     {
@@ -15096,7 +15100,19 @@
     },
     {
       "path": "apps/data_center/infrastructure/personal_research_nav_writer.py",
+      "text": "current = None"
+    },
+    {
+      "path": "apps/data_center/infrastructure/personal_research_nav_writer.py",
+      "text": "current = evidence, published"
+    },
+    {
+      "path": "apps/data_center/infrastructure/personal_research_nav_writer.py",
       "text": "else self.old.head.current.publication"
+    },
+    {
+      "path": "apps/data_center/infrastructure/personal_research_nav_writer.py",
+      "text": "if current is not None or published is None or published > at:"
     },
     {
       "path": "apps/data_center/infrastructure/personal_research_nav_writer.py",
@@ -15112,11 +15128,19 @@
     },
     {
       "path": "apps/data_center/infrastructure/personal_research_nav_writer.py",
+      "text": "require_nav((current is None) == (state.head.current.publication is None))"
+    },
+    {
+      "path": "apps/data_center/infrastructure/personal_research_nav_writer.py",
       "text": "require_nav(authority.release(operation_id, verifier.latest, digest))"
     },
     {
       "path": "apps/data_center/infrastructure/personal_research_nav_writer.py",
       "text": "require_nav(decision.after == fresh.head.current and decision.before == old.head.current)"
+    },
+    {
+      "path": "apps/data_center/infrastructure/personal_research_nav_writer.py",
+      "text": "return current"
     },
     {
       "path": "apps/data_center/infrastructure/personal_research_nav_writer.py",
