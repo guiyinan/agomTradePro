@@ -13540,7 +13540,8 @@
           "TuiWorkbenchRegimeResultMixin"
         ],
         "application/tui_workbench_result_models.py": [
-          "TuiWorkbenchResultModelMixin"
+          "TuiWorkbenchResultModelMixin",
+          "project_action_outcome"
         ],
         "application/tui_workbench_result_models_specialized.py": [
           "TuiWorkbenchSpecializedResultMixin"

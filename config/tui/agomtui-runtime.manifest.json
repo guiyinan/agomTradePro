@@ -1,8 +1,8 @@
 {
   "version": "0.2.0",
   "source_owner": "AgomTradePro",
-  "upstream_commit": "c99d0cbfbe779ac72a427605c4172e70cf01ce91",
-  "build_id": "agomtui-runtime-0.2.0+451586e271e7",
+  "upstream_commit": "f4b811ac7226d1daf75f785745d3c700ec820938",
+  "build_id": "agomtui-runtime-0.2.0+2bba8091222d",
   "direction": "AgomTradePro -> AgOMTUI",
   "contracts": {
     "screen_dashboard_layouts": [
@@ -26,8 +26,8 @@
     "apps/terminal/application/tui_equity_pool_result.py": "ce6008e9a32d4f22340ad2d98eadd91297dfe233da0e7f0a3c489a3b60cec167",
     "apps/terminal/application/tui_decision_data_presentation.py": "d034bfe7a9d826a73dd51af7ae6cdda194107e20d7ad31a146eb697c05038e7b",
     "apps/terminal/application/tui_workbench.py": "94e50ece91eab9acfecdbbe680a72371a27a8189687c9054581dc970eb813f48",
-    "apps/terminal/application/tui_workbench_execution.py": "79c387f55f4d27549fe9a46e82c873a4233b1279622efa02ebbbe1c4f4ab65a0",
-    "apps/terminal/application/tui_workbench_result_models.py": "21cd0c362f3ca2e32a338e92f55b2948e4f8fd74a5fd3e59ece151afc97a02fd",
+    "apps/terminal/application/tui_workbench_execution.py": "9545a61013cf76822d247a429d9919fefcd81710654d04355b20f38cbe049065",
+    "apps/terminal/application/tui_workbench_result_models.py": "d8bd8bfba4f8b9c6e780e960cefff39cff3c1fc6dbb97f48f7e08bd7b6c19af2",
     "apps/terminal/application/tui_workbench_calendar_result_models.py": "3612b9fd7bf5f92388a2c60cefc6d8330933b4d87f19fb116b0e9285f0ff74d7",
     "apps/terminal/application/tui_workbench_result_models_specialized.py": "7616832ea514b9172c48b3fc85ad12e22de4f005425f9f895093e6024bded2d1",
     "apps/terminal/application/tui_workbench_regime_result_models.py": "798cc5b10369061e1efe4c984ff08d2fe82e123d6ec578df9829fb5a9a480e3d",
@@ -61,9 +61,9 @@
     "frontend/tui-workbench/src/40-views.js": "e520251c08fb2daed0d7d23358de7ea111bb0a33b4b1975e8f78087b8a8d73cf",
     "frontend/tui-workbench/src/45-pagination.js": "83368d1dd0e36600dcf9964c48140de9a8e1868c5f5ce3a7771a559d7ff5994d",
     "frontend/tui-workbench/src/50-shell.js": "0ea121b661c4c296b325e30430c6f23591256573f6e4a221f3930eb6c9e82236",
-    "frontend/tui-workbench/locales/en.json": "42d93c651d8b92ec02341ffeabba394228666bd12dd473e421a9d58fa9a6d8a1",
+    "frontend/tui-workbench/locales/en.json": "e2b706e473d9292a803e34efd408003ab66e8b0378592fbf66106da78c9945dd",
     "static/js/agomtui-runtime-core.js": "988216a4761b3053cc72c36a5ac7a83d84f6844c590c6bdc1045fff7a4b98e90",
-    "static/js/tui-workbench.js": "15b60cc6d60b5e2fb8c85d3ccd70ba5a33aecac77aff98dddf49efa9f38dee51",
+    "static/js/tui-workbench.js": "e2945c6adf5c658f09a4b740e364d181091076999bf9b5e1529bf2707ecfdfe3",
     "static/css/tui-workbench.css": "8108ccff4c609d875dd04ecca2490c2518fbb9f5b21b5ddd6a192e2132c427d2",
     "config/tui/ia/tui_information_architecture.v1.json": "fb74d0cdb1029fe779bd9bff6e4e3bc285ae2b97306491a0b2c420d437e3a1db",
     "apps/terminal/application/tui_metadata_constants.py": "4d07c324984f258aa8894c7d16a1545e72098d34db79ded7ffca667fd2f3d179",

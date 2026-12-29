@@ -40,6 +40,24 @@ from apps.terminal.application.tui_workbench_result_models_specialized import (
 )
 
 
+def project_action_outcome(
+    action_key: str, owner_outcome: str, projected: object, *, scoped: bool
+) -> str:
+    """Keep owner failures and apply the stricter limits of the displayed result."""
+    if owner_outcome in ("blocked", "failed"):
+        return owner_outcome
+    if action_key in {"data-center.institutional-calendar-read", "research.etf-activity-read"}:
+        return "partial" if projected == "partial" else "blocked"
+    accepts_partial = action_key.startswith("simulated-trading.fee-correction-") or action_key in {
+        "account-inspection.m1-risk-policy.publish",
+        "account-inspection.m1-risk-policy.revoke",
+    }
+    if (scoped or accepts_partial) and isinstance(projected, str):
+        if projected in ("blocked", "failed") or (accepts_partial and projected == "partial"):
+            return projected
+    return owner_outcome
+
+
 class TuiWorkbenchResultModelMixin(
     TuiWorkbenchCollectionResultMixin,
     TuiWorkbenchDetailResultMixin,

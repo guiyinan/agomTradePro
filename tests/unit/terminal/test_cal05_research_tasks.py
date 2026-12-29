@@ -1,8 +1,11 @@
 """Contract for directory discovery, a useful first screen and safe missing results."""
 
+import pytest
+
 from apps.terminal.application.tui_institutional_calendar_result import (
     project_institutional_calendar_context,
 )
+from apps.terminal.application.tui_workbench_result_models import project_action_outcome
 from apps.terminal.infrastructure.tui_information_architecture import (
     load_tui_information_architecture,
 )
@@ -57,3 +60,38 @@ def test_missing_calendar_events_cannot_be_hidden_by_six_period_rows():
     assert "未查到" in result["business_summary"]
     assert "日期" in result["business_summary"]
     assert "六候" in result["blocking_reason"] and "停止" in result["blocking_reason"]
+
+
+@pytest.mark.parametrize(
+    "action", ["research.etf-activity-read", "data-center.institutional-calendar-read"]
+)
+@pytest.mark.parametrize(
+    ("owner", "projected", "expected"),
+    [
+        ("success", "partial", "partial"),
+        ("partial", "blocked", "blocked"),
+        ("success", "success", "blocked"),
+        ("success", None, "blocked"),
+        ("failed", "partial", "failed"),
+        ("blocked", "partial", "blocked"),
+    ],
+)
+def test_research_results_never_claim_full_success(action, owner, projected, expected):
+    assert project_action_outcome(action, owner, projected, scoped=False) == expected
+
+
+@pytest.mark.parametrize(
+    ("action", "scoped", "projected", "expected"),
+    [
+        ("simulated-trading.fee-correction-preview", False, "partial", "partial"),
+        ("account-inspection.m1-risk-policy.revoke", False, "partial", "partial"),
+        ("account-inspection.m1-risk-policy.publish", False, "failed", "failed"),
+        ("equity.research-snapshot", True, "blocked", "blocked"),
+        ("equity.research-snapshot", True, "partial", "success"),
+        ("equity.research-snapshot", False, "blocked", "success"),
+    ],
+)
+def test_existing_scoped_and_mutation_receipts_retain_their_rules(
+    action, scoped, projected, expected
+):
+    assert project_action_outcome(action, "success", projected, scoped=scoped) == expected

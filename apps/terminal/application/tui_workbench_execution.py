@@ -25,6 +25,7 @@ from apps.terminal.application.tui_task_scope_contracts import (
     TuiTaskScopeError,
     validate_task_action_scope,
 )
+from apps.terminal.application.tui_workbench_result_models import project_action_outcome
 
 
 class _OwnerResultContinuation(TypedDict):
@@ -344,31 +345,13 @@ class TuiWorkbenchExecutionMixin:
                     else request_params
                 ),
             )
-            outcome = self._execution_outcome(safe_payload, status_code, action_key=action_key)
-            if action_key in {
-                "data-center.institutional-calendar-read",
-                "research.etf-activity-read",
-            } and outcome not in {"blocked", "failed"}:
-                outcome = "partial" if view_model.get("outcome") == "partial" else "blocked"
-            fee_action = action_key.startswith("simulated-trading.fee-correction-")
+            outcome = project_action_outcome(
+                action_key,
+                self._execution_outcome(safe_payload, status_code, action_key=action_key),
+                view_model.get("outcome"),
+                scoped=task_scope is not None or account_scoped_action,
+            )
             fee_recovery = view_model.pop("_fee_recovery", None)
-            m1_risk_mutation = action_key in {
-                "account-inspection.m1-risk-policy.publish",
-                "account-inspection.m1-risk-policy.revoke",
-            }
-            if (
-                task_scope is not None or m1_risk_mutation or fee_action or account_scoped_action
-            ) and outcome not in {
-                "blocked",
-                "failed",
-            }:
-                projected_outcome = view_model.get("outcome")
-                if projected_outcome in {"blocked", "failed"} or (
-                    (m1_risk_mutation or fee_action) and projected_outcome == "partial"
-                ):
-                    # Preserve business limits and rejected receipts even when
-                    # their HTTP transport succeeded.
-                    outcome = projected_outcome
             raw_allowed = self._diagnostics_allowed(user) and action.get("raw_debug", True) is True
             envelope = {
                 "version": "tui-workbench.v2",
