@@ -538,6 +538,16 @@ Its compatibility field `current_gear` maps an observed P0 to `neutral`, P1 to
 effective observation, the default level is P0 and its gear is `unclassified`.
 Read `requires_manual_approval`, `must_not_use_for_decision` and `blocked_reason`
 alongside the gear. PX requires manual review even when an observation is present.
+P2 and P3 also require review. The SDK keeps these restrictions when a response
+omits a flag or sets it to false. Conflicting classifications and observations
+after the query cutoff produce an unclassified, blocked result. A stale source
+or a reported block reason also prevents decision use. The MCP policy resource
+displays these restrictions alongside the observation date.
+
+The workbench summary keeps the feed's last fetch time for compatibility.
+That timestamp alone cannot establish an effective policy observation.
+Reading the summary, bootstrap or ingestion settings returns model defaults
+when the singleton is absent. Only an explicit configuration update saves it.
 
 
 Company-action owner readbacks retain nullable tax coverage and valuation clocks. If a caller passes through `reference_returns`, preserve `status=unknown`, null amounts, `source_observed_at=null` and `must_not_use_for_decision=true`. Complete rows describe a gross, unreinvested fixed record-date reference holding using currently known original sources; they do not grant account return, available cash or financial permission. See [the owner readback contract](../api/a-share-simulated-current-reference-manual.md#公司行动读回与登记日参考持仓). No dedicated SDK/MCP workflow wrapper is introduced; existing generic TUI bridges retain server authorization and explicit confirmation.

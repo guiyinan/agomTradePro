@@ -7,6 +7,7 @@ from collections.abc import Callable, Mapping
 from math import isfinite
 from typing import Any, TypeVar, cast
 
+from django.http import QueryDict
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
@@ -319,6 +320,19 @@ class SignalListQuerySerializer(StrictFieldsSerializer):
     include_test = serializers.BooleanField(required=False, default=False)
     limit = serializers.IntegerField(default=50, min_value=1, max_value=500)
     offset = serializers.IntegerField(default=0, min_value=0, max_value=1_000_000)
+
+    def to_internal_value(self, data: Any) -> dict[str, Any]:
+        """Reject repeated scalar parameters before DRF selects the last value."""
+
+        if isinstance(data, QueryDict):
+            repeated = {
+                key: ["每个查询参数只能指定一次。"]
+                for key, values in data.lists()
+                if len(values) > 1 and key in self.fields
+            }
+            if repeated:
+                raise serializers.ValidationError(repeated)
+        return super().to_internal_value(data)
 
     def validate_asset_class(self, value: str | None) -> str | None:
         """Validate an optional asset-class filter."""

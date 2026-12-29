@@ -565,15 +565,16 @@ class WorkbenchRepository:
         return {"id": event.id, "audit_status": event.audit_status}
 
     def get_ingestion_config(self) -> PolicyIngestionConfig:
-        """获取摄入配置（单例）"""
-        return self._ingestion_config_model.get_config()
+        """Return persisted settings or unsaved model defaults for a cold read."""
+        config = self._ingestion_config_model._default_manager.filter(singleton_id=1).first()
+        return config if config is not None else self._ingestion_config_model(singleton_id=1)
 
     def update_ingestion_config(self, **kwargs: Any) -> PolicyIngestionConfig:
         """更新摄入配置"""
         unknown_fields = sorted(set(kwargs) - self._INGESTION_CONFIG_FIELDS)
         if unknown_fields:
             raise ValueError(f"unsupported ingestion config fields: {', '.join(unknown_fields)}")
-        config = self.get_ingestion_config()
+        config = self._ingestion_config_model.get_config()
         for key, value in kwargs.items():
             setattr(config, key, value)
         config.version = (config.version or 0) + 1

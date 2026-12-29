@@ -10109,6 +10109,7 @@
       },
       "http_routes": {
         "interface/api_urls.py": [
+          "etf-activity/",
           "evidence/operator-specs/",
           "evidence/operator-spec-reviews/",
           "evidence/operator-spec-grants/",
@@ -10125,10 +10126,10 @@
       "layers": {
         "application": 77,
         "domain": 71,
-        "infrastructure": 116,
-        "interface": 6,
+        "infrastructure": 117,
+        "interface": 7,
         "management": 4,
-        "root": 38
+        "root": 39
       },
       "orm_models": {
         "infrastructure/models.py": [
@@ -13394,6 +13395,7 @@
           "project_tui_holding_disclosure_result"
         ],
         "application/tui_institutional_calendar_result.py": [
+          "calendar_display_rows",
           "project_institutional_calendar_context"
         ],
         "application/tui_m1_risk_policy_result.py": [
@@ -13582,7 +13584,7 @@
       "layers": {
         "application": 63,
         "domain": 5,
-        "infrastructure": 102,
+        "infrastructure": 103,
         "interface": 9,
         "management": 7,
         "root": 4

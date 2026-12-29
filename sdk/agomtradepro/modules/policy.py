@@ -30,6 +30,55 @@ _UNSAFE_POLICY_TEXT_PATTERN = re.compile(
 _SAFE_POLICY_CODE_PATTERN = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
 
 
+def _policy_day(value: object) -> date | None:
+    """Parse a reported policy date without substituting the request time."""
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    if isinstance(value, str):
+        try:
+            return datetime.fromisoformat(value).date()
+        except ValueError:
+            return None
+    return None
+
+
+def _policy_restrictions(
+    data: dict[str, Any], level: PolicyLevel | None, *, observed: bool, inconsistent: bool = False
+) -> tuple[bool, str]:
+    """Keep source restrictions and the minimum review required by each policy level."""
+    review = (
+        level in (None, "PX", "P2", "P3")
+        or inconsistent
+        or data.get("requires_manual_approval", False) is not False
+    )
+    reason = data.get("blocked_reason", "")
+    if isinstance(reason, str) and _SAFE_POLICY_CODE_PATTERN.fullmatch(reason.strip()):
+        if not _UNSAFE_POLICY_TEXT_PATTERN.search(reason):
+            code = reason.strip()
+            return (
+                review
+                or code in ("policy_manual_approval_required", "policy_unclassified_manual_review"),
+                code,
+            )
+    if level == "PX":
+        return True, "policy_unclassified_manual_review"
+    if inconsistent:
+        return True, "policy_observation_inconsistent"
+    if review:
+        return True, "policy_manual_approval_required"
+    if not observed:
+        return review, "policy_source_observation_missing"
+    if data.get("freshness_status") == "stale":
+        return review, "policy_source_observation_stale"
+    if data.get("freshness_status", "unknown") not in ("fresh", "unknown"):
+        return review, "policy_source_observation_unavailable"
+    if reason != "" or data.get("must_not_use_for_decision", False) is not False:
+        return review, "policy_decision_blocked"
+    return review, ""
+
+
 class PolicyModule(BaseModule):
     """
     政策事件模块
@@ -586,71 +635,43 @@ class PolicyModule(BaseModule):
 
     def _parse_status(self, data: dict[str, Any]) -> PolicyStatus:
         """解析政策状态数据"""
-        observed = data.get("observed_at")
-        obs_date: date | None = None
-        if isinstance(observed, str):
-            obs_date = datetime.fromisoformat(observed).date()
-        elif isinstance(observed, datetime):
-            obs_date = observed.date()
-        elif isinstance(observed, date):
-            obs_date = observed
-
+        obs_date = _policy_day(data.get("observed_at"))
+        cutoff = _policy_day(data.get("as_of_date"))
         raw_level = data.get("current_level")
-        current_level = raw_level if raw_level in {"PX", "P0", "P1", "P2", "P3"} else None
-        raw_gear = data.get("current_gear")
-        current_gear: PolicyGear | None = (
-            raw_gear if raw_gear in {"stimulus", "neutral", "tightening", "unclassified"} else None
+        current_level: PolicyLevel | None = (
+            raw_level if raw_level in ("PX", "P0", "P1", "P2", "P3") else None
         )
-        if current_gear is None:
-            current_gear = self._level_to_gear(current_level)
+        current_gear = self._level_to_gear(current_level)
         if obs_date is None and current_gear == "neutral":
             current_gear = "unclassified"
-        requires_manual_approval = bool(
-            data.get("requires_manual_approval", False)
-            or current_level == "PX"
-            or current_gear == "unclassified"
+        inconsistent = (
+            current_level is None
+            or data.get("current_gear", current_gear) != current_gear
+            or ("as_of_date" in data and cutoff is None)
+            or (cutoff is not None and obs_date is not None and obs_date > cutoff)
         )
-        must_not_use_for_decision = bool(
-            data.get("must_not_use_for_decision", False)
-            or obs_date is None
-            or current_level == "PX"
-            or requires_manual_approval
+        if inconsistent:
+            current_gear = "unclassified"
+        requires_manual_approval, blocked_reason = _policy_restrictions(
+            data, current_level, observed=obs_date is not None, inconsistent=inconsistent
         )
         level_name = data.get("level_name")
         if (
-            not isinstance(level_name, str)
+            inconsistent
+            or not isinstance(level_name, str)
             or not level_name.strip()
             or len(level_name.strip()) > 128
             or _UNSAFE_POLICY_TEXT_PATTERN.search(level_name)
         ):
             level_name = "待分类" if current_gear == "unclassified" else None
         freshness_status = data.get("freshness_status", "unknown")
-        if (
-            not isinstance(freshness_status, str)
-            or not freshness_status.strip()
-            or not _SAFE_POLICY_CODE_PATTERN.fullmatch(freshness_status.strip())
-        ):
+        if freshness_status not in ("fresh", "stale", "missing", "unavailable", "unknown"):
             freshness_status = "unknown"
-        blocked_reason = data.get("blocked_reason")
-        if (
-            not isinstance(blocked_reason, str)
-            or not blocked_reason.strip()
-            or len(blocked_reason.strip()) > 240
-            or _UNSAFE_POLICY_TEXT_PATTERN.search(blocked_reason)
-        ):
-            if current_level == "PX":
-                blocked_reason = "policy_unclassified_manual_review"
-            elif obs_date is None:
-                blocked_reason = "policy_source_observation_missing"
-            else:
-                blocked_reason = (
-                    "policy_unclassified_manual_review" if must_not_use_for_decision else ""
-                )
         trace_id = data.get("trace_id")
         if (
             not isinstance(trace_id, str)
-            or not trace_id.strip()
-            or not _SAFE_POLICY_CODE_PATTERN.fullmatch(trace_id.strip())
+            or not _SAFE_POLICY_CODE_PATTERN.fullmatch(trace_id)
+            or _UNSAFE_POLICY_TEXT_PATTERN.search(trace_id)
         ):
             trace_id = None
 
@@ -669,8 +690,8 @@ class PolicyModule(BaseModule):
             recent_events=recent_events,
             current_level=current_level,
             level_name=level_name,
-            requires_manual_approval=requires_manual_approval,
-            must_not_use_for_decision=must_not_use_for_decision,
+            requires_manual_approval=requires_manual_approval or obs_date is None,
+            must_not_use_for_decision=bool(blocked_reason),
             freshness_status=freshness_status,
             blocked_reason=blocked_reason,
             trace_id=trace_id,
@@ -719,7 +740,7 @@ class PolicyModule(BaseModule):
         """解析工作台概览数据"""
         raw_level = data.get("policy_level")
         policy_level: PolicyLevel = (
-            raw_level if raw_level in {"PX", "P0", "P1", "P2", "P3"} else "PX"
+            raw_level if raw_level in ("PX", "P0", "P1", "P2", "P3") else "PX"
         )
         level_names = {
             "PX": "待分类",
@@ -737,21 +758,6 @@ class PolicyModule(BaseModule):
             and not _UNSAFE_POLICY_TEXT_PATTERN.search(raw_level_name)
             else level_names[policy_level]
         )
-        requires_manual_approval = bool(
-            data.get("requires_manual_approval", False) or policy_level == "PX"
-        )
-        must_not_use_for_decision = bool(
-            data.get("must_not_use_for_decision", False) or requires_manual_approval
-        )
-        blocked_reason = data.get("blocked_reason")
-        if (
-            not isinstance(blocked_reason, str)
-            or len(blocked_reason.strip()) > 240
-            or (blocked_reason and not _SAFE_POLICY_CODE_PATTERN.fullmatch(blocked_reason.strip()))
-        ):
-            blocked_reason = ""
-        if must_not_use_for_decision and not blocked_reason:
-            blocked_reason = "policy_unclassified_manual_review"
         observed_at = data.get("observed_at", data.get("last_fetch_at"))
         if isinstance(observed_at, str):
             try:
@@ -761,12 +767,16 @@ class PolicyModule(BaseModule):
                 observed_at = None
         elif not isinstance(observed_at, datetime) or observed_at.tzinfo is None:
             observed_at = None
+        # A fetch time describes the workbench feed, not an effective classification.
+        requires_manual_approval, blocked_reason = _policy_restrictions(
+            data, policy_level, observed="observed_at" in data and observed_at is not None
+        )
         return WorkbenchSummary(
             policy_level=policy_level,
             policy_level_name=policy_level_name,
             observed_at=observed_at,
             requires_manual_approval=requires_manual_approval,
-            must_not_use_for_decision=must_not_use_for_decision,
+            must_not_use_for_decision=bool(blocked_reason),
             blocked_reason=blocked_reason,
             gate_level=data.get("gate_level"),
             gate_level_name=data.get("gate_level_name"),

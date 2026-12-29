@@ -105,6 +105,10 @@ from .tui_metadata_runtime_injection_equity_research_task import (
 from .tui_metadata_runtime_injection_equity_screen import (
     RUNTIME_EQUITY_SCREEN_ACTIONS,
 )
+from .tui_metadata_runtime_injection_etf_activity import (
+    RUNTIME_ETF_ACTIVITY_ACTION,
+    RUNTIME_ETF_ACTIVITY_SCREEN,
+)
 from .tui_metadata_runtime_injection_event_replay import RUNTIME_EVENT_REPLAY_ACTIONS
 from .tui_metadata_runtime_injection_factor_calculate import (
     RUNTIME_FACTOR_CALCULATE_ACTIONS,
@@ -523,6 +527,11 @@ _LEGACY_RUNTIME_METADATA_INJECTIONS: tuple[RuntimeMetadataInjectionBundle, ...] 
         coverage_key="runtime_injected_equity_research_task_metadata",
         screens=(RUNTIME_EQUITY_RESEARCH_TASK_SCREEN,),
         actions=(RUNTIME_EQUITY_RESEARCH_TASK_ACTION,),
+    ),
+    RuntimeMetadataInjectionBundle(
+        coverage_key="runtime_injected_etf_activity_metadata",
+        screens=(RUNTIME_ETF_ACTIVITY_SCREEN,),
+        actions=(RUNTIME_ETF_ACTIVITY_ACTION,),
     ),
     RuntimeMetadataInjectionBundle(
         coverage_key="runtime_injected_institutional_calendar_metadata",

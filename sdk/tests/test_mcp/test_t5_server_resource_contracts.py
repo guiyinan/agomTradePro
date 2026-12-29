@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, call
 
 import pytest
 
@@ -113,12 +113,18 @@ def test_regime_policy_and_contract_resources(
     )
     event = SimpleNamespace(event_date=date(2026, 7, 24), description="rate decision")
     server_client.policy.get_status.return_value = SimpleNamespace(
+        current_level="P1",
         current_gear="tightening",
+        requires_manual_approval=False,
+        must_not_use_for_decision=False,
+        freshness_status="unknown",
+        blocked_reason="",
         observed_at=datetime(2026, 7, 25, tzinfo=UTC),
         recent_events=[event],
     )
     assert "PMI (51.2)" in server_module.resource_regime_current()
-    assert "rate decision" in server_module.resource_policy_status()
+    policy_text = server_module.resource_policy_status()
+    assert "rate decision" in policy_text and "未报告政策阻断" in policy_text
 
     monkeypatch.setattr(server_module, "_build_welcome_message", lambda: "welcome")
     assert server_module.resource_welcome() == "welcome"
@@ -128,6 +134,56 @@ def test_regime_policy_and_contract_resources(
         lambda: [{"name": "research"}],
     )
     assert "research" in server_module.resource_agent_playbooks()
+
+
+@pytest.mark.parametrize("mode", ["core_only_mcp_server", "legacy_enabled_mcp_server"])
+def test_policy_status_review_survives_tools_and_resource(mode, request, monkeypatch, mock_config):
+    request.getfixturevalue(mode)
+    import agomtradepro_mcp.audit as audit
+
+    monkeypatch.setattr(audit, "_audit_logger", MagicMock())
+    transport = MagicMock(
+        return_value={
+            "current_level": "P2",
+            "current_gear": "stimulus",
+            "observed_at": "2026-07-09",
+            "as_of_date": "2026-07-10",
+            "freshness_status": "unknown",
+        }
+    )
+    monkeypatch.setattr(agomtradepro.AgomTradeProClient, "_request", transport)
+    response = server_module.CORE_DISPATCHER.call(
+        capability_key="system.read.policy.status", arguments={}
+    )
+    result = response["result"]
+    assert result["must_not_use_for_decision"] and result["requires_manual_approval"]
+    assert result["blocked_reason"] == "policy_manual_approval_required"
+    text = server_module.resource_policy_status()
+    assert "P2" in text and "2026-07-09" in text
+    assert "需人工复核" in text and "不可用于决策" in text
+
+    monkeypatch.setenv("AGOMTRADEPRO_MCP_ENFORCE_RBAC", "true")
+    monkeypatch.setenv("AGOMTRADEPRO_MCP_DENIED_RESOURCES", "agomtradepro://policy/status")
+    with pytest.raises(PermissionError, match="explicitly denied"):
+        server_module.resource_policy_status()
+    assert transport.call_args_list == [call("GET", "/api/policy/status/", params=None)] * 2
+
+
+def test_policy_resource_explains_blocked_observation(server_client):
+    from agomtradepro.types import PolicyStatus
+
+    server_client.policy.get_status.return_value = PolicyStatus(
+        current_level="P0",
+        current_gear="unclassified",
+        observed_at=None,
+        requires_manual_approval=True,
+        must_not_use_for_decision=True,
+        blocked_reason="policy_source_observation_missing",
+    )
+    text = server_module.resource_policy_status()
+    assert "不可用于决策" in text and "需人工复核" in text
+    assert "暂无" in text and "None" not in text
+    assert "policy_source_observation_missing" in text
 
 
 def test_context_resources_and_workflow_prompts(

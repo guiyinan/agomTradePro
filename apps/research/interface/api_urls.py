@@ -1,6 +1,7 @@
 from django.urls import path
 
 from .api_views import ExperimentListCreateView, PromotionEvaluationView, TrialListCreateView
+from .etf_activity_api import EtfActivityView
 from .evidence_api_views import (
     EvidenceDefinitionAction,
     EvidenceDefinitionGrantView,
@@ -15,6 +16,7 @@ from .evidence_api_views import (
 app_name = "research"
 
 urlpatterns = [
+    path("etf-activity/", EtfActivityView.as_view(), name="etf-activity"),
     path(
         "evidence/operator-specs/",
         EvidenceDefinitionAction.as_view(),

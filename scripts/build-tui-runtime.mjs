@@ -133,6 +133,7 @@ const metadataInfrastructureFiles = [
 for (const absolutePath of [
     "config/tui/schema/tui_metadata.schema.v3.json",
     "apps/terminal/application/tui_experience.py",
+    "apps/terminal/application/tui_institutional_calendar_result.py",
     "apps/terminal/application/tui_research_snapshot_result.py",
     "apps/terminal/application/tui_research_navigation.py",
     "apps/terminal/application/tui_research_capabilities.py",
