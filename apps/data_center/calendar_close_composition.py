@@ -7,10 +7,11 @@ import sys
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from datetime import datetime, timedelta
-from ipaddress import ip_address
-from threading import Lock
+from importlib import import_module
+from ipaddress import IPv4Address, ip_address
+from threading import Lock, current_thread, main_thread
 from typing import NamedTuple, Protocol, cast
-from urllib.parse import urlsplit
+from urllib.parse import SplitResult, urlsplit
 from uuid import UUID
 
 from asgiref.typing import (
@@ -24,6 +25,7 @@ from django.apps import apps
 from django.conf import settings
 from django.core.asgi import get_asgi_application
 from django.http.request import split_domain_port
+from django.urls import Resolver404, resolve
 
 from apps.data_center.application.calendar_dispatch import (
     CalendarBinding,
@@ -204,20 +206,28 @@ class _Worker(NamedTuple):
 
 
 _worker: _Worker | None = None
+_launch_started = False
+
+
+def _require_unbound_process() -> None:
+    if (
+        _worker is not None
+        or not apps.ready
+        or getattr(settings, "SETTINGS_MODULE", None) != _WORKER_SETTINGS
+        or "core.asgi" in sys.modules
+        or "core.wsgi" in sys.modules
+        or getattr(settings, "CALENDAR_CAPTURE_CONTROLLER", False) is not None
+    ):
+        raise unavailable()
 
 
 def bind_calendar_capture_worker(handoff: CalendarCloseHandoff) -> None:
     """Bind once in the final dedicated process, after Django setup and before serving."""
     global _worker
     with _worker_lock:
+        _require_unbound_process()
         if (
-            _worker is not None
-            or not apps.ready
-            or getattr(settings, "SETTINGS_MODULE", None) != _WORKER_SETTINGS
-            or "core.asgi" in sys.modules
-            or "core.wsgi" in sys.modules
-            or getattr(settings, "CALENDAR_CAPTURE_CONTROLLER", False) is not None
-            or type(handoff) is not CalendarCloseHandoff
+            type(handoff) is not CalendarCloseHandoff
             or handoff._retain_once is not None
             or type(handoff.controller) is not CalendarCloseController
             or handoff._url != handoff.controller.scope.capture_url
@@ -318,6 +328,19 @@ async def _deny_capture(send: ASGISendCallable, *, unavailable_worker: bool) -> 
     await send({"type": "http.response.body", "body": body, "more_body": False})
 
 
+def _capture_endpoint(value: str) -> SplitResult:
+    endpoint = urlsplit(validated_capture_url(value))
+    domain, port = split_domain_port(endpoint.netloc)
+    if (
+        not domain
+        or domain not in settings.ALLOWED_HOSTS
+        or not endpoint.netloc.isascii()
+        or (port and (len(port) > 5 or not 1 <= int(port) <= 65535))
+    ):
+        raise unavailable()
+    return endpoint
+
+
 def build_calendar_capture_application(
     handoff: CalendarCloseHandoff, *, gateway_ip: str | None = None
 ) -> ASGI3Application:
@@ -331,15 +354,7 @@ def build_calendar_capture_application(
             raise unavailable() from exc
         if str(address) != gateway_ip or address.is_unspecified or address.is_multicast:
             raise unavailable()
-    endpoint = urlsplit(validated_capture_url(handoff._url))
-    domain, port = split_domain_port(endpoint.netloc)
-    if (
-        not domain
-        or domain not in settings.ALLOWED_HOSTS
-        or not endpoint.netloc.isascii()
-        or (port and (len(port) > 5 or not 1 <= int(port) <= 65535))
-    ):
-        raise unavailable()
+    endpoint = _capture_endpoint(handoff._url)
     host = endpoint.netloc.encode("ascii")
     bind_calendar_capture_worker(handoff)
     controller = handoff.controller
@@ -367,3 +382,98 @@ def build_calendar_capture_application(
         await django_app(request, receive, send)
 
     return application
+
+
+def _internal_address(value: str) -> IPv4Address:
+    # The dedicated gateway uses an isolated IPv4 network. Never accept a Twisted
+    # endpoint expression or fall back to Daphne's default listen address.
+    try:
+        address = IPv4Address(value)
+    except ValueError as exc:
+        raise unavailable() from exc
+    if (
+        type(value) is not str
+        or str(address) != value
+        or not address.is_private
+        or address.is_unspecified
+        or address.is_reserved
+        or address.is_link_local
+    ):
+        raise unavailable()
+    return address
+
+
+def serve_calendar_gateway(
+    *,
+    listener_ip: str,
+    listener_port: int,
+    gateway_ip: str,
+    capture_url: str,
+    await_approval: Callable[[UUID], CalendarRound],
+    store: CalendarJournal,
+    independent: CalendarJournal,
+    clock: Callable[[], datetime],
+    reopen_guard: Callable[[], CalendarRound],
+    originals: CalendarDeliveryReader,
+) -> None:
+    """Serve one round in the dedicated final process behind its authenticated TLS gateway.
+
+    The managed launcher owns the approved network and provides the original task's
+    authenticated channel. Only the challenge crosses it, never the worker object.
+    A failed startup consumes this process, not a request. Do not restart automatically.
+    """
+    global _launch_started
+    listener = _internal_address(listener_ip)
+    peer = _internal_address(gateway_ip)
+    with _worker_lock:
+        _require_unbound_process()
+        if (
+            _launch_started
+            or current_thread() is not main_thread()
+            or type(listener_port) is not int
+            or not 1 <= listener_port <= 65535
+            or listener.is_loopback != peer.is_loopback
+            or settings.SECURE_PROXY_SSL_HEADER != ("HTTP_X_FORWARDED_PROTO", "https")
+            or settings.USE_X_FORWARDED_HOST
+            or settings.FORCE_SCRIPT_NAME
+            or type(store) is not CalendarJournal
+            or type(independent) is not CalendarJournal
+            or store.identity.system_identifier == independent.identity.system_identifier
+        ):
+            raise unavailable()
+        _launch_started = True
+
+    # Load the URLconf before handing off the challenge. A missing route must
+    # fail at startup rather than consume the task's one request.
+    try:
+        route = resolve(_capture_endpoint(capture_url).path)
+    except Resolver404 as exc:
+        raise unavailable() from exc
+    if route.view_name != "api_data_center:dc-calendar-capture":
+        raise unavailable()
+    worker = CalendarWorkerInstance()
+    scope = await_approval(worker.instance_id)
+    if type(scope) is not CalendarRound or scope.worker_instance_id != worker.instance_id:
+        raise unavailable()
+    handoff = CalendarCloseHandoff(
+        scope,
+        store,
+        independent,
+        clock=clock,
+        reopen_guard=reopen_guard,
+        originals=originals,
+        capture_url=capture_url,
+        worker=worker,
+    )
+    handoff.controller.require_unused_worker_round()
+    application = build_calendar_capture_application(handoff, gateway_ip=gateway_ip)
+    server = import_module("daphne.server").Server(
+        application=application,
+        endpoints=[f"tcp:port={listener_port}:interface={listener}"],
+        proxy_forwarded_address_header=None,
+        proxy_forwarded_port_header=None,
+        proxy_forwarded_proto_header=None,
+    )
+    server.run()
+    if server.abort_start or server.listening_addresses != [(listener_ip, listener_port)]:
+        raise unavailable()

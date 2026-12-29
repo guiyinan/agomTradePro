@@ -930,6 +930,84 @@ def _request_scope(worker):
     }
 
 
+def _gateway_args(pair):
+    _, start, _, clock, guard = pair
+    template = start()
+    ids = []
+
+    def approve(instance_id):
+        ids.append(instance_id)
+        guard.return_value = replace(template.scope, worker_instance_id=instance_id)
+        return guard.return_value
+
+    return ids, {
+        "await_approval": approve,
+        "store": template._store,
+        "independent": template._independent,
+        "clock": clock,
+        "reopen_guard": guard,
+        "originals": _Originals(),
+        "capture_url": URL,
+        "listener_ip": "10.17.0.2",
+        "listener_port": 8745,
+        "gateway_ip": "10.17.0.3",
+    }
+
+
+def test_gateway_starts_only_bound_process_after_live_pair_read(dedicated, pair, monkeypatch):
+    close, _ = dedicated
+    ids, inputs = _gateway_args(pair)
+    monkeypatch.setattr(close, "_launch_started", False, raising=False)
+    with patch("daphne.server.Server", autospec=True) as server:
+        server.return_value.abort_start = False
+        server.return_value.listening_addresses = [("10.17.0.2", 8745)]
+        close.serve_calendar_gateway(**inputs)
+        server.return_value.run.assert_called_once_with()
+        options = server.call_args.kwargs
+        assert options["endpoints"] == ["tcp:port=8745:interface=10.17.0.2"]
+        assert options["proxy_forwarded_address_header"] is None
+        assert options["proxy_forwarded_proto_header"] is None
+        assert options["proxy_forwarded_port_header"] is None
+        assert ids == [close.calendar_worker_controller().scope.worker_instance_id]
+        assert inputs["reopen_guard"].called
+        assert pair[2] == [[], []]
+        with pytest.raises(DataFetchError):
+            close.serve_calendar_gateway(**inputs)
+        assert len(ids) == 1
+        server.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "block", ["wrong_settings", "address", "missing_route", "stale_instance", "missing_witness"]
+)
+def test_gateway_does_not_listen_without_managed_start(dedicated, pair, monkeypatch, block):
+    close, old_worker = dedicated
+    ids, inputs = _gateway_args(pair)
+    monkeypatch.setattr(close, "_launch_started", False, raising=False)
+    if block == "wrong_settings":
+        # This setting belongs to dedicated's override, which exits before monkeypatch.
+        close.settings.SETTINGS_MODULE = "core.settings.production"
+    elif block == "address":
+        inputs["listener_ip"] = "0.0.0.0"
+    elif block == "missing_route":
+        monkeypatch.setattr(close, "resolve", Mock(side_effect=close.Resolver404))
+    elif block == "stale_instance":
+        inputs["await_approval"] = lambda instance_id: old_worker.controller.scope
+    else:
+        read = CalendarJournal.transaction
+
+        def missing_witness(store, digest, *, write):
+            if store is inputs["independent"]:
+                raise DataFetchError("absent")
+            return read(store, digest, write=write)
+
+        monkeypatch.setattr(CalendarJournal, "transaction", missing_witness)
+    with patch("daphne.server.Server") as server, pytest.raises(DataFetchError):
+        close.serve_calendar_gateway(**inputs)
+    server.assert_not_called()
+    assert len(ids) == int(block == "missing_witness") and close._worker is None
+
+
 async def _exchange(app, scope):
     from asgiref.testing import ApplicationCommunicator
 

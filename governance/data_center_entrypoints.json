@@ -10,7 +10,7 @@
       "celery_task": 131,
       "compatibility_facade": 95,
       "current_data_surface": 128,
-      "dynamic_import_edge": 15,
+      "dynamic_import_edge": 16,
       "management_command": 66,
       "management_command_edge": 67,
       "mcp_tool": 40,
@@ -31,12 +31,12 @@
     },
     "by_status": {
       "active_public": 986,
-      "adjacent_operational": 351,
+      "adjacent_operational": 352,
       "candidate-review": 116,
       "compatibility": 140,
       "retired_blocked": 0
     },
-    "total": 1593
+    "total": 1594
   },
   "entries": [
     {
@@ -6488,6 +6488,16 @@
       "status": "adjacent_operational",
       "symbol": "import_module",
       "target": "kombu.exceptions"
+    },
+    {
+      "category": "dynamic_import_edge",
+      "evidence": "statically resolved dynamic import target",
+      "id": "dynamic_import_edge:apps/data_center/calendar_close_composition.py:import_module:semantic:daphne.server",
+      "locator": "semantic:daphne.server",
+      "path": "apps/data_center/calendar_close_composition.py",
+      "status": "adjacent_operational",
+      "symbol": "import_module",
+      "target": "daphne.server"
     },
     {
       "category": "dynamic_import_edge",

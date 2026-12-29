@@ -545,6 +545,12 @@ class CalendarCloseController:
         self._live(state.rows)
         return binding
 
+    def require_unused_worker_round(self) -> None:
+        """Reopen both leases and the original task's replies before serving the first slot."""
+        self.require_worker()
+        _, _, state = self._next_slot(self.scope.bindings[0].intent_sha256)
+        self._live(state.rows)
+
     def __call__(
         self, *, actor_id: str, writer_pid: int, intent_sha256: str
     ) -> CalendarCaptureGrant:
