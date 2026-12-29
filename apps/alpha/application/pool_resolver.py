@@ -105,6 +105,8 @@ class PortfolioAlphaPoolResolver:
         if not isinstance(trade_date, date):
             raise ValueError("trade_date must be a date")
         portfolio = self._resolve_portfolio(user_id=user_id, portfolio_id=portfolio_id)
+        if portfolio_id is not None and (portfolio is None or portfolio.id != portfolio_id):
+            raise ValueError("所选组合不存在或不可访问")
         market = self._resolve_market(portfolio_id=portfolio.id if portfolio else None)
         requested_pool_mode = normalize_alpha_pool_mode(pool_mode, repository=self.repository)
         requested_scope = self._build_scope(

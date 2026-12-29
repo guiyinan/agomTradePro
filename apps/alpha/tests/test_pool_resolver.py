@@ -81,3 +81,21 @@ def test_portfolio_alpha_pool_resolver_keeps_requested_pool_when_it_is_large_eno
     assert resolved.scope.pool_size == 16
     assert resolved.scope_fallback is False
     assert resolved.fallback_reason == ""
+
+
+@pytest.mark.parametrize("returned", [None, SimpleNamespace(id=19, name="another")])
+def test_explicit_portfolio_must_match_before_resolving_any_market(returned):
+    class Repository:
+        def resolve_portfolio(self, *, user_id, portfolio_id):
+            return returned
+
+        def resolve_market(self, **kwargs):
+            pytest.fail("unmatched account must not resolve any default market")
+
+    with pytest.raises(ValueError, match="所选组合不存在或不可访问"):
+        PortfolioAlphaPoolResolver(repository=Repository()).resolve(
+            user_id=7,
+            trade_date=date(2026, 4, 20),
+            portfolio_id=9,
+            pool_mode=ALPHA_POOL_MODE_MARKET,
+        )

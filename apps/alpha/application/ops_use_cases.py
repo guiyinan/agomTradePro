@@ -161,12 +161,15 @@ class TriggerScopedInferenceUseCase:
     ) -> dict[str, Any]:
         from apps.alpha.application.tasks import qlib_predict_scores
 
-        resolved_pool = PortfolioAlphaPoolResolver().resolve(
-            user_id=actor_user_id,
-            portfolio_id=portfolio_id,
-            trade_date=trade_date,
-            pool_mode=pool_mode,
-        )
+        try:
+            resolved_pool = PortfolioAlphaPoolResolver().resolve(
+                user_id=actor_user_id,
+                portfolio_id=portfolio_id,
+                trade_date=trade_date,
+                pool_mode=pool_mode,
+            )
+        except ValueError as exc:
+            return {"success": False, "error": str(exc), "must_not_use_for_decision": True}
         scope = resolved_pool.scope
         if not scope.pool_size:
             return empty_alpha_pool_response()

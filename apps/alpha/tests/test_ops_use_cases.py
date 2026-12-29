@@ -312,3 +312,24 @@ def test_empty_portfolio_cannot_queue_ops_prediction(monkeypatch):
     )
     assert result["success"] is False and result["blocked_reason"] == "empty_scope"
     assert result["must_not_use_for_decision"] is True
+
+
+def test_scoped_inference_denies_unmatched_portfolio_without_dispatch(monkeypatch):
+    def reject(self, **kwargs):
+        raise ValueError("所选组合不存在或不可访问")
+
+    monkeypatch.setattr(
+        "apps.alpha.application.ops_use_cases.PortfolioAlphaPoolResolver.resolve", reject
+    )
+    result = TriggerScopedInferenceUseCase().execute(
+        actor_user_id=7,
+        trade_date=date(2026, 4, 20),
+        top_n=10,
+        portfolio_id=9,
+        pool_mode="strict_valuation",
+    )
+    assert result == {
+        "success": False,
+        "error": "所选组合不存在或不可访问",
+        "must_not_use_for_decision": True,
+    }
