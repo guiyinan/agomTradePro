@@ -7895,6 +7895,7 @@
         "apps/data_center/migrations/0081_sync_item_attempt_running_unique.py",
         "apps/data_center/domain/numeric_tolerance.py",
         "apps/data_center/application/data02_publication_tolerance_evidence.py",
+        "apps/data_center/application/data02_publication_tolerance_report.py",
         "scripts/record_data02_publication_tolerance_evidence.py",
         "governance/data02_numeric_tolerance_policies.json",
         "apps/data_center/application/publication_rebuild_evidence.py",
@@ -8631,13 +8632,17 @@
           "data02-numeric-tolerance-policy-v2",
           "def validate_member_coverage("
         ],
-        "apps/data_center/application/data02_publication_tolerance_evidence.py": [
+        "apps/data_center/application/data02_publication_tolerance_report.py": [
+          "class Data02PublicationToleranceDataset:",
           "class Data02PublicationToleranceEvidence:",
+          "\"production_ready\": False",
+          "def serialize_data02_publication_tolerance_evidence("
+        ],
+        "apps/data_center/application/data02_publication_tolerance_evidence.py": [
           "datasets must contain exactly the four core datasets",
           "Publication hash does not match member identities",
           "tolerance policy is not the approved registry policy",
           "comparison coverage must include every member and governed field",
-          "\"production_ready\": False",
           "covered assets do not match the frozen universe hash",
           "validate_publication_evidence(",
           "Publication fact identities must be unique",

@@ -4512,11 +4512,15 @@
           "serialize_data02_isolated_simulation_report"
         ],
         "application/data02_publication_tolerance_evidence.py": [
+          "Data02PublicationToleranceEvidenceError",
+          "parse_data02_publication_tolerance_snapshot"
+        ],
+        "application/data02_publication_tolerance_report.py": [
           "Data02PublicationToleranceDataset",
           "Data02PublicationToleranceEvidence",
-          "Data02PublicationToleranceEvidenceError",
           "data02_publication_tolerance_artifact_sha256",
-          "parse_data02_publication_tolerance_snapshot",
+          "evidence_utc_text",
+          "member_identity_hash",
           "serialize_data02_publication_tolerance_evidence"
         ],
         "application/data02_reconciliation_evidence.py": [
@@ -6093,7 +6097,7 @@
         ]
       },
       "layers": {
-        "application": 220,
+        "application": 221,
         "domain": 76,
         "infrastructure": 347,
         "interface": 36,

@@ -14,6 +14,8 @@ from uuid import NAMESPACE_URL, uuid5
 import pytest
 
 from apps.data_center.application.data02_publication_tolerance_evidence import (
+    Data02PublicationToleranceDataset,
+    Data02PublicationToleranceEvidence,
     Data02PublicationToleranceEvidenceError,
     data02_publication_tolerance_artifact_sha256,
     parse_data02_publication_tolerance_snapshot,
@@ -372,6 +374,20 @@ def test_four_publication_report_binds_policies_universe_units_and_deviations() 
     assert decoded["runtime_enablement"] == "not_authorized"
 
 
+def test_public_report_types_and_canonical_bytes_remain_compatible() -> None:
+    """Existing callers must still resolve both types and the same artifact digest."""
+
+    report = _parse()
+    assert type(report) is Data02PublicationToleranceEvidence
+    assert all(type(item) is Data02PublicationToleranceDataset for item in report.datasets)
+    assert (
+        data02_publication_tolerance_artifact_sha256(
+            serialize_data02_publication_tolerance_evidence(report)
+        )
+        == "5637011b52a20eab70672e3d48901511d3decadba3aa8651d4a5660da9d29a42"
+    )
+
+
 def test_repository_publication_policy_order_is_accepted() -> None:
     payload = _payload()
     registry = json.loads(Path("governance/publication_policies.json").read_text(encoding="utf-8"))
@@ -657,6 +673,7 @@ def test_recorder_script_runs_directly_and_modules_remain_offline() -> None:
 
     for path in (
         Path("apps/data_center/application/data02_publication_tolerance_evidence.py"),
+        Path("apps/data_center/application/data02_publication_tolerance_report.py"),
         Path("scripts/record_data02_publication_tolerance_evidence.py"),
     ):
         tree = ast.parse(path.read_text(encoding="utf-8"))
