@@ -55,6 +55,23 @@ def cache_scope_matches(row: AlphaScoreCacheModel) -> bool:
     if not isinstance(codes, list) or not all(isinstance(code, str) for code in codes):
         return False
     scope = AlphaPoolScope.from_dict(data)
+    # A clipped legacy copy can carry the exact target hash and member list.
+    metrics = row.metrics_snapshot
+    if not scope.allows_broader_cache and isinstance(metrics, Mapping):
+        if (
+            is_qlib_fallback(metrics)
+            or metrics.get("scope_fallback")
+            or metrics.get("derived_from_broader_cache")
+            or any(
+                metrics.get(key) not in (None, "", row.universe_id)
+                for key in (
+                    "scope_fallback_universe_id",
+                    "scope_fallback_source_universe_id",
+                    "derived_from_broader_cache_universe_id",
+                )
+            )
+        ):
+            return False
     return (
         scope.scope_hash == row.scope_hash
         and scope.display_label == (row.scope_label or "")

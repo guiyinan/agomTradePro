@@ -559,7 +559,7 @@ class SimpleAlphaProvider(BaseAlphaProvider):
             股票代码列表
         """
         try:
-            if pool_scope is not None and pool_scope.instrument_codes:
+            if pool_scope is not None:
                 return list(pool_scope.instrument_codes)
 
             # 优先使用配置的股票池映射

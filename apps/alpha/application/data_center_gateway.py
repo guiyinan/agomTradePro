@@ -21,7 +21,7 @@ def _resolve_scope(
         user_id=user_id,
         portfolio_id=portfolio_id,
         trade_date=trade_date,
-        pool_mode=pool_mode or pool_resolver.ALPHA_POOL_MODE_PRICE_COVERED,
+        pool_mode=pool_mode,
     )
 
 

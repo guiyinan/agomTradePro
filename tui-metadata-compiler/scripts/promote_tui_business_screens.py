@@ -12,6 +12,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from apps.alpha.domain.entities import ALPHA_POOL_MODE_CHOICES
 from apps.terminal.application.tui_experience import project_experience
 from apps.terminal.application.tui_metadata import (
     compact_tui_metadata_payload,
@@ -927,11 +928,8 @@ APPROVED_OPERATION_ACTIONS: tuple[dict[str, Any], ...] = (
                 "label": "资产池",
                 "input_type": "select",
                 "required": False,
-                "default": "price_covered",
-                "options": [
-                    {"value": "price_covered", "label": "价格覆盖"},
-                    {"value": "all_active", "label": "全部启用"},
-                ],
+                "options": [{"value": "", "label": "跟随系统配置"}]
+                + [{"value": value, "label": label} for value, label in ALPHA_POOL_MODE_CHOICES],
             },
         ],
         "description": "触发按组合范围聚合的 Alpha 推理任务。",
@@ -986,11 +984,8 @@ APPROVED_OPERATION_ACTIONS: tuple[dict[str, Any], ...] = (
                 "label": "资产池",
                 "input_type": "select",
                 "required": False,
-                "default": "price_covered",
-                "options": [
-                    {"value": "price_covered", "label": "价格覆盖"},
-                    {"value": "all_active", "label": "全部启用"},
-                ],
+                "options": [{"value": "", "label": "跟随系统配置"}]
+                + [{"value": value, "label": label} for value, label in ALPHA_POOL_MODE_CHOICES],
             },
         ],
         "description": "刷新 Qlib 推理所需的运行数据。",

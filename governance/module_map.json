@@ -1833,7 +1833,7 @@
     "alpha": {
       "depended_by": {
         "dashboard": {
-          "imports": 55
+          "imports": 54
         },
         "decision_rhythm": {
           "imports": 5
@@ -1983,6 +1983,7 @@
           "PortfolioAlphaPoolResolver",
           "PortfolioRecordProtocol",
           "ResolvedAlphaPool",
+          "empty_alpha_pool_response",
           "get_alpha_pool_mode_choices",
           "normalize_alpha_pool_mode"
         ],
@@ -3789,7 +3790,7 @@
           ]
         },
         "alpha": {
-          "imports": 55,
+          "imports": 54,
           "target_layers": [
             "application",
             "domain"

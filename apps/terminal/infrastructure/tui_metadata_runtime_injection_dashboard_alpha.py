@@ -107,10 +107,8 @@ RUNTIME_DASHBOARD_ALPHA_ACTIONS: tuple[dict[str, Any], ...] = (
                 "input_type": "select",
                 "value_type": "string",
                 "required": False,
-                "default": "price_covered",
-                "options": [
-                    {"value": value, "label": label} for value, label in ALPHA_POOL_MODE_CHOICES
-                ],
+                "options": [{"value": "", "label": "跟随系统配置"}]
+                + [{"value": value, "label": label} for value, label in ALPHA_POOL_MODE_CHOICES],
             },
             {
                 "key": "top_n",

@@ -9,7 +9,7 @@ from apps.alpha.application.pool_resolver import ALPHA_POOL_MODE_CHOICES
 _SCREEN = "research.signals"
 _MODULE = "daily-decisions"
 _SOURCE = "approved:runtime-alpha-ops"
-_POOL_MODE_OPTIONS = [
+_POOL_MODE_OPTIONS = [{"value": "", "label": "跟随系统配置"}] + [
     {"value": value, "label": label} for value, label in ALPHA_POOL_MODE_CHOICES
 ]
 
@@ -67,7 +67,6 @@ def _pool_mode_field() -> dict[str, Any]:
         "input_type": "select",
         "value_type": "string",
         "required": False,
-        "default": "price_covered",
         "options": _POOL_MODE_OPTIONS,
     }
 

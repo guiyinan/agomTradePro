@@ -208,8 +208,9 @@ def test_cache_read_checks_source_dates_before_score_limits(
 
 
 @pytest.mark.parametrize("fresh_broader", [False, True])
+@pytest.mark.parametrize("pool_mode", ["market", "price_covered", "strict_valuation"])
 def test_broader_cache_checks_dates_before_scope_filter(
-    monkeypatch: pytest.MonkeyPatch, fresh_broader: bool
+    monkeypatch: pytest.MonkeyPatch, fresh_broader: bool, pool_mode: str
 ) -> None:
     bad_row = _score_row("2026-07-20")
     bad_row["code"] = "600000.SH"
@@ -220,7 +221,7 @@ def test_broader_cache_checks_dates_before_scope_filter(
     scope = AlphaPoolScope(
         pool_type="portfolio_market",
         market="CN",
-        pool_mode="price_covered",
+        pool_mode=pool_mode,
         instrument_codes=("000001.SZ",),
         selection_reason="test",
         trade_date=date(2026, 7, 24),
@@ -230,6 +231,13 @@ def test_broader_cache_checks_dates_before_scope_filter(
     result = CacheAlphaProvider().get_stock_scores(
         scope.universe_id, scope.trade_date, top_n=1, pool_scope=scope
     )
+
+    if pool_mode != "market":
+        assert not result.success
+        assert result.scores == []
+        assert result.status == "unavailable"
+        assert "cache_identity" not in result.metadata
+        return
 
     assert result.success is fresh_broader
     if fresh_broader:
@@ -272,8 +280,10 @@ def test_cache_read_keeps_valid_forward_fill_source_date(
     assert result.metadata.get("must_not_use_for_decision") is not True
 
 
+@pytest.mark.parametrize("pool_mode", ["market", "price_covered", "strict_valuation"])
 def test_invalid_broader_cache_does_not_replace_valid_exact_cache(
     monkeypatch: pytest.MonkeyPatch,
+    pool_mode: str,
 ) -> None:
     exact = _cache_row([_score_row("2026-07-20")])
     exact.asof_date = date(2026, 7, 20)
@@ -283,16 +293,26 @@ def test_invalid_broader_cache_does_not_replace_valid_exact_cache(
     scope = AlphaPoolScope(
         pool_type="portfolio_market",
         market="CN",
-        pool_mode="price_covered",
+        pool_mode=pool_mode,
         instrument_codes=("000001.SZ",),
         selection_reason="test",
         trade_date=date(2026, 7, 24),
     )
+    exact.universe_id = scope.universe_id
+    exact.scope_hash = scope.scope_hash
+    exact.scope_label = scope.display_label
+    exact.scope_metadata = scope.to_dict()
     _stub_cache_query(monkeypatch, exact, [corrupt])
 
     result = CacheAlphaProvider().get_stock_scores(
         scope.universe_id, scope.trade_date, top_n=1, pool_scope=scope
     )
+
+    if pool_mode != "market":
+        assert result.success is False
+        assert not result.scores
+        assert result.metadata["must_not_use_for_decision"] is True
+        return
 
     assert result.success is True
     assert result.status == "degraded"

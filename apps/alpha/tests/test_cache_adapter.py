@@ -23,11 +23,11 @@ from core.exceptions import DataValidationError
 from tests.support.alpha_cache_queries import select_only
 
 
-def _pool(day, portfolio_id):
+def _pool(day, portfolio_id, *, mode="price_covered"):
     return AlphaPoolScope(
         pool_type="portfolio_market",
         market="CN",
-        pool_mode="price_covered",
+        pool_mode=mode,
         instrument_codes=("000001.SZ",),
         selection_reason="test",
         trade_date=day,
@@ -201,7 +201,7 @@ def test_scope_conflict_cannot_suppress_inference_or_seed_forward_fill(fault):
 @pytest.mark.django_db
 def test_broader_cache_skips_residual_account_metadata_and_keeps_valid_source(qlib_reader):
     day = timezone.localdate()
-    scope = _pool(day, 7)
+    scope = _pool(day, 7, mode="market")
     _sample(day - timedelta(days=1))
     orphan = _sample(day, score=0.99)
     orphan.scope_metadata = _pool(day, 8).to_dict()
@@ -299,7 +299,7 @@ def test_scoped_write_rejects_conflicting_metrics_before_upsert():
 @pytest.mark.django_db
 def test_broader_fallback_does_not_copy_empty_source_identity(qlib_reader):
     day = timezone.localdate()
-    scope = _pool(day, 7)
+    scope = _pool(day, 7, mode="market")
     source = _sample(day)
     source.metrics_snapshot = {"scope_label": None, "scope_hash": None, "scope_metadata": None}
     source.save()
@@ -365,8 +365,7 @@ def test_qlib_scope_requires_matching_context_before_broader_lookup(qlib_reader)
         assert not provider.get_stock_scores(mine.universe_id, today, pool_scope=mine).scores
     _sample(today)
     result = CacheAlphaProvider().get_stock_scores(mine.universe_id, today, pool_scope=mine)
-    assert [row.score for row in result.scores] == [0.25]
-    assert result.metadata["scope_fallback_universe_id"] == "csi300"
+    assert not result.success and not result.scores
     assert other.universe_id not in str(result.metadata)
 
 
@@ -379,7 +378,7 @@ def test_qlib_reuse_preserves_owner_model_and_source_date(
     django_user_model, source, scoped, qlib_reader
 ):
     today = timezone.localdate()
-    scope = _pool(today, 7) if scoped else None
+    scope = _pool(today, 7, mode="market") if scoped else None
     day = today + timedelta(days=1 if source == "future" else -1)
     owner = django_user_model.objects.create_user(username="owner") if source == "private" else None
     original = _sample(day, user=owner, model="model-b" if source == "other_model" else "model-a")
@@ -595,7 +594,7 @@ def test_qlib_reuse_continues_past_invalid_source_without_changing_old_date():
 
 
 @pytest.mark.django_db
-def test_cache_provider_reuses_broader_qlib_cache_for_scoped_pool():
+def test_cache_provider_rejects_broader_qlib_cache_for_strict_pool():
     AlphaScoreCacheModel._default_manager.create(
         universe_id="csi300",
         intended_trade_date=date(2026, 4, 18),
@@ -647,13 +646,7 @@ def test_cache_provider_reuses_broader_qlib_cache_for_scoped_pool():
         user=None,
     )
 
-    assert result.success is True
-    assert result.source == "cache"
-    assert [score.code for score in result.scores] == ["000001.SZ"]
-    assert result.metadata["scope_fallback"] is True
-    assert result.metadata["scope_fallback_universe_id"] == "csi300"
-    assert result.metadata["derived_from_broader_cache"] is True
-    assert result.metadata["provider_source"] == AlphaScoreCacheModel.PROVIDER_QLIB
+    assert not result.success and not result.scores
 
 
 @pytest.mark.django_db
@@ -742,7 +735,7 @@ def test_cache_provider_preserves_degraded_forward_filled_cache_status():
 
 
 @pytest.mark.django_db
-def test_cache_provider_prefers_fresh_broader_qlib_cache_over_scoped_forward_fill():
+def test_price_pool_rejects_both_broader_cache_and_scoped_forward_fill():
     pool_scope = AlphaPoolScope(
         pool_type="portfolio_market",
         market="CN",
@@ -820,10 +813,8 @@ def test_cache_provider_prefers_fresh_broader_qlib_cache_over_scoped_forward_fil
         user=None,
     )
 
-    assert result.success is True
-    assert result.status == "available"
-    assert result.metadata["derived_from_broader_cache"] is True
-    assert result.metadata["trade_date_adjusted"] is True
+    assert not result.success and not result.scores
+    assert result.metadata["must_not_use_for_decision"] is True
 
 
 @pytest.mark.django_db
@@ -1015,3 +1006,36 @@ def test_persisted_qlib_cache_over_max_age_is_degraded_not_current(
 def test_cache_provider_rejects_invalid_staleness_configuration(max_staleness_days):
     with pytest.raises(ValueError, match="max_staleness_days"):
         CacheAlphaProvider(max_staleness_days=max_staleness_days)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("mode", ["price_covered", "strict_valuation"])
+@pytest.mark.parametrize(
+    "marker",
+    [
+        {"scope_fallback": True, "scope_fallback_universe_id": "csi300"},
+        {"derived_from_broader_cache": True},
+        {"scope_fallback_source_universe_id": "csi300"},
+        {"derived_from_broader_cache_universe_id": "csi300"},
+        {"fallback_mode": "forward_fill_latest_qlib_cache"},
+    ],
+)
+def test_old_clipped_scores_cannot_hide_behind_matching_scope(qlib_reader, mode, marker):
+    day = timezone.localdate()
+    scope = _pool(day, 7, mode=mode)
+    row = _sample(day, scope=scope)
+    row.metrics_snapshot = marker
+    row.save(update_fields=["metrics_snapshot"])
+    for provider in (CacheAlphaProvider(), qlib_reader):
+        result = provider.get_stock_scores(scope.universe_id, day, pool_scope=scope)
+        assert not result.success and not result.scores
+        assert result.metadata["must_not_use_for_decision"] is True
+    assert (
+        AlphaScoreCacheRepository().get_qlib_cache_for_trade_date(
+            universe_id=scope.universe_id,
+            trade_date=day,
+            model_artifact_hash="model-a",
+            scope_hash=scope.scope_hash,
+        )
+        is None
+    )

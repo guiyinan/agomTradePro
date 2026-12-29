@@ -12,7 +12,7 @@ from django.shortcuts import redirect, render
 from django.views.decorators.cache import never_cache
 
 from apps.account.application.alpha_account_selection import resolve_alpha_account_portfolio
-from apps.alpha.application.pool_resolver import ResolvedAlphaPool
+from apps.alpha.application.pool_resolver import ResolvedAlphaPool, empty_alpha_pool_response
 from apps.dashboard.interface.api_auth import dashboard_api_view
 from core.exceptions import AuthorizationError, BusinessLogicError, ValidationError
 
@@ -155,6 +155,9 @@ def alpha_refresh_htmx(request: HttpRequest) -> HttpResponse:
                 trade_date=target_date,
                 pool_mode=pool_mode,
             )
+
+            if not resolved_pool.scope.pool_size:
+                return JsonResponse(empty_alpha_pool_response(), status=409)
 
         use_sync = request.POST.get("sync") in ("1", "true")
         sync_reason = None

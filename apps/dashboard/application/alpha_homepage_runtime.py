@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from datetime import date, datetime
 from typing import Any, Protocol
 
-from apps.alpha.application.pool_resolver import ResolvedAlphaPool
+from apps.alpha.application.pool_resolver import EMPTY_ALPHA_POOL_MESSAGE, ResolvedAlphaPool
 from apps.alpha.domain.entities import AlphaPoolScope, AlphaResult
 from apps.dashboard.application.alpha_refresh_notice import get_refresh_notice
 from core.integration.runtime_imports import get_celery_health_checker, record_pending_task
@@ -141,7 +141,19 @@ class AlphaRuntimeMixin:
         top_n: int,
         allow_refresh: bool = True,
     ) -> AlphaResult:
-        result: AlphaResult | None = None
+        unavailable = AlphaResult(
+            success=False,
+            scores=[],
+            source="none",
+            timestamp=trade_date.isoformat(),
+            status="unavailable",
+            error_message="scoped_alpha_unavailable" if scope.pool_size else "empty_scope",
+            metadata={"must_not_use_for_decision": True},
+        )
+        if not scope.pool_size:
+            self._mark_no_verified_recommendation(result=unavailable, scope=scope)
+            return unavailable
+        result = unavailable
         broader_cache_candidate: AlphaResult | None = None
         for provider_name in ("cache", "simple"):
             candidate = self.alpha_service.get_stock_scores(
@@ -155,6 +167,13 @@ class AlphaRuntimeMixin:
             result = candidate
             if candidate.success and candidate.scores:
                 metadata = _json_object(candidate.metadata)
+                if not scope.allows_broader_cache and (
+                    metadata.get("derived_from_broader_cache")
+                    or metadata.get("scope_fallback")
+                    or metadata.get("fallback_mode") == "forward_fill_latest_qlib_cache"
+                ):
+                    result = unavailable
+                    continue
                 if metadata.get("derived_from_broader_cache"):
                     broader_cache_candidate = candidate
                     async_status = (
@@ -188,34 +207,25 @@ class AlphaRuntimeMixin:
                 return candidate
         if broader_cache_candidate is not None:
             return broader_cache_candidate
-        if result is not None:
-            async_status = (
-                self._trigger_async_inference_if_needed(
-                    user=user,
-                    scope=scope,
-                    trade_date=trade_date,
-                    top_n=top_n,
-                )
-                if allow_refresh
-                else {
-                    "refresh_status": "skipped",
-                    "message": "首页读取不会触发后台推理；请使用明确的刷新操作。",
-                }
-            )
-            self._mark_no_verified_recommendation(
-                result=result,
+        async_status = (
+            self._trigger_async_inference_if_needed(
+                user=user,
                 scope=scope,
-                async_status=async_status,
+                trade_date=trade_date,
+                top_n=top_n,
             )
-        return result or AlphaResult(
-            success=False,
-            scores=[],
-            source="none",
-            timestamp=trade_date.isoformat(),
-            status="unavailable",
-            error_message="scoped_alpha_unavailable",
-            metadata={},
+            if allow_refresh
+            else {
+                "refresh_status": "skipped",
+                "message": "首页读取不会触发后台推理；请使用明确的刷新操作。",
+            }
         )
+        self._mark_no_verified_recommendation(
+            result=result,
+            scope=scope,
+            async_status=async_status,
+        )
+        return result
 
     def _trigger_async_inference_if_needed(
         self,
@@ -335,6 +345,8 @@ class AlphaRuntimeMixin:
             f"{scope_label} 暂无真实账户池 Alpha 推理或缓存结果；系统未使用硬编码股票池、"
             "默认 ETF 或静态名单生成推荐。请触发实时推理后再查看。"
         )
+        if not scope.pool_size:
+            reason = EMPTY_ALPHA_POOL_MESSAGE
         metadata.update(
             {
                 "is_degraded": True,

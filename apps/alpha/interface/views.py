@@ -35,6 +35,7 @@ from ..application.ops_use_cases import (
     TriggerScopedBatchInferenceUseCase,
     TriggerScopedInferenceUseCase,
 )
+from ..application.pool_resolver import normalize_alpha_pool_mode
 from ..application.services import AlphaService
 from .serializers import (
     AlphaOpsInferenceTriggerSerializer,
@@ -473,12 +474,12 @@ def alpha_inference_ops_trigger(request: Request) -> Response:
             trade_date=data["trade_date"],
             top_n=data.get("top_n", 30),
             portfolio_id=int(data["portfolio_id"]),
-            pool_mode=data.get("pool_mode", "price_covered"),
+            pool_mode=normalize_alpha_pool_mode(data.get("pool_mode")),
         )
     else:
         payload = TriggerScopedBatchInferenceUseCase().execute(
             top_n=data.get("top_n", 30),
-            pool_mode=data.get("pool_mode", "price_covered"),
+            pool_mode=normalize_alpha_pool_mode(data.get("pool_mode")),
         )
 
     response_status = (
@@ -525,7 +526,7 @@ def qlib_data_ops_refresh(request: Request) -> Response:
             lookback_days=data.get("lookback_days", 400),
             portfolio_ids=data.get("portfolio_ids", []),
             all_active_portfolios=data.get("all_active_portfolios", False),
-            pool_mode=data.get("pool_mode", "price_covered"),
+            pool_mode=normalize_alpha_pool_mode(data.get("pool_mode")),
         )
 
     response_status = (

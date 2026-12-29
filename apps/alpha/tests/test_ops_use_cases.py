@@ -124,6 +124,7 @@ def test_trigger_scoped_inference_use_case_passes_scope_payload(monkeypatch):
                     universe_id="portfolio-9-scope",
                     scope_hash="scope-9",
                     pool_mode=pool_mode,
+                    pool_size=1,
                     display_label="测试组合 · Scoped Alpha 池",
                     to_dict=lambda: {
                         "portfolio_id": portfolio_id,
@@ -294,3 +295,20 @@ def test_trigger_qlib_scoped_codes_refresh_use_case_queues_refresh_task(monkeypa
     assert record.kwargs["portfolio_ids"] == [12, 18]
     assert record.kwargs["all_active_portfolios"] is False
     assert record.kwargs["pool_mode"] == "price_covered"
+
+
+def test_empty_portfolio_cannot_queue_ops_prediction(monkeypatch):
+    empty_pool = SimpleNamespace(scope=SimpleNamespace(pool_size=0))
+    monkeypatch.setattr(
+        "apps.alpha.application.ops_use_cases.PortfolioAlphaPoolResolver",
+        lambda: SimpleNamespace(resolve=lambda **_: empty_pool),
+    )
+    result = TriggerScopedInferenceUseCase().execute(
+        actor_user_id=7,
+        portfolio_id=9,
+        pool_mode="price_covered",
+        top_n=10,
+        trade_date=date(2026, 4, 18),
+    )
+    assert result["success"] is False and result["blocked_reason"] == "empty_scope"
+    assert result["must_not_use_for_decision"] is True

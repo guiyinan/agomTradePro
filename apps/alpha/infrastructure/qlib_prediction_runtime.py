@@ -12,7 +12,7 @@ from math import isfinite
 from typing import Any, TypedDict, cast
 
 from apps.alpha.application.task_outcome_contracts import stale_prediction_metadata
-from apps.alpha.domain.entities import normalize_stock_code
+from apps.alpha.domain.entities import AlphaPoolScope, normalize_stock_code
 from apps.alpha.infrastructure.providers import AlphaScoreCacheRepository
 from apps.alpha.infrastructure.qlib_runtime_init import (
     _build_outdated_qlib_reason,
@@ -115,7 +115,7 @@ def _reuse_latest_qlib_cache(
     trade_date: date,
     top_n: int,
     failure_reason: str,
-    pool_scope: Any = None,
+    pool_scope: AlphaPoolScope | None = None,
     extra_metadata: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """Forward-fill the latest qlib cache into today's active model slot when fresh inference fails."""
@@ -130,6 +130,8 @@ def _reuse_latest_qlib_cache(
     if latest_cache is not None and latest_cache.intended_trade_date == trade_date:
         # This is the target itself. Only a different, general pool can seed a same-day copy.
         raise DataValidationError(code="QLIB_FALLBACK_TARGET_EXISTS")
+    if pool_scope is not None and not pool_scope.allows_broader_cache:
+        return None
     if latest_cache is None and pool_scope is not None:
         broader_cache_result = _find_broader_qlib_cache_for_scope(
             active_model=active_model,
@@ -211,9 +213,11 @@ def _find_broader_qlib_cache_for_scope(
     active_model: Any,
     trade_date: date,
     top_n: int,
-    pool_scope: Any,
+    pool_scope: AlphaPoolScope,
 ) -> tuple[Any, list[dict[str, Any]]] | None:
     """Find a broader qlib cache row and trim it to the current scoped instrument set."""
+    if not pool_scope.allows_broader_cache:
+        return None
     scope_codes = {
         normalize_stock_code(raw_code)
         for raw_code in getattr(pool_scope, "instrument_codes", ()) or ()
@@ -314,7 +318,7 @@ def _execute_qlib_prediction_locked(
     universe_id: str,
     trade_date: date,
     top_n: int,
-    pool_scope: Any = None,
+    pool_scope: AlphaPoolScope | None = None,
     outdated_reason_builder: Callable[[date], str | None] | None = None,
     *,
     runtime_config: dict[str, Any] | None = None,
@@ -333,6 +337,8 @@ def _execute_qlib_prediction_locked(
     """
     if isinstance(top_n, bool) or not 1 <= top_n <= 5000:
         raise ValueError("top_n must be between 1 and 5000")
+    if pool_scope is not None and not pool_scope.instrument_codes:
+        raise DataFetchError("Empty scoped Qlib universe", code="MODEL_MARKET_SCOPE_INCOMPLETE")
 
     outdated_reason = (outdated_reason_builder or _build_outdated_qlib_reason)(trade_date)
     if outdated_reason:
@@ -376,7 +382,7 @@ def _execute_qlib_prediction_locked(
         if not callable(getattr(model, "predict", None)):
             raise RuntimeError("Qlib 模型不支持 predict()")
 
-        if pool_scope is not None and getattr(pool_scope, "instrument_codes", None):
+        if pool_scope is not None:
             stock_list = _normalize_qlib_instrument_list(list(pool_scope.instrument_codes))
             current = set(
                 _resolve_qlib_stock_list(

@@ -22,9 +22,6 @@ from apps.alpha.application.ops_locks import (
     release_dashboard_alpha_refresh_lock as _release_dashboard_alpha_refresh_lock,
 )
 from apps.alpha.application.pool_resolver import (
-    ALPHA_POOL_MODE_PRICE_COVERED,
-)
-from apps.alpha.application.pool_resolver import (
     PortfolioAlphaPoolResolver as _PortfolioAlphaPoolResolver,
 )
 from apps.alpha.application.pool_resolver import (
@@ -109,9 +106,9 @@ def _parse_positive_int_param(
 
 
 def _normalize_dashboard_alpha_pool_mode(raw_value: str | None) -> str:
-    """Dashboard defaults to a usable price-covered account pool."""
+    """Resolve the configured pool when the dashboard supplies no explicit choice."""
 
-    return normalize_alpha_pool_mode(raw_value or ALPHA_POOL_MODE_PRICE_COVERED)
+    return normalize_alpha_pool_mode(raw_value)
 
 
 def _fraction_to_percent(value: object) -> float | None:

@@ -216,7 +216,6 @@ CELERY_BEAT_SCHEDULE = {
         "kwargs": {
             "top_n": 30,
             "portfolio_limit": 0,
-            "pool_mode": "price_covered",
             "refresh_data": True,
             "lookback_days": 120,
             "only_missing": True,
@@ -231,7 +230,6 @@ CELERY_BEAT_SCHEDULE = {
         "kwargs": {
             "top_n": 30,
             "portfolio_limit": 0,
-            "pool_mode": "price_covered",
             "refresh_data": True,
             "lookback_days": 120,
             "only_missing": True,

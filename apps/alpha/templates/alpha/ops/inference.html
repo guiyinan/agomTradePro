@@ -117,7 +117,7 @@
                     <label><span>trade_date</span><input type="date" name="trade_date" value="{{ today_iso }}"></label>
                     <label><span>top_n</span><input type="number" name="top_n" value="30" min="1" max="500"></label>
                     <label><span>portfolio_id</span><input type="number" name="portfolio_id" min="1" placeholder="例如 12"></label>
-                    <label><span>pool_mode</span><input type="text" name="pool_mode" value="price_covered"></label>
+                    <label><span>pool_mode</span><input type="text" name="pool_mode" placeholder="留空跟随系统配置"></label>
                     <button type="submit" class="btn btn-primary" {% if not can_write %}disabled{% endif %}>投递 Scoped 任务</button>
                 </form>
             </article>
@@ -129,7 +129,7 @@
                 <form id="batch-inference-form" class="admin-shell__form-grid">
                     <input type="hidden" name="mode" value="daily_scoped_batch">
                     <label><span>top_n</span><input type="number" name="top_n" value="30" min="1" max="500"></label>
-                    <label><span>pool_mode</span><input type="text" name="pool_mode" value="price_covered"></label>
+                    <label><span>pool_mode</span><input type="text" name="pool_mode" placeholder="留空跟随系统配置"></label>
                     <button type="submit" class="btn btn-primary" {% if not can_write %}disabled{% endif %}>投递批量任务</button>
                 </form>
             </article>

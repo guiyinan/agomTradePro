@@ -39,7 +39,7 @@
   "counts": {
     "approved_non_data_http_imports": 5,
     "cross_app_orm_imports": 47,
-    "current_surface_references": 8185,
+    "current_surface_references": 8187,
     "data_write_task_decorators": 66,
     "direct_data_center_imports_outside_data_center": 0,
     "external_http_imports_for_review": 0,
@@ -6048,6 +6048,10 @@
     },
     {
       "path": "apps/alpha/application/pool_resolver.py",
+      "text": "\"\"\"Honor an explicit pool, otherwise resolve the current configured pool.\"\"\""
+    },
+    {
+      "path": "apps/alpha/application/pool_resolver.py",
       "text": "\"\"\"Resolve the homepage Alpha pool from the current portfolio context.\"\"\""
     },
     {
@@ -10601,6 +10605,10 @@
     {
       "path": "apps/data_center/application/interface_services_decision_sync.py",
       "text": "latest_observed_at = latest.observed_at.isoformat()"
+    },
+    {
+      "path": "apps/data_center/application/interface_services_decision_sync.py",
+      "text": "pool_mode=\"\",  # Let Alpha resolve the current configured pool."
     },
     {
       "path": "apps/data_center/application/interface_services_decision_sync.py",

@@ -66,3 +66,21 @@ def test_simple_provider_scores_scope_from_fresh_quotes_when_fundamentals_missin
     assert (
         result.scores[0].factors["intraday_return"] >= result.scores[1].factors["intraday_return"]
     )
+
+
+def test_simple_provider_never_substitutes_valuation_members_for_empty_scope(monkeypatch):
+    monkeypatch.setattr(
+        "apps.alpha.infrastructure.adapters.simple_adapter.list_published_valuation_covered_codes",
+        lambda **kwargs: ["000001.SZ"],
+    )
+    scope = AlphaPoolScope(
+        pool_type="portfolio_market",
+        market="CN",
+        pool_mode="price_covered",
+        instrument_codes=(),
+        selection_reason="empty",
+        trade_date=date(2026, 4, 24),
+    )
+    assert (
+        SimpleAlphaProvider()._get_universe_stocks(scope.universe_id, scope.trade_date, scope) == []
+    )

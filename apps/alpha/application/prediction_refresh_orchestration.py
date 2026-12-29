@@ -58,6 +58,12 @@ def refresh_runtime_for_prediction(
 ) -> tuple[date | None, dict[str, Any]]:
     """Refresh stale Qlib data while preserving the task's injectable boundaries."""
 
+    if pool_scope is not None and not pool_scope.instrument_codes:
+        return latest_qlib_data_date, {
+            "qlib_runtime_refresh_status": "blocked",
+            "qlib_runtime_refresh_error_code": "MODEL_MARKET_SCOPE_INCOMPLETE",
+            "qlib_runtime_refresh_reason": "empty_scope",
+        }
     metadata: dict[str, Any] = {}
     if latest_qlib_data_date is not None:
         metadata["qlib_data_latest_date_before_refresh"] = latest_qlib_data_date.isoformat()
@@ -67,10 +73,10 @@ def refresh_runtime_for_prediction(
         return latest_qlib_data_date, metadata
 
     try:
-        if pool_scope is not None and getattr(pool_scope, "instrument_codes", None):
+        if pool_scope is not None:
             refresh_summary = refresh_codes(
                 target_date=trade_date,
-                stock_codes=list(getattr(pool_scope, "instrument_codes", ()) or ()),
+                stock_codes=list(pool_scope.instrument_codes),
                 universe_id=getattr(pool_scope, "universe_id", None) or universe_id,
                 lookback_days=120,
             )

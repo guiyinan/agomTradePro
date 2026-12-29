@@ -270,7 +270,7 @@ class AlphaOpsInferenceTriggerSerializer(serializers.Serializer[dict[str, Any]])
     pool_mode = serializers.ChoiceField(
         required=False,
         choices=_ALPHA_POOL_MODE_VALUES,
-        default="price_covered",
+        allow_blank=True,
     )
 
     def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
@@ -301,7 +301,7 @@ class QlibDataRefreshTriggerSerializer(serializers.Serializer[dict[str, Any]]):
     pool_mode = serializers.ChoiceField(
         required=False,
         choices=_ALPHA_POOL_MODE_VALUES,
-        default="price_covered",
+        allow_blank=True,
     )
 
     def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:

@@ -72,7 +72,13 @@ def test_resolve_portfolio_alpha_scope_uses_alpha_module(monkeypatch):
 
     assert resolved.user_id == 7
     assert resolved.portfolio_id == 11
-    assert resolved.pool_mode == "price_covered"
+    assert resolved.pool_mode is None
+    assert (
+        resolve_portfolio_alpha_scope(
+            user_id=7, portfolio_id=11, trade_date=date(2026, 4, 26), pool_mode="price_covered"
+        ).pool_mode
+        == "price_covered"
+    )
 
 
 def test_queue_and_run_alpha_score_prediction_use_alpha_task(monkeypatch):

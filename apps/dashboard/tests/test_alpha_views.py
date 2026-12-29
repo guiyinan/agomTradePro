@@ -170,6 +170,7 @@ def test_alpha_refresh_htmx_passes_pool_mode_to_resolver(monkeypatch):
                     universe_id="portfolio-9-scope",
                     scope_hash="scope-9",
                     pool_mode=pool_mode,
+                    pool_size=1,
                     to_dict=lambda: {"pool_mode": pool_mode, "instrument_codes": ["000001.SZ"]},
                 ),
             )
@@ -285,6 +286,7 @@ def test_alpha_refresh_htmx_sync_portfolio_scope_runs_inline_task(monkeypatch):
                     universe_id="portfolio-9-scope",
                     scope_hash="scope-9",
                     pool_mode=pool_mode,
+                    pool_size=1,
                     to_dict=lambda: {
                         "pool_mode": pool_mode,
                         "portfolio_id": portfolio_id,
@@ -430,6 +432,7 @@ def test_alpha_refresh_htmx_rejects_duplicate_sync_request(monkeypatch):
                     universe_id="portfolio-9-scope",
                     scope_hash="scope-9",
                     pool_mode=pool_mode,
+                    pool_size=1,
                     to_dict=lambda: {
                         "pool_mode": pool_mode,
                         "portfolio_id": portfolio_id,
@@ -3200,3 +3203,36 @@ def test_global_api_root_exposes_ai_capability_and_mcp_entries():
     assert payload["endpoints"]["ai-capability"] == "/api/ai-capability/"
     assert payload["endpoints"]["documentation-portal"] == "/docs/"
     assert payload["endpoints"]["mcp-tools-settings"] == "/settings/mcp-tools/"
+
+
+@pytest.mark.parametrize("sync", ["1", "0"])
+def test_alpha_refresh_rejects_empty_portfolio_before_dispatch(monkeypatch, sync):
+    _pin_dashboard_alpha_trade_date(monkeypatch)
+    request = RequestFactory().post(
+        "/api/dashboard/alpha/refresh/",
+        {"portfolio_id": 9, "alpha_scope": "portfolio", "pool_mode": "price_covered", "sync": sync},
+    )
+    request.user = SimpleNamespace(
+        id=7, pk=7, is_authenticated=True, is_active=True, username="admin"
+    )
+    empty_pool = SimpleNamespace(scope=SimpleNamespace(pool_size=0))
+    monkeypatch.setattr(
+        views, "PortfolioAlphaPoolResolver", lambda: SimpleNamespace(resolve=lambda **_: empty_pool)
+    )
+    response = views.alpha_refresh_htmx(request)
+    payload = _response_json_payload(response)
+    assert response.status_code == 409
+    assert payload["success"] is False and payload["blocked_reason"] == "empty_scope"
+    assert payload["must_not_use_for_decision"] is True
+
+
+@pytest.mark.parametrize("runtime", ["strict_valuation", "price_covered", "market"])
+def test_dashboard_pool_uses_runtime_only_for_unselected_scope(monkeypatch, runtime):
+    monkeypatch.setattr(
+        "apps.alpha.infrastructure.repositories.get_runtime_alpha_pool_mode",
+        lambda default: runtime,
+    )
+    assert views._normalize_dashboard_alpha_pool_mode(None) == runtime
+    assert views._normalize_dashboard_alpha_pool_mode("") == runtime
+    assert views._normalize_dashboard_alpha_pool_mode("price_covered") == "price_covered"
+    assert views._normalize_dashboard_alpha_pool_mode("market") == "market"

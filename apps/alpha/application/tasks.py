@@ -23,6 +23,7 @@ from apps.alpha.application.daily_inference_orchestration import (
 from apps.alpha.application.model_evaluation_service import evaluate_model_artifact
 from apps.alpha.application.ops_services import QlibRuntimeDataRefreshService
 from apps.alpha.application.ops_use_cases import collect_portfolio_refs_for_refresh
+from apps.alpha.application.pool_resolver import normalize_alpha_pool_mode
 from apps.alpha.application.prediction_refresh_orchestration import (
     refresh_runtime_for_prediction,
 )
@@ -302,7 +303,17 @@ def qlib_predict_scores(
         logger.info(
             f"开始 Qlib 推理: universe={universe_id}, " f"date={intended_trade_date}, top_n={top_n}"
         )
-        pool_scope = AlphaPoolScope.from_dict(scope_payload) if scope_payload else None
+        pool_scope = AlphaPoolScope.from_dict(scope_payload) if scope_payload is not None else None
+        if pool_scope is not None and not pool_scope.instrument_codes:
+            return {
+                "status": "blocked",
+                "reason": "empty_scope",
+                "blocked_reason": "empty_scope",
+                "must_not_use_for_decision": True,
+                "trade_date": intended_trade_date,
+                "universe_id": universe_id,
+                **_outcomes.task_outcome_fields("blocked", 1, 0, 1, 0),
+            }
 
         # Qlib inference is a decision-facing current-data path.  Do not let
         # the first calendar probe or the infrastructure runtime silently use
@@ -869,7 +880,7 @@ def qlib_daily_scoped_inference(
     self: BoundTask,
     top_n: int = 30,
     portfolio_limit: int = 0,
-    pool_mode: str = "price_covered",
+    pool_mode: str | None = None,
     refresh_data: bool = True,
     lookback_days: int = 120,
     trade_date: str | None = None,
@@ -880,7 +891,7 @@ def qlib_daily_scoped_inference(
     return run_scoped_inference(
         top_n=top_n,
         portfolio_limit=portfolio_limit,
-        pool_mode=pool_mode,
+        pool_mode=normalize_alpha_pool_mode(pool_mode),
         refresh_data=refresh_data,
         lookback_days=lookback_days,
         trade_date=trade_date,
@@ -899,7 +910,7 @@ def qlib_daily_scoped_inference(
 def qlib_daily_scoped_inference_alias(
     top_n: int = 30,
     portfolio_limit: int = 0,
-    pool_mode: str = "price_covered",
+    pool_mode: str | None = None,
     refresh_data: bool = True,
     lookback_days: int = 120,
     trade_date: str | None = None,
@@ -962,7 +973,7 @@ def qlib_refresh_runtime_data_for_codes_task(
     target_date: str,
     portfolio_ids: list[int] | tuple[int, ...] | None = None,
     all_active_portfolios: bool = False,
-    pool_mode: str = "price_covered",
+    pool_mode: str | None = None,
     lookback_days: int = 120,
 ) -> dict[str, Any]:
     """Refresh qlib data for active or selected portfolio-driven stock scopes."""
@@ -970,6 +981,7 @@ def qlib_refresh_runtime_data_for_codes_task(
 
     trade_date = date.fromisoformat(target_date)
     resolver = PortfolioAlphaPoolResolver()
+    pool_mode = normalize_alpha_pool_mode(pool_mode)
     requested_portfolio_ids = [int(item) for item in portfolio_ids or []]
     portfolio_refs = collect_portfolio_refs_for_refresh(
         portfolio_ids=requested_portfolio_ids,

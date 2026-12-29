@@ -12,6 +12,16 @@ from datetime import date
 from enum import Enum
 from typing import Any
 
+ALPHA_POOL_MODE_STRICT_VALUATION = "strict_valuation"
+ALPHA_POOL_MODE_MARKET = "market"
+ALPHA_POOL_MODE_PRICE_COVERED = "price_covered"
+
+ALPHA_POOL_MODE_CHOICES = (
+    (ALPHA_POOL_MODE_STRICT_VALUATION, "严格估值覆盖池"),
+    (ALPHA_POOL_MODE_MARKET, "市场可交易池"),
+    (ALPHA_POOL_MODE_PRICE_COVERED, "价格覆盖池"),
+)
+
 _SUFFIX_STOCK_CODE_PATTERN = re.compile(
     r"\b(?P<code>\d{6})\.(?P<exchange>SH|SZ|BJ)\b", re.IGNORECASE
 )
@@ -262,6 +272,11 @@ class AlphaPoolScope:
         return len(self.instrument_codes)
 
     @property
+    def allows_broader_cache(self) -> bool:
+        """Only an explicit, nonempty market pool may use clipped general scores."""
+        return self.pool_mode == ALPHA_POOL_MODE_MARKET and self.pool_size > 0
+
+    @property
     def scope_hash(self) -> str:
         """返回稳定的 scope hash，用于缓存和历史追踪。"""
         basis = "|".join(
@@ -327,7 +342,7 @@ class AlphaPoolScope:
         return cls(
             pool_type=str(data.get("pool_type") or "portfolio_market"),
             market=str(data.get("market") or "CN"),
-            pool_mode=str(data.get("pool_mode") or "strict_valuation"),
+            pool_mode=str(data.get("pool_mode") or ALPHA_POOL_MODE_STRICT_VALUATION),
             instrument_codes=tuple(data.get("instrument_codes") or ()),
             selection_reason=str(data.get("selection_reason") or ""),
             trade_date=date.fromisoformat(trade_date_raw) if trade_date_raw else date.today(),

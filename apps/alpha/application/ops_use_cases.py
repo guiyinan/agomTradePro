@@ -28,7 +28,10 @@ from apps.alpha.application.ops_services import (
     AlphaOpsOverviewQueryService,
     QlibDataOpsOverviewQueryService,
 )
-from apps.alpha.application.pool_resolver import PortfolioAlphaPoolResolver
+from apps.alpha.application.pool_resolver import (
+    PortfolioAlphaPoolResolver,
+    empty_alpha_pool_response,
+)
 from apps.alpha.application.repository_provider import get_alpha_pool_data_repository
 from apps.alpha.application.trade_dates import resolve_recent_closed_trade_date
 from core.exceptions import BusinessLogicError
@@ -165,6 +168,8 @@ class TriggerScopedInferenceUseCase:
             pool_mode=pool_mode,
         )
         scope = resolved_pool.scope
+        if not scope.pool_size:
+            return empty_alpha_pool_response()
         metadata = build_dashboard_alpha_refresh_metadata(
             alpha_scope="portfolio",
             target_date=trade_date,

@@ -102,7 +102,7 @@
                     <label><span>target_date</span><input type="date" name="target_date" value="{{ today_iso }}"></label>
                     <label><span>lookback_days</span><input type="number" name="lookback_days" value="120" min="1" max="2000"></label>
                     <label><span>portfolio_ids</span><input type="text" name="portfolio_ids" placeholder="例如 12,18,26"></label>
-                    <label><span>pool_mode</span><input type="text" name="pool_mode" value="price_covered"></label>
+                    <label><span>pool_mode</span><input type="text" name="pool_mode" placeholder="留空跟随系统配置"></label>
                     <label class="admin-shell__checkbox"><input type="checkbox" name="all_active_portfolios" value="1"> 全部 active portfolios</label>
                     <button type="submit" class="btn btn-primary" {% if not can_write %}disabled{% endif %}>投递 Scoped Refresh</button>
                 </form>

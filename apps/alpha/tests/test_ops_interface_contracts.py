@@ -192,3 +192,47 @@ def test_qlib_data_ops_permissions_allow_staff_read_but_block_write(monkeypatch)
     assert refresh_response.status_code == 403
     assert refresh_response["Content-Type"].startswith("application/json")
     assert refresh_response.json()["error"] == "需要 superuser 权限"
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("requested", [None, "", "price_covered", "market"])
+def test_ops_missing_pool_uses_current_runtime_and_preserves_explicit_choices(
+    monkeypatch, requested
+):
+    client = _build_superuser_client()
+    observed = []
+
+    def record(self, **kwargs):
+        observed.append(kwargs["pool_mode"])
+        return {"success": True}
+
+    monkeypatch.setattr(
+        "apps.alpha.infrastructure.repositories.get_runtime_alpha_pool_mode",
+        lambda default: "strict_valuation",
+    )
+    for name, endpoint, payload in [
+        (
+            "TriggerScopedBatchInferenceUseCase",
+            "inference/trigger",
+            {"mode": "daily_scoped_batch"},
+        ),
+        (
+            "TriggerScopedInferenceUseCase",
+            "inference/trigger",
+            {"mode": "portfolio_scoped", "trade_date": "2026-04-20", "portfolio_id": 17},
+        ),
+        (
+            "TriggerQlibScopedCodesRefreshUseCase",
+            "qlib-data/refresh",
+            {"mode": "scoped_codes", "target_date": "2026-04-20", "all_active_portfolios": True},
+        ),
+    ]:
+        monkeypatch.setattr(f"apps.alpha.interface.views.{name}.execute", record)
+        if requested is not None:
+            payload["pool_mode"] = requested
+        response = client.post(
+            f"/api/alpha/ops/{endpoint}/", data=json.dumps(payload), content_type="application/json"
+        )
+        assert response.status_code == 202
+        assert response["Content-Type"].startswith("application/json")
+    assert observed == [requested or "strict_valuation"] * 3

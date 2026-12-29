@@ -760,6 +760,14 @@ def test_tui_alpha_ops_publish_all_curated_admin_modes(client, tui_user):
         assert actions[action_key]["risk"] in {"write", "admin"}
         assert actions[action_key]["confirmation_required"] is True
         assert actions[action_key]["fields"][0]["key"] == "mode"
+    for key in (
+        "alpha.inference.trigger_portfolio",
+        "alpha.inference.trigger_batch",
+        "alpha.qlib_data_refresh",
+    ):
+        pool = next(field for field in actions[key]["fields"] if field["key"] == "pool_mode")
+        assert not pool.get("default")
+        assert pool["options"][0]["value"] == ""
 
 
 def test_alpha_overview_admin_audience_requires_staff_owner_gate_for_only_two_reads():
@@ -913,6 +921,8 @@ def test_tui_dashboard_alpha_publishes_ranking_and_history_tasks(client, tui_use
     assert ranking_fields["format"]["default"] == "json"
     assert ranking_fields["alpha_scope"]["options"] == ["general", "portfolio"]
     assert ranking_fields["alpha_scope"]["default"] == "general"
+    assert not ranking_fields["pool_mode"].get("default")
+    assert ranking_fields["pool_mode"]["options"][0]["value"] == ""
     assert ranking_fields["top_n"]["default"] == 10
     assert ranking_fields["top_n"]["presentation_semantic"] == "primary_selector"
     assert ranking_fields["top_n"]["label"] == "展示数量"

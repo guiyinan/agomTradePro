@@ -283,7 +283,7 @@ def _build_alpha_status_reader(
             user=user,
             top_n=10,
             portfolio_id=portfolio_id,
-            pool_mode="price_covered",
+            pool_mode="",  # Let Alpha resolve the current configured pool.
         )
         meta = dict(data.meta or {})
         return {

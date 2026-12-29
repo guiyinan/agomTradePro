@@ -420,6 +420,8 @@ class CacheAlphaProvider(BaseAlphaProvider):
         top_n: int,
         pool_scope: AlphaPoolScope,
     ) -> tuple[AlphaScoreCacheModel, list[StockScore], dict[str, object]] | AlphaResult | None:
+        if not pool_scope.allows_broader_cache:
+            return None
         scope_codes = {normalize_stock_code(code) for code in pool_scope.instrument_codes}
         if not scope_codes:
             return None

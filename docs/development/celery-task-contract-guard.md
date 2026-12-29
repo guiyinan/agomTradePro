@@ -192,6 +192,8 @@ python scripts/check_celery_task_contracts.py \
 
 2026-12-28 补充。通用与账户推理识别行情刷新返回的 `status=blocked` 和 `outcome=blocked`。系统审计授权缺失或不可用时，任务发布 `model_market_system_audit_authority_unavailable` 或 `model_market_system_audit_unavailable`。父任务停止派发，子任务停止推理，均为 `stored=0`，禁止用历史评分补写该目标日。普通可恢复错误继续按原任务契约处理。
 
+账户选池补充。收盘任务和补偿任务未指定池时均按运行配置解析。升级时仅清理这两条系统计划沿用的旧默认选池参数，保留独立指定的值。账户空池不得切换为通用推理。空范围子任务返回 `outcome=blocked`、`blocked_reason=empty_scope`、`stored=0`，日批按组合列出跳过原因。价格和估值覆盖池均拒绝裁剪宽池缓存或复制历史评分。
+
 2026-12-23 补充。推理失败时，历史评分仅能填入空缺。回填读到目标本身，或落库时发现该模型、范围和计划日的系统目标已经存在，保留原记录并返回 `blocked`、`qlib_fallback_target_exists`、`stored=0`，不因该阻断重试。成功写入新的回填记录仍按 `partial` 处理。真实推理成功的更新路径不变。
 
 `qlib_predict_scores` 的 blocked 用例同时覆盖额度耗尽和 `MODEL_MARKET_*`（过期、切源冲突、参考不足、配置缺失）；均必须 `stored=0`，不得执行预测或写评分缓存。复用 manifest 中该任务的 blocked 用例并参数化测试；详细边界见 [模型行情中台改造](../plans/model-market-data-center-routing-2026-09-09.md)。

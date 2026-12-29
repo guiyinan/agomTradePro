@@ -349,7 +349,9 @@ def test_alpha_homepage_query_uses_cache_first_for_initial_page():
     query.alpha_service = FakeAlphaService()
     result = query._fetch_alpha_result(
         user=SimpleNamespace(id=7, is_authenticated=True),
-        scope=SimpleNamespace(universe_id="portfolio-cn"),
+        scope=_make_alpha_pool_scope(
+            pool_mode="price_covered", trade_date=date(2026, 4, 18), display_label="组合"
+        ),
         trade_date=date(2026, 4, 18),
         top_n=10,
     )
@@ -482,10 +484,8 @@ def test_alpha_homepage_query_uses_simple_when_cache_is_broader_mapping():
     }
     result = query._fetch_alpha_result(
         user=SimpleNamespace(id=7, is_authenticated=True),
-        scope=SimpleNamespace(
-            universe_id="portfolio-7-deadbeef",
-            scope_hash="deadbeef",
-            to_dict=lambda: {"scope_hash": "deadbeef"},
+        scope=_make_alpha_pool_scope(
+            pool_mode="price_covered", trade_date=date(2026, 4, 18), display_label="组合"
         ),
         trade_date=date(2026, 4, 18),
         top_n=10,
@@ -792,7 +792,9 @@ def test_alpha_homepage_query_triggers_scoped_refresh_when_using_broader_cache()
 
     result = query._fetch_alpha_result(
         user=SimpleNamespace(id=7, is_authenticated=True),
-        scope=SimpleNamespace(universe_id="portfolio-7-deadbeef"),
+        scope=_make_alpha_pool_scope(
+            pool_mode="market", trade_date=date(2026, 4, 18), display_label="组合"
+        ),
         trade_date=date(2026, 4, 18),
         top_n=10,
     )
@@ -2130,3 +2132,34 @@ def test_alpha_decision_chain_execute_uses_homepage_fast_path_for_user(monkeypat
     }
     assert data.top_stocks[0]["code"] == "000001.SZ"
     assert data.overview["requested_trade_date"] == "2026-04-12"
+
+
+@pytest.mark.parametrize("mode", ["price_covered", "strict_valuation"])
+@pytest.mark.parametrize("code", ["", "000001.SZ"])
+def test_homepage_blocks_empty_or_legacy_broad_account_scope(mode, code):
+    day = date(2026, 4, 18)
+    scope = _make_alpha_pool_scope(pool_mode=mode, trade_date=day, display_label="组合", code=code)
+    calls = []
+
+    def get_scores(**kwargs):
+        calls.append(kwargs["provider_filter"])
+        return AlphaResult(
+            success=True,
+            scores=[SimpleNamespace(code="000001.SZ")],
+            source="cache",
+            timestamp=day.isoformat(),
+            status="available",
+            metadata={"derived_from_broader_cache": True},
+        )
+
+    query = object.__new__(AlphaHomepageQuery)
+    query.alpha_service = SimpleNamespace(get_stock_scores=get_scores)
+    result = query._fetch_alpha_result(
+        user=SimpleNamespace(id=7), scope=scope, trade_date=day, top_n=10, allow_refresh=False
+    )
+    assert calls == (["cache", "simple"] if code else [])
+    assert not result.success and not result.scores
+    assert result.metadata["refresh_triggered"] is False
+    assert query._build_meta(alpha_result=result, scope=scope)["must_not_use_for_decision"] is True
+    if not code:
+        assert "暂无符合条件" in result.metadata["no_recommendation_reason"]

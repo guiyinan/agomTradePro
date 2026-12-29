@@ -1613,7 +1613,7 @@
         "blocked": {
           "test_file": "apps/alpha/tests/test_tasks_prediction.py",
           "test_function": "test_qlib_quota_exhaustion_blocks_without_prediction_or_write",
-          "coverage_note": "Quota and MODEL_MARKET failures stop prediction and storage. Explicit audit and runtime denials also forbid fallback (test_prediction_refresh_block_never_reuses_old_scores in the Alpha freshness contract)."
+          "coverage_note": "Quota and MODEL_MARKET failures stop prediction and storage. Explicit audit and runtime denials also forbid fallback (test_prediction_refresh_block_never_reuses_old_scores in the Alpha freshness contract). An empty portfolio scope blocks before any general refresh or fallback. See test_empty_scoped_task_cannot_become_general_inference."
         },
         "all_success": {
           "test_file": "tests/unit/alpha/test_qlib_task_outcome_contracts.py",
@@ -1711,7 +1711,8 @@
         },
         "zero_output": {
           "test_file": "apps/alpha/tests/test_tasks_cache_fallback.py",
-          "test_function": "test_scoped_dispatch_respects_same_day_cache_restrictions"
+          "test_function": "test_scoped_dispatch_respects_same_day_cache_restrictions",
+          "coverage_note": "Resolve the configured pool at execution time. Empty scopes stay empty and small scopes retain their members. See test_daily_scoped_default_never_expands_small_or_empty_pools."
         }
       }
     },

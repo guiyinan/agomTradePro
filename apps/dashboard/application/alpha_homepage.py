@@ -9,10 +9,7 @@ from typing import Any, Protocol
 
 from apps.account.application.repository_provider import get_portfolio_repository
 from apps.account.application.use_cases import GetSizingContextUseCase
-from apps.alpha.application.pool_resolver import (
-    ALPHA_POOL_MODE_PRICE_COVERED,
-    PortfolioAlphaPoolResolver,
-)
+from apps.alpha.application.pool_resolver import PortfolioAlphaPoolResolver
 from apps.alpha.application.services import AlphaService
 from apps.alpha.application.trade_dates import resolve_recent_closed_trade_date
 from apps.dashboard.application.alpha_homepage_candidates import AlphaCandidateMixin
@@ -135,7 +132,7 @@ class AlphaHomepageQuery(
             user_id=user.id,
             portfolio_id=portfolio_id,
             trade_date=today,
-            pool_mode=pool_mode or ALPHA_POOL_MODE_PRICE_COVERED,
+            pool_mode=pool_mode,
         )
         scope = resolved_pool.scope
 
