@@ -95,6 +95,17 @@ plan 绑定的独立 PostgreSQL 容器和 volume。候选 exporter 在三个 mod
 隔离 PostgreSQL 的 attempt 派生只读别名，不连接生产网络或 Redis。隔离快照上引导的 `agomtradepro_s6_exporter` 角色没有写权限，
 每个 exporter 事务还强制 `default_transaction_read_only=on` 与 `transaction_read_only=on`。
 
+核对生产数据库身份时，Web 内的短进程只通过 Django 默认连接读取 PostgreSQL。它不执行
+`django.setup()`，避免再次加载应用注册表，与在服进程争用同一容器的内存。探测先设置只读事务，
+再回读 `transaction_read_only`，确认开启才查询 `current_database()`。数据库名仍须通过格式校验，
+并与 PostgreSQL 容器内独立查询的结果一致。禁止直接取环境变量中的库名代替回读。
+
+遇到 `S6_PRODUCTION_DATABASE_UNAVAILABLE`，先在本次 prepare 日志查
+`S6_DATABASE_PROBE_FAILED` 的 `component` 和 `exit_code`。Web 端失败时，先检查该容器的启动时间、
+重启次数、内存事件和同一时刻的主机内核记录。仅凭退出码无法断定内存不足。PostgreSQL 端失败时，
+检查该服务的健康和连接状态。保留失败回执，确认在服健康、原进程已退出及实际请求消耗后，
+按上文 fresh prepare 规则处理。不得删除失败标记、覆盖原尝试或输出连接串和数据库客户端原始错误。
+
 生产 Web 的 `Config.Env` 只在内存中解析。`provider.env` 只保留后续 S6 provider 阶段的明确白名单：Tushare token/URL/request mode、
 部署区域、显式 HTTP(S) proxy 和 `DJANGO_SETTINGS_MODULE`；生产 `SECRET_KEY`、数据库 DSN、Redis 配置及未知 token/API key 不进入该文件。
 `prepare-export.env` 包含新生成的 rehearsal Django/encryption key、隔离只读数据库连接字段，以及 Web 已配置的

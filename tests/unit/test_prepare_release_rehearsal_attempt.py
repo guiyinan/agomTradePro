@@ -32,6 +32,100 @@ def _wrapper_text() -> str:
     return WRAPPER.read_text(encoding="utf-8")
 
 
+def _web_database_probe() -> str:
+    source = _wrapper_text()
+    begin = source.index('expected_production_database="$(docker exec')
+    return source[begin:].split("python -c '", 1)[1].split("' 2>/dev/null)", 1)[0]
+
+
+@pytest.mark.parametrize(
+    ("vendor", "read_only", "success"),
+    [("postgresql", "on", True), ("postgresql", "off", False), ("sqlite", "on", False)],
+)
+def test_web_identity_probe_uses_lazy_database_without_app_startup(
+    vendor: str, read_only: str, success: bool
+) -> None:
+    """Run the real probe in a fresh interpreter where populating apps is forbidden."""
+    setup = """
+import sys
+from contextlib import nullcontext
+from unittest.mock import MagicMock, call
+from django import db
+from django.apps import apps
+from django.conf import settings
+from django.db import transaction
+
+settings.configure(INSTALLED_APPS=["s6_must_not_load_web_apps"])
+db.connection = MagicMock(vendor=sys.argv[1])
+transaction.atomic = MagicMock(return_value=nullcontext())
+probe_cursor = db.connection.cursor.return_value.__enter__.return_value
+probe_cursor.fetchone.side_effect = [(sys.argv[2],), ("observed_db",)]
+"""
+    checks = """
+assert not apps.ready
+db.transaction.atomic.assert_called_once_with()
+assert probe_cursor.execute.call_args_list == [
+    call("SET TRANSACTION READ ONLY"),
+    call("SHOW transaction_read_only"),
+    call("SELECT current_database()"),
+]
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", setup + _web_database_probe() + checks, vendor, read_only],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if success:
+        assert result.returncode == 0, result.stderr
+        assert result.stdout == "observed_db\n"
+    else:
+        assert result.returncode != 0
+        assert not result.stdout
+        assert not result.stderr
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="shell contract requires bash")
+@pytest.mark.parametrize(("component", "code"), [("web", 137), ("postgres", 2)])
+def test_production_database_failure_reports_only_component_and_exit(
+    component: str, code: int
+) -> None:
+    """Distinguish a killed Web probe from a PostgreSQL failure without leaking stderr."""
+    script = _wrapper_text()
+    fail_func = script[script.index("fail() {") : script.index("\nif [[ $#")]
+    probes = script[
+        script.index('expected_production_database="$(docker exec') : script.index(
+            'python3 - "$web_container" "$inputs/provider.env"'
+        )
+    ]
+    stub = """
+set -euo pipefail
+web_container=web
+production_postgres=postgres
+docker() {
+  test "$1" = exec
+  if [[ "$2" = "$failed_component" ]]; then
+    echo 'sensitive connection details' >&2
+    return "$failed_exit"
+  fi
+  echo observed_db
+}
+"""
+    result = subprocess.run(
+        [shutil.which("bash") or "bash", "-c", stub + fail_func + probes],
+        env={**os.environ, "failed_component": component, "failed_exit": str(code)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 60
+    assert not result.stdout
+    assert result.stderr.splitlines() == [
+        f"S6_DATABASE_PROBE_FAILED component={component} exit_code={code}",
+        "S6_PREPARE_BLOCKED code=S6_PRODUCTION_DATABASE_UNAVAILABLE",
+    ]
+
+
 def test_final_validation_json_list_reader_preserves_identity_array(tmp_path: Path) -> None:
     """The provider identity boundary accepts arrays without coercing them to objects."""
 

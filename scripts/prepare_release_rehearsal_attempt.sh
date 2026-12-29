@@ -22,6 +22,11 @@ fail() {
   exit 60
 }
 
+database_probe_failed() {
+  printf 'S6_DATABASE_PROBE_FAILED component=%s exit_code=%s\n' "$1" "$2" >&2
+  fail S6_PRODUCTION_DATABASE_UNAVAILABLE
+}
+
 if [[ $# -ne 2 || "$1" != "--plan-file" || -z "$2" ]]; then
   fail S6_PREPARE_PLAN_FILE_REQUIRED
 fi
@@ -383,20 +388,29 @@ production_postgres="${postgres_matches[0]}"
 test ! -e "$inputs/provider.env" && test ! -L "$inputs/provider.env" || fail S6_PROVIDER_ENV_REUSE_REJECTED
 test ! -e "$inputs/.production-encryption-key" && test ! -L "$inputs/.production-encryption-key" \
   || fail S6_PROVIDER_ENV_REUSE_REJECTED
+# Use the live default connection lazily. A second application registry in
+# the Web cgroup can exhaust its memory and kill the serving ASGI process.
 expected_production_database="$(docker exec "$web_container" python -c '
-import django
-django.setup()
 from django.db import connection, transaction
+
+if connection.vendor != "postgresql":
+    raise SystemExit(1)
 with transaction.atomic():
     with connection.cursor() as cursor:
         cursor.execute("SET TRANSACTION READ ONLY")
+        cursor.execute("SHOW transaction_read_only")
+        if cursor.fetchone() != ("on",):
+            raise SystemExit(1)
         cursor.execute("SELECT current_database()")
-        print(cursor.fetchone()[0])
-' 2>/dev/null)" || fail S6_PRODUCTION_DATABASE_UNAVAILABLE
+        name = cursor.fetchone()[0]
+        if not isinstance(name, str) or not name:
+            raise SystemExit(1)
+        print(name)
+' 2>/dev/null)" || database_probe_failed web "$?"
 [[ "$expected_production_database" =~ ^[A-Za-z0-9_]+$ ]] || fail S6_PRODUCTION_DATABASE_IDENTITY_INVALID
 production_database_actual="$(docker exec "$production_postgres" sh -eu -c \
   'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$1" -Atqc "SELECT current_database()"' \
-  sh "$expected_production_database" 2>/dev/null)" || fail S6_PRODUCTION_DATABASE_UNAVAILABLE
+  sh "$expected_production_database" 2>/dev/null)" || database_probe_failed postgres "$?"
 test "$production_database_actual" = "$expected_production_database" \
   || fail S6_PRODUCTION_DATABASE_IDENTITY_MISMATCH
 python3 - "$web_container" "$inputs/provider.env" "$inputs/.production-encryption-key" <<'PY' || fail S6_PROVIDER_ENV_CAPTURE_INVALID
