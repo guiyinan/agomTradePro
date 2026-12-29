@@ -252,7 +252,7 @@
     "sdk/agomtradepro/modules/simulated_fee_corrections.py::SimulatedFeeCorrectionsModule.upload_evidence"
   ],
   "tui_published_graph": "config/tui/published/tui_operation_graph.published.json",
-  "tui_published_graph_sha256": "7d43bd16033a25c5f0324626bc4eb57e11e794668cb17a0ada929335a6860c61",
+  "tui_published_graph_sha256": "745e49ba2fd0fe2c4c81d29579f99189b723d8e419e7872719b843594837d51c",
   "tui_decision_screen": "command-center.decision-flow",
   "tui_decision_actions": [
     "auto.api.get.api.dashboard.attention-items",

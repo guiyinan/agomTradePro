@@ -4,7 +4,7 @@
   "status": "p0_semantic_surface_frozen_terminal_bridge_blocked",
   "tui_action_closure": {
     "published_path": "config/tui/published/tui_operation_graph.published.json",
-    "published_sha256": "7d43bd16033a25c5f0324626bc4eb57e11e794668cb17a0ada929335a6860c61",
+    "published_sha256": "745e49ba2fd0fe2c4c81d29579f99189b723d8e419e7872719b843594837d51c",
     "normalized_action_count": 423,
     "normalized_read_action_count": 397,
     "normalized_read_set_sha256": "cfd9d2bb1933065833fb55e94d87ce5efcf9809ec66e9275706279f3158c9362",
