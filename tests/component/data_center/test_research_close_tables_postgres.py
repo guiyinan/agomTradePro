@@ -23,6 +23,8 @@ from apps.data_center.infrastructure.fact_and_operational_models import (
     ValuationFactModel,
 )
 from apps.data_center.infrastructure.models import PriceBarModel
+from apps.data_center.infrastructure.price_bar_repository import PriceBarRepository
+from apps.data_center.infrastructure.research_market_read import read_confirmed_research_market
 from apps.data_center.infrastructure.research_table_writer import (
     TableSettlementUnconfirmed,
     execute_research_tables,
@@ -312,6 +314,48 @@ def test_three_sources_append_once_and_reopen_all_62_charges(tables_db):
         == settlement
     )
     assert len(set(t.pids)) == 4 and t.confirmed == [t.id] and t.reserved == {t.id}
+
+    # Generic daily processing has a different original, no approved fund_daily authority.
+    codes = tuple(row.code for row in settlement.decoded.bars)
+    with t.independent_reader():
+        generic = PriceBarRepository().list_current_publication_candidates(codes)
+    assert len(generic) == 24 and all(x.raw_payload_scope == "" for x in generic)
+    read = read_confirmed_research_market(
+        operation_id=t.id, archive=t, quote_archive=t.archived_quotes
+    )
+    assert (read.day, read.quote_operation_id, read.table_operation_id) == (
+        t.scope.session,
+        t.prior.batch.operation_id,
+        t.id,
+    )
+    assert read.journal_head == settlement.replay.rows[-1].digest
+    assert read.must_not_use_for_decision is True
+    assert tuple(v.asset_code for v in read.rows) == codes
+    assert len({r.reference.fact_pk for r in (v.bar for v in read.rows)}) == 24
+    assert sum(row.valuation is not None for row in read.rows) == 14
+    by_origin = [0, 0, 0]
+    for member in read.rows:
+        assert member.bar.reference.raw_payload_scope == "batch_response_body"
+        assert member.quote.reference.raw_payload_scope == "record_response_body"
+        assert member.quote.audit in t.prior.staged.audits
+        code = member.asset_code
+        slot = 0 if member.valuation is not None else 1
+        bar = member.bar
+        by_origin[slot] += 1
+        assert bar.reference.source_record_id.startswith(
+            "tushare:daily:" if not slot else "tushare:fund_daily:"
+        )
+        assert bar.audit == settlement.evidence[slot].audit
+        assert bar.reference.raw_payload_hash == t.scope.receipts[slot].body_sha256
+        assert bar.reference.source_record_id == next(
+            x.source_record_id for x in settlement.decoded.bars if x.code == code
+        )
+        if member.valuation:
+            by_origin[2] += 1
+            assert member.valuation.audit == settlement.evidence[2].audit
+            assert member.valuation.reference.raw_payload_scope == "batch_response_body"
+    assert by_origin == [14, 10, 14]
+    assert t.confirmed == [t.id] and t.counts() == (24, 14, 4, 27, 24, 27, 27, 27, 1, 2, 2, 2)
     t.id = str(uuid4())
     with pytest.raises(NavExecutionError, match="already charged"):
         t.run()

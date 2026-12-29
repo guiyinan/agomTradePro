@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import os
-from contextlib import AbstractContextManager
+from collections.abc import Iterator
+from contextlib import AbstractContextManager, contextmanager
 from datetime import datetime
 from typing import Protocol
 from uuid import UUID
@@ -351,6 +352,17 @@ def reopen_research_tables(
     *, operation_id: str, archive: TableHistoryReader, quote_archive: QuoteHistoryReader
 ) -> TableSettlement:
     """Rebuild the prior 38 facts without any new reservation, write or provider request."""
+    with _confirmed_table_snapshot(
+        operation_id=operation_id, archive=archive, quote_archive=quote_archive
+    ) as (_, s, _, _, _):
+        return s
+
+
+@contextmanager
+def _confirmed_table_snapshot(
+    *, operation_id: str, archive: TableHistoryReader, quote_archive: QuoteHistoryReader
+) -> Iterator[tuple[TableMandate, TableSettlement, QuoteSettlement, str, datetime]]:
+    """Keep the validated, independent read transaction open through member selection."""
     _require(_uuid(operation_id), "invalid table history key")
     sealed = archive.reopen(operation_id)
     m, captures, s, history = sealed
@@ -374,9 +386,9 @@ def reopen_research_tables(
         verify_nav_storage(m.book, current)
         verify_table_rows(m, s, captures)
         _verify_audit(m, s, at, latest=False)
+        yield m, s, quotes, current.rows[-1].digest, at
         _require(at <= _read_finished_at(), "table archive clock regressed")
     _require(archive.reopen(operation_id) == sealed, "table archive or authority changed")
-    return s
 
 
 def execute_research_tables(
