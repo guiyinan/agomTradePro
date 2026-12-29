@@ -47,16 +47,14 @@ def _financial_publication_reference(
         and fact.decision_evidence is not None
         and fact.decision_evidence.source_time_witness_v3 is not None
     ):
-        if require_verified_source_evidence:
-            raise FinancialFactProvenanceConflictError(
-                "v3 date-only financial publication cannot prove an exact source timestamp"
-            )
+        # A verified native day may be inspected by the separately scoped
+        # batch contract. It must never supply published_at to current.
         if (
             v3_evidence_verifier is None
             or type(v3_verification_request) is not FinancialV3FactVerificationRequest
             or v3_verification_request.purpose
             is not FinancialNumericVerificationPurpose.CURRENT_PUBLICATION
-            or not v3_evidence_verifier.verify(fact, v3_verification_request)
+            or v3_evidence_verifier.verify(fact, v3_verification_request) is not True
         ):
             raise FinancialFactProvenanceConflictError(
                 "v3 financial publication requires current exact-body and temporal verification"
@@ -68,6 +66,10 @@ def _financial_publication_reference(
         reference = publication_fact_reference_for_dataset(
             row, dataset_key=FINANCIAL_FACT_DATASET_KEY
         )
+        if reference.source_published_at is not None:
+            raise FinancialFactProvenanceConflictError(
+                "v3 date-only evidence cannot supply published_at"
+            )
         return replace(reference, raw_payload_scope=scope)
     if row.numeric_schema != "legacy-decimal-v1":
         fact = financial_fact_from_model(row)

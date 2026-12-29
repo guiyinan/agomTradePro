@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from apps.data_center.infrastructure.data02_numeric_registry import REGISTRY, load_reviewed_matrix
+from apps.data_center.data02_numeric_composition import REGISTRY, load_reviewed_matrix
 
 
 def main() -> int:

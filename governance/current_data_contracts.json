@@ -7898,7 +7898,7 @@
         "apps/data_center/application/data02_publication_tolerance_report.py",
         "scripts/record_data02_publication_tolerance_evidence.py",
         "apps/data_center/application/data02_numeric_matrix.py",
-        "apps/data_center/infrastructure/data02_numeric_registry.py",
+        "apps/data_center/data02_numeric_composition.py",
         "scripts/build_data02_numeric_tolerance_policies.py",
         "governance/data02_numeric_field_matrix.json",
         "governance/data02_numeric_tolerance_policies.json",
@@ -8673,7 +8673,7 @@
           "nonzero limits require a separately reviewed policy",
           "approval receipt is not the D1 decision"
         ],
-        "apps/data_center/infrastructure/data02_numeric_registry.py": [
+        "apps/data_center/data02_numeric_composition.py": [
           "def load_reviewed_matrix(",
           "compile_numeric_matrix(MATRIX.read_bytes(), approval_log=APPROVAL_LOG.read_bytes())"
         ],

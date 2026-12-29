@@ -840,7 +840,9 @@ def test_repository_v3_read_and_publication_keep_announcement_date_absent(endpoi
     )
     row = _model_from_fact(fact, ingested_run_id=None)
     row.pk = 991
-    row.fetched_at = fact.fetched_at
+    # Simulate a repository read of the statement after its availability day.
+    # Keep the original completion and disclosure precision on the witness.
+    row.fetched_at = max(fact.fetched_at, _witness_value.known_at, fact.available_at)
     repository = FinancialFactRepository(v3_evidence_verifier=verifier)
     current_read = FinancialV3FactVerificationRequest(
         FinancialNumericVerificationPurpose.CURRENT_READ
@@ -853,12 +855,25 @@ def test_repository_v3_read_and_publication_keep_announcement_date_absent(endpoi
     current_publication = FinancialV3FactVerificationRequest(
         FinancialNumericVerificationPurpose.CURRENT_PUBLICATION
     )
-    with pytest.raises(FinancialFactProvenanceConflictError, match="exact"):
-        _financial_publication_reference(
-            row,
-            require_verified_source_evidence=True,
-            v3_evidence_verifier=verifier,
-            v3_verification_request=current_publication,
+    from apps.data_center.domain.publication_evidence import validate_publication_evidence
+    from tests.unit.data_center.test_first_financial_batch_admission import (
+        _first_ten_production_policy,
+    )
+
+    # Independent date proof must still be selectable for the approved batch.
+    # It never satisfies the ordinary current policy, even after a full replay.
+    checked = _financial_publication_reference(
+        row,
+        require_verified_source_evidence=True,
+        v3_evidence_verifier=verifier,
+        v3_verification_request=current_publication,
+    )
+    assert checked.source_published_at is None
+    with pytest.raises(ValueError, match="published_at"):
+        validate_publication_evidence(
+            _first_ten_production_policy(),
+            (checked,),
+            published_at=row.fetched_at,
         )
     publication = _financial_publication_reference(
         row,
@@ -866,6 +881,7 @@ def test_repository_v3_read_and_publication_keep_announcement_date_absent(endpoi
         v3_evidence_verifier=verifier,
         v3_verification_request=current_publication,
     )
+    assert checked == publication
     assert publication.source_published_at is None
     assert publication.available_at == fact.available_at
     assert not row.extra.get("raw_payload_scope")

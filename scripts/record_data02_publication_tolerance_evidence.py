@@ -27,7 +27,7 @@ from apps.data_center.application.data02_publication_tolerance_evidence import (
     parse_data02_publication_tolerance_snapshot,
     serialize_data02_publication_tolerance_evidence,
 )
-from apps.data_center.infrastructure.data02_numeric_registry import REGISTRY, load_reviewed_matrix
+from apps.data_center.data02_numeric_composition import REGISTRY, load_reviewed_matrix
 
 DEFAULT_POLICY_REGISTRY = REGISTRY
 
