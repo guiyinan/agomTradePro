@@ -23258,6 +23258,38 @@
       "days_credited": 0,
       "data02_exit_met": false,
       "data03_started": false
+    },
+    "dec29_isolated_nav_and_calendar": {
+      "checked_at_utc": "2026-12-29T07:11:53.898033+00:00",
+      "status": "isolated_development_only",
+      "scope": "Same-candidate evidence per path. No joint release or live operation. Synthetic inputs, no supplier call, debit, pilot or qualifying day.",
+      "nav": {
+        "candidate": "ac1f3cd58c43939de4d2a47e7a53c687069e37f0",
+        "tree": "5ab241ffb187527388536c91666b56da373c2727",
+        "ci": "7 workflows, 19 jobs passed. 969 local adjacent tests passed.",
+        "native": "13/13 passed, no skips. Temporary PostgreSQL 16.15 with synthetic source, approval and lease. Setup role for fact fixtures, restricted publication login and independent reader. Released after validation.",
+        "junit_sha256": "e0e9ceb853aee6ec70e55c9fdb1149fa704d4dbd593f8d3b4b1df1ae2e2e2cc0",
+        "source_session_batch": "Ten originals matched their ingest audits, stored facts and release. Wrong value, record or time denied. Per-row disclosure times in this test were synthetic.",
+        "transaction": "The group write returned the ten exact bindings before releasing its savepoint. Separate restricted ingest test confirmed that rejected reuse left only the original rejected row after outer commit.",
+        "replay_concurrency_permissions": "Published ten, withdrew to empty, published two versions and restored the earlier one. Five transitions retained ten charges. Reused operation, changed generation, wrong transaction, direct publication and lost history refused. Concurrent successor or damaged history blocked reconciliation.",
+        "missing": "Approved isolated pool and effective object permissions, managed ingestion, approval and recovery authority, full quota history and ten authentic publication times linked to actual source rows."
+      },
+      "calendar": {
+        "candidate": "a934f5922ab7363eb1a1e4699f50312552af99ab",
+        "tree": "db6d6d363892b38bc25386e3e87e0ac2b17f1e00",
+        "ci": "7 workflows, 19 jobs passed. 295 local calendar tests passed.",
+        "native": "Three temporary PostgreSQL instances, synthetic capture and local HTTP fixtures only. Two matching six-entry histories and one independent five-table read.",
+        "native_log_sha256": "3a15a5170395f64e9f32f219e87828caec8f857eb67b46911d1e0e1329557823",
+        "source_session_batch": "Bound origin, protocol, worker and intents for both exchanges. No debit on request preparation or wrong origin. Missing or incorrect acknowledgements block continuation.",
+        "transaction_replay_permissions": "Separate task and worker roles. Both journals rewound at four points before response delivery. Six denials at each point without a new row. Lost replies do not release a slot.",
+        "missing": "No proof of live single delivery under contention, independent recovery or operational authorization. Require deployed audit repair, daily binding, exclusive original task, managed worker, journal and witness, trusted clock and protected response retention."
+      },
+      "unchanged": {
+        "accepted_members_added": 0,
+        "accepted_days_added": 0,
+        "market_publication": false,
+        "task_changed": false
+      }
     }
   }
 }
