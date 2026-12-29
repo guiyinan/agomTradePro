@@ -14,12 +14,22 @@ import json
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Final, TypeAlias
-from uuid import NAMESPACE_URL, uuid5
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 from apps.data_center.domain.contracts import DatasetKey, PublicationPolicy
-from apps.data_center.domain.control_plane import PublicationFactReference
+from apps.data_center.domain.control_plane import (
+    CanonicalPublication,
+    CoverageSnapshot,
+    PublicationFactReference,
+    PublicationScopeBlock,
+    PublicationState,
+)
+from apps.data_center.domain.market_time import (
+    cn_market_date_from_observation,
+    cn_market_session_close_utc,
+)
 from apps.data_center.domain.numeric_tolerance import (
     NumericToleranceComparison,
     NumericToleranceField,
@@ -31,8 +41,11 @@ from apps.data_center.domain.numeric_tolerance import (
     valid_reconciliation_key,
 )
 from apps.data_center.domain.publication_evidence import validate_publication_evidence
+from apps.data_center.domain.publication_snapshot_policy import validate_publication_snapshot_policy
 
-from .publication_utils import publication_hash
+from .market_provider_rehearsal import rehearsal_digest
+from .publication_utils import publication_hash, publication_member_from_reference
+from .s6_market_graph_task_result import CORE_MARKET_DATASETS, validate_market_graph_task_result
 
 
 class Data02PublicationToleranceEvidenceError(ValueError):
@@ -435,6 +448,7 @@ class Data02PublicationToleranceDataset:
     members: tuple[PublicationFactReference, ...]
     member_identity_hash: str
     comparisons: tuple[NumericToleranceComparison, ...]
+    scope_blocks: tuple[PublicationScopeBlock, ...] = ()
 
     @property
     def breach_count(self) -> int:
@@ -462,6 +476,11 @@ class Data02PublicationToleranceDataset:
                 "published_at": _utc_text(self.published_at),
                 "publication_hash": self.publication_hash,
                 "publication_id": self.publication_id,
+                **(
+                    {"scope_blocks": [block.to_dict() for block in self.scope_blocks]}
+                    if self.scope_blocks
+                    else {}
+                ),
             },
             "publication_policy": {
                 "content_hash": self.publication_policy.content_hash,
@@ -497,6 +516,7 @@ class Data02PublicationToleranceEvidence:
     policy_registry_sha256: str
     datasets: tuple[Data02PublicationToleranceDataset, ...]
     format_version: int = 1
+    prepare_receipt_sha256: str | None = None
 
     @property
     def breach_count(self) -> int:
@@ -522,6 +542,11 @@ class Data02PublicationToleranceEvidence:
             "production_claim": False,
             "production_ready": False,
             "policy_registry_sha256": self.policy_registry_sha256,
+            **(
+                {"prepare_receipt_sha256": self.prepare_receipt_sha256}
+                if self.prepare_receipt_sha256 is not None
+                else {}
+            ),
             "read_mode": "select_only",
             "reconciliation_passed": self.reconciliation_passed,
             "runtime_enablement": "not_authorized",
@@ -713,6 +738,40 @@ def _parse_policy_registry(
     return registered, hashlib.sha256(payload).hexdigest()
 
 
+def _parse_scope_blocks(value: object, *, dataset_key: str) -> tuple[PublicationScopeBlock, ...]:
+    """Accept only the canonical market writer's per-asset encoding."""
+
+    rows = _sequence(value, "publication.scope_blocks")
+    if not rows or dataset_key not in CORE_MARKET_DATASETS:
+        raise Data02PublicationToleranceEvidenceError("scope blocks require partial market data")
+    blocks: list[PublicationScopeBlock] = []
+    for item in rows:
+        raw = _mapping(item, "publication.scope_blocks[]")
+        try:
+            block = PublicationScopeBlock(
+                asset_code=_token(raw.get("asset_code"), "asset_code"),
+                reason_code=_token(raw.get("reason_code"), "reason_code"),
+                target_trade_date=date.fromisoformat(
+                    _token(raw.get("target_trade_date"), "target_trade_date")
+                ),
+                source=_token(raw.get("source"), "source"),
+                publication_run_id=_token(raw.get("publication_run_id"), "publication_run_id"),
+                policy_version=_token(raw.get("policy_version"), "policy_version"),
+                publication_id=_token(raw.get("publication_id"), "publication_id"),
+                evidence_source=(
+                    ""
+                    if dataset_key == "equity.valuation.fact"
+                    else _token(raw.get("evidence_source"), "evidence_source")
+                ),
+            )
+        except ValueError as exc:
+            raise Data02PublicationToleranceEvidenceError("invalid scope block") from exc
+        if raw != block.to_dict():
+            raise Data02PublicationToleranceEvidenceError("noncanonical scope block")
+        blocks.append(block)
+    return tuple(blocks)
+
+
 def _parse_dataset(
     value: object,
     *,
@@ -741,12 +800,22 @@ def _parse_dataset(
             f"{dataset_key} v2 reconciliation requires the same provider"
         )
     publication_raw = _mapping(raw["publication"], f"{dataset_key}.publication")
-    _exact_keys(publication_raw, _PUBLICATION_KEYS, f"{dataset_key}.publication")
+    scoped = format_version == 2 and "scope_blocks" in publication_raw
+    _exact_keys(
+        publication_raw,
+        _PUBLICATION_KEYS | {"scope_blocks"} if scoped else _PUBLICATION_KEYS,
+        f"{dataset_key}.publication",
+    )
+    scope_blocks = (
+        _parse_scope_blocks(publication_raw["scope_blocks"], dataset_key=dataset_key)
+        if scoped
+        else ()
+    )
     member_count = _positive_int(publication_raw["member_count"], "publication.member_count")
     covered_asset_count = _positive_int(
         publication_raw["covered_asset_count"], "publication.covered_asset_count"
     )
-    if covered_asset_count != denominator:
+    if covered_asset_count + len(scope_blocks) != denominator:
         raise Data02PublicationToleranceEvidenceError(
             f"{dataset_key} publication does not cover the frozen denominator"
         )
@@ -795,7 +864,15 @@ def _parse_dataset(
             f"{dataset_key} covered_asset_count does not match member identities"
         )
     covered_asset_codes_hash = _covered_asset_codes_hash(covered_assets)
-    if covered_asset_codes_hash != universe_hash:
+    excluded = {block.asset_code for block in scope_blocks}
+    if len(excluded) != len(scope_blocks) or covered_assets & excluded:
+        raise Data02PublicationToleranceEvidenceError("scope blocks must partition the universe")
+    partition_hash = (
+        _covered_asset_codes_hash(covered_assets | excluded)
+        if excluded
+        else covered_asset_codes_hash
+    )
+    if partition_hash != universe_hash:
         raise Data02PublicationToleranceEvidenceError(
             f"{dataset_key} covered assets do not match the frozen universe hash"
         )
@@ -803,7 +880,9 @@ def _parse_dataset(
         publication_raw["publication_hash"], "publication.publication_hash"
     )
     if (
-        publication_hash(members, policy_identity=publication_policy.identity)
+        publication_hash(
+            members, policy_identity=publication_policy.identity, scope_blocks=scope_blocks
+        )
         != supplied_publication_hash
     ):
         raise Data02PublicationToleranceEvidenceError(
@@ -942,7 +1021,263 @@ def _parse_dataset(
         members=members,
         member_identity_hash=_member_identity_hash(members),
         comparisons=ordered_comparisons,
+        scope_blocks=scope_blocks,
     )
+
+
+def _s6_bytes(value: object) -> bytes:
+    """Match the canonical graph receipt and ordered normalized fact seal."""
+
+    return (
+        json.dumps(
+            value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
+        )
+        + "\n"
+    ).encode("utf-8")
+
+
+def _check_market_dataset(
+    item: Data02PublicationToleranceDataset,
+    header: Mapping[str, object],
+    *,
+    run_id: str,
+    target: date,
+    denominator: int,
+) -> None:
+    """Revalidate the policy using the true requested and eligible counts."""
+
+    as_of = max(member.observed_at for member in item.members)
+    sealed = _member_time(header.get("members_sealed_at"), "members_sealed_at")
+    if (
+        item.covered_asset_count != item.member_count
+        or item.observed_at != as_of
+        or as_of > item.published_at
+        or sealed is None
+        or sealed > item.published_at
+        or _member_time(header.get("as_of"), "as_of") != as_of
+        or _member_time(header.get("published_at"), "published_at") != item.published_at
+        or header.get("publication_id") != item.publication_id
+        or header.get("publication_hash") != item.publication_hash
+        or header.get("policy_version") != item.publication_policy.identity
+        or header.get("selected_source") != item.observed_source
+        or header.get("coverage_requested_count") != denominator
+        or header.get("member_count") != item.member_count
+        or header.get("scope_blocks") != [block.to_dict() for block in item.scope_blocks]
+    ):
+        raise Data02PublicationToleranceEvidenceError("market graph publication differs")
+    close = cn_market_session_close_utc(target)
+    for member in item.members:
+        parts = member.natural_key.split(":")
+        if (
+            cn_market_date_from_observation(member.observed_at) != target
+            or member.observed_at < close
+            or parts[0] != parts[0].upper()
+            or not member.natural_key.endswith(":" + member.source)
+            or (
+                item.dataset_key == "equity.quote.snapshot"
+                and member.natural_key
+                != f"{parts[0]}:{member.observed_at.isoformat()}:{member.source}"
+            )
+            or (
+                item.dataset_key == "equity.price.bar"
+                and (
+                    len(parts) < 5 or parts[1] != target.isoformat() or member.observed_at != close
+                )
+            )
+            or (
+                item.dataset_key == "equity.valuation.fact"
+                and member.natural_key != f"{parts[0]}:{target.isoformat()}:{member.source}"
+            )
+        ):
+            raise Data02PublicationToleranceEvidenceError(
+                "market member differs from target session"
+            )
+    pub_id = item.publication_id
+    publication = CanonicalPublication(
+        publication_id=pub_id,
+        dataset_key=item.dataset_key,
+        publication_key="current",
+        state=PublicationState.PUBLISHED,
+        policy_version=item.publication_policy.identity,
+        selected_source=item.observed_source,
+        publication_hash=item.publication_hash,
+        coverage=CoverageSnapshot(
+            coverage_id=str(uuid5(NAMESPACE_URL, f"coverage:{pub_id}")),
+            publication_id=pub_id,
+            requested_count=denominator,
+            eligible_count=item.covered_asset_count,
+            selected_count=item.member_count,
+            missing_count=len(item.scope_blocks),
+            generated_at=item.published_at,
+        ),
+        member_count=item.member_count,
+        as_of=as_of,
+        published_at=item.published_at,
+        run_id=run_id,
+        scope_blocks=item.scope_blocks,
+    )
+    namespace = uuid5(NAMESPACE_URL, pub_id)
+    members = tuple(
+        publication_member_from_reference(
+            ref,
+            member_id=str(uuid5(namespace, ref.natural_key)),
+            publication_id=pub_id,
+            dataset_key=item.dataset_key,
+        )
+        for ref in item.members
+    )
+    validate_publication_snapshot_policy(item.publication_policy, publication, members=members)
+
+
+def _check_scope_receipts(
+    datasets: tuple[Data02PublicationToleranceDataset, ...],
+    *,
+    commit: str,
+    denominator: int,
+    market_graph_receipt_payload: bytes | None,
+    prepare_receipt_payload: bytes | None,
+    expected_prepare_receipt_sha256: str | None,
+) -> None:
+    """Bind all three market datasets to an externally pinned, verified S6 attempt.
+
+    The trust anchor is the exact prepare-receipt.json file digest supplied by
+    the independent verifier. Neither D1 nor the graph may declare this digest.
+    This offline comparison cannot validate a live graph or approve a release.
+    """
+
+    if not any(item.scope_blocks for item in datasets):
+        if any(
+            value is not None
+            for value in (
+                market_graph_receipt_payload,
+                prepare_receipt_payload,
+                expected_prepare_receipt_sha256,
+            )
+        ):
+            raise Data02PublicationToleranceEvidenceError("unused market scope receipts")
+        return
+    if (
+        type(prepare_receipt_payload) is not bytes
+        or type(market_graph_receipt_payload) is not bytes
+        or hashlib.sha256(prepare_receipt_payload).hexdigest()
+        != _digest(expected_prepare_receipt_sha256, "expected_prepare_receipt_sha256")
+    ):
+        raise Data02PublicationToleranceEvidenceError(
+            "independently pinned scope receipts required"
+        )
+    prepare = _mapping(_decode_strict_json(prepare_receipt_payload, label="prepare"), "prepare")
+    graph = _mapping(_decode_strict_json(market_graph_receipt_payload, label="graph"), "graph")
+    unsigned = dict(graph)
+    receipt_digest = unsigned.pop("receipt_sha256", None)
+    run_id = _token(graph.get("run_id"), "graph.run_id")
+    target_text = _token(graph.get("target_trade_date"), "graph.target_trade_date")
+    activation = str(uuid5(NAMESPACE_URL, f"agomtradepro:current-market-activation:{run_id}"))
+    attempt_id = _token(graph.get("attempt_id"), "graph.attempt_id")
+    task_attempt_id = _token(graph.get("task_attempt_id"), "graph.task_attempt_id")
+    image_id = _token(graph.get("execution_image_id"), "graph.execution_image_id")
+    # This digest covers the original Task Monitor text, not its bounded
+    # projection in the graph. The independent graph capture verified the text.
+    _digest(graph.get("task_result_sha256"), "graph.task_result_sha256")
+    if (
+        str(UUID(run_id)) != run_id
+        or re.fullmatch(r"[0-9a-f]{32}", attempt_id) is None
+        or re.fullmatch(r"[0-9a-f]{32}", task_attempt_id) is None
+        or re.fullmatch(r"sha256:[0-9a-f]{64}", image_id) is None
+    ):
+        raise Data02PublicationToleranceEvidenceError("market graph attempt identity is invalid")
+    market = [item for item in datasets if item.dataset_key in CORE_MARKET_DATASETS]
+    source_times = [ref.observed_at for item in market for ref in item.members]
+    # The financial dataset remains complete. S6 hashes a sorted code list,
+    # whereas D1 hashes the versioned active-a-share-universe envelope.
+    financial = next(item for item in datasets if item.dataset_key == "equity.financial.fact")
+    codes = sorted({ref.natural_key.split(":", 1)[0].upper() for ref in financial.members})
+    expected = {
+        "schema": "release.s6-prepare-receipt.v3",
+        "outcome": "success",
+        "candidate_sha": commit,
+        "attempt_id": attempt_id,
+        "attempt_plan_sha256": _digest(graph.get("attempt_plan_sha256"), "attempt_plan_sha256"),
+        "execution_image_id": image_id,
+        "target_trade_date": target_text,
+        "universe_sha256": rehearsal_digest(codes),
+        "current_market_graph_refresh_sha256": hashlib.sha256(
+            market_graph_receipt_payload
+        ).hexdigest(),
+        "current_market_graph_refresh_receipt_sha256": receipt_digest,
+        "current_market_graph_refresh_run_id": run_id,
+        "current_market_graph_refresh_activation_id": activation,
+        "current_market_graph_refresh_task_id": f"s6-market-refresh-{attempt_id}",
+        "current_market_graph_refresh_attempt_id": task_attempt_id,
+        "current_market_graph_refresh_source_time_min": min(source_times).isoformat(),
+        "current_market_graph_refresh_source_time_max": max(source_times).isoformat(),
+    }
+    if (
+        prepare.get("advance_isolated_market_graph") is not True
+        or _positive_int(prepare.get("universe_count"), "prepare.universe_count") != denominator
+        or any(prepare.get(key) != value for key, value in expected.items())
+        or graph.get("schema") != "release.s6-isolated-market-graph-refresh.v2"
+        or graph.get("outcome") != "success"
+        or graph.get("candidate_sha") != commit
+        or graph.get("activation_id") != activation
+        or graph.get("task_name") != "data_center.refresh_full_market_publications"
+        or graph.get("task_id") != expected["current_market_graph_refresh_task_id"]
+        or graph.get("source_time_min") != min(source_times).isoformat()
+        or graph.get("source_time_max") != max(source_times).isoformat()
+        or _s6_bytes(graph) != market_graph_receipt_payload
+        or hashlib.sha256(_s6_bytes(unsigned)).hexdigest() != receipt_digest
+    ):
+        raise Data02PublicationToleranceEvidenceError("scope receipts differ from frozen candidate")
+    headers = [
+        _mapping(header, "publication")
+        for header in _sequence(graph.get("publications"), "publications")
+    ]
+    validate_market_graph_task_result(
+        _mapping(graph.get("task_result"), "task_result"),
+        headers,
+        target_trade_date=target_text,
+        run_id=run_id,
+    )
+    pointers = [_mapping(p, "pointer") for p in _sequence(graph.get("pointers"), "pointers")]
+    manifests = _mapping(graph.get("member_hashes"), "member_hashes")
+    facts = _mapping(graph.get("fact_hashes"), "fact_hashes")
+    _exact_keys(manifests, CORE_MARKET_DATASETS, "member_hashes")
+    _exact_keys(facts, CORE_MARKET_DATASETS, "fact_hashes")
+    if len(pointers) != len(market):
+        raise Data02PublicationToleranceEvidenceError("market graph pointer count differs")
+    for item in market:
+        key = item.dataset_key
+        header = next(h for h in headers if h["dataset_key"] == key)
+        pointer = {
+            "dataset_key": key,
+            "publication_id": item.publication_id,
+            "publication_hash": item.publication_hash,
+            "activation_id": activation,
+        }
+        fact_rows = [
+            {
+                "fact_table": ref.fact_table,
+                "fact_pk": ref.fact_pk,
+                "fact_content_hash": ref.fact_content_hash,
+            }
+            for ref in item.members
+        ]
+        if (
+            pointer not in pointers
+            or header.get("member_manifest_hash") != manifests[key]
+            or publication_hash(item.members, policy_identity=item.publication_policy.identity)
+            != manifests[key]
+            or hashlib.sha256(_s6_bytes(fact_rows)).hexdigest() != facts[key]
+        ):
+            raise Data02PublicationToleranceEvidenceError(
+                "market graph pointer or evidence differs"
+            )
+        _check_market_dataset(
+            item,
+            header,
+            run_id=run_id,
+            target=date.fromisoformat(target_text),
+            denominator=denominator,
+        )
 
 
 def parse_data02_publication_tolerance_snapshot(
@@ -950,6 +1285,9 @@ def parse_data02_publication_tolerance_snapshot(
     *,
     policy_registry_payload: bytes,
     as_of: datetime | None = None,
+    market_graph_receipt_payload: bytes | None = None,
+    prepare_receipt_payload: bytes | None = None,
+    expected_prepare_receipt_sha256: str | None = None,
 ) -> Data02PublicationToleranceEvidence:
     """Parse one external four-Publication snapshot without touching storage."""
 
@@ -1020,14 +1358,27 @@ def parse_data02_publication_tolerance_snapshot(
             raise Data02PublicationToleranceEvidenceError(
                 f"four-Publication {field_name} values must be unique"
             )
+    candidate = _parse_candidate(raw["candidate"])
+    try:
+        _check_scope_receipts(
+            datasets,
+            commit=candidate["commit"],
+            denominator=denominator,
+            market_graph_receipt_payload=market_graph_receipt_payload,
+            prepare_receipt_payload=prepare_receipt_payload,
+            expected_prepare_receipt_sha256=expected_prepare_receipt_sha256,
+        )
+    except (ValueError, TypeError) as exc:
+        raise Data02PublicationToleranceEvidenceError(str(exc)) from exc
     return Data02PublicationToleranceEvidence(
-        candidate=_parse_candidate(raw["candidate"]),
+        candidate=candidate,
         captured_at=captured_at,
         denominator=denominator,
         universe_hash=universe_hash,
         policy_registry_sha256=policy_registry_sha256,
         datasets=datasets,
         format_version=format_version,
+        prepare_receipt_sha256=expected_prepare_receipt_sha256,
     )
 
 

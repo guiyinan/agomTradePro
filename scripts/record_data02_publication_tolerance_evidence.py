@@ -1,6 +1,8 @@
 """Record an offline DATA-02 four-Publication numeric tolerance snapshot.
 
-The command only consumes a caller-provided ``select_only`` JSON envelope.
+The command consumes a caller-provided ``select_only`` JSON envelope.
+Partial market coverage also requires the same attempt's S6 graph and prepare
+receipts, with a prepare file digest from the independent verifier.
 It performs no database, provider, network, deployment or Publication write.
 Without ``--write`` it is a dry-run; explicit writing is append-only and
 content-addressed under a caller-selected local directory.
@@ -72,6 +74,9 @@ def record_data02_publication_tolerance_evidence(
     *,
     output_root: Path | None = None,
     write: bool = False,
+    market_graph_receipt_path: Path | None = None,
+    prepare_receipt_path: Path | None = None,
+    expected_prepare_receipt_sha256: str | None = None,
 ) -> Data02PublicationToleranceRecording:
     """Validate against the repository policy truth and optionally append evidence."""
 
@@ -80,6 +85,11 @@ def record_data02_publication_tolerance_evidence(
     report = parse_data02_publication_tolerance_snapshot(
         source_payload,
         policy_registry_payload=policy_registry_payload,
+        market_graph_receipt_payload=(
+            market_graph_receipt_path.read_bytes() if market_graph_receipt_path else None
+        ),
+        prepare_receipt_payload=prepare_receipt_path.read_bytes() if prepare_receipt_path else None,
+        expected_prepare_receipt_sha256=expected_prepare_receipt_sha256,
     )
     canonical_payload = serialize_data02_publication_tolerance_evidence(report)
     artifact_digest = data02_publication_tolerance_artifact_sha256(canonical_payload)
@@ -115,6 +125,14 @@ def _parser() -> argparse.ArgumentParser:
         type=Path,
         help="local root for content-addressed evidence artifacts",
     )
+    parser.add_argument(
+        "--market-graph-receipt", type=Path, help="S6 current-market-graph-refresh.json"
+    )
+    parser.add_argument("--prepare-receipt", type=Path, help="matching S6 prepare-receipt.json")
+    parser.add_argument(
+        "--expected-prepare-receipt-sha256",
+        help="externally verified SHA-256 of prepare-receipt.json, required for scope blocks",
+    )
     parser.add_argument("--write", action="store_true", help="append canonical evidence")
     return parser
 
@@ -127,6 +145,9 @@ def main() -> int:
         args.input,
         output_root=args.output_root,
         write=args.write,
+        market_graph_receipt_path=args.market_graph_receipt,
+        prepare_receipt_path=args.prepare_receipt,
+        expected_prepare_receipt_sha256=args.expected_prepare_receipt_sha256,
     )
     output: dict[str, object] = {
         "artifact_sha256": result.artifact_sha256,

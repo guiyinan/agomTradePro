@@ -39,7 +39,7 @@
   "counts": {
     "approved_non_data_http_imports": 5,
     "cross_app_orm_imports": 47,
-    "current_surface_references": 8183,
+    "current_surface_references": 8185,
     "data_write_task_decorators": 66,
     "direct_data_center_imports_outside_data_center": 0,
     "external_http_imports_for_review": 0,
@@ -9780,11 +9780,19 @@
     },
     {
       "path": "apps/data_center/application/data02_publication_tolerance_evidence.py",
+      "text": "activation = str(uuid5(NAMESPACE_URL, f\"agomtradepro:current-market-activation:{run_id}\"))"
+    },
+    {
+      "path": "apps/data_center/application/data02_publication_tolerance_evidence.py",
       "text": "f\"agomtradepro:{dataset_key}:current:{publication_hash_value}\","
     },
     {
       "path": "apps/data_center/application/data02_publication_tolerance_evidence.py",
       "text": "f\"{dataset_key} Publication id does not match its canonical current identity\""
+    },
+    {
+      "path": "apps/data_center/application/data02_publication_tolerance_evidence.py",
+      "text": "publication_key=\"current\","
     },
     {
       "path": "apps/data_center/application/data02_task_authority.py",

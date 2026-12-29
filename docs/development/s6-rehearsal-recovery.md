@@ -236,6 +236,22 @@ builder、validator、handoff 和部署入口共同核验 `capabilities={market_
 
 相同输出目录使用 OS 文件锁，进程退出会释放；不要删除锁文件来绕过活动运行。未完成目录会移入 `failed-attempts` 的唯一子目录后重试，历史失败产物不覆盖。已完成运行拒绝再次续跑。
 
+## 四类发布对账中的停牌与缺数
+
+对账快照使用 v2 时，在有缺口的行情、日线或估值发布中原样提供 `publication.scope_blocks`。用外部留存且已核验的准备回执摘要绑定这次演练。无缺口时省略该字段与三个回执参数。命令只读输入。
+
+```bash
+python scripts/record_data02_publication_tolerance_evidence.py \
+  --input "$D1_SNAPSHOT" \
+  --market-graph-receipt "$GRAPH_RECEIPT" \
+  --prepare-receipt "$PREPARE_RECEIPT" \
+  --expected-prepare-receipt-sha256 "$TRUSTED_PREPARE_SHA256"
+```
+
+逐项核对同一候选、交易日、任务、三类指针、成员和事实摘要。成员与受限证券必须互斥且合并后恰为冻结全集。保留覆盖率原分母、真实成员数量和每只证券的限制原因。受限证券不生成价格。财务仍需完整成员及指标。单次隔离演练无法证明在服指针与演练相同，独立核查版本、镜像、矩阵及证据来源后才能引用。
+
+只有生效的四项同源容差策略、完整原件及范围均符合时才核算每个字段。检查结果中的 `reconciliation_passed` 和 `breach_count`，对账通过也不自动切换发布。
+
 ## 运维观察与停止条件
 
 - `run-status.json`：业务阶段、已完成阶段和稳定阻断码。
