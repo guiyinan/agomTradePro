@@ -98,6 +98,28 @@
 - Data Center decision reliability repair 触发 scoped Alpha 推理时立刻写入 `task_monitor`
 - `provider_filter` 单点探测失败不再误报全局 `provider_unavailable`
 - Dashboard Alpha 查询仍保持现有 fast-path / fallback 语义
+- CSI 300 收盘核验的正反例，覆盖零写入、串错子任务、前推旧分和榜单混入历史行。该套件只验证代码，不能据此判定在服已更新。
+
+### 收盘后核验一次自动更新
+
+从交易日历独立确定应当完成的交易日，从 Beat 投递记录取得本次每日推理的父任务 ID。
+等子任务结束后，在同一环境、同一收盘窗口保存以下三个成功响应的完整 JSON。
+运维概览只保留最近 12 条推理任务，需及时取证。原件按内部运维数据保管，不提交仓库。
+
+| 参数文件 | 对应响应 |
+| --- | --- |
+| `ops.json` | `/api/alpha/ops/inference/overview/` |
+| `qlib.json` | `/api/alpha/ops/qlib-data/overview/` |
+| `page.json` | `/api/dashboard/alpha/stocks/?format=json&alpha_scope=general&top_n=10` |
+
+```bash
+python -m tests.acceptance.alpha_daily_close YYYY-MM-DD DAILY_TASK_ID ops.json qlib.json page.json
+```
+
+命令只读本地文件。退出码 `0` 表示该次快照核对通过，`1` 表示指定环节未达标，`2` 表示参数无效、证据缺失或无法唯一匹配。后两者都不能放行。
+父任务只负责刷新和投递，允许 `stored=0`。核对实际特征写入、构建数加去重停牌数、Qlib 本地日期后，沿父任务返回的 ID 查子任务，再比对激活模型、通用池缓存和每行评分日期。排名说明中的日期也须一致。通用榜单仍须标为仅供研究。
+
+手工补数当天与下一交易日的自动运行分开验收。手工重跑无法证明 Beat 正常。接口快照不覆盖上游逐证券原始行情、浏览器呈现或告警送达，仍需分别留证。
 
 ### 1. Qlib 数据刷新逻辑抽取
 

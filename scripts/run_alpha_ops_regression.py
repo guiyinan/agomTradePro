@@ -14,8 +14,9 @@ DEFAULT_TARGETS = [
     "apps/alpha/tests/test_ops_interface_contracts.py",
     "apps/dashboard/tests/test_alpha_queries.py",
     "apps/dashboard/tests/test_alpha_views.py",
+    "tests/unit/alpha/test_daily_close_acceptance.py",
     "tests/api/test_policy_api_edges.py",
-    "tests/unit/data_center/test_interface_services.py",
+    "tests/component/data_center/test_interface_services.py",
 ]
 
 
