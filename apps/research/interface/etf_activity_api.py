@@ -154,7 +154,7 @@ class EtfActivityView(APIView):
     def get(self, request: Request) -> Response:
         """Validate a single optional date and return a bounded research result."""
         query = request.query_params
-        if set(query) - {"day"} or len(query.getlist("day")) > 1:
+        if set(query) - {"day"} or len(query.getlist("day")) > 1 or query.get("day") == "":
             return Response({"error": "请只提交一个观察日。"}, status=400)
         serializer = EtfDayQuery(data=query)
         serializer.is_valid(raise_exception=True)

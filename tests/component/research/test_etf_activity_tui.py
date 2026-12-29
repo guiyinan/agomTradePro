@@ -147,6 +147,7 @@ def test_reject_anonymous_writes_and_untrusted_sources(ordinary):
         (ordinary.post(PATH), 405),
         (ordinary.get(PATH + "?source=evil"), 400),
         (ordinary.get(PATH + "?day=2024-10-15&day=2024-10-14"), 400),
+        (ordinary.get(PATH + "?day="), 400),
         (ordinary.get(PATH + "?day=bad"), 400),
     ]:
         assert reply.status_code == status
