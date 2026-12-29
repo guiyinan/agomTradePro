@@ -9,6 +9,7 @@ from apps.terminal.application.tui_account_inspection_result import (
 )
 from apps.terminal.application.tui_equity_pool_result import project_equity_pool_view_model
 from apps.terminal.application.tui_institutional_calendar_result import (
+    calendar_display_rows,
     project_institutional_calendar_context,
 )
 from apps.terminal.application.tui_m1_risk_policy_result import (
@@ -150,6 +151,12 @@ class TuiWorkbenchResultModelMixin(
                 action, task_model, payload=payload, status_code=status_code
             )
         data = self._unwrap_payload(payload)
+        if (
+            action_key == "data-center.institutional-calendar-read"
+            and 200 <= status_code < 300
+            and isinstance(data, dict)
+        ):
+            data = {**data, "rows": calendar_display_rows(data)}
         custom_model = self._custom_view_model(
             action,
             data,
@@ -330,6 +337,33 @@ class TuiWorkbenchResultModelMixin(
             and isinstance(payload, dict)
         ):
             model.update(project_institutional_calendar_context(payload))
+        if (
+            action.get("key") == "research.etf-activity-read"
+            and 200 <= status_code < 300
+            and isinstance(payload, dict)
+        ):
+            if (
+                payload.get("outcome") in ("partial", "blocked")
+                and payload.get("must_not_use_for_decision") is True
+                and all(
+                    isinstance(payload.get(key), str) and payload[key]
+                    for key in ("summary", "limits")
+                )
+            ):
+                model.update(
+                    outcome=payload["outcome"],
+                    business_summary=payload["summary"],
+                    blocking_reason=payload["limits"],
+                    must_not_use_for_decision=True,
+                )
+            else:
+                model.update(
+                    outcome="blocked",
+                    rows=[],
+                    business_summary="历史观察信息不完整，无法判断。",
+                    blocking_reason="请重新选择观察日并核对来源。",
+                    must_not_use_for_decision=True,
+                )
         if (
             action.get("key")
             in {

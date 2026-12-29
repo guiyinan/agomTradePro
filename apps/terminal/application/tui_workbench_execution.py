@@ -345,6 +345,11 @@ class TuiWorkbenchExecutionMixin:
                 ),
             )
             outcome = self._execution_outcome(safe_payload, status_code, action_key=action_key)
+            if action_key in {
+                "data-center.institutional-calendar-read",
+                "research.etf-activity-read",
+            } and outcome not in {"blocked", "failed"}:
+                outcome = "partial" if view_model.get("outcome") == "partial" else "blocked"
             fee_action = action_key.startswith("simulated-trading.fee-correction-")
             fee_recovery = view_model.pop("_fee_recovery", None)
             m1_risk_mutation = action_key in {

@@ -31,6 +31,8 @@ def test_manifest_covers_server_side_tui_contract() -> None:
         "apps/terminal/application/tui_simulated_corporate_action_consent_result.py",
         "apps/terminal/application/tui_workbench_execution.py",
         "apps/terminal/application/tui_workbench_result_models.py",
+        "apps/terminal/application/tui_institutional_calendar_result.py",
+        "apps/terminal/infrastructure/tui_metadata_runtime_injection_etf_activity.py",
         "apps/terminal/application/tui_equity_pool_result.py",
         "apps/terminal/application/tui_research_capabilities.py",
         "apps/terminal/application/tui_decision_data_presentation.py",

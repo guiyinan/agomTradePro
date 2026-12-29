@@ -727,6 +727,13 @@ Celery 正常发布自动生成一次业务键；直接 `.run()` 或绕过任务
 > - `python scripts/generate_openapi.py` 从路由与 serializer 生成 `docs/testing/api/openapi.yaml`，只输出规范化 `/api/*` 端点
 > - 枚举组件名已做稳定映射，避免生成带哈希后缀的临时 enum 名
 
+### 机构日历与宽基 ETF 研究
+
+在 TUI 专业模式的“研究与自助 → 投资研究”中选择“机构日历研究”或“宽基 ETF 活动”。
+日历用带时区的知识截止点区分暂定和已确认事件。ETF 可用登录会话请求
+`GET /api/research/etf-activity/?day=2024-10-08`。研究进程通过 `CAL05_ETF_SNAPSHOT_DIR`
+指定已核验的本地历史样本目录，未配置时返回阻断。详见[历史研究读取契约](../testing/api/API_REFERENCE.md#宽基-etf-活动)。
+
 ### Regime API
 
 | 端点 | 方法 | 说明 |

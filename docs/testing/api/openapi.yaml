@@ -16788,6 +16788,31 @@ paths:
       responses:
         '200':
           description: No response body
+  /api/research/etf-activity/:
+    get:
+      operationId: api_research_etf_activity_get
+      description: Validate a single optional date and return a bounded research result.
+      parameters:
+      - in: query
+        name: day
+        schema:
+          type: string
+          format: date
+      tags:
+      - research
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EtfDayResponse'
+          description: ''
+        '400':
+          description: Invalid or duplicate observation date
+        '403':
+          description: An authenticated session is required
   /api/research/evidence/envelopes/{output_owner}/{output_artifact_type}/{output_artifact_id}/versions/{output_artifact_version}/:
     get:
       operationId: api_research_evidence_envelopes_by_output_owner_by_output_artifact_type_by_output_artifact_id_versions_by_output_artifact_version_get
@@ -31822,6 +31847,16 @@ components:
       - end_date
       - start_date
       - success
+    EtfDayResponse:
+      type: object
+      properties:
+        outcome:
+          type: string
+        data:
+          $ref: '#/components/schemas/_Observation'
+      required:
+      - data
+      - outcome
     EvaluateTriggerRequestRequest:
       type: object
       description: 评估触发器请求序列化器
@@ -45722,6 +45757,63 @@ components:
       - stamp_duty
       - total_fee_delta
       - transfer_fee
+    _Member:
+      type: object
+      properties:
+        fund:
+          type: string
+        contribution:
+          type: string
+        amount:
+          type: string
+        baseline:
+          type: string
+        multiple:
+          type: string
+        without:
+          type: string
+      required:
+      - amount
+      - baseline
+      - contribution
+      - fund
+      - multiple
+      - without
+    _Observation:
+      type: object
+      properties:
+        day:
+          type: string
+          format: date
+          nullable: true
+        snapshot_at:
+          type: string
+          format: date-time
+          nullable: true
+        outcome:
+          type: string
+        reason:
+          type: string
+          nullable: true
+        summary:
+          type: string
+        limits:
+          type: string
+        must_not_use_for_decision:
+          type: boolean
+        rows:
+          type: array
+          items:
+            $ref: '#/components/schemas/_Member'
+      required:
+      - day
+      - limits
+      - must_not_use_for_decision
+      - outcome
+      - reason
+      - rows
+      - snapshot_at
+      - summary
     _OwnerEventResponse:
       type: object
       description: Document the local apply/revoke event returned by the configuration

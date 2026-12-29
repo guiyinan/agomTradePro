@@ -32,6 +32,7 @@ EXPECTED_AUTHENTICATED_SCREEN_KEYS = {
     "execution.audit",
     "research.asset-lab",
     "research.institutional-calendar",
+    "research.etf-activity",
     "ai-ops.terminal",
     "ai-ops.providers",
     "cli.terminal",
@@ -114,7 +115,7 @@ def test_tui_ia_registry_is_the_complete_screen_routing_source() -> None:
 
     assert len(registry["published_screens"]) == 13
 
-    assert len(registry["runtime_screens"]) == 23
+    assert len(registry["runtime_screens"]) == 24
 
     assert {"task.today-focus", "task.portfolio-check", "task.account-inspection"} <= {
         screen["key"] for screen in registry["runtime_screens"]
@@ -280,7 +281,7 @@ def test_runtime_screen_registry_publishes_complete_user_experience_contract() -
 
     action_keys = {action["key"] for action in payload["actions"]}
 
-    assert len(runtime_screens) == 23
+    assert len(runtime_screens) == 24
 
     assert {"task.today-focus", "task.portfolio-check", "task.account-inspection"} <= set(
         runtime_screens

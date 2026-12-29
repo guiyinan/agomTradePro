@@ -39,7 +39,7 @@
   "counts": {
     "approved_non_data_http_imports": 5,
     "cross_app_orm_imports": 47,
-    "current_surface_references": 8207,
+    "current_surface_references": 8218,
     "data_write_task_decorators": 66,
     "direct_data_center_imports_outside_data_center": 0,
     "external_http_imports_for_review": 0,
@@ -22835,6 +22835,26 @@
       "text": "\"\"\"Return the current timezone-aware server timestamp.\"\"\""
     },
     {
+      "path": "apps/research/interface/etf_activity_api.py",
+      "text": "\"\"\"Omission selects the final retained session, never an inferred current date.\"\"\""
+    },
+    {
+      "path": "apps/research/interface/etf_activity_api.py",
+      "text": "\"summary\": f\"{day or '历史样本'} · 无法判断。{_REASONS.get(code, _UNAVAILABLE)}\","
+    },
+    {
+      "path": "apps/research/interface/etf_activity_api.py",
+      "text": "\"summary\": summary,"
+    },
+    {
+      "path": "apps/research/interface/etf_activity_api.py",
+      "text": "summary = ("
+    },
+    {
+      "path": "apps/research/interface/etf_activity_api.py",
+      "text": "summary = serializers.CharField()"
+    },
+    {
       "path": "apps/research/interface/evidence_api_views.py",
       "text": "\"\"\"Grant exact read access to the current Owner.\"\"\""
     },
@@ -30347,6 +30367,22 @@
       "text": "summary = \"材料策略已启用；所有者声明材料仍须逐笔核对并二次确认。\""
     },
     {
+      "path": "apps/terminal/application/tui_institutional_calendar_result.py",
+      "text": "f\"{summary}知识截止 {status['known_at']} · {status['knowledge_mode']}。\""
+    },
+    {
+      "path": "apps/terminal/application/tui_institutional_calendar_result.py",
+      "text": "summary = ("
+    },
+    {
+      "path": "apps/terminal/application/tui_institutional_calendar_result.py",
+      "text": "summary = \"\""
+    },
+    {
+      "path": "apps/terminal/application/tui_institutional_calendar_result.py",
+      "text": "summary = \"未查到可核验事件，请调整日期或筛选条件。自然日窗口不代表正式安排。\""
+    },
+    {
       "path": "apps/terminal/application/tui_metadata.py",
       "text": "\"primary_task\": str(existing.get(\"primary_task\") or summary or label).strip(),"
     },
@@ -30976,6 +31012,10 @@
     },
     {
       "path": "apps/terminal/application/tui_workbench_result_models.py",
+      "text": "business_summary=payload[\"summary\"],"
+    },
+    {
+      "path": "apps/terminal/application/tui_workbench_result_models.py",
       "text": "current = current.get(part)"
     },
     {
@@ -30989,6 +31029,10 @@
     {
       "path": "apps/terminal/application/tui_workbench_result_models.py",
       "text": "elif isinstance(current, list) and part.isdigit():"
+    },
+    {
+      "path": "apps/terminal/application/tui_workbench_result_models.py",
+      "text": "for key in (\"summary\", \"limits\")"
     },
     {
       "path": "apps/terminal/application/tui_workbench_result_models.py",

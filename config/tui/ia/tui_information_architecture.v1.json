@@ -3225,10 +3225,10 @@
       "default_action_key": "data-center.institutional-calendar-read",
       "user_experience": {
         "journey": "workspace",
-        "primary_task": "用明确日期范围、UTC 知识截止时间和知识口径查阅机构日历。",
+        "primary_task": "按日期查看接下来的重要制度事件，或按知识截止时间回看历史。",
         "primary_outcome": "同时核对事件原文、来源状态、研究缺口和规则派生的六候窗口。",
         "empty_state_hint": "先填写日期范围、带时区的 UTC 知识截止时间和知识口径，再显式查询。",
-        "next_step_hint": "核对每条来源与修订；未来日程保持暂定，缺少原件时保留缺口。"
+        "next_step_hint": "选计划发布查看日程，核对来源资格和修订。没有事项记录时请调整日期。"
       },
       "business_context": {
         "objective": "提供带来源时间和知识口径的机构事件研究资料。",
@@ -3252,7 +3252,7 @@
           "presentation_semantic": "primary_status",
           "target_screen": "research.institutional-calendar",
           "layout_area": "research-boundary",
-          "empty_message": "未来日程可能只是暂定；只有核对可验证的正式原件后才可确认。当前研究尚未完成，结果仅供参考，不用于投资或交易决策。未覆盖类别会明确列为缺口；缺少记录不等于没有事项。",
+          "empty_message": "计划发布仍属暂定，请核对正式原件。行为假说不代表正式安排，未覆盖类别不代表没有事项。事件影响研究尚未完成。六候假说已停止研究，仅供参考，不用于投资或交易决策。",
           "columns": []
         },
         {
@@ -3277,10 +3277,6 @@
               "label": "日期"
             },
             {
-              "key": "end_date",
-              "label": "结束日期"
-            },
-            {
               "key": "title",
               "label": "事项"
             },
@@ -3293,8 +3289,16 @@
               "label": "生命周期"
             },
             {
+              "key": "source_time",
+              "label": "来源发布时间"
+            },
+            {
               "key": "source_status",
               "label": "来源状态与缺口"
+            },
+            {
+              "key": "end_date",
+              "label": "结束日期"
             },
             {
               "key": "source_url",
@@ -3303,10 +3307,6 @@
             {
               "key": "attribution",
               "label": "来源归属"
-            },
-            {
-              "key": "source_published_at",
-              "label": "官方标注发布时间"
             },
             {
               "key": "first_seen_at",
@@ -3331,6 +3331,80 @@
             {
               "key": "research_status",
               "label": "研究状态"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "research.etf-activity",
+      "label": "宽基 ETF 活动",
+      "module_key": "investment-research",
+      "group": "research",
+      "audience": "authenticated",
+      "summary": "查看沪深 300 ETF 历史成交是否异常，核对主要贡献和覆盖缺口。",
+      "view_type": "datagrid",
+      "status": "online",
+      "entry_mode": "dashboard",
+      "chrome_mode": "immersive",
+      "dashboard_layout": "task_flow",
+      "default_action_key": "research.etf-activity-read",
+      "user_experience": {
+        "journey": "workspace",
+        "primary_task": "判断所选历史交易日的宽基 ETF 成交是否异常。",
+        "primary_outcome": "核对成交倍数、贡献最大的 ETF、份额质量和数据缺口。",
+        "empty_state_hint": "选择 2014-03-27 至 2024-10-15 的交易日，例如 2024-10-08。历史样本不能代表当前行情。",
+        "next_step_hint": "换一个观察日比较，查看剔除主要成员后等级是否改变。"
+      },
+      "business_context": {
+        "objective": "描述指定沪深 300 ETF 样本的历史成交变化。",
+        "decision_output": "样本成交等级或无法判断的原因，不预测涨跌。",
+        "checkpoints": [
+          "核对观察日和快照时间。",
+          "确认成交覆盖和份额缺口。",
+          "成交无法识别交易主体或净买入。"
+        ]
+      },
+      "sources": [
+        "research.etf-activity"
+      ],
+      "dashboard_panels": [
+        {
+          "key": "etf-activity-members",
+          "title": "历史成交与主要贡献",
+          "kind": "datagrid",
+          "action_key": "research.etf-activity-read",
+          "user_priority": "p0",
+          "presentation_semantic": "primary_list",
+          "layout_area": "etf-results",
+          "max_rows": 5,
+          "empty_message": "选择 2014-03-27 至 2024-10-15 的交易日，例如 2024-10-08。历史样本不能代表当前行情。",
+          "error_message": "无法读取历史样本，请核对观察日后重试。",
+          "stale_message": "上次观察已失效，请重新选择交易日。",
+          "columns": [
+            {
+              "key": "fund",
+              "label": "ETF 代码"
+            },
+            {
+              "key": "contribution",
+              "label": "成交占比"
+            },
+            {
+              "key": "amount",
+              "label": "成交额（元）"
+            },
+            {
+              "key": "baseline",
+              "label": "前 20 日日均（元）"
+            },
+            {
+              "key": "multiple",
+              "label": "成交倍数"
+            },
+            {
+              "key": "without",
+              "label": "剔除后池内等级"
             }
           ]
         }

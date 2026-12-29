@@ -11,14 +11,14 @@ _SOURCE = "approved:runtime-institutional-calendar-research"
 _ROW_COLUMNS: list[dict[str, str]] = [
     {"key": "row_kind", "label": "记录类型"},
     {"key": "event_on", "label": "日期"},
-    {"key": "end_date", "label": "结束日期"},
     {"key": "title", "label": "事项"},
     {"key": "evidence_label", "label": "证据等级"},
     {"key": "lifecycle_label", "label": "生命周期"},
+    {"key": "source_time", "label": "来源发布时间"},
     {"key": "source_status", "label": "来源状态与缺口"},
+    {"key": "end_date", "label": "结束日期"},
     {"key": "source_url", "label": "原文链接"},
     {"key": "attribution", "label": "来源归属"},
-    {"key": "source_published_at", "label": "官方标注发布时间"},
     {"key": "first_seen_at", "label": "系统首次取得原文时间"},
     {"key": "recorded_at", "label": "本版本实际入库时间"},
     {"key": "known_at", "label": "知识截止时间"},
@@ -153,9 +153,8 @@ RUNTIME_INSTITUTIONAL_CALENDAR_BOUNDARY_PANEL: dict[str, Any] = {
     "target_screen": _SCREEN_KEY,
     "layout_area": "research-boundary",
     "empty_message": (
-        "未来日程可能只是暂定；只有核对可验证的正式原件后才可确认。"
-        "当前研究尚未完成，结果仅供参考，不用于投资或交易决策。"
-        "未覆盖类别会明确列为缺口；缺少记录不等于没有事项。"
+        "计划发布仍属暂定，请核对正式原件。行为假说不代表正式安排，未覆盖类别不代表没有事项。"
+        "事件影响研究尚未完成。六候假说已停止研究，仅供参考，不用于投资或交易决策。"
     ),
     "columns": [],
 }
