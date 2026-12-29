@@ -403,9 +403,17 @@ def _verify_history(
     return current
 
 
+class _IndependentReadBinding(Protocol):
+    @property
+    def binding(self) -> NavDatabaseBinding: ...
+
+    @property
+    def reader_role(self) -> str: ...
+
+
 @contextmanager
 def _reader_snapshot(
-    m: NavMandate, backend_pid: int, writer_wrapper: object | None = None
+    m: _IndependentReadBinding, backend_pid: int, writer_wrapper: object | None = None
 ) -> Iterator[datetime]:
     """Use a separate read-only role on the original instance and approved database."""
     target = m.binding.target

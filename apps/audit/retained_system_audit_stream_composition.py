@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from django.db import DatabaseError
+from django.db import DatabaseError, connections
 from django.utils.connection import ConnectionDoesNotExist
 
 from apps.audit.application.retained_system_audit_pair import RetainedSystemAuditPair
@@ -42,6 +42,23 @@ def read_retained_system_audit_stream(
     append rights. Oversized, disconnected, cross-scope or incomplete prefixes
     fail in full. It never substitutes another stream or repairs missing rows.
     """
+    return _read_stream(stream_id=stream_id, scope=scope, using=using, as_of=as_of, snapshot=False)
+
+
+def read_retained_audit_snapshot(
+    *, stream_id: str, scope: AuditScopeRef, using: str, as_of: datetime
+) -> tuple[RetainedSystemAuditPair, ...]:
+    """Verify a committed stream in an independent read-only PostgreSQL snapshot.
+
+    This operation never acquires a writer fence. It cannot authorize a mutation
+    or establish that the visible prefix is still current after the snapshot.
+    """
+    return _read_stream(stream_id=stream_id, scope=scope, using=using, as_of=as_of, snapshot=True)
+
+
+def _read_stream(
+    *, stream_id: str, scope: AuditScopeRef, using: str, as_of: datetime, snapshot: bool
+) -> tuple[RetainedSystemAuditPair, ...]:
     if (
         type(scope) is not AuditScopeRef
         or type(as_of) is not datetime
@@ -56,8 +73,21 @@ def read_retained_system_audit_stream(
     coordinator = DjangoSystemAuditEventOutboxCoordinator(using=using)
     try:
         with coordinator.caller_owned_readonly():
-            coordinator.lock_streams((stream_id,))
-            return _read_locked_stream(stream_id=stream_id, scope=scope, using=using, as_of=as_of)
+            if snapshot:
+                conn = connections[using]
+                if conn.vendor != "postgresql":
+                    raise SystemAuditEventOutboxUnavailable("audit snapshot requires PostgreSQL")
+                with conn.cursor() as cur:
+                    cur.execute("""SELECT pg_catalog.current_setting('transaction_isolation'),
+                                        pg_catalog.current_setting('transaction_read_only'),
+                                        pg_catalog.pg_is_in_recovery()""")
+                    if cur.fetchone() != ("repeatable read", "on", False):
+                        raise SystemAuditEventOutboxUnavailable("audit snapshot is not stable")
+            else:
+                coordinator.lock_streams((stream_id,))
+            return _read_pairs(
+                stream_id=stream_id, scope=scope, using=using, as_of=as_of, lock=not snapshot
+            )
     except (SystemAuditCorruption, SystemAuditOutboxCorruption) as error:
         raise SystemAuditEventOutboxCorruption("retained stream storage is corrupt") from error
     except (
@@ -71,14 +101,16 @@ def read_retained_system_audit_stream(
         raise SystemAuditEventOutboxUnavailable("retained stream storage is unavailable") from error
 
 
-def _read_locked_stream(
-    *, stream_id: str, scope: AuditScopeRef, using: str, as_of: datetime
+def _read_pairs(
+    *, stream_id: str, scope: AuditScopeRef, using: str, as_of: datetime, lock: bool
 ) -> tuple[RetainedSystemAuditPair, ...]:
+    queryset = SystemAuditEventModel._base_manager.using(using)
+    if lock:
+        queryset = queryset.select_for_update()
     rows = tuple(
-        SystemAuditEventModel._base_manager.using(using)
-        .select_for_update()
-        .filter(stream_id=stream_id, recorded_at__lte=as_of)
-        .order_by("sequence_no")[: _MAX_STREAM_EVENTS + 1]
+        queryset.filter(stream_id=stream_id, recorded_at__lte=as_of).order_by("sequence_no")[
+            : _MAX_STREAM_EVENTS + 1
+        ]
     )
     if len(rows) > _MAX_STREAM_EVENTS:
         raise SystemAuditEventOutboxUnavailable("retained stream exceeds the technical read bound")
@@ -102,7 +134,11 @@ def _read_locked_stream(
     pairs: list[RetainedSystemAuditPair] = []
     for start in range(0, len(events), _OUTBOX_BATCH_SIZE):
         batch = tuple(events[start : start + _OUTBOX_BATCH_SIZE])
-        winners = outbox.get_identity_winners_targeted(batch)
+        winners = (
+            outbox.get_identity_winners_targeted(batch)
+            if lock
+            else outbox.get_identity_winners_targeted(batch, lock=False)
+        )
         if len(winners) != len(batch):
             raise SystemAuditEventOutboxUnavailable("original stream Outbox pair is unavailable")
         for offset, event in enumerate(batch):
@@ -123,4 +159,4 @@ def _read_locked_stream(
     return tuple(pairs)
 
 
-__all__ = ("read_retained_system_audit_stream",)
+__all__ = ("read_retained_system_audit_stream", "read_retained_audit_snapshot")

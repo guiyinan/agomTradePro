@@ -594,21 +594,10 @@ def _validate_identity(identity: NavDatabaseIdentity) -> None:
     )
 
 
-def _validate_connection(
-    scope: FrozenNavGroupScope,
-    binding: NavDatabaseBinding,
-    connection: NavConnectionEvidence,
-    actor: NavActor,
-    lease: NavExecutionLease,
-    now: datetime,
-    verifier: NavExecutionVerifier,
-) -> None:
-    _require(
-        type(binding) is NavDatabaseBinding
-        and type(connection) is NavConnectionEvidence
-        and type(actor) is NavActor,
-        "database or actor evidence is missing",
-    )
+def validate_research_database_binding(binding: NavDatabaseBinding) -> None:
+    """Check deployment shape and exclusions. Each writer must authenticate the binding."""
+
+    _require(type(binding) is NavDatabaseBinding, "research database binding is missing")
     _validate_identity(binding.target)
     _require(
         type(binding.excluded) is tuple
@@ -637,8 +626,29 @@ def _validate_connection(
         and _text(binding.writer_role)
         and _text(binding.runtime_id)
         and type(binding.generation) is int
-        and binding.generation > 0
-        and verifier.verify_database(scope, binding) is True,
+        and binding.generation > 0,
+        "independent database binding is missing or changed",
+    )
+
+
+def _validate_connection(
+    scope: FrozenNavGroupScope,
+    binding: NavDatabaseBinding,
+    connection: NavConnectionEvidence,
+    actor: NavActor,
+    lease: NavExecutionLease,
+    now: datetime,
+    verifier: NavExecutionVerifier,
+) -> None:
+    _require(
+        type(binding) is NavDatabaseBinding
+        and type(connection) is NavConnectionEvidence
+        and type(actor) is NavActor,
+        "database or actor evidence is missing",
+    )
+    validate_research_database_binding(binding)
+    _require(
+        verifier.verify_database(scope, binding) is True,
         "independent database binding is missing or changed",
     )
     _validate_pool(scope, binding.pool, verifier)

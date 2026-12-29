@@ -179,3 +179,56 @@ def test_empty_selected_stream_is_empty_without_other_stream_fallback(original_s
 def test_bound_applies_to_whole_stream_across_small_outbox_batches(original_stream, monkeypatch):
     monkeypatch.setattr(stream, "_OUTBOX_BATCH_SIZE", 1)
     assert len(_read(original_stream)) == 2
+
+
+@pytest.mark.parametrize(
+    "mode",
+    [
+        ("read committed", "on", False),
+        ("repeatable read", "off", False),
+        ("repeatable read", "on", True),
+        ("repeatable read", "on", False),
+    ],
+)
+def test_independent_snapshot_does_not_request_write_locks(original_stream, monkeypatch, mode):
+    from contextlib import nullcontext
+
+    from core.integration.data_center_audit import read_data_center_audit_snapshot
+
+    f = original_stream
+    f.connection.vendor = "postgresql"
+    cur = Mock()
+    cur.fetchone.return_value = mode
+    f.connection.cursor = lambda: nullcontext(cur)
+    monkeypatch.setattr(stream, "connections", {"default": f.connection})
+    query = f.query.using.return_value
+    query.filter.return_value.order_by.return_value.__getitem__ = Mock(
+        side_effect=lambda sl: f.rows[sl]
+    )
+
+    def winners(self, selected, *, lock):
+        assert lock is False
+        return {e.event_id: f.records[e.event_id] for e in selected if e.event_id in f.records}
+
+    monkeypatch.setattr(DjangoSystemAuditOutboxRepository, "get_identity_winners_targeted", winners)
+    first = f.events[0]
+
+    def read():
+        return read_data_center_audit_snapshot(
+            stream_id=first.stream_id,
+            scope=first.scope,
+            using="default",
+            as_of=NOW,
+        )
+
+    if mode == ("repeatable read", "on", False):
+        assert tuple(pair.event for pair in read()) == f.events
+        f.records.clear()
+        with pytest.raises(SystemAuditEventOutboxUnavailable):
+            read()
+    else:
+        with pytest.raises(SystemAuditEventOutboxUnavailable):
+            read()
+        query.filter.assert_not_called()
+    assert not f.active
+    query.select_for_update.assert_not_called()

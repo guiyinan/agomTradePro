@@ -192,6 +192,15 @@ def read_data_center_retained_system_audit_pair(
     )
 
 
+def read_data_center_audit_snapshot(
+    *, stream_id: str, scope: AuditScopeRef, using: str, as_of: datetime
+) -> tuple[RetainedSystemAuditPair, ...]:
+    """Reopen an approved stream in the independent reader's committed snapshot."""
+    from apps.audit.retained_system_audit_stream_composition import read_retained_audit_snapshot
+
+    return read_retained_audit_snapshot(stream_id=stream_id, scope=scope, using=using, as_of=as_of)
+
+
 def read_data_center_retained_system_audit_stream(
     *,
     stream_id: str,
@@ -268,5 +277,6 @@ __all__ = [
     "publication_audit_event_id",
     "read_data_center_retained_system_audit_pair",
     "read_data_center_retained_system_audit_stream",
+    "read_data_center_audit_snapshot",
     "RetainedSystemAuditPair",
 ]

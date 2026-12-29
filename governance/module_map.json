@@ -5343,7 +5343,8 @@
           "nav_pool_etf_hash",
           "nav_pool_hash",
           "nav_publication_members_hash",
-          "validate_nav_execution"
+          "validate_nav_execution",
+          "validate_research_database_binding"
         ],
         "application/personal_research_nav_group.py": [
           "ApprovedNavMember",
@@ -5384,6 +5385,12 @@
           "NavIngestionVerifier",
           "NavOriginals",
           "verify_nav_originals"
+        ],
+        "application/personal_research_quote.py": [
+          "QuoteMandate",
+          "QuoteSettlement",
+          "quote_debits",
+          "quote_settlement"
         ],
         "application/pit_provider.py": [
           "PITManifestBinding",
@@ -6102,9 +6109,9 @@
         ]
       },
       "layers": {
-        "application": 222,
+        "application": 223,
         "domain": 76,
-        "infrastructure": 347,
+        "infrastructure": 348,
         "interface": 36,
         "management": 57,
         "root": 60

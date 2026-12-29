@@ -169,11 +169,19 @@ def _require_outer(connection: BaseDatabaseWrapper) -> object:
     return physical
 
 
+class _WriterFence(Protocol):
+    @property
+    def account_generation(self) -> int: ...
+
+    @property
+    def transaction_id(self) -> str: ...
+
+
 def _require_fence(
     capture_fence: NavAccountFenceCapture,
     connection: BaseDatabaseWrapper,
     physical: object,
-    lease: NavExecutionLease,
+    lease: _WriterFence,
 ) -> tuple[int, str]:
     if _require_outer(connection) is not physical:
         raise _fail()
@@ -261,6 +269,46 @@ def _mark_rollback(connection: BaseDatabaseWrapper) -> None:
         transaction.set_rollback(True, using="default")
 
 
+def _read_fenced_writer(
+    connection: BaseDatabaseWrapper,
+    binding: NavDatabaseBinding,
+    lease: _WriterFence,
+    capture_fence: NavAccountFenceCapture,
+    *,
+    checked: datetime,
+    acquired: datetime,
+    expires: datetime,
+) -> NavPostgresObservation:
+    """Pin two reads to the same physical Account fence and approved interval."""
+
+    physical = _require_outer(connection)
+    fence_before = _require_fence(capture_fence, connection, physical, lease)
+    first = _read_session(connection, binding)
+    if _require_outer(connection) is not physical:
+        raise _fail()
+    second = _read_session(connection, binding)
+    fence_after = _require_fence(capture_fence, connection, physical, lease)
+    if (
+        fence_before != fence_after
+        or fence_before != (first.backend_pid, first.transaction_xid)
+        or replace(second, observed_at=first.observed_at) != first
+        or not checked <= acquired <= first.observed_at <= second.observed_at < expires
+    ):
+        raise _fail()
+    return NavPostgresObservation(
+        second.system_identifier,
+        second.database_oid,
+        second.database_name,
+        second.current_role,
+        second.backend_pid,
+        second.transaction_xid,
+        lease.account_generation,
+        second.observed_at,
+        connection,
+        physical,
+    )
+
+
 def read_nav_postgres_observation(
     *, binding: NavDatabaseBinding, lease: NavExecutionLease, capture_fence: NavAccountFenceCapture
 ) -> NavPostgresObservation:
@@ -289,36 +337,14 @@ def read_nav_postgres_observation(
             or lease.runtime_id != binding.runtime_id
         ):
             raise _fail()
-        physical = _require_outer(connection)
-        fence_before = _require_fence(capture_fence, connection, physical, lease)
-        first = _read_session(connection, binding)
-        if _require_outer(connection) is not physical:
-            raise _fail()
-        second = _read_session(connection, binding)
-        fence_after = _require_fence(capture_fence, connection, physical, lease)
-        checked, acquired, expires = (
-            _utc(lease.checked_at),
-            _utc(lease.acquired_at),
-            _utc(lease.valid_until),
-        )
-        if (
-            fence_before != fence_after
-            or fence_before != (first.backend_pid, first.transaction_xid)
-            or replace(second, observed_at=first.observed_at) != first
-            or not checked <= acquired <= first.observed_at <= second.observed_at < expires
-        ):
-            raise _fail()
-        return NavPostgresObservation(
-            second.system_identifier,
-            second.database_oid,
-            second.database_name,
-            second.current_role,
-            second.backend_pid,
-            second.transaction_xid,
-            lease.account_generation,
-            second.observed_at,
+        return _read_fenced_writer(
             connection,
-            physical,
+            binding,
+            lease,
+            capture_fence,
+            checked=_utc(lease.checked_at),
+            acquired=_utc(lease.acquired_at),
+            expires=_utc(lease.valid_until),
         )
     except DatabaseError as error:
         _mark_rollback(connection)
