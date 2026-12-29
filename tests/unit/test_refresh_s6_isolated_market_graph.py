@@ -41,6 +41,70 @@ def test_isolated_refresh_uses_target_session_capable_provider_route() -> None:
     assert launcher._isolated_task_kwargs() == {"source": "tushare", "batch_size": 200}
 
 
+@pytest.mark.parametrize(
+    ("later", "expected"),
+    [
+        (None, None),
+        ("quote", "S6_GRAPH_REFRESH_LATER_QUOTE"),
+        ("price", "S6_GRAPH_REFRESH_LATER_PRICE"),
+        ("valuation", "S6_GRAPH_REFRESH_LATER_VALUATION"),
+        ("unavailable", "S6_GRAPH_REFRESH_SCOPE_UNAVAILABLE"),
+    ],
+)
+def test_graph_scope_checks_full_refreshed_membership_at_ceiling(monkeypatch, later, expected):
+    """Check new identities even when the master refresh leaves counts unchanged."""
+    from types import SimpleNamespace
+
+    from django.db import DatabaseError
+    from django.db.models import Q
+
+    from apps.data_center.infrastructure.models import (
+        PriceBarModel,
+        QuoteSnapshotModel,
+        ValuationFactModel,
+    )
+
+    target = date(2026, 10, 13)
+    midnight = datetime(2026, 10, 13, 16, tzinfo=UTC)
+    restored = ("000001.SZ",)
+    refreshed = ("000002.SZ",)
+    checks = []
+
+    def query(kind, *args, asset_code__in, **kwargs):
+        checks.append((kind, asset_code__in))
+        if later == "unavailable" and asset_code__in == refreshed:
+            raise DatabaseError("unavailable")
+        if kind == "quote":
+            assert kwargs == {"snapshot_at__gte": midnight}
+        elif kind == "price":
+            assert kwargs == {"freq": "1d", "adjustment": "none", "bar_date__gt": target}
+        else:
+            assert args == (Q(val_date__gt=target) | Q(observed_at__gte=midnight),)
+        return SimpleNamespace(exists=lambda: kind == later and asset_code__in == refreshed)
+
+    for model, kind in (
+        (QuoteSnapshotModel, "quote"),
+        (PriceBarModel, "price"),
+        (ValuationFactModel, "valuation"),
+    ):
+        monkeypatch.setattr(
+            model.objects, "filter", lambda *args, key=kind, **kw: query(key, *args, **kw)
+        )
+
+    assert launcher._graph_scope_blocked_reason(target, restored, 1) is None
+    assert launcher._graph_scope_blocked_reason(target, refreshed, 1) == expected
+    assert ("quote", refreshed) in checks
+    if later != "unavailable":
+        assert (later or "valuation", refreshed) in checks
+    checks.clear()
+    for codes in ((), restored + refreshed):
+        assert (
+            launcher._graph_scope_blocked_reason(target, codes, 1)
+            == "S6_GRAPH_REFRESH_SCOPE_OUT_OF_BOUNDS"
+        )
+    assert not checks
+
+
 def test_http_budget_accepts_explicit_limits_up_to_the_rehearsal_ceiling() -> None:
     """Allow a smaller rehearsal without widening the maximum request budget."""
 

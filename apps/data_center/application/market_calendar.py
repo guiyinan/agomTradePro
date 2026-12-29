@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import date, datetime, time, timedelta
@@ -27,9 +27,9 @@ CALENDAR_LOOKBACK_DAYS = 45
 MAX_SESSION_GAP_DAYS = 14
 FULL_MARKET_CURRENT_SESSION_OBSERVATION_FROM = time(9, 15)
 FULL_MARKET_PROVIDER_READY_AFTER = time(17, 5)
-_ISOLATED_S6_FULL_MARKET_TARGET: ContextVar[tuple[date, datetime] | None] = ContextVar(
-    "isolated_s6_full_market_target",
-    default=None,
+_ScopeCheck = Callable[[tuple[str, ...]], str | None]
+_ISOLATED_S6_FULL_MARKET_TARGET: ContextVar[tuple[date, datetime, _ScopeCheck | None] | None] = (
+    ContextVar("isolated_s6_full_market_target", default=None)
 )
 
 
@@ -38,8 +38,9 @@ def isolated_s6_full_market_provider_session(
     target_session: date,
     *,
     triggered_at: datetime,
+    scope_check: _ScopeCheck | None = None,
 ) -> Iterator[None]:
-    """Temporarily bind one provider-ready session for an isolated S6 refresh."""
+    """Bind the ready session and the plan's scope check to one isolated refresh."""
 
     if type(target_session) is not date:
         raise ValueError("isolated S6 target session must be a date")
@@ -47,11 +48,25 @@ def isolated_s6_full_market_provider_session(
         raise ValueError("isolated S6 trigger clock must be timezone-aware")
     if _ISOLATED_S6_FULL_MARKET_TARGET.get() is not None:
         raise RuntimeError("isolated S6 target session is already bound")
-    token = _ISOLATED_S6_FULL_MARKET_TARGET.set((target_session, triggered_at))
+    token = _ISOLATED_S6_FULL_MARKET_TARGET.set((target_session, triggered_at, scope_check))
     try:
         yield
     finally:
         _ISOLATED_S6_FULL_MARKET_TARGET.reset(token)
+
+
+def isolated_s6_market_scope_block(target: date, requested_codes: tuple[str, ...]) -> str | None:
+    """Check the synchronized scope under S6 only, before any market fact requests."""
+
+    binding = _ISOLATED_S6_FULL_MARKET_TARGET.get()
+    if binding is None:
+        return None
+    session, _, scope_check = binding
+    if session != target:
+        return "S6_GRAPH_REFRESH_SESSION_MISMATCH"
+    if scope_check is None:
+        return "S6_GRAPH_REFRESH_SCOPE_UNAVAILABLE"
+    return scope_check(requested_codes)
 
 
 @lru_cache(maxsize=32)
@@ -160,7 +175,7 @@ def latest_full_market_provider_ready_session(now: datetime) -> date | None:
     local_now = now.astimezone(CN_MARKET_TIMEZONE)
     isolated_binding = _ISOLATED_S6_FULL_MARKET_TARGET.get()
     if isolated_binding is not None:
-        isolated_target, triggered_at = isolated_binding
+        isolated_target, triggered_at, _ = isolated_binding
         triggered_local = triggered_at.astimezone(CN_MARKET_TIMEZONE)
         cutoff = (
             triggered_local.date()
@@ -192,6 +207,7 @@ __all__ = [
     "FULL_MARKET_CURRENT_SESSION_OBSERVATION_FROM",
     "FULL_MARKET_PROVIDER_READY_AFTER",
     "isolated_s6_full_market_provider_session",
+    "isolated_s6_market_scope_block",
     "latest_full_market_provider_ready_session",
     "latest_closed_cn_market_session",
     "latest_cn_market_session_ready_after",

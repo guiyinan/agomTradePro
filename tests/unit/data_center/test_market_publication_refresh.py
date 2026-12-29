@@ -2886,6 +2886,90 @@ def test_task_verifies_dynamic_quote_gap_and_publishes_full_scope_with_exclusion
     assert publication_calls[0]["required_observation_dates"] == required_observation_dates
 
 
+@pytest.mark.parametrize(
+    "reason",
+    ["S6_GRAPH_REFRESH_SCOPE_OUT_OF_BOUNDS", "S6_GRAPH_REFRESH_LATER_QUOTE"],
+)
+def test_isolated_task_rechecks_requested_scope_after_universe_sync(monkeypatch, reason):
+    """Even a self-consistent expanded master must fit the isolated graph plan."""
+    from apps.data_center.application import market_calendar, tasks
+
+    target = date(2026, 9, 18)
+    active = ["000001.SZ"]
+    calls = []
+
+    def sync(*, source):
+        assert source == "tushare"
+        calls.append("sync")
+        active.extend(("000002.SZ", "000003.SZ"))
+        return _universe_report(active)
+
+    def scope(trade_date):
+        assert trade_date == target
+        calls.append("scope")
+        return TargetDateAssetUniverseScope(
+            target_date=target,
+            candidate_codes=tuple(active),
+            requested_codes=tuple(active[:2]),
+            excluded_not_yet_listed=(
+                NotYetListedAsset("000003.SZ", target + timedelta(days=1), "verified"),
+            ),
+            unknown_listing_date_codes=("000002.SZ",),
+        )
+
+    def check(codes):
+        calls.append("check")
+        assert codes == ("000001.SZ", "000002.SZ")
+        return reason
+
+    def unexpected(**kwargs):
+        pytest.fail("market facts or publication touched after the scope block")
+
+    monkeypatch.setattr(tasks, "get_active_provider_id_by_source", lambda _: 3)
+    monkeypatch.setattr(tasks, "latest_closed_cn_market_session", lambda _: target)
+    monkeypatch.setattr(tasks, "sync_active_a_share_universe", sync)
+    monkeypatch.setattr(tasks, "build_target_date_a_share_universe_scope", scope)
+    for factory in (
+        "make_backfill_sync_quote_use_case",
+        "make_backfill_sync_current_valuation_batch_use_case",
+        "make_core_current_publication_rebuild_use_case",
+    ):
+        monkeypatch.setattr(
+            tasks, factory, lambda **_: SimpleNamespace(execute=unexpected, preview=unexpected)
+        )
+
+    with market_calendar.isolated_s6_full_market_provider_session(
+        target, triggered_at=datetime.now(UTC), scope_check=check
+    ):
+        result = tasks.refresh_full_market_publications_task.run(source="tushare")
+    assert calls == ["sync", "scope", "check"]
+    assert result["outcome"] == "blocked"
+    assert result["error_code"] == reason
+    assert result["must_not_use_for_decision"] is True
+    assert result["publication_updated"] is False
+    assert result["requested_asset_count"] == 2
+    assert result["stored"] == result["published_members"] == 0
+    assert market_calendar.isolated_s6_market_scope_block(target, tuple(active)) is None
+
+
+def test_isolated_scope_check_requires_bound_plan_and_matching_date():
+    from apps.data_center.application import market_calendar
+
+    target = date(2026, 9, 18)
+    codes = ("000001.SZ",)
+    check = market_calendar.isolated_s6_market_scope_block
+    with market_calendar.isolated_s6_full_market_provider_session(
+        target, triggered_at=datetime.now(UTC)
+    ):
+        assert check(target, codes) == "S6_GRAPH_REFRESH_SCOPE_UNAVAILABLE"
+    with market_calendar.isolated_s6_full_market_provider_session(
+        target, triggered_at=datetime.now(UTC), scope_check=lambda _: None
+    ):
+        assert check(target, codes) is None
+        assert check(target + timedelta(days=1), codes) == "S6_GRAPH_REFRESH_SESSION_MISMATCH"
+    assert check(target, codes) is None
+
+
 def test_task_blocks_when_refreshed_universe_count_differs_from_frozen_codes(monkeypatch):
     """The refreshed active count is the denominator and cannot be silently reduced."""
 

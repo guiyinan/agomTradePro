@@ -45,6 +45,7 @@ _KNOWN_FAILURE_CODES = frozenset(
         "S6_GRAPH_SCOPE_INVALID",
         "S6_GRAPH_REFRESH_PLAN_MISMATCH",
         "S6_GRAPH_REFRESH_SESSION_MISMATCH",
+        "S6_GRAPH_REFRESH_SCOPE_UNAVAILABLE",
         "S6_GRAPH_REFRESH_SCOPE_OUT_OF_BOUNDS",
         "S6_GRAPH_REFRESH_LATER_QUOTE",
         "S6_GRAPH_REFRESH_LATER_PRICE",
@@ -226,18 +227,11 @@ def _isolated_task_kwargs() -> dict[str, str | int]:
     return {"source": _ISOLATED_PROVIDER_SOURCE, "batch_size": 200}
 
 
-def _check_restored_graph_scope(args: argparse.Namespace, now: datetime) -> date:
+def _check_restored_graph_scope(args: argparse.Namespace, now: datetime) -> tuple[date, int]:
     """Check the restored scope against its frozen plan before provider calendar discovery."""
 
-    from django.db.models import Q
-
     from apps.data_center.application.market_calendar import FULL_MARKET_PROVIDER_READY_AFTER
-    from apps.data_center.domain.market_time import CN_MARKET_TIMEZONE, cn_market_date_start_utc
-    from apps.data_center.infrastructure.models import (
-        PriceBarModel,
-        QuoteSnapshotModel,
-        ValuationFactModel,
-    )
+    from apps.data_center.domain.market_time import CN_MARKET_TIMEZONE
     from apps.data_center.target_date_universe_composition import (
         build_target_date_a_share_universe_scope,
     )
@@ -267,22 +261,44 @@ def _check_restored_graph_scope(args: argparse.Namespace, now: datetime) -> date
     ):
         raise ValueError("S6_GRAPH_REFRESH_SESSION_MISMATCH")
     codes = build_target_date_a_share_universe_scope(target).requested_codes
+    reason = _graph_scope_blocked_reason(target, codes, ceiling)
+    if reason is not None:
+        raise ValueError(reason)
+    return target, ceiling
+
+
+def _graph_scope_blocked_reason(target: date, codes: tuple[str, ...], ceiling: int) -> str | None:
+    """Apply the same plan limits to the restored and freshly synchronized members."""
+
+    from django.db import DatabaseError
+    from django.db.models import Q
+
+    from apps.data_center.domain.market_time import cn_market_date_start_utc
+    from apps.data_center.infrastructure.models import (
+        PriceBarModel,
+        QuoteSnapshotModel,
+        ValuationFactModel,
+    )
+
     if not 0 < len(codes) <= ceiling:
-        raise ValueError("S6_GRAPH_REFRESH_SCOPE_OUT_OF_BOUNDS")
+        return "S6_GRAPH_REFRESH_SCOPE_OUT_OF_BOUNDS"
     next_midnight = cn_market_date_start_utc(target + timedelta(days=1))
-    if QuoteSnapshotModel.objects.filter(
-        asset_code__in=codes, snapshot_at__gte=next_midnight
-    ).exists():
-        raise ValueError("S6_GRAPH_REFRESH_LATER_QUOTE")
-    if PriceBarModel.objects.filter(
-        asset_code__in=codes, freq="1d", adjustment="none", bar_date__gt=target
-    ).exists():
-        raise ValueError("S6_GRAPH_REFRESH_LATER_PRICE")
-    if ValuationFactModel.objects.filter(
-        Q(val_date__gt=target) | Q(observed_at__gte=next_midnight), asset_code__in=codes
-    ).exists():
-        raise ValueError("S6_GRAPH_REFRESH_LATER_VALUATION")
-    return target
+    try:
+        if QuoteSnapshotModel.objects.filter(
+            asset_code__in=codes, snapshot_at__gte=next_midnight
+        ).exists():
+            return "S6_GRAPH_REFRESH_LATER_QUOTE"
+        if PriceBarModel.objects.filter(
+            asset_code__in=codes, freq="1d", adjustment="none", bar_date__gt=target
+        ).exists():
+            return "S6_GRAPH_REFRESH_LATER_PRICE"
+        if ValuationFactModel.objects.filter(
+            Q(val_date__gt=target) | Q(observed_at__gte=next_midnight), asset_code__in=codes
+        ).exists():
+            return "S6_GRAPH_REFRESH_LATER_VALUATION"
+    except DatabaseError:
+        return "S6_GRAPH_REFRESH_SCOPE_UNAVAILABLE"
+    return None
 
 
 def _run(args: argparse.Namespace, environ: dict[str, str]) -> int:
@@ -352,7 +368,7 @@ def _run(args: argparse.Namespace, environ: dict[str, str]) -> int:
         # Calendar discovery can dispatch provider HTTP too; share one budget
         # and deadline with the market refresh instead of opening a second scope.
         with capture:
-            expected_session = _check_restored_graph_scope(args, triggered_at)
+            expected_session, ceiling = _check_restored_graph_scope(args, triggered_at)
             target_session = _require_isolated_target_session(
                 triggered_at,
                 resolver=lambda now: latest_cn_market_session_ready_after(
@@ -365,6 +381,9 @@ def _run(args: argparse.Namespace, environ: dict[str, str]) -> int:
             with isolated_s6_full_market_provider_session(
                 target_session,
                 triggered_at=triggered_at,
+                scope_check=lambda codes: _graph_scope_blocked_reason(
+                    target_session, codes, ceiling
+                ),
             ):
                 result = refresh_full_market_publications_task.apply(
                     task_id=args.task_id,
@@ -392,6 +411,13 @@ def _run(args: argparse.Namespace, environ: dict[str, str]) -> int:
         getattr(result, "result", None), dict
     ):
         return _blocked("S6_GRAPH_REFRESH_TASK_EXECUTION_FAILED", capture=capture)
+    error_code = result.result.get("error_code")
+    if (
+        result.result.get("outcome") == "blocked"
+        and isinstance(error_code, str)
+        and error_code in _KNOWN_FAILURE_CODES
+    ):
+        return _blocked(error_code, capture=capture)
 
     context = {
         "candidate_sha": args.candidate_sha,

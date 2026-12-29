@@ -33,6 +33,7 @@ from .current_market_publication_activation import (
 from .current_publication_rebuild import CurrentPublicationScopeExclusion
 from .current_publication_staging import CurrentPublicationStageRawAuditBinding
 from .dtos import SyncQuoteRequest
+from .market_calendar import isolated_s6_market_scope_block
 from .market_publication_refresh import (
     MarketPublicationRefreshBlocked,
     MarketPublicationRefreshPorts,
@@ -356,7 +357,7 @@ def run_full_market_publication_refresh(
         }
     frozen_universe_sha256 = market_task.asset_code_scope_sha256(normalized_active_codes)
     reported_universe_sha256 = universe_report.get("active_codes_sha256")
-    if (
+    invalid_scope = (
         any(not code for code in normalized_active_codes)
         or len(set(normalized_active_codes)) != len(normalized_active_codes)
         or universe_active_count != len(normalized_active_codes)
@@ -369,7 +370,14 @@ def run_full_market_publication_refresh(
         or set(normalized_requested_codes).union(excluded_codes) != set(normalized_active_codes)
         or any(code not in set(normalized_active_codes) for code in unknown_listing_date_codes)
         or len(set(unknown_listing_date_codes)) != len(unknown_listing_date_codes)
-    ):
+    )
+    # Synchronizing asset identities and listing dates can change the restored scope.
+    scope_error = (
+        "MARKET_UNIVERSE_SCOPE_INVALID"
+        if invalid_scope
+        else isolated_s6_market_scope_block(target_date, normalized_requested_codes)
+    )
+    if scope_error is not None:
         publish_progress(
             TaskProgressPhase(
                 phase="scope",
@@ -381,12 +389,11 @@ def run_full_market_publication_refresh(
             )
         )
         return {
-            **market_task.full_market_input_failure("market_universe_scope_invalid"),
+            **market_task.full_market_input_failure(scope_error.lower()),
             "outcome": TaskBusinessOutcome.BLOCKED.value,
             "must_not_use_for_decision": True,
-            "blocked_reason": "market_universe_scope_invalid",
-            "error_code": "MARKET_UNIVERSE_SCOPE_INVALID",
-            "errors": ["MARKET_UNIVERSE_SCOPE_INVALID"],
+            "error_code": scope_error,
+            "errors": [scope_error],
             "publication_updated": False,
             "published_members": 0,
             "requested_asset_count": len(normalized_requested_codes),

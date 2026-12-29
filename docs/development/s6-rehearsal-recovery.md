@@ -112,6 +112,14 @@ plan 绑定的独立 PostgreSQL 容器和 volume。候选 exporter 在三个 mod
 `--advance-isolated-market-graph --graph-target-date YYYY-MM-DD --graph-max-assets N`，
 将核定的交易日和授权证券数量上限写入只读 v4 attempt plan。默认关闭图谱刷新时沿用 v3 格式。
 
+启用隔离刷新时，先校验还原库，再于同步资产主数据、按目标日核实上市证据后复核本次实际请求的全部证券。
+两次检查都使用同一 plan 的交易日和数量上限，并排查晚于目标日的行情快照、未复权日线、估值日期及估值观测时间。
+只有证据核实的未来上市证券可从请求范围剔除。上市日期未知、冲突或后续因停牌等原因没有发布成员的证券仍计入请求数。
+即使总数不变也要复查替换进来的证券。范围为空或超限时返回 `S6_GRAPH_REFRESH_SCOPE_OUT_OF_BOUNDS`，
+存在后续事实时返回对应的 `S6_GRAPH_REFRESH_LATER_*`，范围证据无法读取时返回 `S6_GRAPH_REFRESH_SCOPE_UNAVAILABLE`。
+复核失败会在请求行情或估值、写入市场事实和激活发布前停止。隔离库中已同步的主数据可能与还原时不同。
+保留失败记录，核对主数据变更和授权范围。需要改变上限时重新规划独立 attempt，禁止修改原计划或缩减实际请求范围。
+
 启用后，wrapper 在 role bootstrap 后、只读 exporters 前，以当前 production execution image、candidate source 只读 mount、
 非 root UID/GID 和精确 isolated runtime env，执行候选仓库固定 CLI。它只连接该 attempt 恢复出的 PostgreSQL/Redis 和 S6 network，
 通过标准 Task Monitor 任务及规范 `success` outcome 刷新完整 current graph；它会真实访问 provider，因此会产生额外 provider 用量。

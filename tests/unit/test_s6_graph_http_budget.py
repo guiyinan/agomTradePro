@@ -406,11 +406,14 @@ def test_prepare_shell_passes_exact_reviewed_dispatch_bounds() -> None:
     assert "--max-seconds 3600" in shell
 
 
-@pytest.mark.parametrize("calendar_available", [True, False])
+@pytest.mark.parametrize(
+    ("calendar_available", "scope_grew"), [(True, False), (False, False), (True, True)]
+)
 def test_calendar_discovery_and_task_share_one_transport_budget(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     calendar_available: bool,
+    scope_grew: bool,
 ) -> None:
     """The real launcher counts calendar requests even when no target is found."""
     from datetime import date
@@ -452,12 +455,20 @@ def test_calendar_discovery_and_task_share_one_transport_budget(
             _dispatch(session)
         return date(2026, 11, 17) if calendar_available else None
 
-    monkeypatch.setattr(_REFRESH, "_check_restored_graph_scope", lambda *_: date(2026, 11, 17))
+    target = date(2026, 11, 17)
+    monkeypatch.setattr(_REFRESH, "_check_restored_graph_scope", lambda *_: (target, 1))
 
     task_calls = []
 
     def apply(**_kwargs):
         task_calls.append(True)
+        if scope_grew:
+            reason = market_calendar.isolated_s6_market_scope_block(
+                target, ("000001.SZ", "000002.SZ")
+            )
+            return SimpleNamespace(
+                state="SUCCESS", result={"outcome": "blocked", "error_code": reason}
+            )
         with requests.Session() as session:
             for _ in range(50):
                 try:
@@ -477,7 +488,11 @@ def test_calendar_discovery_and_task_share_one_transport_budget(
     )
     assert _REFRESH._run(args, {}) == 2
     output = capsys.readouterr().err
-    if calendar_available:
+    if scope_grew:
+        assert task_calls == [True]
+        assert sends[0] == 1
+        assert "S6_GRAPH_REFRESH_SCOPE_OUT_OF_BOUNDS" in output
+    elif calendar_available:
         assert task_calls == [True]
         assert sends[0] == 50
         assert "S6_GRAPH_REFRESH_HTTP_BUDGET_EXCEEDED" in output
