@@ -26,6 +26,7 @@ from .financial_decision_evidence_codec import (
     FinancialDecisionEvidenceCodecError,
     decode_financial_decision_evidence,
 )
+from .financial_fact_write_guard import FinancialFactProvenanceConflictError
 from .market_structure_snapshot import MARKET_STRUCTURE_DATASET, verify_market_structure_members
 from .models import FinancialFactModel, PriceBarModel
 from .price_session_evidence import verified_price_session_pks
@@ -333,7 +334,14 @@ def _fact_hash_when_provenance_matches(
             decision = decode_financial_decision_evidence(row.decision_evidence)
             if decision is not None and decision.source_time_witness_v3 is not None:
                 body_scope = financial_v3_body_scope(row, decision)
-    except (FinancialDecisionEvidenceCodecError, AttributeError, IndexError, TypeError, ValueError):
+    except (
+        FinancialDecisionEvidenceCodecError,
+        FinancialFactProvenanceConflictError,
+        AttributeError,
+        IndexError,
+        TypeError,
+        ValueError,
+    ):
         return None
     for member in members:
         if member.fact_content_hash != evidence.fact_content_hash:

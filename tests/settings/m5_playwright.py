@@ -30,3 +30,9 @@ if os.environ.get("AGOM_M5_SYNTHETIC_CALENDAR") == "1":
         *_playwright_settings.MIDDLEWARE,
         "tests.support.tui_research.calendar_transport_runtime." "M5CalendarRequestScopeMiddleware",
     ]
+
+if os.environ.get("AGOM_M5_PUBLISHED_VALUATION_FIXTURE") == "1":
+    INSTALLED_APPS = [
+        *INSTALLED_APPS,  # noqa: F405
+        "tests.support.tui_research.financial_fixture_evidence.M5FinancialFixtureConfig",
+    ]

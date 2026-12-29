@@ -15,16 +15,12 @@ from apps.data_center.application.financial_v3_e1_verification import (
     FinancialV3FactVerificationRequest,
 )
 from apps.data_center.domain.control_plane import PublicationFactReference
-from apps.data_center.domain.financial_source_evidence import (
-    FINANCIAL_FACT_DATASET_KEY,
-    FinancialFactDecisionEvidence,
-)
+from apps.data_center.domain.financial_source_evidence import FINANCIAL_FACT_DATASET_KEY
 from apps.data_center.infrastructure.models import FinancialFactModel
 
 from .financial_fact_hydration import financial_fact_from_model
 from .financial_fact_publication_helpers import (
     _financial_publication_reference_impl,
-    _require_publication_decision_evidence_impl,
 )
 from .financial_fact_write_guard import (
     FinancialFactProvenanceConflictError,
@@ -51,6 +47,10 @@ def _financial_publication_reference(
         and fact.decision_evidence is not None
         and fact.decision_evidence.source_time_witness_v3 is not None
     ):
+        if require_verified_source_evidence:
+            raise FinancialFactProvenanceConflictError(
+                "v3 date-only financial publication cannot prove an exact source timestamp"
+            )
         if (
             v3_evidence_verifier is None
             or type(v3_verification_request) is not FinancialV3FactVerificationRequest
@@ -79,13 +79,5 @@ def _financial_publication_reference(
         row,
         require_verified_source_evidence,
         source_time_evidence_verifier,
-        decision_evidence_checker=_require_publication_decision_evidence,
+        publication_fact_reference_for_dataset=publication_fact_reference_for_dataset,
     )
-
-
-def _require_publication_decision_evidence(
-    row: FinancialFactModel,
-    source_time_evidence_verifier: FinancialSourceTimeEvidenceVerifier | None,
-) -> FinancialFactDecisionEvidence:
-    """Require the persisted artifact binding to match the exact candidate row."""
-    return _require_publication_decision_evidence_impl(row, source_time_evidence_verifier)

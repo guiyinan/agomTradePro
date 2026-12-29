@@ -75,6 +75,7 @@ GOVERNANCE_SCRIPT_ENTRYPOINTS = frozenset(
         "scripts/check_data_center_runtime_catalog.py",
         "scripts/measure_data_center_query_ports.py",
         "scripts/record_data01_restore_evidence.py",
+        "scripts/build_data02_numeric_tolerance_policies.py",
         "scripts/record_data02_publication_tolerance_evidence.py",
         "scripts/record_data02_reconciliation_evidence.py",
         "scripts/record_data02_successor_checkpoint.py",

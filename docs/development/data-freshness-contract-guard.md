@@ -389,6 +389,12 @@ Repository 写入口发布 `FINANCIAL_SOURCE_TIMESTAMP_REQUIRED`，不修改事�
 只读盘点中任一 missing/unresolved availability 均不可执行，完整抓取计数也不能
 使发布主流程绕过该阻断。精确公告时间、原始响应哈希和历史来源修复另行验收。
 
+正式财务策略一旦要求 `published_at`，候选选择、直接生成引用和冻结成员回读都必须核实
+精确原生时刻。只读非空时间列不足以证明来源。按行核对提供方、公告日、报告期、指标、
+修订与运输审计，重开财报及时间原件。日期级见证和 v3 日期写入不能为严格策略生成该时刻。
+没有精确契约时，保留日期事实和缺口。离线[四类数值对账](s6-rehearsal-recovery.md#四类发布对账中的停牌与缺数)
+独立检查字段和精度，不能替代这些原件核验。
+
 财务来源时间匹配契约只有在 owner approval 同时绑定精确 contract digest 集合时才能激活。
 pending registry 必须保持 `contracts=[]`、`approval=null`；单独修改 status 或插入合约不能
 形成授权。receipt SHA-256 只锚定审批原件内容，不证明签署人身份或当前 authority，生产启用仍须

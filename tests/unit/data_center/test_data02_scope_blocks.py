@@ -434,6 +434,31 @@ def test_recorder_passes_external_evidence_without_overriding_real_registry(tmp_
     prepare.write_bytes(evidence["prepare_receipt_payload"])
     market.write_bytes(evidence["market_graph_receipt_payload"])
     monkeypatch.setattr(recorder, "DEFAULT_POLICY_REGISTRY", policies)
+    with pytest.raises(Data02PublicationToleranceEvidenceError, match="registry drift"):
+        recorder.record_data02_publication_tolerance_evidence(source)
+    # The synthetic provider and units below are confined to the test registry.
+    from apps.data_center.application.data02_numeric_matrix import (
+        NumericFieldMapping,
+        ReviewedNumericMatrix,
+    )
+
+    mapping = {
+        k["dataset_key"]: {
+            f["field_name"]: NumericFieldMapping(
+                "fixture", f["field_name"], f["unit"], f["unit"], "1", None, None
+            )
+            for f in k["fields"]
+        }
+        for k in registry["policies"]
+    }
+    synthetic = ReviewedNumericMatrix(
+        policies.read_bytes(),
+        mapping,
+        {item["dataset_key"]: item["observed_source"] for item in payload["datasets"]},
+        "daily",
+        "unadjusted",
+    )
+    monkeypatch.setattr(recorder, "load_reviewed_matrix", lambda: synthetic)
     result = recorder.record_data02_publication_tolerance_evidence(
         source,
         market_graph_receipt_path=market,

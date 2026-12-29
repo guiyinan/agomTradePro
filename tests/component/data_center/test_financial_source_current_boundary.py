@@ -10,8 +10,12 @@ import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
+from apps.data_center import financial_source_time_composition
 from apps.data_center.application.publication_utils import publication_member_from_reference
 from apps.data_center.domain.publication_evidence import validate_publication_evidence
+from apps.data_center.infrastructure.financial_decision_evidence_codec import (
+    decode_financial_decision_evidence,
+)
 from apps.data_center.infrastructure.financial_fact_repository import (
     FinancialFactProvenanceConflictError,
     FinancialFactRepository,
@@ -67,11 +71,19 @@ def _stored_row(**changes: object) -> FinancialFactModel:
     return FinancialFactModel.objects.create(**values)
 
 
-def test_financial_source_survives_candidate_member_replay() -> None:
+def test_financial_source_survives_candidate_member_replay(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """The candidate and persisted member agree on the actual source row."""
 
     _activate_policy3()
     row = _stored_row()
+    expected = decode_financial_decision_evidence(row.decision_evidence)
+    monkeypatch.setattr(
+        financial_source_time_composition,
+        "verify_retained_financial_source_time_evidence",
+        lambda decision: decision == expected,
+    )
     before = list(FinancialFactModel.objects.values())
     references = FinancialFactRepository(
         source_time_evidence_verifier=lambda _decision: True

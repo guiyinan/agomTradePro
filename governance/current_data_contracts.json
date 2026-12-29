@@ -7897,6 +7897,10 @@
         "apps/data_center/application/data02_publication_tolerance_evidence.py",
         "apps/data_center/application/data02_publication_tolerance_report.py",
         "scripts/record_data02_publication_tolerance_evidence.py",
+        "apps/data_center/application/data02_numeric_matrix.py",
+        "apps/data_center/infrastructure/data02_numeric_registry.py",
+        "scripts/build_data02_numeric_tolerance_policies.py",
+        "governance/data02_numeric_field_matrix.json",
         "governance/data02_numeric_tolerance_policies.json",
         "apps/data_center/application/publication_rebuild_evidence.py",
         "apps/data_center/application/on_demand.py",
@@ -8656,12 +8660,46 @@
           "DEFAULT_POLICY_REGISTRY =",
           "def record_data02_publication_tolerance_evidence(",
           "\"runtime_enablement\": \"not_authorized\"",
-          "policy_registry_payload = DEFAULT_POLICY_REGISTRY.read_bytes()"
+          "policy_registry_payload = DEFAULT_POLICY_REGISTRY.read_bytes()",
+          "if policy_registry_payload != reviewed.registry:",
+          "reviewed.validate_report(report)"
+        ],
+        "apps/data_center/application/data02_numeric_matrix.py": [
+          "class NumericFieldMapping:",
+          "def normalize(",
+          "def validate_report(",
+          "spec.check_stored(comparison.observed_value)",
+          "spec.check_stored(comparison.canonical_value)",
+          "nonzero limits require a separately reviewed policy",
+          "approval receipt is not the D1 decision"
+        ],
+        "apps/data_center/infrastructure/data02_numeric_registry.py": [
+          "def load_reviewed_matrix(",
+          "compile_numeric_matrix(MATRIX.read_bytes(), approval_log=APPROVAL_LOG.read_bytes())"
+        ],
+        "scripts/build_data02_numeric_tolerance_policies.py": [
+          "def main()",
+          "REGISTRY.write_bytes(reviewed.registry)",
+          "registry drift"
+        ],
+        "governance/data02_numeric_field_matrix.json": [
+          "\"schema_version\": \"data02-numeric-field-matrix.v1\"",
+          "\"source_field\": \"dv_ttm\"",
+          "\"source_field\": \"total_mv\"",
+          "\"source_field\": \"TOTAL_EQUITY\"",
+          "\"source_field\": \"vol\""
         ],
         "governance/data02_numeric_tolerance_policies.json": [
-          "\"schema_version\": \"data02-numeric-tolerance-policy-registry.v1\"",
-          "\"status\": \"awaiting_owner_approval\"",
-          "\"policies\": []"
+          "\"schema_version\": \"data02-numeric-tolerance-policy-registry.v2\"",
+          "\"status\": \"active\"",
+          "\"receipt_sha256\":",
+          "\"approved_at\":",
+          "\"absolute_tolerance\": \"0\"",
+          "\"relative_tolerance\": \"0\"",
+          "\"dataset_key\": \"equity.price.bar\"",
+          "\"dataset_key\": \"equity.quote.snapshot\"",
+          "\"dataset_key\": \"equity.valuation.fact\"",
+          "\"dataset_key\": \"equity.financial.fact\""
         ],
         "apps/data_center/application/publication_rebuild_evidence.py": [
           "def publication_evidence_hash_from_result(",
@@ -9853,9 +9891,19 @@
           "test_function": "test_three_publication_evidence_binds_the_deferred_financial_lane"
         },
         {
+          "case": "record_all_four_publications_with_strict_breach_detection",
+          "test_file": "tests/unit/data_center/test_data02_numeric_matrix.py",
+          "test_function": "test_real_registry_records_four_complete_synthetic_datasets_and_detects_single_breach"
+        },
+        {
+          "case": "four_policies_derive_from_the_approved_matrix",
+          "test_file": "tests/unit/data_center/test_data02_numeric_matrix.py",
+          "test_function": "test_reviewed_registry_exactly_rebuilds_with_four_zero_tolerance_policies"
+        },
+        {
           "case": "repository_numeric_tolerance_registry_requires_real_approval",
           "test_file": "tests/unit/data_center/test_data02_publication_tolerance_evidence.py",
-          "test_function": "test_repository_policy_registry_remains_blocked_pending_real_approval"
+          "test_function": "test_repository_policy_registry_refuses_unapproved_v1_and_incomplete_registries"
         },
         {
           "case": "numeric_tolerance_large_exact_decimal_arithmetic",

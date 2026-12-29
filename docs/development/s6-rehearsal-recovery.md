@@ -246,6 +246,18 @@ builder、validator、handoff 和部署入口共同核验 `capabilities={market_
 
 ## 四类发布对账中的停牌与缺数
 
+先运行 `python scripts/build_data02_numeric_tolerance_policies.py` 校验矩阵、[D1 审批回执](../reviews/owner-scope-freeze-2026-10-18/approval-log.md)和策略。仅在完成字段核验后的开发变更中使用 `--write` 生成 `governance/data02_numeric_tolerance_policies.json`。运行时不能传入替代策略。矩阵的规范化摘要是政策版本，各数据集内容哈希单列。审批回执与登记文件按 LF 核验，原始行情响应仍按原始字节核验。
+
+以下范围只对同一来源的离线 v2 对账生效。绝对误差和相对误差均为零。以 `governance/data02_numeric_field_matrix.json` 中的路由、原字段、量纲、倍率和列精度为准。将有原件和审计绑定的源十进制文本用 `NumericFieldMapping.normalize` 精确转换成 `canonical_value`，回读已发布成员对应的存储值作为 `observed_value`。记录器检查两侧值、成员、版本、来源和精度，不代替原件重开或对账快照独立取证。
+
+| 数据集 | 首批口径 | 缺口处理 |
+| --- | --- | --- |
+| 行情、日线 | Tushare daily 收盘快照七项、未复权日线六项。原文手转股，千元转元 | 证券、同一交易日、收盘观测、频率或复权不符即停。不能以 latest 替代观测时刻 |
+| 估值 | Tushare daily_basic 六项。市值万元转元，股息率按 dv_ttm 百分数原值 | 不得以另一股息率列、静态市盈率或零替代缺值。两侧同时缺值仍阻断 |
+| 财务 | AKShare Main 七项、Balance 三项，按同一证券、报告期和指标逐行核实原生十进制文本 | 逐行验证仍有效的数值授权和精确披露原件。日期或采集时刻无效。历史单批映射不可外推到新批次 |
+
+检查报告中的候选、镜像、原发布矩阵、四项策略标识、比较分母、差异数及每项缺值。范围、原文字段和精度变更必须重新核验，不得删字段、缩池、改分母或临时调大阈值。政策的 active 仅启用离线比较。通过也保持 `production_ready=false`，不得混用各次演练、在服或其他候选的证明。
+
 对账快照使用 v2 时，在有缺口的行情、日线或估值发布中原样提供 `publication.scope_blocks`。用外部留存且已核验的准备回执摘要绑定这次演练。无缺口时省略该字段与三个回执参数。命令只读输入。
 
 ```bash

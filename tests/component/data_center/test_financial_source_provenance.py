@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
+from apps.data_center import financial_source_time_composition
 from apps.data_center.application.publication_utils import publication_member_from_reference
 from apps.data_center.domain.entities import FinancialFact
 from apps.data_center.domain.enums import FinancialPeriodType
@@ -201,13 +202,15 @@ def _fact(*, available_at: datetime = AVAILABLE_AT) -> FinancialFact:
         value=123.45,
         unit="CNY",
         source="provider-main",
-        report_date=date(2026, 9, 9),
+        report_date=ANNOUNCED_AT.date(),
         available_at=available_at,
         fetched_at=AVAILABLE_AT + timedelta(minutes=10),
     )
 
 
-def test_policy3_uses_original_source_fields_through_member_store() -> None:
+def test_policy3_uses_original_source_fields_through_member_store(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """A persisted valid row remains bound after reference and member round-trip."""
 
     _activate_policy3()
@@ -219,7 +222,7 @@ def test_policy3_uses_original_source_fields_through_member_store() -> None:
         value=Decimal("123.4500"),
         unit="CNY",
         source="provider-main",
-        report_date=date(2026, 9, 9),
+        report_date=ANNOUNCED_AT.date(),
         announced_at=ANNOUNCED_AT,
         available_at=AVAILABLE_AT,
         source_record_id="provider-record-1",
@@ -241,6 +244,12 @@ def test_policy3_uses_original_source_fields_through_member_store() -> None:
         decision_evidence=_decision_projection(),
     )
 
+    expected = decode_financial_decision_evidence(_decision_projection())
+    monkeypatch.setattr(
+        financial_source_time_composition,
+        "verify_retained_financial_source_time_evidence",
+        lambda decision: decision == expected,
+    )
     verified: list[FinancialFactDecisionEvidence] = []
 
     def verify(decision: FinancialFactDecisionEvidence) -> bool:
@@ -287,7 +296,7 @@ def test_policy3_rejects_persisted_synthetic_financial_evidence() -> None:
         value=Decimal("123.4500"),
         unit="CNY",
         source="provider-main",
-        report_date=date(2026, 9, 9),
+        report_date=ANNOUNCED_AT.date(),
         available_at=AVAILABLE_AT,
         source_record_id="provider-record-1",
         raw_payload_hash=SOURCE_HASH,

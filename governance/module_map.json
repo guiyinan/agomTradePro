@@ -4511,6 +4511,11 @@
           "RunData02IsolatedSimulationUseCase",
           "serialize_data02_isolated_simulation_report"
         ],
+        "application/data02_numeric_matrix.py": [
+          "NumericFieldMapping",
+          "ReviewedNumericMatrix",
+          "compile_numeric_matrix"
+        ],
         "application/data02_publication_tolerance_evidence.py": [
           "Data02PublicationToleranceEvidenceError",
           "parse_data02_publication_tolerance_snapshot"
@@ -6097,9 +6102,9 @@
         ]
       },
       "layers": {
-        "application": 221,
+        "application": 222,
         "domain": 76,
-        "infrastructure": 347,
+        "infrastructure": 348,
         "interface": 36,
         "management": 57,
         "root": 59

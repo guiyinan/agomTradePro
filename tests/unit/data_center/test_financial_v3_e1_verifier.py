@@ -853,9 +853,16 @@ def test_repository_v3_read_and_publication_keep_announcement_date_absent(endpoi
     current_publication = FinancialV3FactVerificationRequest(
         FinancialNumericVerificationPurpose.CURRENT_PUBLICATION
     )
+    with pytest.raises(FinancialFactProvenanceConflictError, match="exact"):
+        _financial_publication_reference(
+            row,
+            require_verified_source_evidence=True,
+            v3_evidence_verifier=verifier,
+            v3_verification_request=current_publication,
+        )
     publication = _financial_publication_reference(
         row,
-        require_verified_source_evidence=True,
+        require_verified_source_evidence=False,
         v3_evidence_verifier=verifier,
         v3_verification_request=current_publication,
     )

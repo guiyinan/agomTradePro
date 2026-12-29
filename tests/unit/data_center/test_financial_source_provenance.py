@@ -2,16 +2,39 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 import pytest
 
+from apps.data_center import financial_source_time_composition
+from apps.data_center.application.publication_utils import publication_member_from_reference
 from apps.data_center.domain.contracts import DatasetKey, PublicationPolicy
 from apps.data_center.domain.publication_evidence import validate_publication_evidence
+from apps.data_center.infrastructure.financial_decision_evidence_codec import (
+    decode_financial_decision_evidence,
+)
+from apps.data_center.infrastructure.financial_fact_repository import (
+    FinancialFactProvenanceConflictError,
+    _financial_publication_reference,
+)
+from apps.data_center.infrastructure.financial_source_policy import (
+    requires_verified_financial_source_evidence,
+)
 from apps.data_center.infrastructure.models import FinancialFactModel
 from apps.data_center.infrastructure.publication_fact_evidence import (
     publication_fact_reference_for_dataset,
+)
+from apps.data_center.infrastructure.publication_member_store import (
+    _fact_hash_when_provenance_matches,
+)
+from apps.data_center.infrastructure.publication_policy_repository import (
+    PublicationPolicyRepository,
+)
+from tests.component.data_center.test_financial_source_provenance import (
+    _decision_projection,
+    _decision_transport_extra,
 )
 
 ANNOUNCED_AT = datetime(2026, 9, 10, 8, 0, tzinfo=UTC)
@@ -102,20 +125,151 @@ def _policy2() -> PublicationPolicy:
     )
 
 
-def test_policy3_accepts_only_original_financial_source_evidence() -> None:
-    """A complete ORM source witness maps announced_at to published_at."""
-
-    reference = publication_fact_reference_for_dataset(
-        _row(),
-        dataset_key=FINANCIAL_DATASET,
-        require_verified_source_evidence=True,
+def _bound_row(*, date_only: bool = False) -> FinancialFactModel:
+    announced = ANNOUNCED_AT.replace(hour=0) if date_only else ANNOUNCED_AT
+    available = announced + timedelta(days=1) if date_only else AVAILABLE_AT
+    projection = _decision_projection(announced_at=announced, available_at=available)
+    original = projection["artifact_reference"]
+    assert isinstance(original, dict)
+    original["body_scope"] = "record_response_body"
+    if date_only:
+        witness = projection["source_time_witness"]
+        assert isinstance(witness, dict)
+        witness.update(
+            availability_basis="provider_date_next_session", source_time_precision="date"
+        )
+    row = _row(
+        announced_at=announced,
+        available_at=available,
+        fetched_at=available + timedelta(minutes=5),
+        extra={
+            **_decision_transport_extra(projection),
+            "raw_payload_scope": "record_response_body",
+        },
     )
+    row.report_date = announced.date()
+    row.decision_evidence = projection
+    return row
 
+
+def test_source_timestamp_requirement_does_not_depend_on_other_evidence_keys(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        PublicationPolicyRepository, "get_active", lambda *_: _policy("3", ("published_at",))
+    )
+    assert requires_verified_financial_source_evidence()
+
+
+def test_policy3_accepts_only_original_financial_source_evidence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify the exact row at selection and independently again at member replay."""
+    row = _bound_row()
+    expected = decode_financial_decision_evidence(row.decision_evidence)
+    assert expected is not None
+    monkeypatch.setattr(
+        financial_source_time_composition,
+        "verify_retained_financial_source_time_evidence",
+        lambda decision: decision == expected,
+    )
+    reference = _financial_publication_reference(row, True, lambda decision: decision == expected)
     assert reference.source_record_id == "provider-record-1"
     assert reference.raw_payload_hash == SOURCE_HASH
     assert reference.raw_payload_scope == "record_response_body"
     assert reference.source_published_at == ANNOUNCED_AT
     validate_publication_evidence(_policy3(), [reference], published_at=PUBLISHED_AT)
+    member = publication_member_from_reference(
+        reference, member_id="one", publication_id="original", dataset_key=FINANCIAL_DATASET
+    )
+    assert (
+        publication_fact_reference_for_dataset(
+            row, dataset_key=FINANCIAL_DATASET, require_verified_source_evidence=True
+        )
+        == reference
+    )
+    assert _fact_hash_when_provenance_matches((member,), row) == reference.fact_content_hash
+    monkeypatch.setattr(
+        financial_source_time_composition,
+        "verify_retained_financial_source_time_evidence",
+        lambda _: False,
+    )
+    assert _fact_hash_when_provenance_matches((member,), row) is None
+    with pytest.raises(FinancialFactProvenanceConflictError, match="independently reverified"):
+        publication_fact_reference_for_dataset(
+            row, dataset_key=FINANCIAL_DATASET, require_verified_source_evidence=True
+        )
+
+
+def test_unregistered_exact_timestamp_cannot_rely_only_on_a_caller_verifier() -> None:
+    """A permissive callback cannot admit an unregistered source to strict publication."""
+    row = _bound_row()
+    with pytest.raises(FinancialFactProvenanceConflictError, match="independently reverified"):
+        _financial_publication_reference(row, True, lambda _: True)
+
+
+def test_verified_date_only_source_is_never_an_exact_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    row = _bound_row(date_only=True)
+    monkeypatch.setattr(
+        financial_source_time_composition,
+        "verify_retained_financial_source_time_evidence",
+        lambda _: True,
+    )
+    monkeypatch.setattr(row, "published_at", row.announced_at, raising=False)
+    legacy = _financial_publication_reference(row, False, lambda _: True)
+    assert legacy.source_published_at is None
+    day_member = publication_member_from_reference(
+        legacy, member_id="one", publication_id="original", dataset_key=FINANCIAL_DATASET
+    )
+    assert _fact_hash_when_provenance_matches((day_member,), row) == legacy.fact_content_hash
+    forged = replace(day_member, source_published_at=row.announced_at)
+    assert _fact_hash_when_provenance_matches((forged,), row) is None
+    with pytest.raises(FinancialFactProvenanceConflictError, match="exact"):
+        _financial_publication_reference(row, True, lambda _: True)
+    with pytest.raises(FinancialFactProvenanceConflictError, match="exact"):
+        publication_fact_reference_for_dataset(
+            row, dataset_key=FINANCIAL_DATASET, require_verified_source_evidence=True
+        )
+
+
+@pytest.mark.parametrize(
+    "damage", ["missing", "clock", "provider", "notice", "scope", "body", "count"]
+)
+def test_direct_publication_and_replay_reject_unbound_source_time(
+    damage: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    row = _bound_row()
+    if damage == "missing":
+        row.decision_evidence = {}
+    elif damage == "clock":
+        row.announced_at = ANNOUNCED_AT - timedelta(minutes=1)
+    elif damage == "provider":
+        row.source = "unrelated"
+    elif damage == "notice":
+        row.report_date = ANNOUNCED_AT.date() - timedelta(days=1)
+    elif damage == "scope":
+        row.extra["raw_payload_scope"] = "batch_response_body"
+    elif damage == "body":
+        row.raw_payload_hash = "c" * 64
+    elif damage == "count":
+        row.extra["financial_source_time_matched_row_count"] = True
+    monkeypatch.setattr(
+        financial_source_time_composition,
+        "verify_retained_financial_source_time_evidence",
+        lambda _: True,
+    )
+    legacy = publication_fact_reference_for_dataset(row, dataset_key=FINANCIAL_DATASET)
+    forged = publication_member_from_reference(
+        replace(legacy, source_published_at=row.announced_at),
+        member_id="one",
+        publication_id="forged",
+        dataset_key=FINANCIAL_DATASET,
+    )
+    assert _fact_hash_when_provenance_matches((forged,), row) is None
+    with pytest.raises(FinancialFactProvenanceConflictError):
+        publication_fact_reference_for_dataset(
+            row, dataset_key=FINANCIAL_DATASET, require_verified_source_evidence=True
+        )
 
 
 def test_policy3_rejects_missing_source_record_id_without_natural_key_fallback() -> None:

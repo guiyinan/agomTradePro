@@ -327,7 +327,11 @@ def _reference_from_payload(payload: dict[str, object]) -> PublicationFactRefere
         revision_number=payload["revision_number"],
         available_at=datetime.fromisoformat(payload["available_at"]),
         fetched_at=datetime.fromisoformat(payload["fetched_at"]),
-        source_published_at=datetime.fromisoformat(payload["source_published_at"]),
+        source_published_at=(
+            datetime.fromisoformat(payload["source_published_at"])
+            if payload["source_published_at"] is not None
+            else None
+        ),
         raw_payload_scope=payload["raw_payload_scope"],
         fact_content_hash=payload["fact_content_hash"],
     )
@@ -599,7 +603,7 @@ def test_ambiguous_or_nonfinite_json_fails_closed() -> None:
         )
 
 
-def test_repository_policy_registry_remains_blocked_pending_real_approval(
+def test_repository_policy_registry_refuses_unapproved_v1_and_incomplete_registries(
     tmp_path: Path,
 ) -> None:
     registry_path = Path("governance/data02_numeric_tolerance_policies.json")
@@ -607,13 +611,20 @@ def test_repository_policy_registry_remains_blocked_pending_real_approval(
     input_path = tmp_path / "snapshot.json"
     input_path.write_bytes(_payload_bytes())
 
-    assert registry == {
+    assert registry["schema_version"] == "data02-numeric-tolerance-policy-registry.v2"
+    assert registry["status"] == "active"
+    assert len(registry["policies"]) == len(CORE_DATASETS)
+    with pytest.raises(Data02PublicationToleranceEvidenceError, match="schema_version"):
+        record_data02_publication_tolerance_evidence(input_path)
+    pending = {
         "schema_version": "data02-numeric-tolerance-policy-registry.v1",
         "status": "awaiting_owner_approval",
         "policies": [],
     }
     with pytest.raises(Data02PublicationToleranceEvidenceError, match="must be active"):
-        record_data02_publication_tolerance_evidence(input_path)
+        parse_data02_publication_tolerance_snapshot(
+            _payload_bytes(), policy_registry_payload=json.dumps(pending).encode()
+        )
 
     registry = json.loads(_registry_bytes())
     registry["policies"].pop()
@@ -675,6 +686,8 @@ def test_recorder_script_runs_directly_and_modules_remain_offline() -> None:
         Path("apps/data_center/application/data02_publication_tolerance_evidence.py"),
         Path("apps/data_center/application/data02_publication_tolerance_report.py"),
         Path("scripts/record_data02_publication_tolerance_evidence.py"),
+        Path("apps/data_center/application/data02_numeric_matrix.py"),
+        Path("scripts/build_data02_numeric_tolerance_policies.py"),
     ):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         imported = {

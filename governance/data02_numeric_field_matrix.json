@@ -1,0 +1,302 @@
+{
+  "schema_version": "data02-numeric-field-matrix.v1",
+  "approval": {
+    "approved_at": "2026-10-18T03:42:10Z",
+    "approved_by": "Owner",
+    "receipt_sha256": "c1bda8ae33707e52a4445b922050d5dab0553f43a4876a0ef3457d8033af9e7a",
+    "turn_id": "01a14d1a-46df-7c83-8836-f29beeb3efc5",
+    "decision_sha256": "fd9e50338ca60d4f1873707cd76ed4e78c09a24415f0c48417bf336a4c833216"
+  },
+  "absolute_tolerance": "0",
+  "relative_tolerance": "0",
+  "rule": "absolute_or_relative",
+  "datasets": {
+    "equity.price.bar": {
+      "source": "tushare",
+      "selector": "all_fields_per_member",
+      "fields": {
+        "open": {
+          "route": "daily",
+          "source_field": "open",
+          "source_unit": "CNY",
+          "unit": "CNY",
+          "scale": "1",
+          "precision": 18,
+          "decimal_places": 4
+        },
+        "high": {
+          "route": "daily",
+          "source_field": "high",
+          "source_unit": "CNY",
+          "unit": "CNY",
+          "scale": "1",
+          "precision": 18,
+          "decimal_places": 4
+        },
+        "low": {
+          "route": "daily",
+          "source_field": "low",
+          "source_unit": "CNY",
+          "unit": "CNY",
+          "scale": "1",
+          "precision": 18,
+          "decimal_places": 4
+        },
+        "volume": {
+          "route": "daily",
+          "source_field": "vol",
+          "source_unit": "lot",
+          "unit": "share",
+          "scale": "100",
+          "precision": 22,
+          "decimal_places": 0
+        },
+        "amount": {
+          "route": "daily",
+          "source_field": "amount",
+          "source_unit": "1000_CNY",
+          "unit": "CNY",
+          "scale": "1000",
+          "precision": 24,
+          "decimal_places": 2
+        },
+        "close": {
+          "route": "daily",
+          "source_field": "close",
+          "source_unit": "CNY",
+          "unit": "CNY",
+          "scale": "1",
+          "precision": 18,
+          "decimal_places": 4
+        }
+      },
+      "frequency": "1d",
+      "adjustment": "none"
+    },
+    "equity.quote.snapshot": {
+      "source": "tushare",
+      "selector": "all_fields_per_member",
+      "fields": {
+        "open": {
+          "route": "daily",
+          "source_field": "open",
+          "source_unit": "CNY",
+          "unit": "CNY",
+          "scale": "1",
+          "precision": 18,
+          "decimal_places": 4
+        },
+        "high": {
+          "route": "daily",
+          "source_field": "high",
+          "source_unit": "CNY",
+          "unit": "CNY",
+          "scale": "1",
+          "precision": 18,
+          "decimal_places": 4
+        },
+        "low": {
+          "route": "daily",
+          "source_field": "low",
+          "source_unit": "CNY",
+          "unit": "CNY",
+          "scale": "1",
+          "precision": 18,
+          "decimal_places": 4
+        },
+        "volume": {
+          "route": "daily",
+          "source_field": "vol",
+          "source_unit": "lot",
+          "unit": "share",
+          "scale": "100",
+          "precision": 22,
+          "decimal_places": 0
+        },
+        "amount": {
+          "route": "daily",
+          "source_field": "amount",
+          "source_unit": "1000_CNY",
+          "unit": "CNY",
+          "scale": "1000",
+          "precision": 24,
+          "decimal_places": 2
+        },
+        "current_price": {
+          "route": "daily",
+          "source_field": "close",
+          "source_unit": "CNY",
+          "unit": "CNY",
+          "scale": "1",
+          "precision": 18,
+          "decimal_places": 4
+        },
+        "prev_close": {
+          "route": "daily",
+          "source_field": "pre_close",
+          "source_unit": "CNY",
+          "unit": "CNY",
+          "scale": "1",
+          "precision": 18,
+          "decimal_places": 4
+        }
+      }
+    },
+    "equity.valuation.fact": {
+      "source": "tushare",
+      "selector": "all_fields_per_member",
+      "fields": {
+        "pe_ttm": {
+          "route": "daily_basic",
+          "source_field": "pe_ttm",
+          "source_unit": "multiple",
+          "unit": "multiple",
+          "scale": "1",
+          "precision": 18,
+          "decimal_places": 4
+        },
+        "pb": {
+          "route": "daily_basic",
+          "source_field": "pb",
+          "source_unit": "multiple",
+          "unit": "multiple",
+          "scale": "1",
+          "precision": 18,
+          "decimal_places": 4
+        },
+        "ps_ttm": {
+          "route": "daily_basic",
+          "source_field": "ps_ttm",
+          "source_unit": "multiple",
+          "unit": "multiple",
+          "scale": "1",
+          "precision": 18,
+          "decimal_places": 4
+        },
+        "market_cap": {
+          "route": "daily_basic",
+          "source_field": "total_mv",
+          "source_unit": "10000_CNY",
+          "unit": "CNY",
+          "scale": "10000",
+          "precision": 28,
+          "decimal_places": 2
+        },
+        "float_market_cap": {
+          "route": "daily_basic",
+          "source_field": "circ_mv",
+          "source_unit": "10000_CNY",
+          "unit": "CNY",
+          "scale": "10000",
+          "precision": 28,
+          "decimal_places": 2
+        },
+        "dv_ratio": {
+          "route": "daily_basic",
+          "source_field": "dv_ttm",
+          "source_unit": "percent",
+          "unit": "percent",
+          "scale": "1",
+          "precision": 10,
+          "decimal_places": 6
+        }
+      }
+    },
+    "equity.financial.fact": {
+      "source": "akshare",
+      "selector": "financial_metric_code_v1",
+      "fields": {
+        "debt_ratio": {
+          "route": "stock_financial_analysis_indicator_em",
+          "source_field": "ZCFZL",
+          "source_unit": "%",
+          "unit": "%",
+          "scale": "1",
+          "precision": null,
+          "decimal_places": null
+        },
+        "equity": {
+          "route": "RPT_DMSK_FN_BALANCE",
+          "source_field": "TOTAL_EQUITY",
+          "source_unit": "元",
+          "unit": "元",
+          "scale": "1",
+          "precision": null,
+          "decimal_places": null
+        },
+        "net_profit": {
+          "route": "stock_financial_analysis_indicator_em",
+          "source_field": "PARENTNETPROFIT",
+          "source_unit": "元",
+          "unit": "元",
+          "scale": "1",
+          "precision": null,
+          "decimal_places": null
+        },
+        "net_profit_growth": {
+          "route": "stock_financial_analysis_indicator_em",
+          "source_field": "PARENTNETPROFITTZ",
+          "source_unit": "%",
+          "unit": "%",
+          "scale": "1",
+          "precision": null,
+          "decimal_places": null
+        },
+        "revenue": {
+          "route": "stock_financial_analysis_indicator_em",
+          "source_field": "TOTALOPERATEREVE",
+          "source_unit": "元",
+          "unit": "元",
+          "scale": "1",
+          "precision": null,
+          "decimal_places": null
+        },
+        "revenue_growth": {
+          "route": "stock_financial_analysis_indicator_em",
+          "source_field": "TOTALOPERATEREVETZ",
+          "source_unit": "%",
+          "unit": "%",
+          "scale": "1",
+          "precision": null,
+          "decimal_places": null
+        },
+        "roa": {
+          "route": "stock_financial_analysis_indicator_em",
+          "source_field": "ZZCJLL",
+          "source_unit": "%",
+          "unit": "%",
+          "scale": "1",
+          "precision": null,
+          "decimal_places": null
+        },
+        "roe": {
+          "route": "stock_financial_analysis_indicator_em",
+          "source_field": "ROEJQ",
+          "source_unit": "%",
+          "unit": "%",
+          "scale": "1",
+          "precision": null,
+          "decimal_places": null
+        },
+        "total_assets": {
+          "route": "RPT_DMSK_FN_BALANCE",
+          "source_field": "TOTAL_ASSETS",
+          "source_unit": "元",
+          "unit": "元",
+          "scale": "1",
+          "precision": null,
+          "decimal_places": null
+        },
+        "total_liabilities": {
+          "route": "RPT_DMSK_FN_BALANCE",
+          "source_field": "TOTAL_LIABILITIES",
+          "source_unit": "元",
+          "unit": "元",
+          "scale": "1",
+          "precision": null,
+          "decimal_places": null
+        }
+      }
+    }
+  }
+}

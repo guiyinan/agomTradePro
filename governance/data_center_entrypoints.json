@@ -23,20 +23,20 @@
       "runbook": 7,
       "runtime_config_key": 52,
       "scheduler_writer": 18,
-      "script": 41,
+      "script": 42,
       "sdk": 57,
       "terminal_tui": 32,
       "test_evidence": 179,
       "workflow_step": 18
     },
     "by_status": {
-      "active_public": 985,
+      "active_public": 986,
       "adjacent_operational": 351,
       "candidate-review": 116,
       "compatibility": 140,
       "retired_blocked": 0
     },
-    "total": 1592
+    "total": 1593
   },
   "entries": [
     {
@@ -5441,7 +5441,7 @@
     },
     {
       "category": "current_data_surface",
-      "evidence": "governed current-data contract; source_files=194",
+      "evidence": "governed current-data contract; source_files=198",
       "id": "current_data_surface:governance/current_data_contracts.json:data_center.core_current_publication_rebuild:Active A-share quote/price/valuation/financial full-universe current publication rebuild and fact remediation",
       "locator": "Active A-share quote/price/valuation/financial full-universe current publication rebuild and fact remediation",
       "path": "governance/current_data_contracts.json",
@@ -12688,6 +12688,16 @@
       "status": "active_public",
       "symbol": "PeriodicTask",
       "target": "sentiment.refresh_current_sentiment_index"
+    },
+    {
+      "category": "script",
+      "evidence": "Data Center governance/measurement tooling",
+      "id": "script:scripts/build_data02_numeric_tolerance_policies.py:__main__:",
+      "locator": "",
+      "path": "scripts/build_data02_numeric_tolerance_policies.py",
+      "status": "active_public",
+      "symbol": "__main__",
+      "target": ""
     },
     {
       "category": "script",

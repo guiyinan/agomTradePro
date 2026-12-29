@@ -33,6 +33,9 @@ from apps.data_center.infrastructure.catalog_models import (
     DatasetContractModel,
     DatasetPublicationPolicyModel,
 )
+from apps.data_center.infrastructure.financial_decision_evidence_codec import (
+    encode_financial_decision_evidence,
+)
 from apps.data_center.infrastructure.models import FinancialFactModel
 from apps.data_center.infrastructure.publication_fact_evidence import (
     publication_fact_reference_for_dataset,
@@ -43,6 +46,10 @@ from apps.data_center.infrastructure.publication_models import (
     CoverageSnapshotModel,
     PublicationMemberModel,
 )
+from tests.support.tui_research.financial_fixture_evidence import (
+    capture_fixture_notice,
+    fixture_transport,
+)
 
 DATASET_KEY: Final[str] = "equity.financial.fact"
 CONTRACT_VERSION: Final[str] = "1.0"
@@ -50,7 +57,6 @@ SCHEMA_VERSION: Final[str] = "1.0"
 POLICY_VERSION: Final[str] = "3"
 DEFAULT_ASSET_CODE: Final[str] = "600000.SH"
 SOURCE_NAME: Final[str] = "synthetic-consumer-fixture"
-RAW_PAYLOAD_SCOPE: Final[str] = "record_response_body"
 FINANCIAL_PERIOD_TYPES: Final[frozenset[str]] = frozenset(
     {"annual", "semi_annual", "quarterly", "ttm"}
 )
@@ -422,6 +428,7 @@ def _create_financial_fact(
         admission,
         allow_native_postgres_test=allow_native_postgres_test,
     )
+    decision = capture_fixture_notice(source.path, source_name, announced_at, available_at)
     row = FinancialFactModel._default_manager.create(
         asset_code=asset_code,
         period_end=period_end,
@@ -433,15 +440,12 @@ def _create_financial_fact(
         report_date=report_date,
         announced_at=announced_at,
         available_at=available_at,
-        extra={
-            "fixture_source": "synthetic",
-            "raw_payload_scope": RAW_PAYLOAD_SCOPE,
-        },
+        extra=fixture_transport(decision),
         source_record_id=source.source_record_id,
         raw_payload_hash=source.body_sha256,
         quality_status="accepted",
         revision_number=1,
-        decision_evidence={},
+        decision_evidence=encode_financial_decision_evidence(decision),
     )
     row.refresh_from_db()
     return row

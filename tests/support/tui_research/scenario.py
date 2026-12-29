@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
@@ -37,6 +37,7 @@ from tests.support.tui_research import market_consumer_state as market
 from tests.support.tui_research import optional_consumer_state as optional
 from tests.support.tui_research import readiness_support as support
 from tests.support.tui_research.calendar_transport_runtime import _ActiveScope
+from tests.support.tui_research.financial_fixture_evidence import fixture_replay_scope
 
 _SCENARIO_CALENDAR_LOADER_SCOPE: ContextVar[_ActiveScope | None] = ContextVar(
     "tui_research_scenario_calendar_loader_scope",
@@ -161,7 +162,9 @@ def research_scenario(
             as_of=as_of,
         )
 
+    replay = ExitStack()
     try:
+        replay.enter_context(fixture_replay_scope(root))
         composition.build_model_market_data_service = lambda: service
 
         def scenario_registry() -> object:
@@ -258,6 +261,7 @@ def research_scenario(
             financial_state, observed, closed, root, artifacts.sha256_hex, checks
         )
     finally:
+        replay.close()
         market_calendar.load_cn_market_calendar_evidence = original_calendar_loader
         composition.build_model_market_data_service = original_factory
         composition.get_provider_registry = original_registry

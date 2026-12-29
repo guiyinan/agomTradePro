@@ -18,15 +18,18 @@ from dataclasses import dataclass
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_POLICY_REGISTRY = REPO_ROOT / "governance" / "data02_numeric_tolerance_policies.json"
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from apps.data_center.application.data02_publication_tolerance_evidence import (
+    Data02PublicationToleranceEvidenceError,
     data02_publication_tolerance_artifact_sha256,
     parse_data02_publication_tolerance_snapshot,
     serialize_data02_publication_tolerance_evidence,
 )
+from apps.data_center.infrastructure.data02_numeric_registry import REGISTRY, load_reviewed_matrix
+
+DEFAULT_POLICY_REGISTRY = REGISTRY
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,7 +84,10 @@ def record_data02_publication_tolerance_evidence(
     """Validate against the repository policy truth and optionally append evidence."""
 
     source_payload = input_path.read_bytes()
-    policy_registry_payload = DEFAULT_POLICY_REGISTRY.read_bytes()
+    reviewed = load_reviewed_matrix()
+    policy_registry_payload = DEFAULT_POLICY_REGISTRY.read_bytes().replace(b"\r\n", b"\n")
+    if policy_registry_payload != reviewed.registry:
+        raise Data02PublicationToleranceEvidenceError("numeric tolerance registry drift")
     report = parse_data02_publication_tolerance_snapshot(
         source_payload,
         policy_registry_payload=policy_registry_payload,
@@ -91,6 +97,7 @@ def record_data02_publication_tolerance_evidence(
         prepare_receipt_payload=prepare_receipt_path.read_bytes() if prepare_receipt_path else None,
         expected_prepare_receipt_sha256=expected_prepare_receipt_sha256,
     )
+    reviewed.validate_report(report)
     canonical_payload = serialize_data02_publication_tolerance_evidence(report)
     artifact_digest = data02_publication_tolerance_artifact_sha256(canonical_payload)
     artifact_path: Path | None = None

@@ -13,12 +13,14 @@ from uuid import UUID
 
 from django.db import models
 
+from apps.data_center import financial_source_time_composition
 from apps.data_center.domain.control_plane import PublicationFactReference
 from apps.data_center.domain.entities import FundNavFact, QuoteChangePctEvidence
 from apps.data_center.domain.financial_source_evidence import FinancialFactDecisionEvidence
 from apps.data_center.domain.fund_nav import validate_nav_availability
 from apps.data_center.domain.market_time import cn_market_date_start_utc
 
+from .financial_fact_publication_helpers import _require_publication_decision_evidence_impl
 from .financial_numeric_storage import decode_financial_numeric_row
 from .models import FinancialFactModel, FundNavFactModel, QuoteSnapshotModel
 from .publication_fact_identity import build_publication_fact_identity
@@ -237,6 +239,11 @@ def require_financial_source_evidence(row: FinancialFactModel) -> FinancialSourc
     )
     if not isinstance(raw_payload_scope, str) or raw_payload_scope not in _RAW_PAYLOAD_SCOPES:
         raise ValueError("financial source raw_payload_scope is not supported")
+    _require_publication_decision_evidence_impl(
+        row,
+        financial_source_time_composition.verify_retained_financial_source_time_evidence,
+        require_exact=True,
+    )
     return FinancialSourceEvidence(
         announced_at=announced_at,
         available_at=available_at,
@@ -275,7 +282,9 @@ def stored_fact_evidence(
     if isinstance(row, FundNavFactModel) and available is not None and nav_source_time(row) is None:
         raise ValueError("fund_nav_source_time_unverified")
     fetched: object = getattr(row, "fetched_at", None)
-    source_published: object = getattr(row, "published_at", None)
+    source_published: object = (
+        None if isinstance(row, FinancialFactModel) else getattr(row, "published_at", None)
+    )
     extra: object = getattr(row, "extra", None)
     scope: object = extra.get("raw_payload_scope", "") if isinstance(extra, Mapping) else ""
     if require_verified_source_evidence:

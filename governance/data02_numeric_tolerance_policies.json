@@ -1,5 +1,240 @@
 {
-  "schema_version": "data02-numeric-tolerance-policy-registry.v1",
-  "status": "awaiting_owner_approval",
-  "policies": []
+  "policies": [
+    {
+      "approval": {
+        "approved_at": "2026-10-18T03:42:10Z",
+        "approved_by": "Owner",
+        "receipt_sha256": "c1bda8ae33707e52a4445b922050d5dab0553f43a4876a0ef3457d8033af9e7a"
+      },
+      "content_hash": "e6eb53da8de7569009be9ff3e0ca126eec0ffdc28f73f49d51dd5ddbb6ea24ed",
+      "dataset_key": "equity.financial.fact",
+      "fields": [
+        {
+          "absolute_tolerance": "0",
+          "field_name": "debt_ratio",
+          "relative_tolerance": "0",
+          "unit": "%"
+        },
+        {
+          "absolute_tolerance": "0",
+          "field_name": "equity",
+          "relative_tolerance": "0",
+          "unit": "元"
+        },
+        {
+          "absolute_tolerance": "0",
+          "field_name": "net_profit",
+          "relative_tolerance": "0",
+          "unit": "元"
+        },
+        {
+          "absolute_tolerance": "0",
+          "field_name": "net_profit_growth",
+          "relative_tolerance": "0",
+          "unit": "%"
+        },
+        {
+          "absolute_tolerance": "0",
+          "field_name": "revenue",
+          "relative_tolerance": "0",
+          "unit": "元"
+        },
+        {
+          "absolute_tolerance": "0",
+          "field_name": "revenue_growth",
+          "relative_tolerance": "0",
+          "unit": "%"
+        },
+        {
+          "absolute_tolerance": "0",
+          "field_name": "roa",
+          "relative_tolerance": "0",
+          "unit": "%"
+        },
+        {
+          "absolute_tolerance": "0",
+          "field_name": "roe",
+          "relative_tolerance": "0",
+          "unit": "%"
+        },
+        {
+          "absolute_tolerance": "0",
+          "field_name": "total_assets",
+          "relative_tolerance": "0",
+          "unit": "元"
+        },
+        {
+          "absolute_tolerance": "0",
+          "field_name": "total_liabilities",
+          "relative_tolerance": "0",
+          "unit": "元"
+        }
+      ],
+      "identity": "data02-tolerance-v2:4f291707d66a847d37f27ff8994b4b0ce8b86a0f8c1992c0b9c4e245e31223fd:e6eb53da8de7569009be9ff3e0ca126eec0ffdc28f73f49d51dd5ddbb6ea24ed",
+      "policy_version": "4f291707d66a847d37f27ff8994b4b0ce8b86a0f8c1992c0b9c4e245e31223fd",
+      "rule": "absolute_or_relative",
+      "selector": "financial_metric_code_v1"
+    },
+    {
+      "approval": {
+        "approved_at": "2026-10-18T03:42:10Z",
+        "approved_by": "Owner",
+        "receipt_sha256": "c1bda8ae33707e52a4445b922050d5dab0553f43a4876a0ef3457d8033af9e7a"
+      },
+      "content_hash": "9a1ec4da2b681fca6b5af09b2f625c6dcc035baa8894279e1da28f07df3b3b27",
+      "dataset_key": "equity.price.bar",
+      "fields": [
+        {
+          "absolute_tolerance": "0",
+          "field_name": "amount",
+          "relative_tolerance": "0",
+          "unit": "CNY"
+        },
+        {
+          "absolute_tolerance": "0",
+          "field_name": "close",
+          "relative_tolerance": "0",
+          "unit": "CNY"
+        },
+        {
+          "absolute_tolerance": "0",
+          "field_name": "high",
+          "relative_tolerance": "0",
+          "unit": "CNY"
+        },
+        {
+          "absolute_tolerance": "0",
+          "field_name": "low",
+          "relative_tolerance": "0",
+          "unit": "CNY"
+        },
+        {
+          "absolute_tolerance": "0",
+          "field_name": "open",
+          "relative_tolerance": "0",
+          "unit": "CNY"
+        },
+        {
+          "absolute_tolerance": "0",
+          "field_name": "volume",
+          "relative_tolerance": "0",
+          "unit": "share"
+        }
+      ],
+      "identity": "data02-tolerance-v2:4f291707d66a847d37f27ff8994b4b0ce8b86a0f8c1992c0b9c4e245e31223fd:9a1ec4da2b681fca6b5af09b2f625c6dcc035baa8894279e1da28f07df3b3b27",
+      "policy_version": "4f291707d66a847d37f27ff8994b4b0ce8b86a0f8c1992c0b9c4e245e31223fd",
+      "rule": "absolute_or_relative",
+      "selector": "all_fields_per_member"
+    },
+    {
+      "approval": {
+        "approved_at": "2026-10-18T03:42:10Z",
+        "approved_by": "Owner",
+        "receipt_sha256": "c1bda8ae33707e52a4445b922050d5dab0553f43a4876a0ef3457d8033af9e7a"
+      },
+      "content_hash": "c9b0e2613e6c965511eaa5afc8f4cbb4144f974f83484a360f6efa16050a88d4",
+      "dataset_key": "equity.quote.snapshot",
+      "fields": [
+        {
+          "absolute_tolerance": "0",
+          "field_name": "amount",
+          "relative_tolerance": "0",
+          "unit": "CNY"
+        },
+        {
+          "absolute_tolerance": "0",
+          "field_name": "current_price",
+          "relative_tolerance": "0",
+          "unit": "CNY"
+        },
+        {
+          "absolute_tolerance": "0",
+          "field_name": "high",
+          "relative_tolerance": "0",
+          "unit": "CNY"
+        },
+        {
+          "absolute_tolerance": "0",
+          "field_name": "low",
+          "relative_tolerance": "0",
+          "unit": "CNY"
+        },
+        {
+          "absolute_tolerance": "0",
+          "field_name": "open",
+          "relative_tolerance": "0",
+          "unit": "CNY"
+        },
+        {
+          "absolute_tolerance": "0",
+          "field_name": "prev_close",
+          "relative_tolerance": "0",
+          "unit": "CNY"
+        },
+        {
+          "absolute_tolerance": "0",
+          "field_name": "volume",
+          "relative_tolerance": "0",
+          "unit": "share"
+        }
+      ],
+      "identity": "data02-tolerance-v2:4f291707d66a847d37f27ff8994b4b0ce8b86a0f8c1992c0b9c4e245e31223fd:c9b0e2613e6c965511eaa5afc8f4cbb4144f974f83484a360f6efa16050a88d4",
+      "policy_version": "4f291707d66a847d37f27ff8994b4b0ce8b86a0f8c1992c0b9c4e245e31223fd",
+      "rule": "absolute_or_relative",
+      "selector": "all_fields_per_member"
+    },
+    {
+      "approval": {
+        "approved_at": "2026-10-18T03:42:10Z",
+        "approved_by": "Owner",
+        "receipt_sha256": "c1bda8ae33707e52a4445b922050d5dab0553f43a4876a0ef3457d8033af9e7a"
+      },
+      "content_hash": "f292d0bf5ba4b89b77593e336f5386630f6b5c52df52dd1d5f36bb65531e1501",
+      "dataset_key": "equity.valuation.fact",
+      "fields": [
+        {
+          "absolute_tolerance": "0",
+          "field_name": "dv_ratio",
+          "relative_tolerance": "0",
+          "unit": "percent"
+        },
+        {
+          "absolute_tolerance": "0",
+          "field_name": "float_market_cap",
+          "relative_tolerance": "0",
+          "unit": "CNY"
+        },
+        {
+          "absolute_tolerance": "0",
+          "field_name": "market_cap",
+          "relative_tolerance": "0",
+          "unit": "CNY"
+        },
+        {
+          "absolute_tolerance": "0",
+          "field_name": "pb",
+          "relative_tolerance": "0",
+          "unit": "multiple"
+        },
+        {
+          "absolute_tolerance": "0",
+          "field_name": "pe_ttm",
+          "relative_tolerance": "0",
+          "unit": "multiple"
+        },
+        {
+          "absolute_tolerance": "0",
+          "field_name": "ps_ttm",
+          "relative_tolerance": "0",
+          "unit": "multiple"
+        }
+      ],
+      "identity": "data02-tolerance-v2:4f291707d66a847d37f27ff8994b4b0ce8b86a0f8c1992c0b9c4e245e31223fd:f292d0bf5ba4b89b77593e336f5386630f6b5c52df52dd1d5f36bb65531e1501",
+      "policy_version": "4f291707d66a847d37f27ff8994b4b0ce8b86a0f8c1992c0b9c4e245e31223fd",
+      "rule": "absolute_or_relative",
+      "selector": "all_fields_per_member"
+    }
+  ],
+  "schema_version": "data02-numeric-tolerance-policy-registry.v2",
+  "status": "active"
 }

@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from .publication_policy_repository import PublicationPolicyRepository
 
-_FINANCIAL_SOURCE_EVIDENCE_KEYS = frozenset(
-    {"source_record_id", "published_at", "raw_payload_hash", "raw_payload_scope"}
-)
+# A source timestamp always requires the complete original, even if the policy
+# omits companion keys. Date-only policies do not request this field.
+_FINANCIAL_SOURCE_EVIDENCE_KEYS = frozenset({"published_at"})
 
 
 def requires_verified_financial_source_evidence() -> bool:

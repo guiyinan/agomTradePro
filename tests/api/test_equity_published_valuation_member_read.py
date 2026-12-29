@@ -39,6 +39,7 @@ from tests.support.tui_research.financial_consumer_state import (
     FinancialMetricSeed,
     prepare_financial_consumer_state,
 )
+from tests.support.tui_research.financial_fixture_evidence import fixture_replay_scope
 from tests.support.tui_research.market_consumer_state import (
     MarketConsumerClocks,
     PriceSeed,
@@ -81,7 +82,8 @@ def _fixture_artifact_root() -> Iterator[Path]:
         raise AssertionError("valuation fixture artifacts must stay below repository .tmp")
     root.mkdir(parents=True, exist_ok=False)
     try:
-        yield root
+        with fixture_replay_scope(root):
+            yield root
     finally:
         resolved_root = root.resolve()
         if (

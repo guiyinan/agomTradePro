@@ -1,6 +1,6 @@
 # D｜DATA-02 四类 Publication 的容差值
 
-决策编号 `OWNER-20261018-D`；状态：Owner 已批准首批 D1 零容差方案，实际字段/单位/精度矩阵及生效范围尚未完成。`governance/data02_numeric_tolerance_policies.json` 仍保留旧状态 awaiting_owner_approval、policies 为空；该标签是未实施的历史运行状态，不表示 D1 方案还需重复批准。剩余字段矩阵和版本范围属于技术与材料核验，完成后按已批准范围落地；不能激活空政策。本页不写入运行政策，原回复见 [审批记录第 6 项](approval-log.md)。
+决策编号 `OWNER-20261018-D`。Owner 已批准首批 D1 同源零容差，原回复见[审批记录第 6 项](approval-log.md)。首批字段、精度和生效范围现已落在[离线对账矩阵](../../../governance/data02_numeric_field_matrix.json)。[对账步骤和限制](../../development/s6-rehearsal-recovery.md#四类发布对账中的停牌与缺数)说明如何验证生成策略。原审批没有授予生产发布或非零舍入权限。
 
 **比较对象必须先固定：** 相同 provider、资产、观测时点/报告期、原件与合法 canonical 单位下，验证 source → fact → publication 的确定性对账。跨 provider 的采样时差/口径差异另行判断，不能以宽泛百分比把不同时点或单位误差接受为一致。
 
