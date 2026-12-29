@@ -2981,6 +2981,16 @@
           "case": "account_scope_fallback_visible",
           "test_file": "tests/unit/test_tui_workbench.py",
           "test_function": "test_tui_account_research_scope_preserves_reason_and_date"
+        },
+        {
+          "case": "empty_account_pool_preserves_session_and_observations",
+          "test_file": "tests/unit/dashboard/test_alpha_refresh_notice.py",
+          "test_function": "test_empty_account_pool_explains_scope_and_preserves_observations"
+        },
+        {
+          "case": "empty_table_does_not_prove_empty_pool",
+          "test_file": "tests/unit/dashboard/test_alpha_refresh_notice.py",
+          "test_function": "test_zero_visible_rows_do_not_imply_an_empty_pool"
         }
       ]
     },

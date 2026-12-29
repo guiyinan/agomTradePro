@@ -347,6 +347,7 @@ class AlphaRuntimeMixin:
         )
         if not scope.pool_size:
             reason = EMPTY_ALPHA_POOL_MESSAGE
+            metadata["requested_trade_date"] = scope.trade_date.isoformat()
         metadata.update(
             {
                 "is_degraded": True,

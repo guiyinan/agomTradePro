@@ -205,8 +205,7 @@ def test_successful_market_task_skips_publication_recovery_proof(monkeypatch):
     assert notice == {}
 
 
-@pytest.mark.parametrize("items", [[], [{"code": "000001.SZ", "alpha_score": 1}]])
-def test_tui_notice_survives_empty_and_cached_results(items):
+def _alpha_ranking_model(items, meta):
     from apps.terminal.application.tui_workbench import TuiWorkbenchService
     from apps.terminal.infrastructure.tui_metadata_runtime_injection_dashboard_alpha import (
         RUNTIME_DASHBOARD_ALPHA_ACTIONS,
@@ -217,25 +216,101 @@ def test_tui_notice_survives_empty_and_cached_results(items):
     action = next(
         item for item in RUNTIME_DASHBOARD_ALPHA_ACTIONS if item["key"] == "dashboard.alpha-ranking"
     )
-    result = service._to_view_model(
+    return service._to_view_model(
         action=action,
         status_code=200,
-        payload={
-            "items": items,
-            "count": len(items),
-            "meta": {
-                "effective_asof_date": "2026-09-04",
-                "requested_trade_date": "2026-09-18",
-                "refresh_notice": {
-                    "message": "行情口径不一致",
-                    "attempted_at": "2026-09-19T01:00:00Z",
-                },
+        payload={"items": items, "count": len(items), "meta": meta},
+    )
+
+
+@pytest.mark.parametrize("items", [[], [{"code": "000001.SZ", "alpha_score": 1}]])
+def test_tui_notice_survives_empty_and_cached_results(items):
+    result = _alpha_ranking_model(
+        items,
+        {
+            "effective_asof_date": "2026-09-04",
+            "requested_trade_date": "2026-09-18",
+            "refresh_notice": {
+                "message": "行情口径不一致",
+                "attempted_at": "2026-09-19T01:00:00Z",
             },
         },
     )
     assert "2026-09-04" in result["business_summary"]
     assert result["blocking_reason"] == "行情口径不一致"
     assert len(result["rows"]) == len(items)
+
+
+@pytest.mark.parametrize(
+    ("mode", "label"), [("strict_valuation", "严格估值覆盖池"), ("price_covered", "价格覆盖池")]
+)
+@pytest.mark.parametrize("with_notice", [False, True])
+def test_empty_account_pool_explains_scope_and_preserves_observations(
+    monkeypatch, mode, label, with_notice
+):
+    from datetime import date
+    from types import SimpleNamespace
+
+    from apps.alpha.application.pool_resolver import PortfolioAlphaPoolResolver
+    from apps.dashboard.application import alpha_homepage_runtime
+
+    day = date(2026, 9, 18)
+    repo = SimpleNamespace(
+        resolve_portfolio=lambda **kwargs: SimpleNamespace(id=8, name="组合"),
+        resolve_market=lambda **kwargs: "CN",
+        resolve_pool_mode=lambda **kwargs: mode,
+        resolve_instrument_codes=lambda **kwargs: [],
+    )
+    pool = PortfolioAlphaPoolResolver(repository=repo).resolve(
+        user_id=7, portfolio_id=8, trade_date=day
+    )
+    notice = (
+        {
+            "title": "行情存在过期数据",
+            "message": "估值观测于 2026-09-04 15:00:00，已过期。",
+            "last_completed": {"finished_at_local": "2026-09-19 10:00:00"},
+        }
+        if with_notice
+        else {}
+    )
+    monkeypatch.setattr(alpha_homepage_runtime, "get_refresh_notice", lambda **kwargs: notice)
+    query = alpha_homepage_runtime.AlphaRuntimeMixin()
+    result = query._fetch_alpha_result(user=object(), scope=pool.scope, trade_date=day, top_n=10)
+    query._attach_scope_resolution_metadata(result=result, resolved_pool=pool)
+    meta = query._build_meta(alpha_result=result, scope=pool.scope, resolved_pool=pool)
+    assert meta["requested_trade_date"] == day.isoformat()
+    assert meta["effective_asof_date"] is None
+    assert meta["must_not_use_for_decision"] is True
+
+    model = _alpha_ranking_model([], meta)
+    summary = model["business_summary"]
+    assert f"{label} 0 只" in summary
+    assert "目标交易日 2026-09-18" in summary
+    assert "未产生评分" in summary and "评分日" not in summary
+    assert "未扩大" in model["blocking_reason"]
+    assert ("2026-09-19 10:00:00" in summary) == with_notice
+    assert ("2026-09-04 15:00:00" in model["blocking_reason"]) == with_notice
+    assert model["rows"] == []
+
+
+@pytest.mark.parametrize("status", ["error", "unavailable"])
+def test_zero_visible_rows_do_not_imply_an_empty_pool(status):
+    model = _alpha_ranking_model(
+        [],
+        {
+            "alpha_scope": "portfolio",
+            "status": status,
+            "effective_pool_size": 3 if status == "unavailable" else None,
+            "scope_fallback": False,
+            "readiness_status": "blocked_no_verified_result",
+            "effective_asof_date": "2026-09-04",
+            "refresh_notice": {"message": "数据未更新。"},
+        },
+    )
+    assert "评分日 2026-09-04" in model["business_summary"]
+    assert "0 只" not in model["business_summary"]
+    assert "未产生评分" not in model["business_summary"]
+    assert "目标交易日 2026-09-04" not in model["business_summary"]
 
 
 def test_classic_notice_renders_even_without_candidates():

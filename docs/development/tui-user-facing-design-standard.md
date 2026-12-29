@@ -739,6 +739,8 @@ research. Source dates and decision gates remain unchanged.
 
 Alpha 清单将最近一次相关推理的业务失败投影到现有 `business_summary` / `blocking_reason` 契约，包含真实评分日、目标日及尝试时间。dashboard 面板同样展示阻断原因，不能因空表或旧缓存而隐藏。任务异常只映射为安全用户文案，不呈现原始 traceback、凭据或其他组合的信息；新的成功评分清除旧失败。测试见 `tests/unit/dashboard/test_alpha_refresh_notice.py` 及浏览器 `dashboard displays blocking evidence` 用例。
 
+账户选股清单只在已解析的实际股票池为空且未扩大时展示池名、0 只和本次未产生评分。目标交易日沿用该池已核实的交易日，不作评分日。空池原因、行情过期提示和源观测时间须同时可见。查询失败或仅无可展示结果时，不推断空池或补造日期。通用研究沿用原展示规则。
+
 2026-09-20：Dashboard 概览投影与数值格式化拆入 `TuiDashboardResultMixin`，由原 specialized mixin 继承，保持结果协议与现有调用入口不变。
 
 

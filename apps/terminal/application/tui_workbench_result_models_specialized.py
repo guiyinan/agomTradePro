@@ -109,6 +109,15 @@ class TuiWorkbenchSpecializedResultMixin(
             notice = self._mapping(meta.get("refresh_notice"))
             rows = payload.get("items")
             general = meta.get("alpha_scope") == "general"
+            empty_pool = (
+                status_code == 200
+                and rows == []
+                and meta.get("alpha_scope") == "portfolio"
+                and meta.get("readiness_status") == "blocked_no_verified_result"
+                and meta.get("effective_pool_size") == 0
+                and not isinstance(meta.get("effective_pool_size"), bool)
+                and meta.get("scope_fallback") is False
+            )
             no_confidence = meta.get("readiness_status") == "blocked_confidence_unavailable"
             research_pool = meta.get("readiness_status") in (
                 "blocked_scope_fallback",
@@ -116,6 +125,7 @@ class TuiWorkbenchSpecializedResultMixin(
             )
             if (
                 notice
+                or empty_pool
                 or no_confidence
                 or research_pool
                 or (general and isinstance(rows, list) and rows)
@@ -145,6 +155,16 @@ class TuiWorkbenchSpecializedResultMixin(
                         if limitation
                         else "通用研究未绑定投资账户。选择账户后可查看该账户的候选。"
                     )
+                elif empty_pool:
+                    label = meta.get("scope_label") or "当前股票池"
+                    target = meta.get("requested_trade_date")
+                    summary = f"{label} 0 只，本次未产生评分，禁止用于决策。"
+                    summary += f"目标交易日 {target}。" if target else "目标交易日待核实。"
+                    if meta.get("effective_asof_date"):
+                        summary += f"上次评分日 {meta['effective_asof_date']}。"
+                    result["blocking_reason"] = str(
+                        meta.get("blocked_reason") or "当前股票池未扩大范围。"
+                    )
                 elif research_pool:
                     result["status"] = "仅供研究"
                     summary = f"当前范围仅供研究，禁止用于决策。{summary}"
@@ -164,7 +184,7 @@ class TuiWorkbenchSpecializedResultMixin(
                     summary += f"{notice.get('title') or 'Alpha 自动更新异常'}"
                     summary += f"（北京时间 {when}）。" if when else "。"
                     message = str(notice.get("message") or "推理更新失败，请检查任务记录。")
-                    if not general and (research_pool or no_confidence):
+                    if not general and (empty_pool or research_pool or no_confidence):
                         message = f"{result['blocking_reason']} {message}"
                     result["blocking_reason"] = message
                 result["business_summary"] = summary
