@@ -23290,6 +23290,52 @@
         "market_publication": false,
         "task_changed": false
       }
+    },
+    "dec29_close_and_research_staging": {
+      "checked_at_utc": "2026-12-29T13:30:44.291111+00:00",
+      "scheduled_close": {
+        "completed_at_utc": "2026-12-29T10:20:32.000Z",
+        "outcome": "stopped_before_claim",
+        "reason": "No independent proof of the live calendar audit repair or of the approved day-specific binding.",
+        "requests": 0,
+        "writes": 0,
+        "qualified_members": 0,
+        "required_members": 442,
+        "qualifying_days": 0,
+        "required_days": 5
+      },
+      "scope": "Isolated development by candidate. Synthetic responses and test authorities. No live release, charge, retry, activation or new qualifying day.",
+      "calendar": {
+        "commit": "25774bdbd4b7feafc6ca6a446c227ad4359663b1",
+        "tree": "687b3172ec2a2d84c119a44d10daefaf9cbaf987",
+        "native": "Dedicated worker with local TLS, real Session/CSRF, two HTTP 201 receipts, three temporary PostgreSQL instances. Independent five-table read and settlement. Six events per journal, original pointer unchanged.",
+        "workflow_runs": 7,
+        "jobs": 19,
+        "verified_ci_sha256": "be34d42c4343c10d6d193cbd26eb20e3d2edaeca027acdc203edec14f37f4731"
+      },
+      "quotes": {
+        "commit": "2ad77af4728d2fa251a0d7250146dafb6f2c09a4",
+        "tree": "44d66dcd85863e2ac14be8de3a353196451bca1b",
+        "native": "24 staged quotes. 19 PostgreSQL cases including six quote and thirteen NAV cases.",
+        "workflow_runs": 8,
+        "jobs": 20,
+        "verified_ci_sha256": "54370d8d50f304c8e15d654b2fc84523f04bbda58a706f50c2a0cf69e7a06e48"
+      },
+      "closing_tables": {
+        "parent": "2ad77af4728d2fa251a0d7250146dafb6f2c09a4",
+        "candidate_files_sha256": {
+          "tests/unit/data_center/test_research_close_tables.py": "d253fd8e4c0dbbb2960d8c0a2dbcacce1e3a473f7ae7243e3ca5d151b6e56a7e",
+          "tests/component/data_center/test_research_close_tables_postgres.py": "804db6ae082de27414e26fab00af0afca1472c4afcf23ec1707539c2b1ee8dce",
+          "apps/data_center/application/research_close_tables.py": "3d10491cc6b606493473298872b9306fdf0d3a9eb3bb3b98f4117370ac5b8e07",
+          "apps/data_center/application/research_table_settlement.py": "78101bcefefbc95c328898c24b0e90e92d8466ae0d91281b98f457a7227205a6",
+          "apps/data_center/infrastructure/research_table_writer.py": "d77e102bf2ca8e41556e62a740371d8529f8cd26cb8c421de745d9662f9ddabb",
+          "apps/data_center/infrastructure/research_table_facts.py": "793f5c4fec9b453a6cb258ef215dfa0f5a736cc0e77644a20755d43b4f123c99",
+          "docs/deployment/data02-research-tables-postgres.sql": "7f82bbe26bf4e080fe18eafca8d54b1d9a626906b8ab2cc2c169a41b77f464d2"
+        },
+        "junit_sha256": "1a69d89ebc71edb78625d53bdc3d91aef97cd24e3181d17a30ab6eb4babfc49d",
+        "result": "25 PostgreSQL cases, no skips. Six cover shared settlement of 24 daily bars and 14 valuations against 24 confirmed quotes. Independent readback, rejected approvals, transaction mismatch, loss of receipt and blocked standalone writes. No public routing or market pointer update."
+      },
+      "pending": "Managed isolated targets and recovery controls, day-specific approval, live deployment evidence, trusted source times, complete financial and daily facts, independent release and readback, pilot and five subsequent qualifying days."
     }
   }
 }

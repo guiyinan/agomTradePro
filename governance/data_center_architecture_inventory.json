@@ -39,7 +39,7 @@
   "counts": {
     "approved_non_data_http_imports": 5,
     "cross_app_orm_imports": 47,
-    "current_surface_references": 8200,
+    "current_surface_references": 8207,
     "data_write_task_decorators": 66,
     "direct_data_center_imports_outside_data_center": 0,
     "external_http_imports_for_review": 0,
@@ -15525,6 +15525,34 @@
     {
       "path": "apps/data_center/infrastructure/research_data_foundation_repository.py",
       "text": "\"\"\"Return exact versions only when they are the latest knowable facts.\"\"\""
+    },
+    {
+      "path": "apps/data_center/infrastructure/research_table_writer.py",
+      "text": "\"\"\"Recheck both the physical transaction and current authority under the lock.\"\"\""
+    },
+    {
+      "path": "apps/data_center/infrastructure/research_table_writer.py",
+      "text": "_verify_audit(m, s, at, latest=False)"
+    },
+    {
+      "path": "apps/data_center/infrastructure/research_table_writer.py",
+      "text": "_verify_audit(m, s, at, latest=True)"
+    },
+    {
+      "path": "apps/data_center/infrastructure/research_table_writer.py",
+      "text": "and (not latest or selected == pairs[-len(group) :])"
+    },
+    {
+      "path": "apps/data_center/infrastructure/research_table_writer.py",
+      "text": "current = replay_nav_ledger(m.book, history)"
+    },
+    {
+      "path": "apps/data_center/infrastructure/research_table_writer.py",
+      "text": "def _verify_audit(m: TableMandate, s: TableSettlement, at: datetime, *, latest: bool) -> None:"
+    },
+    {
+      "path": "apps/data_center/infrastructure/research_table_writer.py",
+      "text": "verify_nav_storage(m.book, current)"
     },
     {
       "path": "apps/data_center/infrastructure/retention_models.py",

@@ -5850,11 +5850,28 @@
           "RepairRunReplayUnavailable",
           "ReplayRepairRunUseCase"
         ],
+        "application/research_close_tables.py": [
+          "CloseTableReceipt",
+          "CloseTables",
+          "DecodedTables",
+          "ResearchBar",
+          "ResearchMultiple",
+          "close_table_request_digest",
+          "decode_close_tables"
+        ],
         "application/research_data_foundation.py": [
           "ResearchDataFoundationFacade",
           "ResearchDataFoundationGateway",
           "configure_research_data_foundation_facade",
           "get_research_data_foundation_facade"
+        ],
+        "application/research_table_settlement.py": [
+          "StoredRow",
+          "TableEvidence",
+          "TableMandate",
+          "TableSettlement",
+          "settle_tables",
+          "table_debits"
         ],
         "application/retained_historical_price_source.py": [
           "ReadRetainedHistoricalPriceSource",
@@ -6109,9 +6126,9 @@
         ]
       },
       "layers": {
-        "application": 223,
+        "application": 225,
         "domain": 76,
-        "infrastructure": 348,
+        "infrastructure": 350,
         "interface": 36,
         "management": 57,
         "root": 60

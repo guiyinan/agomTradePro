@@ -26,17 +26,17 @@
       "script": 42,
       "sdk": 57,
       "terminal_tui": 32,
-      "test_evidence": 180,
+      "test_evidence": 181,
       "workflow_step": 18
     },
     "by_status": {
       "active_public": 986,
       "adjacent_operational": 352,
-      "candidate-review": 117,
+      "candidate-review": 118,
       "compatibility": 140,
       "retired_blocked": 0
     },
-    "total": 1595
+    "total": 1596
   },
   "entries": [
     {
@@ -14637,6 +14637,16 @@
       "path": "tests/component/data_center/test_quote_contract_immutability_postgres.py",
       "status": "candidate-review",
       "symbol": "test_quote_contract_immutability_postgres",
+      "target": ""
+    },
+    {
+      "category": "test_evidence",
+      "evidence": "executable operational test/migration evidence; governance review required",
+      "id": "test_evidence:tests/component/data_center/test_research_close_tables_postgres.py:test_research_close_tables_postgres:",
+      "locator": "",
+      "path": "tests/component/data_center/test_research_close_tables_postgres.py",
+      "status": "candidate-review",
+      "symbol": "test_research_close_tables_postgres",
       "target": ""
     },
     {
