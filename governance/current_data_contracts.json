@@ -11098,7 +11098,9 @@
         "apps/agent_runtime/infrastructure/context_snapshot_repository.py",
         "apps/policy/application/event_use_cases.py",
         "apps/policy/application/query_services.py",
-        "apps/policy/interface/event_api_views.py"
+        "apps/policy/interface/event_api_views.py",
+        "sdk/agomtradepro/modules/policy.py",
+        "sdk/agomtradepro_mcp/server.py"
       ],
       "required_markers": {
         "apps/policy/application/event_use_cases.py": [
@@ -11126,6 +11128,18 @@
           "requires_manual_approval",
           "must_not_use_for_decision",
           "freshness_status"
+        ],
+        "sdk/agomtradepro/modules/policy.py": [
+          "_policy_restrictions(",
+          "policy_manual_approval_required",
+          "policy_observation_inconsistent",
+          "policy_source_observation_stale"
+        ],
+        "sdk/agomtradepro_mcp/server.py": [
+          "def resource_policy_status(",
+          "status.requires_manual_approval",
+          "status.must_not_use_for_decision",
+          "status.blocked_reason"
         ]
       },
       "required_tests": [
@@ -11158,6 +11172,31 @@
           "case": "resolver_failure_is_redacted",
           "test_file": "tests/unit/test_agent_runtime_context_snapshot_safety.py",
           "test_function": "test_repository_failure_is_redacted_from_payload_and_log"
+        },
+        {
+          "case": "policy_status_preserves_required_review",
+          "test_file": "sdk/tests/test_sdk/test_policy_read_contract.py",
+          "test_function": "test_policy_status_preserves_level_review_floor"
+        },
+        {
+          "case": "policy_status_conflicting_observations",
+          "test_file": "sdk/tests/test_sdk/test_policy_read_contract.py",
+          "test_function": "test_policy_status_rejects_inconsistent_observations"
+        },
+        {
+          "case": "policy_status_source_restrictions",
+          "test_file": "sdk/tests/test_sdk/test_policy_read_contract.py",
+          "test_function": "test_policy_status_cannot_clear_source_restriction"
+        },
+        {
+          "case": "policy_workbench_fetch_not_classification",
+          "test_file": "sdk/tests/test_sdk/test_policy_read_contract.py",
+          "test_function": "test_workbench_fetch_time_does_not_clear_policy_restrictions"
+        },
+        {
+          "case": "policy_mcp_review_and_resource",
+          "test_file": "sdk/tests/test_mcp/test_t5_server_resource_contracts.py",
+          "test_function": "test_policy_status_review_survives_tools_and_resource"
         }
       ]
     },

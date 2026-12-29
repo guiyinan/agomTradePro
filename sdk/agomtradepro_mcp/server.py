@@ -303,8 +303,13 @@ def resource_policy_status() -> str:
     recent_events_desc = "\n".join(
         f"  - {e.event_date}: {e.description}" for e in status.recent_events
     )
-    return f"""当前政策档位: {status.current_gear}
-观测日期: {status.observed_at}
+    review = "需人工复核" if status.requires_manual_approval else "无需人工复核"
+    restriction = "不可用于决策" if status.must_not_use_for_decision else "未报告政策阻断"
+    reason = f"（{status.blocked_reason}）" if status.blocked_reason else ""
+    return f"""当前政策档位: {status.current_level or "暂无"} ({status.current_gear})
+观测日期: {status.observed_at or "暂无"}
+数据时效为 {status.freshness_status}
+{review}，{restriction}{reason}
 
 最近事件:
 {recent_events_desc or "  无"}"""

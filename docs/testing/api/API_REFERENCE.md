@@ -293,6 +293,8 @@ POST /policy/events/new/
 | `/api/signal/health/` | GET | 信号模块健康检查 (需认证) |
 | `/signal/manage/` | GET | 信号管理页面 |
 
+`GET /api/signal/` 和 `GET /api/signal/active/` 的筛选与分页参数均为单值。重复传入同名参数会返回 400，即使两个值相同或末值为空。多种筛选条件可以组合使用。
+
 #### 请求示例
 
 ```bash

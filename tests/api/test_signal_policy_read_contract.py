@@ -76,6 +76,26 @@ def test_signal_visibility_precedes_filters(reader, signals, path, filters, expe
     assert [row["id"] for row in rows] == [signals[i].pk for i in expected]
 
 
+@pytest.mark.parametrize("path", ["", "active/"])
+@pytest.mark.parametrize(
+    ("field", "values"),
+    [
+        ("asset_code", ["510300.SH", ""]),
+        ("asset_class", ["a_share_growth", "a_share_growth"]),
+        ("status", ["approved", "pending"]),
+        ("direction", ["LONG", "SHORT"]),
+        ("search", ["missing", "Recovery"]),
+        ("include_test", ["false", "true"]),
+        ("limit", ["501", "1"]),
+        ("offset", ["-1", "0"]),
+    ],
+)
+def test_signal_repeated_query_fields_rejected_before_lookup(reader, signals, path, field, values):
+    with CaptureQueriesContext(connection) as queries:
+        _read(reader, f"/api/signal/{path}", {field: values}, status=400)
+    assert not any(InvestmentSignalModel._meta.db_table in query["sql"] for query in queries)
+
+
 def test_signal_filtered_pages_and_empty_tail_are_read_only(reader, signals):
     for offset, expected in [(0, [signals[1].pk]), (1, [signals[0].pk]), (2, []), (2, [])]:
         params = {"status": "approved", "asset_code": "510300.SH", "limit": 1, "offset": offset}

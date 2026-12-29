@@ -8,6 +8,8 @@ from datetime import UTC, date, datetime
 
 import pytest
 from django.contrib.auth.models import User
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from rest_framework import status
 from rest_framework.test import APIClient
 
@@ -63,6 +65,49 @@ def gate_config(db):
         },
     )
     return config
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("path", ["workbench/summary", "workbench/bootstrap", "ingestion-config"])
+@pytest.mark.parametrize("configured", [False, True])
+def test_policy_workbench_reads_never_initialize_config(api_client, auth_user, path, configured):
+    PolicyIngestionConfig.objects.all().delete()
+    if configured:
+        PolicyIngestionConfig.objects.create(singleton_id=1, p23_sla_hours=6, version=4)
+    before = list(PolicyIngestionConfig.objects.values())
+    api_client.force_login(auth_user)
+    for _ in range(2):
+        with CaptureQueriesContext(connection) as queries:
+            response = api_client.get(f"/api/policy/{path}/")
+        assert response.status_code == 200
+        assert response["Content-Type"].startswith("application/json")
+        assert all(
+            query["sql"].lstrip().upper().startswith(("SELECT ", "SAVEPOINT ", "RELEASE "))
+            for query in queries
+        ), [query["sql"].split()[0] for query in queries]
+        assert list(PolicyIngestionConfig.objects.values()) == before
+        body = response.json()
+        if path == "ingestion-config":
+            assert body["auto_approve_enabled"] is False
+            assert body["p23_sla_hours"] == (6 if configured else 2)
+            assert body["version"] == (4 if configured else 1)
+        else:
+            summary = body if path == "workbench/summary" else body["summary"]
+            assert summary["pending_review_count"] == 0
+
+
+@pytest.mark.django_db
+def test_policy_first_explicit_update_after_config_read(api_client, auth_user):
+    PolicyIngestionConfig.objects.all().delete()
+    api_client.force_login(auth_user)
+    url = "/api/policy/ingestion-config/"
+    payload = api_client.get(url).json()
+    assert not PolicyIngestionConfig.objects.exists()
+    payload["p23_sla_hours"] = 5
+    assert api_client.put(url, payload, format="json").status_code == 200
+    stored = PolicyIngestionConfig.objects.get()
+    assert stored.pk == 1 and stored.version == 2
+    assert stored.updated_by == auth_user and stored.p23_sla_hours == 5
 
 
 @pytest.mark.django_db

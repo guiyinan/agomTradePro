@@ -1,6 +1,8 @@
 from datetime import UTC, date, datetime
 from unittest.mock import call, patch
 
+import pytest
+
 from agomtradepro import AgomTradeProClient
 
 
@@ -48,6 +50,89 @@ def test_policy_status_only_reports_neutral_with_an_observed_classification() ->
         assert status.observed_at == (date(2026, 7, 9) if observation else None)
 
 
+@pytest.mark.parametrize(
+    ("level", "gear", "blocked"),
+    [
+        ("P0", "neutral", False),
+        ("P1", "tightening", False),
+        ("P2", "stimulus", True),
+        ("P3", "stimulus", True),
+        ("PX", "unclassified", True),
+    ],
+)
+def test_policy_status_preserves_level_review_floor(level, gear, blocked):
+    client = _client()
+    payload = {
+        "current_level": level,
+        "current_gear": gear,
+        "observed_at": "2026-07-09",
+        "as_of_date": "2026-07-09",
+        "requires_manual_approval": False,
+        "must_not_use_for_decision": False,
+        "freshness_status": "unknown",
+    }
+    with patch.object(client, "get", return_value=payload):
+        status = client.policy.get_status()
+    assert status.current_gear == gear
+    assert status.requires_manual_approval is blocked
+    assert status.must_not_use_for_decision is blocked
+    if level in {"P2", "P3"}:
+        assert status.blocked_reason == "policy_manual_approval_required"
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"current_level": "P1"},
+        {"current_level": "PX"},
+        {"current_level": None},
+        {"current_level": ["P0"]},
+        {"current_gear": "bogus"},
+        {"current_gear": ["neutral"]},
+        {"observed_at": "2026-07-11"},
+        {"observed_at": "not-a-date"},
+        {"as_of_date": "invalid"},
+    ],
+)
+def test_policy_status_rejects_inconsistent_observations(change):
+    client = _client()
+    payload = {
+        "current_level": "P0",
+        "current_gear": "neutral",
+        "observed_at": "2026-07-09",
+        "as_of_date": "2026-07-10",
+        "trace_id": "policy-17",
+        **change,
+    }
+    with patch.object(client, "get", return_value=payload):
+        status = client.policy.get_status()
+    assert status.current_gear == "unclassified"
+    assert status.must_not_use_for_decision and status.requires_manual_approval
+    assert status.blocked_reason
+    assert status.trace_id == "policy-17"
+
+
+@pytest.mark.parametrize(
+    "restriction",
+    [
+        {"blocked_reason": "policy_source_observation_stale"},
+        {"freshness_status": "stale"},
+        {"freshness_status": "missing"},
+        {"blocked_reason": "database password leaked"},
+        {"must_not_use_for_decision": None},
+        {"requires_manual_approval": 0},
+    ],
+)
+def test_policy_status_cannot_clear_source_restriction(restriction):
+    client = _client()
+    payload = {"current_level": "P0", "observed_at": "2026-07-09", **restriction}
+    with patch.object(client, "get", return_value=payload):
+        status = client.policy.get_status()
+    assert status.must_not_use_for_decision
+    assert status.blocked_reason and "password" not in status.blocked_reason
+    assert status.observed_at == date(2026, 7, 9)
+
+
 def test_policy_status_preserves_unclassified_manual_review_gate() -> None:
     client = _client()
     response = {
@@ -93,6 +178,24 @@ def test_policy_status_preserves_freshness_block_reason_and_trace() -> None:
     assert status.trace_id == "policy-trace-42"
 
 
+@pytest.mark.parametrize("diagnostic", ["token:secret", "fresh\n", "unrecognized"])
+def test_policy_status_blocks_untrusted_freshness_codes(diagnostic: str) -> None:
+    client = _client()
+    response = {
+        "current_level": "P0",
+        "observed_at": "2026-09-24",
+        "freshness_status": diagnostic,
+        "trace_id": "token:secret",
+    }
+    with patch.object(client, "get", return_value=response):
+        status = client.policy.get_status()
+
+    assert status.must_not_use_for_decision
+    assert status.freshness_status == "unknown"
+    assert status.blocked_reason == "policy_source_observation_unavailable"
+    assert status.trace_id is None
+
+
 def test_policy_status_rejects_sensitive_diagnostic_fields() -> None:
     client = _client()
     response = {
@@ -110,6 +213,49 @@ def test_policy_status_rejects_sensitive_diagnostic_fields() -> None:
     assert status.freshness_status == "unknown"
     assert status.blocked_reason == "policy_unclassified_manual_review"
     assert status.trace_id is None
+
+
+@pytest.mark.parametrize(
+    ("level", "reason"),
+    [
+        ("P0", "policy_source_observation_missing"),
+        ("P1", "policy_source_observation_missing"),
+        ("P2", "policy_manual_approval_required"),
+        ("P3", "policy_manual_approval_required"),
+    ],
+)
+def test_workbench_fetch_time_does_not_clear_policy_restrictions(level, reason):
+    client = _client()
+    response = {"policy_level": level, "last_fetch_at": "2026-09-28T03:15:00Z"}
+    with patch.object(client, "get", return_value=response):
+        summary = client.policy.get_workbench_summary()
+    assert summary.policy_level == level
+    assert summary.observed_at == datetime(2026, 9, 28, 3, 15, tzinfo=UTC)
+    assert summary.requires_manual_approval is (level in {"P2", "P3"})
+    assert summary.must_not_use_for_decision
+    assert summary.blocked_reason == reason
+
+
+@pytest.mark.parametrize("observed", [123, "invalid", "2026-07-09T15:00:00", None])
+def test_policy_workbench_invalid_clock_does_not_grant_use(observed):
+    client = _client()
+    with patch.object(client, "get", return_value={"policy_level": "P0", "observed_at": observed}):
+        summary = client.policy.get_workbench_summary()
+    assert summary.observed_at is None
+    assert summary.must_not_use_for_decision
+
+
+def test_policy_status_retains_explicit_manual_review_reason():
+    client = _client()
+    payload = {
+        "current_level": "P1",
+        "observed_at": "2026-07-09",
+        "blocked_reason": "policy_manual_approval_required",
+    }
+    with patch.object(client, "get", return_value=payload):
+        status = client.policy.get_status()
+    assert status.requires_manual_approval and status.must_not_use_for_decision
+    assert status.blocked_reason == payload["blocked_reason"]
 
 
 def test_workbench_summary_preserves_unclassified_manual_review_contract() -> None:
