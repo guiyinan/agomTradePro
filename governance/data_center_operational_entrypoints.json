@@ -95,6 +95,16 @@
     },
     {
       "category": "operational_script",
+      "evidence": "The L1 close task accepts a single authenticated Unix socket peer. Its dedicated calendar worker requires the approved instance, binding and independent ledgers before listening on a private address. Registration grants no approval, provider request or publication authority.",
+      "path": [
+        "scripts/calendar_gateway_task.py",
+        "scripts/run_calendar_gateway.py"
+      ],
+      "status": "active_public",
+      "target": "DATA-02 private calendar close task and dedicated worker"
+    },
+    {
+      "category": "operational_script",
       "evidence": "Offline replay of retained discovery inputs and issuer documents. These commands produce screening and reconciliation reports only. They grant no network, ingestion, approval or publication authority.",
       "path": [
         "scripts/screen_financial_expansion.py",

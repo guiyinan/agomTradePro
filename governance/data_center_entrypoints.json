@@ -16,7 +16,7 @@
       "mcp_tool": 40,
       "migration_evidence": 14,
       "operational_dispatch_edge": 76,
-      "operational_script": 50,
+      "operational_script": 52,
       "orchestration_entry": 22,
       "public_port": 99,
       "rest_url": 95,
@@ -30,13 +30,13 @@
       "workflow_step": 18
     },
     "by_status": {
-      "active_public": 986,
+      "active_public": 988,
       "adjacent_operational": 352,
       "candidate-review": 120,
       "compatibility": 140,
       "retired_blocked": 0
     },
-    "total": 1598
+    "total": 1600
   },
   "entries": [
     {
@@ -9341,6 +9341,16 @@
     },
     {
       "category": "operational_script",
+      "evidence": "The L1 close task accepts a single authenticated Unix socket peer. Its dedicated calendar worker requires the approved instance, binding and independent ledgers before listening on a private address. Registration grants no approval, provider request or publication authority.",
+      "id": "operational_script:scripts/calendar_gateway_task.py:__main__:",
+      "locator": "",
+      "path": "scripts/calendar_gateway_task.py",
+      "status": "active_public",
+      "symbol": "__main__",
+      "target": "DATA-02 private calendar close task and dedicated worker"
+    },
+    {
+      "category": "operational_script",
       "evidence": "canonical migration, isolated PostgreSQL restore, and release rehearsal verification tooling",
       "id": "operational_script:scripts/check_migration_graph.py:__main__:",
       "locator": "",
@@ -9638,6 +9648,16 @@
       "status": "active_public",
       "symbol": "__main__",
       "target": "DATA-02 isolated financial expansion and disclosure evidence review"
+    },
+    {
+      "category": "operational_script",
+      "evidence": "The L1 close task accepts a single authenticated Unix socket peer. Its dedicated calendar worker requires the approved instance, binding and independent ledgers before listening on a private address. Registration grants no approval, provider request or publication authority.",
+      "id": "operational_script:scripts/run_calendar_gateway.py:__main__:",
+      "locator": "",
+      "path": "scripts/run_calendar_gateway.py",
+      "status": "active_public",
+      "symbol": "__main__",
+      "target": "DATA-02 private calendar close task and dedicated worker"
     },
     {
       "category": "operational_script",
@@ -16033,7 +16053,7 @@
     "celery_tasks": 96,
     "current_data_contracts": 128,
     "legacy_entrypoints_and_wrappers": 0,
-    "operational_governance_rules": 47,
+    "operational_governance_rules": 48,
     "runtime_config_keys": 52
   },
   "source_contracts": [

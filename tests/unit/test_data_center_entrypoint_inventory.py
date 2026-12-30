@@ -188,6 +188,7 @@ def test_data_center_script_imports_remain_candidate_review_after_registration(
     assert [entry["path"] for entry in candidate_script_entries] == [
         "scripts/build_first_financial_batch_report.py",
         "scripts/build_release_rehearsal_manifest.py",
+        "scripts/calendar_gateway_task.py",
         "scripts/decode_research_nav_primary.py",
         "scripts/prepare_financial_hundred_scope.py",
         "scripts/prepare_s6_candidate_source_snapshot.py",
@@ -210,6 +211,7 @@ def test_data_center_script_imports_remain_candidate_review_after_registration(
         "scripts/review_personal_window.py",
         "scripts/run_cal03_snapshot_walk_forward.py",
         "scripts/run_cal03_synthetic_walk_forward.py",
+        "scripts/run_calendar_gateway.py",
         "scripts/s6_isolated_market_graph_receipt.py",
         "scripts/screen_financial_expansion.py",
         "scripts/validate_release_rehearsal.py",
@@ -226,6 +228,7 @@ def test_data_center_script_imports_remain_candidate_review_after_registration(
             for entry in payload["entries"]
         )
     for path in (
+        "scripts/calendar_gateway_task.py",
         "scripts/prepare_financial_hundred_scope.py",
         "scripts/reconcile_financial_issuer_holds.py",
         "scripts/reconcile_financial_source_dates.py",
@@ -233,6 +236,7 @@ def test_data_center_script_imports_remain_candidate_review_after_registration(
         "scripts/reopen_financial_market_filings.py",
         "scripts/review_financial_hundred_dates.py",
         "scripts/review_financial_issuer_documents.py",
+        "scripts/run_calendar_gateway.py",
         "scripts/screen_financial_expansion.py",
     ):
         assert [

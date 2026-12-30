@@ -58,6 +58,8 @@
 
 **受管 Linux 进程交接**　[原任务端](../../scripts/calendar_gateway_task.py) 在新建的私有目录内调用 `accept_worker`，通过 Unix 域套接字 `/run/calendar-control/task.sock` 只接受一个连接。任务和工作进程分别使用两个非特权 UID，仅共享专用 GID。目录属于任务端，权限为 0750，套接字为 0660，工作进程只读挂载该目录。双方按内核提供的对端 UID 核验。受管方另核 UID 映射、镜像、进程和挂载来源。不得删除旧套接字来接替尚未核清的进程。
 
+任务端和工作进程按精确路径登记在[运维入口清单](../../governance/data_center_operational_entrypoints.json)。`active_public` 仅标记受支持的运维入口。脚本导入仍单独列为 `candidate-review`。登记不开放公网访问，不赋予采集、审批或发布权限。
+
 [工作进程](../../scripts/run_calendar_gateway.py) 仅以独立命令 `python -m scripts.run_calendar_gateway --task-uid <任务端UID> --timeout <核准秒数>` 启动。独立只读挂载 `/run/calendar-services/pg_service.conf`，由受管方核准 `calendar_store_writer`、`calendar_store_reader`、`calendar_independent_writer`、`calendar_independent_reader` 四个服务的专用登录、主机和信任根。仅允许经核验的 TLS 端点，工作进程使用 `verify-full`。不得把口令、授权、旧实例编号或当轮意图放进启动参数。
 
 原任务在独立控制线程中调用 `serve_task_peer`。任务必须持有并保留自己的交接对象，独立办理真实实例审批、实时重验授权及撤销、核准时钟和受保护原件读取。控制通道只交接当轮输入与只读核验证据。单条控制消息连同换行最多 1 MiB。超时、连接中断、身份失配或原件不可读均停止派发。原任务先核清历史、未决和占额，再按撤回步骤停用。此启动方式不代办批准、不创建留存端，也不授权现场监听或业务请求。
