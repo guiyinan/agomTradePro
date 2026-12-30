@@ -125,18 +125,23 @@ def _bounded_lock_timeout(connection: BaseDatabaseWrapper) -> int | None:
     if connection.vendor != "postgresql":
         return None
     with connection.cursor() as cursor:
-        cursor.execute("SELECT setting::bigint FROM pg_settings WHERE name = 'lock_timeout'")
-        row = cursor.fetchone()
-        if row is None or len(row) != 1:
-            raise TransactionManagementError("PostgreSQL lock_timeout is unavailable")
-        previous_timeout = int(row[0])
-        timeout = (
-            min(previous_timeout, _LOCK_TIMEOUT_MILLISECONDS)
-            if previous_timeout > 0
-            else _LOCK_TIMEOUT_MILLISECONDS
+        # Capture the old value before set_config so that the caller's exact limit is restored.
+        cursor.execute(
+            """
+            WITH prior AS MATERIALIZED (
+                SELECT (EXTRACT(EPOCH FROM current_setting('lock_timeout')::interval)
+                        * 1000)::bigint AS timeout_ms
+            )
+            SELECT timeout_ms,
+                   set_config('lock_timeout', LEAST(NULLIF(timeout_ms, 0), %s)::text, true)
+              FROM prior
+            """,
+            (_LOCK_TIMEOUT_MILLISECONDS,),
         )
-        cursor.execute("SELECT set_config('lock_timeout', %s, true)", [str(timeout)])
-    return previous_timeout
+        row = cursor.fetchone()
+        if row is None or len(row) != 2:
+            raise TransactionManagementError("PostgreSQL lock_timeout is unavailable")
+        return int(row[0])
 
 
 def _restore_lock_timeout(connection: BaseDatabaseWrapper, previous_timeout: int | None) -> None:

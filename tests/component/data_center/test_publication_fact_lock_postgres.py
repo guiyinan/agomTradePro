@@ -12,6 +12,7 @@ from urllib.parse import unquote, urlsplit
 
 import pytest
 from django.db import DatabaseError, close_old_connections, connections, transaction
+from django.test.utils import CaptureQueriesContext
 
 from apps.data_center.infrastructure.models import QuoteSnapshotModel
 from apps.data_center.infrastructure.publication_fact_write_lock import (
@@ -90,24 +91,40 @@ def publication_fact_lock_aliases(django_db_blocker) -> Iterator[tuple[str, str]
 
 @pytest.mark.parametrize(
     ("configured", "effective"),
-    (("0", "5s"), ("150ms", "150ms"), ("5s", "5s"), ("1min", "5s")),
+    (
+        ("0", "5s"),
+        ("1ms", "1ms"),
+        ("150ms", "150ms"),
+        ("1s", "1s"),
+        ("4999ms", "4999ms"),
+        ("5s", "5s"),
+        ("5001ms", "5s"),
+        ("1min", "5s"),
+        ("1h", "5s"),
+        ("1d", "5s"),
+        ("2147483647ms", "5s"),
+    ),
 )
 def test_writer_bounds_lock_timeout_and_restores_caller(
     publication_fact_lock_aliases: tuple[str, str], configured: str, effective: str
 ) -> None:
-    """Respect stricter caller limits and restore them after success or savepoint rollback."""
+    """Check the acquisition budget and restoration at normal exit and rolled-back failure."""
 
     alias, _ = publication_fact_lock_aliases
     connection = connections[alias]
     with transaction.atomic(using=alias), connection.cursor() as cursor:
-        cursor.execute("SELECT set_config('lock_timeout', %s, true)", [configured])
-        with publication_fact_write_lock(
-            QuoteSnapshotModel, natural_key_tokens=("budget",), using=alias
-        ):
-            cursor.execute("SHOW lock_timeout")
-            assert cursor.fetchone() == (effective,)
+        cursor.execute("SELECT set_config('lock_timeout', %s, true)", (configured,))
+        with CaptureQueriesContext(connection) as captured:
+            with publication_fact_write_lock(
+                QuoteSnapshotModel, natural_key_tokens=("budget",), using=alias
+            ):
+                cursor.execute("SHOW lock_timeout")
+                assert cursor.fetchone() == (effective,)
         cursor.execute("SHOW lock_timeout")
         assert cursor.fetchone() == (configured,)
+        statements = [query["sql"] for query in captured.captured_queries]
+        assert "set_config" in statements[0] and "lock_timeout" in statements[0]
+        assert "pg_advisory_xact_lock_shared" in statements[1]
 
         with pytest.raises(DatabaseError), transaction.atomic(using=alias):
             with publication_fact_write_lock(
@@ -186,7 +203,7 @@ def test_disjoint_fact_writers_share_table_fence_with_bounded_query_count(
         assert monotonic() - started < _FAST_PATH_SECONDS
         future.result(timeout=10)
 
-    assert len(statements) == 5
+    assert len(statements) == 4
     assert any("pg_advisory_xact_lock_shared" in statement for statement in statements)
     assert all("LOCK TABLE" not in statement.upper() for statement in statements)
 

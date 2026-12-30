@@ -11870,6 +11870,11 @@
           "test_function": "test_postgres_financial_revision_preserves_frozen_rows_and_past_knowledge"
         },
         {
+          "case": "postgres_fact_writer_restores_caller_timeout",
+          "test_file": "tests/component/data_center/test_publication_fact_lock_postgres.py",
+          "test_function": "test_writer_bounds_lock_timeout_and_restores_caller"
+        },
+        {
           "case": "postgres_disjoint_fact_writers_are_concurrent",
           "test_file": "tests/component/data_center/test_publication_fact_lock_postgres.py",
           "test_function": "test_disjoint_fact_writers_share_table_fence_with_bounded_query_count"

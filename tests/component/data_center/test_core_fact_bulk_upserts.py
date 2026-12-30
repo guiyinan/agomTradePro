@@ -211,8 +211,10 @@ def test_price_bulk_upsert_updates_conflicts_with_bounded_batch_queries(
     # Keep the business query budgets identical on both backends. PostgreSQL
     # also requires one fixed publication lock sequence for the entire batch.
     controls = (
-        "SELECT setting::bigint FROM pg_settings WHERE name = 'lock_timeout'",
-        "SELECT set_config('lock_timeout', %s, true)",
+        "WITH prior AS MATERIALIZED ( "
+        "SELECT (EXTRACT(EPOCH FROM current_setting('lock_timeout')::interval) "
+        "* 1000)::bigint AS timeout_ms ) SELECT timeout_ms, "
+        "set_config('lock_timeout', LEAST(NULLIF(timeout_ms, 0), %s)::text, true) FROM prior",
         "SELECT pg_advisory_xact_lock_shared(%s)",
         "WITH lock_plan AS MATERIALIZED ( SELECT unnest(%s::bigint[]) AS lock_id "
         "ORDER BY lock_id ) SELECT pg_advisory_xact_lock(lock_id) FROM lock_plan",

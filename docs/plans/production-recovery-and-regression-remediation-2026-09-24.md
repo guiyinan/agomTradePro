@@ -1711,6 +1711,8 @@ fence；等待受调用方既有 lock timeout 与 5 秒上限的更严格者约�
 relation locks 原样保留。writer 的 5 秒 lock timeout 上限、freshness、coverage、audit、来源一致性和 `SIGNAL_WEAK`
 均未修改；实现按模型表和真实 natural key 自适应，不包含证券数量或代码白名单。
 
+后续写入优化将 PostgreSQL 的超时读取与设限合为一次往返。先物化调用方的 `lock_timeout` 毫秒数，再用事务局部设置取非零原值与 5 秒上限的较小值。成功时恢复原值，失败时由所在事务或保存点回滚。无冲突批次固定使用 4 条控制语句，依次设限、获取共享表锁、按顺序获取键锁、恢复超时。首次批量行情入库仍限 4 条业务查询，冲突更新仍限 5 条。覆盖见 `test_publication_fact_lock_postgres.py` 与 `test_core_fact_bulk_upserts.py`。下列计数记录原提交，5,001 条成员的激活门槛沿用原值。
+
 测试计数：新增真实 PostgreSQL 故障注入 `3 passed in 2.80s`，证明不相交 writers 在 1 秒硬阈值内并发完成且 fast path
 固定 5 条查询、activation 在 writer 占用时 2 秒内失败关闭并在释放后恢复、同 natural key writers 仍互斥；相关发布事实、
 仓储、单条激活与 composition 回归分别 `36 passed, 3 skipped` 和 `38 passed`，跳过项仅为未显式启用 disposable PostgreSQL，
