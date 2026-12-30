@@ -23364,6 +23364,32 @@
         "result": "26 isolated PostgreSQL cases, no skips. The earlier single-ingestion grouping reduced 24 quote sources to one pair. The dedicated pool now preserves 24 unique ingestion and source pairs for 24 quotes, two for 24 daily bars and one for 14 valuations. Reopened 62 references from the same confirmed history with the candidate audit resolver. The quote batch remains atomic. Synthetic inputs, no live quota or publication.",
         "restrictions": "New empty dedicated schema only. No relabeling historical approvals, no market pointer update. Readback is blocked for decisions. No new production coverage or accepted day."
       }
+    },
+    "dec30_first_day_handoff": {
+      "development_reference": "550b9da041cbf8c0d66391f1ec266a47c3fb7038",
+      "serving_observation": {
+        "server_time_utc": "2026-12-30T08:07:25.031982+00:00",
+        "source_commit": "1989146cb66491e62695b59a48a83e7f6f94c2f0",
+        "release": "source-20261221182126",
+        "result": "Two matching reads of the serving manifest and running web image. Same manifest as calendar_fix_handoff_and_close_preparation. No matching dedicated worker name among running Docker containers. Metadata only. No proof of an approved audit repair in service or a fresh daily binding.",
+        "relative_to_tmp": "coord-l1-1227/serving-20261230T080721Z/observed.json",
+        "sha256": "8fea1ab2cad475c4851b8333abff0ecb0adfed88bf6414c04582b0e6fde0a28a"
+      },
+      "conditional_extension": {
+        "owner_reply": "同意，仅顺延原范围和期限",
+        "condition": "Only after the original 2026-12-30 close receipt confirms the isolated pilot did not pass. Preserve the original deadlines on success. Resolve unknown outcomes before relying on the extension.",
+        "exclusive_until_local": "2027-01-15T00:00:00+08:00",
+        "scope": "Time only for dec25_restricted_pool_authorization and the separate SSE/SZSE calendar evidence. Keep all prior debits, per-round and cumulative limits, sources, frozen scope, one pilot and five subsequent qualifying sessions. No retries, new deployment authority, lease extension or automatic change to a frozen calendar binding.",
+        "execution": "The original 18:15 close task retains exclusivity. Before use verify the applicable listing cutoff, approved calendar range, deployed repair, current binding, independent recovery controls, source clocks and all existing safety gates. The January 7 audit check is separate."
+      },
+      "last_closed_session": "2026-12-29",
+      "verified_items": 0,
+      "required_items": 442,
+      "qualifying_days": 0,
+      "new_supplier_requests": 0,
+      "production_data_writes": 0,
+      "data02_exit_met": false,
+      "data03_started": false
     }
   }
 }
