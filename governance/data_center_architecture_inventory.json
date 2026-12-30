@@ -6068,7 +6068,7 @@
     },
     {
       "path": "apps/alpha/application/prediction_refresh_orchestration.py",
-      "text": "str(summary.get(key) or \"\").strip().lower() == \"blocked\" for key in (\"status\", \"outcome\")"
+      "text": "return any(str(summary.get(key) or \"\").strip().lower() == \"blocked\" for key in status_keys)"
     },
     {
       "path": "apps/alpha/application/services.py",

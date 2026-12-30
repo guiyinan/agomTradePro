@@ -22,18 +22,16 @@ def refresh_exception_block_code(exc: Exception) -> str | None:
         if exc.reason_code == "authority_unavailable":
             return "MODEL_MARKET_SYSTEM_AUDIT_AUTHORITY_UNAVAILABLE"
         return "MODEL_MARKET_SYSTEM_AUDIT_UNAVAILABLE"
-    if isinstance(exc, (DataFetchError, ConfigurationError)) and (
-        exc.code == "TUSHARE_DAILY_QUOTA_EXHAUSTED" or exc.code.startswith("MODEL_MARKET_")
-    ):
-        return exc.code
+    if isinstance(exc, (DataFetchError, ConfigurationError)):
+        if exc.code == "TUSHARE_DAILY_QUOTA_EXHAUSTED" or exc.code.startswith("MODEL_MARKET_"):
+            return exc.code
     return None
 
 
 def refresh_summary_is_blocked(summary: Mapping[str, object]) -> bool:
     """Honor an explicit denial in either the runtime status or the task outcome."""
-    return any(
-        str(summary.get(key) or "").strip().lower() == "blocked" for key in ("status", "outcome")
-    )
+    status_keys = ("status", "outcome")
+    return any(str(summary.get(key) or "").strip().lower() == "blocked" for key in status_keys)
 
 
 def _summary_block_code(summary: Mapping[str, object]) -> str:
@@ -58,13 +56,13 @@ def refresh_runtime_for_prediction(
 ) -> tuple[date | None, dict[str, Any]]:
     """Refresh stale Qlib data while preserving the task's injectable boundaries."""
 
-    if pool_scope is not None and not pool_scope.instrument_codes:
-        return latest_qlib_data_date, {
-            "qlib_runtime_refresh_status": "blocked",
-            "qlib_runtime_refresh_error_code": "MODEL_MARKET_SCOPE_INCOMPLETE",
-            "qlib_runtime_refresh_reason": "empty_scope",
-        }
     metadata: dict[str, Any] = {}
+    if pool_scope is not None and not pool_scope.instrument_codes:
+        metadata["qlib_runtime_refresh_status"] = "blocked"
+        metadata["qlib_runtime_refresh_error_code"] = "MODEL_MARKET_SCOPE_INCOMPLETE"
+        metadata["qlib_runtime_refresh_reason"] = "empty_scope"
+        return latest_qlib_data_date, metadata
+
     if latest_qlib_data_date is not None:
         metadata["qlib_data_latest_date_before_refresh"] = latest_qlib_data_date.isoformat()
     if latest_qlib_data_date is not None and latest_qlib_data_date >= trade_date:
@@ -87,8 +85,7 @@ def refresh_runtime_for_prediction(
                 lookback_days=400,
             )
     except Exception as exc:
-        block_code = refresh_exception_block_code(exc)
-        if block_code is not None:
+        if (block_code := refresh_exception_block_code(exc)) is not None:
             metadata["qlib_runtime_refresh_status"] = "blocked"
             metadata["qlib_runtime_refresh_error_code"] = block_code
             return latest_qlib_data_date, metadata
