@@ -5310,6 +5310,7 @@
           "QuoteAudit",
           "StageCloseQuoteBatch",
           "StagedCloseBatch",
+          "StagedQuoteOriginals",
           "close_quote_params",
           "review_close_quote"
         ],

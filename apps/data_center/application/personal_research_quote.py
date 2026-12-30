@@ -10,7 +10,7 @@ from decimal import Decimal
 
 from apps.data_center.application.personal_quote_capture import (
     FrozenCloseBatch,
-    StagedCloseBatch,
+    StagedQuoteOriginals,
     _quote,
     _review_batch,
 )
@@ -69,7 +69,7 @@ class QuoteMandate:
 class QuoteSettlement:
     """Evidence for independent approval and verification, without publication rights."""
 
-    staged: StagedCloseBatch
+    staged: StagedQuoteOriginals
     events: tuple[SystemAuditEventOutboxCommit, ...]
     manifest: str
     batch: SharedBatch
@@ -140,7 +140,7 @@ def quote_debits(
 def quote_settlement(
     mandate: QuoteMandate,
     captures: tuple[ProviderResponseCapture, ...],
-    staged: StagedCloseBatch,
+    staged: StagedQuoteOriginals,
     events: tuple[SystemAuditEventOutboxCommit, ...],
     now: datetime,
 ) -> QuoteSettlement:
@@ -149,18 +149,26 @@ def quote_settlement(
     m = mandate
     charges = quote_debits(m, captures, now)
     observations = _review_batch(m.scope, captures, now)
-    identity = staged.identity
-    identity.__post_init__()
     _require(
-        identity.provider_name == m.scope.provider_name
-        and identity.dataset_key == m.scope.dataset.value
+        type(staged) is StagedQuoteOriginals
+        and type(staged.identities) is tuple
+        and len(staged.identities) == 24
+        and len(
+            {
+                value
+                for i in staged.identities
+                for value in (i.run_id, i.ingested_run_id, i.batch_id)
+            }
+        )
+        == 72
         and len({r.payload_id for r in staged.payloads}) == 24
         and len({e.event_id for e in events}) == len({e.outbox_id for e in events}) == 24
         and len({a.raw_audit_id for a in staged.audits}) == 24,
         "quote staging identity or original reused",
     )
     rows = []
-    for request, observation, charge, fact, ref, audit, pair in zip(
+    for identity, request, observation, charge, fact, ref, audit, pair in zip(
+        staged.identities,
         m.scope.receipts,
         observations,
         charges,
@@ -170,8 +178,13 @@ def quote_settlement(
         events,
         strict=True,
     ):
+        identity.__post_init__()
         _require(
-            ref.original_body_retained is True
+            identity.provider_name == m.scope.provider_name
+            and identity.dataset_key == m.scope.dataset.value
+            and audit.run_id == identity.run_id
+            and audit.ingested_run_id == identity.ingested_run_id
+            and ref.original_body_retained is True
             and ref.body_sha256 == request.body_sha256
             and ref.run_id == identity.run_id
             and ref.response_completed_at == request.completed_at
@@ -210,6 +223,7 @@ def quote_settlement(
         )
         rows.append(
             {
+                "identity": asdict(identity),
                 "event": e.event_id,
                 "event_hash": e.content_hash,
                 "outbox": str(pair.outbox_id),
@@ -230,8 +244,7 @@ def quote_settlement(
         )
     manifest = json.dumps(
         {
-            "schema": "research-quotes.v1",
-            "identity": asdict(identity),
+            "schema": "research-quotes.v2",
             "rows": rows,
             "binding": m.binding.binding_hash,
             "actor": asdict(m.actor),

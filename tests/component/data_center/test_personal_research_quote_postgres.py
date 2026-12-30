@@ -306,10 +306,22 @@ def test_cold_reader_observes_exact_quote_budget_and_no_publication(quote_db):
     commit = t.run()
     assert t.confirmed == [t.root.operation_id]
     assert len(commit.batch.charges) == len(set(commit.batch.charges)) == 24
-    assert t.counts() == [1, 24, 24, 24, 24, 24, 1, 1, 1, 1]
+    assert t.counts() == [24, 24, 24, 24, 24, 24, 24, 1, 1, 1]
+    assert len({i.ingested_run_id for i in commit.staged.identities}) == 24
+    assert all(
+        a.ingested_run_id == i.ingested_run_id == fact.ingested_run_id
+        and a.run_id == i.run_id == p.run_id
+        for i, fact, p, a in zip(
+            commit.staged.identities,
+            commit.staged.quotes,
+            commit.staged.payloads,
+            commit.staged.audits,
+            strict=True,
+        )
+    )
     assert reopen_research_quotes(operation_id=t.root.operation_id, archive=t) == commit
     assert t.confirmed == [t.root.operation_id] and t.reserved == {t.root.operation_id}
-    assert t.counts() == [1, 24, 24, 24, 24, 24, 1, 1, 1, 1]
+    assert t.counts() == [24, 24, 24, 24, 24, 24, 24, 1, 1, 1]
     t.root = replace(t.root, operation_id=str(uuid4()), receipt_id="next", audit_id="later")
     with pytest.raises(NavExecutionError, match="budget"):
         t.run()
@@ -327,23 +339,26 @@ def test_native_only_exact_approved_batch_can_be_confirmed(quote_db, fault):
         t.run()
     assert not t.confirmed and t.reserved == {t.root.operation_id}
     if fault == "missing":
-        assert t.counts() == [1, 24, 24, 24, 23, 24, 1, 1, 1, 1]
+        assert t.counts() == [24, 24, 24, 24, 23, 24, 24, 1, 1, 1]
     else:
         assert t.counts() == [0] * 10
 
 
-def test_native_grants_do_not_allow_an_unmetered_batch(quote_db):
+@pytest.mark.parametrize("distinct", [True, False])
+def test_native_grants_do_not_allow_an_unmetered_batch(quote_db, distinct):
     t = quote_db
-    with pytest.raises(DatabaseError, match="unsettled"):
+    expected = "unsettled" if distinct else "invalid quote group"
+    with pytest.raises(DatabaseError, match=expected):
         with transaction.atomic(), t.db.cursor() as c:
             c.execute(
                 """INSERT INTO public.data_center_quote_snapshot
                 (asset_code,snapshot_at,fetched_at,current_price,source,extra,
                  contract_version,schema_version,source_record_id,raw_payload_hash,
                  quality_status,revision_number,ingested_run_id)
-                SELECT n::text,now(),now(),1,'test','{}','v','v',n::text,'x','accepted',1,%s
+                SELECT n::text,now(),now(),1,'test','{}','v','v',n::text,'x','accepted',1,
+                        CASE WHEN %s THEN gen_random_uuid() ELSE %s::uuid END
                 FROM generate_series(1,24) AS n""",
-                [uuid4()],
+                [distinct, uuid4()],
             )
     assert t.counts() == [0] * 10
 

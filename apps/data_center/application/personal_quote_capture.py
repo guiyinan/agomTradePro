@@ -235,6 +235,16 @@ class StagedCloseBatch:
     audits: tuple[RawAuditReference, ...]
 
 
+@dataclass(frozen=True, slots=True, repr=False)
+class StagedQuoteOriginals:
+    """Aligned execution, fact, payload and raw audit for each physical response."""
+
+    identities: tuple[SyncExecutionIdentity, ...]
+    quotes: tuple[QuoteSnapshot, ...]
+    payloads: tuple[ProviderResponsePayloadReference, ...]
+    audits: tuple[RawAuditReference, ...]
+
+
 class _Facts(DataCenterSyncUnitOfWorkParticipant, Protocol):
     def append_new_batch(self, quotes: list[QuoteSnapshot]) -> int:
         """Append only absent natural keys in the active transaction."""
@@ -335,6 +345,18 @@ class StageCloseQuoteBatch:
 
     def execute(self, captures: tuple[ProviderResponseCapture, ...]) -> StagedCloseBatch:
         """Recheck authority inside the UOW and roll back every member on any failure."""
+        stored = self._stage(captures, separate=False)
+        return StagedCloseBatch(stored.identities[0], stored.quotes, stored.payloads, stored.audits)
+
+    def execute_for_research(
+        self, captures: tuple[ProviderResponseCapture, ...]
+    ) -> StagedQuoteOriginals:
+        """Give every retained response its own ingestion identity in one atomic batch."""
+        return self._stage(captures, separate=True)
+
+    def _stage(
+        self, captures: tuple[ProviderResponseCapture, ...], *, separate: bool
+    ) -> StagedQuoteOriginals:
         key = self._unit.unit_of_work_key
         _check(
             key == "django:default"
@@ -356,25 +378,33 @@ class StageCloseQuoteBatch:
                 now >= started and self._authorize(now) == scope, "quote_stage_authority_changed"
             )
             observations = _review_batch(scope, captures, now)
-            identity = IssueSyncExecutionIdentityUseCase(self._issuer).execute(
-                IssueSyncExecutionIdentityCommand(
-                    dataset_key=_DATASET, provider_name=scope.provider_name
+            issue = IssueSyncExecutionIdentityUseCase(self._issuer)
+            command = IssueSyncExecutionIdentityCommand(
+                dataset_key=_DATASET, provider_name=scope.provider_name
+            )
+            issued = tuple(issue.execute(command) for _ in range(len(captures) if separate else 1))
+            identifiers: set[UUID] = set()
+            for identity in issued:
+                identity.__post_init__()
+                identifiers.update(
+                    UUID(x) for x in (identity.run_id, identity.ingested_run_id, identity.batch_id)
                 )
-            )
-            identity.__post_init__()
-            identifiers = {
-                UUID(x) for x in (identity.run_id, identity.ingested_run_id, identity.batch_id)
-            }
             _check(
-                len(identifiers) == 3 and all(x.int for x in identifiers), "quote_stage_identity"
+                len(identifiers) == 3 * len(issued) and all(x.int for x in identifiers),
+                "quote_stage_identity",
             )
+            identities = issued if separate else issued * len(captures)
             refs = tuple(
                 self._retain(scope, identity, receipt, capture)
-                for receipt, capture in zip(scope.receipts, captures, strict=True)
+                for identity, receipt, capture in zip(
+                    identities, scope.receipts, captures, strict=True
+                )
             )
             quotes = tuple(
                 _quote(scope, identity, receipt, obs, ref)
-                for receipt, obs, ref in zip(scope.receipts, observations, refs, strict=True)
+                for identity, receipt, obs, ref in zip(
+                    identities, scope.receipts, observations, refs, strict=True
+                )
             )
             count = self._facts.append_new_batch(list(quotes))
             _check(type(count) is int and count == len(quotes), "quote_stage_partial")
@@ -385,8 +415,8 @@ class StageCloseQuoteBatch:
             )
             audits = tuple(
                 self._record(identity, ordinal, receipt, ref, obs, recorded)
-                for ordinal, (receipt, ref, obs) in enumerate(
-                    zip(scope.receipts, refs, observations, strict=True)
+                for ordinal, (identity, receipt, ref, obs) in enumerate(
+                    zip(identities, scope.receipts, refs, observations, strict=True)
                 )
             )
             _check(len({a.raw_audit_id for a in audits}) == len(quotes), "quote_stage_audit_reuse")
@@ -397,7 +427,7 @@ class StageCloseQuoteBatch:
                 and self._authorize(finished) == scope,
                 "quote_stage_authority_expired",
             )
-        return StagedCloseBatch(identity, quotes, refs, audits)
+        return StagedQuoteOriginals(identities, quotes, refs, audits)
 
     def _retain(
         self,

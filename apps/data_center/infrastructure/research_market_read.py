@@ -6,6 +6,9 @@ from dataclasses import dataclass, replace
 from datetime import date, datetime
 from typing import Literal
 
+from apps.data_center.application.current_publication_staging import (
+    CurrentPublicationStageRawAuditBinding,
+)
 from apps.data_center.application.personal_research_nav_execution import _require
 from apps.data_center.application.personal_research_nav_ledger import replay_nav_ledger
 from apps.data_center.application.personal_research_quote import QuoteSettlement
@@ -13,6 +16,9 @@ from apps.data_center.application.research_table_settlement import TableSettleme
 from apps.data_center.domain.control_plane import PublicationFactReference
 from apps.data_center.domain.entities import RawAuditReference
 from apps.data_center.domain.market_time import cn_market_session_close_utc
+from apps.data_center.infrastructure.candidate_raw_audit_metadata_resolver import (
+    DjangoCandidateRawAuditMetadataResolver,
+)
 from apps.data_center.infrastructure.fact_and_operational_models import ValuationFactModel
 from apps.data_center.infrastructure.models import PriceBarModel
 from apps.data_center.infrastructure.personal_research_quote_writer import (
@@ -61,6 +67,9 @@ class ConfirmedResearchMarket:
     table_operation_id: str
     journal_head: str
     rows: tuple[ResearchMember, ...]
+    quote_audits: tuple[CurrentPublicationStageRawAuditBinding, ...]
+    price_audits: tuple[CurrentPublicationStageRawAuditBinding, ...]
+    valuation_audits: tuple[CurrentPublicationStageRawAuditBinding, ...]
 
     @property
     def must_not_use_for_decision(self) -> Literal[True]:
@@ -72,7 +81,7 @@ def _quote_members(q: QuoteSettlement, at: datetime) -> dict[str, ResearchFact]:
     staged = q.staged
     rows = list(
         QuoteSnapshotModel.objects.using("default")
-        .filter(ingested_run_id=staged.identity.ingested_run_id)
+        .filter(ingested_run_id__in=[i.ingested_run_id for i in staged.identities])
         .order_by("asset_code", "pk")[:25]
     )
     selected: dict[str, ResearchFact] = {}
@@ -144,6 +153,31 @@ def _table_members(
     return bars, valuations
 
 
+def _bindings(
+    dataset: str, selected: dict[str, ResearchFact], expected: int
+) -> tuple[CurrentPublicationStageRawAuditBinding, ...]:
+    # One original may cover many daily facts. Distinct originals must never collapse
+    # to a single ingestion/source pair at publication.
+    unique = {
+        CurrentPublicationStageRawAuditBinding(f.audit, f.reference.source)
+        for f in selected.values()
+    }
+    bindings = tuple(sorted(unique, key=lambda x: int(x.reference.raw_audit_id)))
+    resolved = DjangoCandidateRawAuditMetadataResolver().resolve(bindings, dataset_key=dataset)
+    _require(
+        len(resolved) == len(bindings) == expected
+        and len(
+            {
+                (r.ingested_run_id, b.expected_source_type)
+                for r, b in zip(resolved, bindings, strict=True)
+            }
+        )
+        == expected,
+        "research audits do not uniquely identify the originals",
+    )
+    return bindings
+
+
 def read_confirmed_research_market(
     *, operation_id: str, archive: TableHistoryReader, quote_archive: QuoteHistoryReader
 ) -> ConfirmedResearchMarket:
@@ -177,5 +211,15 @@ def read_confirmed_research_market(
             "incomplete research selection",
         )
         rows = tuple(ResearchMember(c, snapshots[c], bars[c], valuations.get(c)) for c in codes)
+        result = ConfirmedResearchMarket(
+            m.scope.session,
+            m.quote_operation_id,
+            operation_id,
+            head,
+            rows,
+            _bindings("equity.quote.snapshot", snapshots, 24),
+            _bindings("equity.price.bar", bars, 2),
+            _bindings("equity.valuation.fact", valuations, 1),
+        )
     _require(quote_archive.reopen(m.quote_operation_id) == sealed, "quote archive changed")
-    return ConfirmedResearchMarket(m.scope.session, m.quote_operation_id, operation_id, head, rows)
+    return result

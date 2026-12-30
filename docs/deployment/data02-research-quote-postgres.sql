@@ -40,8 +40,9 @@ CREATE TABLE research_quote.staged (
     backend_pid integer NOT NULL,
     xid text NOT NULL,
     ingested_run_id uuid UNIQUE NOT NULL,
-    quote_ids bigint[] NOT NULL CHECK (cardinality(quote_ids)=24),
-    PRIMARY KEY (backend_pid,xid)
+    quote_id bigint UNIQUE NOT NULL,
+    ordinal integer NOT NULL CHECK (ordinal BETWEEN 1 AND 24),
+    PRIMARY KEY (backend_pid,xid,ordinal)
 );
 
 CREATE FUNCTION research_quote.lock_scope() RETURNS text
@@ -67,14 +68,14 @@ CREATE FUNCTION research_quote.pin_batch() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 BEGIN
     PERFORM research_quote.lock_scope();
-    INSERT INTO research_quote.staged(backend_pid,xid,ingested_run_id,quote_ids)
-        SELECT pg_backend_pid(),pg_current_xact_id()::text,ingested_run_id,
-               array_agg(id::bigint ORDER BY asset_code COLLATE "C")
-        FROM new_quotes GROUP BY ingested_run_id
-        HAVING count(*)=24 AND count(DISTINCT asset_code)=24;
-    IF NOT FOUND OR (SELECT count(*) FROM new_quotes)<>24 THEN
+    IF (SELECT count(*)=24 AND count(DISTINCT asset_code)=24
+               AND count(DISTINCT ingested_run_id)=24 FROM new_quotes) IS NOT TRUE THEN
         RAISE EXCEPTION 'invalid quote group';
     END IF;
+    INSERT INTO research_quote.staged(backend_pid,xid,ingested_run_id,quote_id,ordinal)
+        SELECT pg_backend_pid(),pg_current_xact_id()::text,ingested_run_id,id,
+               row_number() OVER (ORDER BY asset_code COLLATE "C")
+        FROM new_quotes;
     RETURN NULL;
 END;
 $$;
@@ -144,7 +145,10 @@ BEGIN
     IF m IS NULL THEN RAISE EXCEPTION 'unsettled quote origin'; END IF;
     CASE TG_TABLE_NAME
     WHEN 'data_center_sync_execution_identity' THEN
-        found_item := NEW.identity_hash=m #>> '{identity,identity_hash}';
+        SELECT EXISTS(SELECT FROM jsonb_array_elements(m->'rows') AS x
+                     WHERE x #>> '{identity,identity_hash}'=NEW.identity_hash
+                       AND x #>> '{identity,ingested_run_id}'=NEW.ingested_run_id::text)
+        INTO found_item;
     WHEN 'data_center_raw_payload' THEN
         SELECT EXISTS(SELECT FROM jsonb_array_elements(m->'rows') AS x
                      WHERE x->>'payload'=NEW.payload_id::text) INTO found_item;
@@ -178,11 +182,9 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE
     s research_quote.binding%ROWTYPE;
     a research_quote.approval%ROWTYPE;
-    staged research_quote.staged%ROWTYPE;
     body jsonb;
     entry jsonb;
     evidence jsonb;
-    ids jsonb;
     next_seq bigint;
     previous text;
     moment timestamptz;
@@ -193,12 +195,11 @@ BEGIN
     SELECT * INTO STRICT a FROM research_quote.approval
         WHERE operation_id=op AND digest=approved_digest AND writer=session_user
         AND backend_pid=pg_backend_pid() AND xid=pg_current_xact_id()::text FOR UPDATE;
-    SELECT * INTO STRICT staged FROM research_quote.staged
+    PERFORM 1 FROM research_quote.staged
         WHERE backend_pid=a.backend_pid AND xid=a.xid FOR UPDATE;
     body := a.payload::jsonb;
     entry := body->'entry';
     evidence := a.manifest::jsonb;
-    ids := evidence->'identity';
     SELECT count(*)+1,coalesce((SELECT digest FROM research_nav.journal ORDER BY seq DESC LIMIT 1),'')
         INTO next_seq,previous FROM research_nav.journal;
     moment := clock_timestamp();
@@ -207,7 +208,7 @@ BEGIN
         AND entry->>'operation_id'=op::text AND NOT (entry ? 'request')
         AND (entry->>'day')::date=(moment AT TIME ZONE 'Asia/Shanghai')::date
         AND jsonb_array_length(entry->'charges')=24 AND jsonb_array_length(evidence->'rows')=24
-        AND evidence->>'schema'='research-quotes.v1' AND evidence->>'policy'=s.policy
+        AND evidence->>'schema'='research-quotes.v2' AND evidence->>'policy'=s.policy
         AND evidence->>'operation'=op::text AND evidence->>'authorization'=entry->>'authorization_hash'
         AND evidence->>'writer'=s.writer::text AND evidence->>'reader'=s.reader::text
         AND (evidence->>'pid')::integer=a.backend_pid AND evidence->>'xid'=a.xid
@@ -215,8 +216,7 @@ BEGIN
             (SELECT generation FROM public.account_authority_generation WHERE singleton=1)
         AND (evidence->>'valid_from')::timestamptz<=a.approved_at
         AND a.approved_at<=moment AND moment<(evidence->>'valid_until')::timestamptz
-        AND ids->>'ingested_run_id'=staged.ingested_run_id::text
-        AND ids->>'dataset_key'='equity.quote.snapshot') IS NOT TRUE THEN
+        AND NOT (evidence ? 'identity')) IS NOT TRUE THEN
         RAISE EXCEPTION 'quote binding, time or head differs';
     END IF;
 
@@ -227,10 +227,15 @@ BEGIN
 
     SELECT count(*)=24 AND count(DISTINCT q.id)=24 AND count(DISTINCT x.v->>'item')=24
         AND count(DISTINCT q.source_record_id)=24 AND count(DISTINCT e.event_id)=24
+        AND count(DISTINCT i.run_id)=24 AND count(DISTINCT i.ingested_run_id)=24
+        AND count(DISTINCT i.batch_id)=24 AND count(DISTINCT i.identity_hash)=24
+        AND count(DISTINCT q.asset_code)=24 AND count(DISTINCT o.outbox_id)=24
         AND count(DISTINCT p.payload_id)=24 AND count(DISTINCT r.id)=24 INTO matched
     FROM jsonb_array_elements(evidence->'rows') WITH ORDINALITY AS x(v,n)
     JOIN jsonb_array_elements(entry->'charges') WITH ORDINALITY AS f(v,n) ON f.n=x.n
-    JOIN ONLY public.data_center_quote_snapshot q ON q.id=staged.quote_ids[x.n::integer]
+    JOIN research_quote.staged staged
+        ON staged.backend_pid=a.backend_pid AND staged.xid=a.xid AND staged.ordinal=x.n
+    JOIN ONLY public.data_center_quote_snapshot q ON q.id=staged.quote_id
     JOIN ONLY public.data_center_sync_execution_identity i ON i.ingested_run_id=q.ingested_run_id
     JOIN ONLY public.data_center_raw_payload p ON p.payload_id=(x.v->>'payload')::uuid
     JOIN ONLY public.data_center_raw_audit r ON r.id=(x.v->>'audit')::bigint
@@ -238,9 +243,13 @@ BEGIN
     JOIN ONLY public.audit_system_outbox o ON o.outbox_id=(x.v->>'outbox')::uuid
     WHERE f.v->>'category'='quote' AND f.v->>'item_hash'=x.v->>'item'
         AND f.v->'period'='null'::jsonb AND f.v->'unit'='null'::jsonb
-        AND i.identity_hash=ids->>'identity_hash' AND i.run_id::text=ids->>'run_id'
-        AND i.batch_id::text=ids->>'batch_id' AND i.provider_name=ids->>'provider_name'
-        AND i.dataset_key=ids->>'dataset_key' AND i.ingested_run_id=staged.ingested_run_id
+        AND i.identity_hash=x.v #>> '{identity,identity_hash}'
+        AND i.run_id::text=x.v #>> '{identity,run_id}'
+        AND i.batch_id::text=x.v #>> '{identity,batch_id}'
+        AND i.provider_name=x.v #>> '{identity,provider_name}'
+        AND i.dataset_key=x.v #>> '{identity,dataset_key}' AND i.dataset_key='equity.quote.snapshot'
+        AND i.ingested_run_id::text=x.v #>> '{identity,ingested_run_id}'
+        AND i.ingested_run_id=staged.ingested_run_id
         AND q.asset_code=x.v->>'code' AND q.source=x.v->>'source'
         AND q.current_price=(x.v->>'price')::numeric AND q.snapshot_at=(x.v->>'observed')::timestamptz
         AND q.fetched_at=(x.v->>'fetched')::timestamptz AND q.fetched_at<=a.approved_at
@@ -255,6 +264,7 @@ BEGIN
         AND r.run_id=i.run_id AND r.ingested_run_id=q.ingested_run_id
         AND r.status='ok' AND r.row_count=1 AND r.provider_name=i.provider_name
         AND r.extra->>'request_id'=q.source_record_id AND r.content_hash=x.v->>'audit_hash'
+        AND r.extra->>'source_type'=q.source
         AND r.response_payload_hash=p.payload_hash AND r.capability='realtime_quote'
         AND e.content_hash=x.v->>'event_hash' AND e.scope_tenant_id=evidence #>> '{actor,tenant_id}'
         AND e.scope_owner_id=evidence #>> '{actor,owner_id}'

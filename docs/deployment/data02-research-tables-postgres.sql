@@ -238,6 +238,7 @@ BEGIN
         WHERE old.operation_id::text=m->>'quote_operation' AND old.digest=m->>'quote_digest'
           AND old.payload::jsonb#>>'{entry,audit_hash}'=m->>'quote_manifest'
           AND old.payload::jsonb#>>'{entry,day}'=e->>'day' AND old.manifest::jsonb->>'policy'=s.policy
+          AND old.manifest::jsonb->>'schema'='research-quotes.v2'
           AND old.approved_at<=a.approved_at;
 
     -- One origin per run, three disjoint fetches. Every economic member
@@ -301,7 +302,7 @@ BEGIN
       JOIN research_tables.staged f ON f.slot=x.slot AND f.backend_pid=a.backend_pid AND f.xid=a.xid
       JOIN ONLY public.data_center_quote_snapshot qt
         ON qt.asset_code=x.v->>'code' AND qt.source_record_id=x.quote->>'request'
-        AND qt.ingested_run_id::text=q#>>'{identity,ingested_run_id}'
+        AND qt.ingested_run_id::text=x.quote#>>'{identity,ingested_run_id}'
       LEFT JOIN ONLY public.data_center_price_bar bar
         ON x.slot IN (0,1) AND bar.id=(x.v->>'pk')::bigint AND bar.id=ANY(f.row_ids)
       LEFT JOIN ONLY public.data_center_valuation_fact val

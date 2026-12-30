@@ -23335,7 +23335,35 @@
         "junit_sha256": "1a69d89ebc71edb78625d53bdc3d91aef97cd24e3181d17a30ab6eb4babfc49d",
         "result": "25 PostgreSQL cases, no skips. Six cover shared settlement of 24 daily bars and 14 valuations against 24 confirmed quotes. Independent readback, rejected approvals, transaction mismatch, loss of receipt and blocked standalone writes. No public routing or market pointer update."
       },
-      "pending": "Managed isolated targets and recovery controls, day-specific approval, live deployment evidence, trusted source times, complete financial and daily facts, independent release and readback, pilot and five subsequent qualifying days."
+      "pending": "Managed isolated targets and recovery controls, day-specific approval, live deployment evidence, trusted source times, complete financial and daily facts, independent release and readback, pilot and five subsequent qualifying days.",
+      "confirmed_market_readback": {
+        "checked_at_utc": "2026-12-30T07:20:39.633760+00:00",
+        "parent": "8d40c3bdfd9be0bb837bad67c5c9897a6946a146",
+        "regression_parent": "4b3f4666208640a304c91b5a112b3d84dc587972",
+        "unrelated_changes_after_regression": [
+          "docs/testing/a-share-ash03-automated-exit-2026-10-23.md",
+          "tests/component/simulated_trading/test_auto_trading_current_reference_t1.py"
+        ],
+        "previous_daily_tables_commit": "41f7501349349f4de0db4d0dcacd36f95fdd734d",
+        "previous_daily_tables_ci_sha256": "3302615265bbffdaa002011eb3e22969a6f7c7421b1b4434b9cc4b8d110fa98b",
+        "readback_base": "cb1215ce729490693211a7b0e83b2406d835fc1f",
+        "candidate_files_sha256": {
+          "apps/data_center/infrastructure/research_market_read.py": "ff5674684653d0a06ce892dec2f2a8cf284fd0af159f2ca5f7ca27ecd6423b3d",
+          "apps/data_center/infrastructure/research_table_writer.py": "bba617ca0d04b6475d0076b6a5a31d49a3958c86fcd315ead41dfd9eae4f4605",
+          "tests/component/data_center/test_research_close_tables_postgres.py": "ee42cd25624894dfa400ac75558032b0eb1a9e94f5c31cbdafca5a3d930de6f3",
+          "apps/data_center/application/personal_quote_capture.py": "779e1fd19443ab9a63834251713a11f0c416086e6e5063e2c7400a4df56c27d9",
+          "apps/data_center/application/personal_research_quote.py": "bbb561f18ad37dd5f8599c5cb0fe4fad885ec65cb9f872dade4954d34dd9d4b5",
+          "apps/data_center/infrastructure/personal_research_quote_writer.py": "2e5eaa00b1615f85f19db7b83b577c2fa9c406362f0a1f24448dd1a48a64a1aa",
+          "docs/deployment/data02-research-quote-postgres.sql": "4eba160c15b3794cc2d41559d6be41682633357f5df1981ff6c38bb7dff30d82",
+          "docs/deployment/data02-research-tables-postgres.sql": "a733a8a016756289e306a9faa9694e5f2b50ea3d9715db268f8e07ab4bd06569",
+          "tests/component/data_center/test_personal_research_quote_postgres.py": "6abd62eb74dcc91a541da1d96f24c2a08c9177e73018a2fdbfbd2ce1bceaae17"
+        },
+        "postgres_junit_sha256": "4596387e4f19d9a4f39ead4ae3280ebccdc7fe6c100e5931b7ea43da9c7a9f2f",
+        "regression_junit_sha256": "299dd61bcd68237d3ca1ac5de837bfa370766e3b9f93e501fa2e91bf714bab6a",
+        "regression_cases": 640,
+        "result": "26 isolated PostgreSQL cases, no skips. The earlier single-ingestion grouping reduced 24 quote sources to one pair. The dedicated pool now preserves 24 unique ingestion and source pairs for 24 quotes, two for 24 daily bars and one for 14 valuations. Reopened 62 references from the same confirmed history with the candidate audit resolver. The quote batch remains atomic. Synthetic inputs, no live quota or publication.",
+        "restrictions": "New empty dedicated schema only. No relabeling historical approvals, no market pointer update. Readback is blocked for decisions. No new production coverage or accepted day."
+      }
     }
   }
 }

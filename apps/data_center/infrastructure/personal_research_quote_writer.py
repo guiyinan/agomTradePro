@@ -247,30 +247,38 @@ class _Quotes:
             audits=audits,
             writer=self,
         )
-        staged = stage.execute(self.captures)
+        staged = stage.execute_for_research(self.captures)
         return quote_settlement(self.m, self.captures, staged, tuple(self.events), self.now())
 
 
 def _verify_rows(m: QuoteMandate, s: QuoteSettlement) -> None:
     staged = s.staged
-    identity = staged.identity
+    runs = {i.ingested_run_id for i in staged.identities}
     rows = list(
         QuoteSnapshotModel.objects.using("default")
-        .filter(ingested_run_id=identity.ingested_run_id)
+        .filter(ingested_run_id__in=runs)
         .order_by("asset_code", "pk")[:25]
     )
     _require(
-        SyncExecutionIdentityRepository().get_by_identity_hash(identity.identity_hash) == identity
-        and len(rows) == 24,
+        len(runs) == len(rows) == 24,
         "quote identity or member count differs",
     )
-    for row, receipt, fact, payload, audit in zip(
-        rows, m.scope.receipts, staged.quotes, staged.payloads, staged.audits, strict=True
+    identities = SyncExecutionIdentityRepository()
+    for row, identity, receipt, fact, payload, audit in zip(
+        rows,
+        staged.identities,
+        m.scope.receipts,
+        staged.quotes,
+        staged.payloads,
+        staged.audits,
+        strict=True,
     ):
         origin = RawLandingRepository().get_by_id(payload.payload_id)
         record = RawAuditRepository().get_by_id(audit.raw_audit_id)
         _require(
-            row.revision_number == 1
+            identities.get_by_identity_hash(identity.identity_hash) == identity
+            and str(row.ingested_run_id) == identity.ingested_run_id
+            and row.revision_number == 1
             and row.quality_status == "accepted"
             and row.source_record_id == str(receipt.request_id)
             and row.raw_payload_hash == receipt.body_sha256
@@ -295,9 +303,13 @@ def _verify_approval(m: QuoteMandate, s: QuoteSettlement) -> datetime:
     with connections["default"].cursor() as cur:
         cur.execute(
             """SELECT a.writer::text,a.backend_pid,a.xid,a.payload,a.digest,a.manifest,
-                              p.ingested_run_id::text,a.approved_at
-                      FROM research_quote.approval a JOIN research_quote.staged p
-                      ON (a.backend_pid,a.xid)=(p.backend_pid,p.xid)
+                    ARRAY(SELECT p.ingested_run_id::text
+                            FROM research_quote.staged p
+                            JOIN ONLY public.data_center_quote_snapshot q
+                              ON q.id=p.quote_id AND q.ingested_run_id=p.ingested_run_id
+                           WHERE (a.backend_pid,a.xid)=(p.backend_pid,p.xid)
+                           ORDER BY p.ordinal),a.approved_at
+                      FROM research_quote.approval a
                       WHERE a.operation_id=%s""",
             [UUID(m.operation_id)],
         )
@@ -312,7 +324,7 @@ def _verify_approval(m: QuoteMandate, s: QuoteSettlement) -> datetime:
                     row.payload,
                     row.digest,
                     s.manifest,
-                    s.staged.identity.ingested_run_id,
+                    [i.ingested_run_id for i in s.staged.identities],
                 )
             ],
             "quote approval or staging witness differs",
@@ -329,12 +341,13 @@ def _verify_audit(m: QuoteMandate, s: QuoteSettlement, at: datetime, *, latest: 
         using="default",
         as_of=at,
     )
-    identity = s.staged.identity
+    runs = {i.run_id for i in s.staged.identities}
+    ingestions = {i.ingested_run_id for i in s.staged.identities}
     selected = tuple(
         pair
         for pair in pairs
-        if pair.event.correlations.run_id == identity.run_id
-        or pair.event.correlations.ingested_run_id == identity.ingested_run_id
+        if pair.event.correlations.run_id in runs
+        or pair.event.correlations.ingested_run_id in ingestions
     )
     _require(
         len(selected) == 24

@@ -12,12 +12,18 @@ from django.db import DatabaseError, connections, transaction
 from django.db.backends.postgresql.base import DatabaseWrapper
 
 from apps.account.infrastructure import account_authority_generation as account
+from apps.data_center.application.current_publication_staging import (
+    CurrentPublicationStageRawAuditBinding,
+)
 from apps.data_center.application.personal_research_nav_execution import (
     NavExecutionError,
     nav_database_binding_hash,
 )
 from apps.data_center.application.personal_research_nav_ledger import replay_nav_ledger
 from apps.data_center.application.research_table_settlement import TableMandate, settle_tables
+from apps.data_center.infrastructure.candidate_raw_audit_metadata_resolver import (
+    DjangoCandidateRawAuditMetadataResolver,
+)
 from apps.data_center.infrastructure.fact_and_operational_models import (
     RawAuditModel,
     ValuationFactModel,
@@ -308,7 +314,7 @@ def test_three_sources_append_once_and_reopen_all_62_charges(tables_db):
     settlement = t.run()
     assert len(settlement.batch.charges) == 38
     assert len({a.item_hash for e in t.history for a in e.charges}) == 62
-    assert t.counts() == (24, 14, 4, 27, 24, 27, 27, 27, 1, 2, 2, 2)
+    assert t.counts() == (24, 14, 27, 27, 24, 27, 27, 27, 24, 2, 2, 2)
     assert (
         reopen_research_tables(operation_id=t.id, archive=t, quote_archive=t.archived_quotes)
         == settlement
@@ -355,11 +361,39 @@ def test_three_sources_append_once_and_reopen_all_62_charges(tables_db):
             assert member.valuation.audit == settlement.evidence[2].audit
             assert member.valuation.reference.raw_payload_scope == "batch_response_body"
     assert by_origin == [14, 10, 14]
-    assert t.confirmed == [t.id] and t.counts() == (24, 14, 4, 27, 24, 27, 27, 27, 1, 2, 2, 2)
+    # A group activation requires an unambiguous ingestion/source pair per original.
+    with t.independent_reader():
+        resolver = DjangoCandidateRawAuditMetadataResolver()
+        for dataset, facts, returned, count in (
+            ("equity.quote.snapshot", [x.quote for x in read.rows], read.quote_audits, 24),
+            ("equity.price.bar", [x.bar for x in read.rows], read.price_audits, 2),
+            (
+                "equity.valuation.fact",
+                [x.valuation for x in read.rows if x.valuation],
+                read.valuation_audits,
+                1,
+            ),
+        ):
+            bindings = tuple(
+                dict.fromkeys(
+                    CurrentPublicationStageRawAuditBinding(f.audit, f.reference.source)
+                    for f in facts
+                )
+            )
+            assert set(returned) == set(bindings) and len(returned) == len(bindings)
+            resolved = resolver.resolve(bindings, dataset_key=dataset)
+            assert len(resolved) == count
+            pairs = {
+                (ref.ingested_run_id, binding.expected_source_type)
+                for binding, ref in zip(bindings, resolved, strict=True)
+            }
+            assert len(pairs) == count
+            assert len({ref.run_id for ref in resolved}) == count
+    assert t.confirmed == [t.id] and t.counts() == (24, 14, 27, 27, 24, 27, 27, 27, 24, 2, 2, 2)
     t.id = str(uuid4())
     with pytest.raises(NavExecutionError, match="already charged"):
         t.run()
-    assert len(t.reserved) == 1 and t.counts() == (24, 14, 4, 27, 24, 27, 27, 27, 1, 2, 2, 2)
+    assert len(t.reserved) == 1 and t.counts() == (24, 14, 27, 27, 24, 27, 27, 27, 24, 2, 2, 2)
 
 
 @pytest.mark.parametrize("fault", ["revoked", "refuse", "xid", "lost"])
@@ -381,9 +415,9 @@ def test_all_or_preserve_reservation(tables_db, fault):
         )
     assert not t.confirmed and t.reserved == {t.id}
     assert t.counts() == (
-        (24, 14, 4, 27, 24, 27, 27, 27, 1, 2, 2, 2)
+        (24, 14, 27, 27, 24, 27, 27, 27, 24, 2, 2, 2)
         if fault == "lost"
-        else (0, 0, 1, 24, 24, 24, 24, 24, 1, 1, 1, 1)
+        else (0, 0, 24, 24, 24, 24, 24, 24, 24, 1, 1, 1)
     )
 
 
@@ -402,4 +436,4 @@ def test_originals_required_and_standalone_inserts_never_commit(tables_db):
                     FROM public.data_center_sync_execution_identity LIMIT 1""")
     with pytest.raises(DatabaseError), transaction.atomic(), t.db.cursor() as c:
         c.execute("UPDATE public.data_center_quote_snapshot SET asset_code='not-allowed'")
-    assert t.counts() == (0, 0, 1, 24, 24, 24, 24, 24, 1, 1, 1, 1)
+    assert t.counts() == (0, 0, 24, 24, 24, 24, 24, 24, 24, 1, 1, 1)
