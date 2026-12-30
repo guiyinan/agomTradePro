@@ -1234,7 +1234,7 @@ pip install -r requirements.txt
 
 `pyproject.toml` 的 `image-bootstrap` 可选组固定镜像内 pip、setuptools 的安全版本；普通应用和开发依赖不包含该组。两个生产 Dockerfile 从同一 TOML 声明生成构建期输入，离线 wheelhouse 须同时包含生产锁闭包和该组的官方 wheel。默认 Dockerfile 的 `PIP_OFFLINE_ONLY=1` 不允许缺失工具时回退网络。
 
-运行阶段在复制 builder 的 Python 安装树前卸载基础镜像自带的两项工具，避免旧版 dist-info 与新版文件并存。验收须核对最终镜像中每项工具只有一个实际版本，并执行完整安装环境审计；基础锁报告不能代替引导工具或默认 QLib 额外依赖的审计。
+默认生产镜像安装 QLib 时，主源和备用源都须在同一条安装命令中带上 `-r /tmp/requirements-prod.lock`，防止新增依赖升级已锁定的包。复制 builder 的 Python 安装树前，先卸载运行阶段基础镜像自带的 pip、setuptools 和 packaging，避免同一包残留多份 dist-info。验收时按最终镜像逐项核对唯一版本，并覆盖引导工具、生产锁和 QLib 额外依赖。
 
 ---
 

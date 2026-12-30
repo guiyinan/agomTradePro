@@ -14,6 +14,16 @@ def test_production_dockerfile_installs_pyqlib_distribution() -> None:
     assert " qlib>=0.9.0" not in dockerfile
 
 
+def test_production_image_preserves_locked_dependencies_across_both_stages() -> None:
+    dockerfile = (REPO_ROOT / "docker" / "Dockerfile.prod").read_text(encoding="utf-8")
+    builder, runtime = dockerfile.split("\nFROM python:3.11-slim\n")
+    installs = [line.strip() for line in builder.splitlines() if '"pyqlib==' in line]
+    assert len(installs) == 2
+    assert all('-r /tmp/requirements-prod.lock "pyqlib==' in line for line in installs)
+    before_copy, _ = runtime.split("COPY --from=builder /usr/local /usr/local")
+    assert "pip uninstall --yes pip setuptools packaging" in before_copy
+
+
 def test_mirror_dockerfile_installs_pyqlib_distribution() -> None:
     dockerfile = (REPO_ROOT / "docker" / "Dockerfile.prod.mirror").read_text(encoding="utf-8")
 
