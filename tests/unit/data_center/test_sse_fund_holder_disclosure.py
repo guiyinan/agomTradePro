@@ -12,10 +12,63 @@ import pytest
 from apps.data_center.infrastructure.sse_fund_holder_disclosure import (
     SSE_DATE_ONLY_NEXT_LOCAL_DAY_START_V1,
     SSEFundHolderDisclosure,
+    SSEListedFundHolderRow,
     build_sse_fund_holder_membership_candidates,
     parse_sse_fund_annual_report,
 )
 from core.exceptions import DataFetchError
+
+
+@pytest.mark.parametrize(
+    ("field", "invalid"),
+    [
+        ("rank", True),
+        ("rank", 1.5),
+        ("rank", "1"),
+        ("rank", 11),
+        ("holder_name", None),
+        ("holder_name", b"name"),
+        ("holder_name", " "),
+        ("share_count", 1),
+        ("share_count", 0.5),
+        ("share_count", Decimal("NaN")),
+        ("share_count", Decimal("0")),
+        ("listed_share_percentage", "10"),
+        ("listed_share_percentage", 10.0),
+        ("listed_share_percentage", Decimal("Infinity")),
+        ("listed_share_percentage", Decimal("100.0001")),
+    ],
+)
+def test_holder_row_rejects_invalid_values(field: str, invalid: object) -> None:
+    row = {
+        "rank": 1,
+        "holder_name": "Holder",
+        "share_count": Decimal("1.2345"),
+        "listed_share_percentage": Decimal("0"),
+    }
+    row[field] = invalid
+    with pytest.raises(ValueError, match="holder"):
+        SSEListedFundHolderRow(**row)
+
+
+@pytest.mark.parametrize("percentage", [Decimal("0"), Decimal("100")])
+def test_holder_row_accepts_inclusive_percentage_bounds(percentage: Decimal) -> None:
+    row = SSEListedFundHolderRow(10, "Holder", Decimal("0.0001"), percentage)
+    assert row.listed_share_percentage == percentage
+    assert row.share_count == Decimal("0.0001")
+
+
+@pytest.mark.parametrize(
+    ("code", "year", "field"),
+    [
+        (510300, 2024, "security_code"),
+        ("510300", 2024.0, "report_year"),
+        ("510300", "2024", "report_year"),
+    ],
+)
+def test_invalid_report_identity_is_rejected_before_read(code, year, field: str) -> None:
+    with pytest.raises(ValueError, match=field):
+        parse_sse_fund_annual_report(b"", b"", security_code=code, report_year=year)
 
 
 def _announcement_response(publication_date: str = "2025-03-31") -> bytes:

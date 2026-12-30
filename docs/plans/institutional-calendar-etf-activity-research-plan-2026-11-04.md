@@ -857,6 +857,8 @@ Data Center 的 `parse_sse_fund_annual_report` 只读解析留存的公告 JSONP
 
 上交所 510300 的 2024 年报第 72 页复验得到 10 行，中央汇金投资有限责任公司与中央汇金资产管理有限责任公司分别为 35,654,598,859.00 和 26,621,328,344.00 份，两者独立匹配。公告只给 2025-03-31 日期，本地研究采用 `sse_date_only_next_local_day_start_v1`，从上海时间 2025-04-01 00:00 起形成观察候选，保留日期精度。`build_sse_fund_holder_membership_candidates` 按持有人全名构造 PIT 成员候选。未列名不推断退出，前十名不代表全部持有人，披露比例不作滞后规模权重。
 
+解析入口要求六位证券代码文本和整数报告年度。前十名表行的名次为 1 至 10 的整数，持有人名称须为非空文本。持有份额和占上市份额比例保留有限的 `Decimal` 数值，份额须为正，比例允许 0% 和 100% 两个端点。构造表行时拒绝布尔值、浮点名次和非十进制数值，解析器不替调用方舍入或补值。对应回归见 `tests/unit/data_center/test_sse_fund_holder_disclosure.py`。
+
 基线 `3ab6a28ea`，本事项源码、测试和模块地图的 `git ls-files -s` 输出 SHA-256 前 16 位为 `34b2d6bc9a35d88f`。本机原件目录 `.tmp/cal01-feasibility-20261110/sources/`，使用 `sse-510300-202503-announcements.jsonp` 和 `sse-510300-2024-annual-report.pdf`。初验记录见 `.tmp/lanes-1214/cal/.tmp/qa/`。整合复验见 `.tmp/lanes-1214/merge/.tmp/qa/` 的 `calbefore.xml`、`calfull.xml`（108 项通过）、`calreal2.log` 与 `smoke.py`，包含原件摘要和十条成员映射核对。
 
 未写入正式成员、启用采集或使用留存集。完整观察池仍缺跨期披露、滞后规模和份额、合格的指数与日历版本及真实覆盖和离线评价。

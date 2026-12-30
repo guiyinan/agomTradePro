@@ -40,14 +40,19 @@ class SSEListedFundHolderRow:
     def __post_init__(self) -> None:
         """Reject incomplete or invalid reported holder values."""
 
-        if isinstance(self.rank, bool) or not 1 <= self.rank <= 10:
+        if type(self.rank) is not int or not 1 <= self.rank <= 10:
             raise ValueError("holder rank must be in the reported top ten")
-        if not self.holder_name.strip():
+        if not isinstance(self.holder_name, str) or not self.holder_name.strip():
             raise ValueError("holder name cannot be blank")
-        if not self.share_count.is_finite() or self.share_count <= 0:
+        if (
+            not isinstance(self.share_count, Decimal)
+            or not self.share_count.is_finite()
+            or self.share_count <= 0
+        ):
             raise ValueError("holder share count must be positive and finite")
         if (
-            not self.listed_share_percentage.is_finite()
+            not isinstance(self.listed_share_percentage, Decimal)
+            or not self.listed_share_percentage.is_finite()
             or self.listed_share_percentage < 0
             or self.listed_share_percentage > 100
         ):
@@ -97,9 +102,9 @@ def parse_sse_fund_annual_report(
 ) -> SSEFundHolderDisclosure:
     """Parse an SSE annual-report disclosure without writing or fetching data."""
 
-    if re.fullmatch(r"[0-9]{6}", security_code) is None:
+    if not isinstance(security_code, str) or re.fullmatch(r"[0-9]{6}", security_code) is None:
         raise ValueError("security_code must contain six digits")
-    if isinstance(report_year, bool) or report_year < 1900:
+    if type(report_year) is not int or report_year < 1900:
         raise ValueError("report_year is invalid")
     try:
         return _parse_annual_report(announcement_response, report_pdf, security_code, report_year)
