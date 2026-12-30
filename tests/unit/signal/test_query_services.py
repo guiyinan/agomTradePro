@@ -1,6 +1,8 @@
 from datetime import date
 from types import SimpleNamespace
 
+import pytest
+
 from apps.signal.application.query_services import build_signal_management_context
 
 
@@ -28,12 +30,26 @@ def test_current_regime_payload_preserves_blocked_evidence(monkeypatch):
     assert payload["blocked_reason"] == "regime_macro_observation_stale"
 
 
-def test_build_signal_management_context_uses_asset_analysis_name_service(monkeypatch):
+@pytest.mark.parametrize("catalog_available", [True, False])
+def test_build_signal_management_context_uses_asset_analysis_name_service(
+    monkeypatch: pytest.MonkeyPatch, catalog_available: bool
+) -> None:
+    from apps.asset_analysis.infrastructure import asset_name_resolver
+
     signal = SimpleNamespace(asset_code="000001.SZ", asset_name="")
+    missing = SimpleNamespace(asset_code="600000.SH", asset_name="")
+    lookups: list[tuple[str, set[str]]] = []
+
+    def names(source: str, codes: set[str]) -> dict[str, str]:
+        lookups.append((source, codes))
+        if not catalog_available:
+            raise OSError("Local catalog unavailable")
+        return {"000001.SZ": "Local name"}
 
     class StubSignalRepository:
-        def list_signal_records(self, **kwargs):
-            return [signal]
+        def list_signal_records(self, *, reader_id, **kwargs):
+            assert reader_id == 7
+            return [signal, missing]
 
         def get_signal_management_metadata(self, *, reader_id):
             assert reader_id == 7
@@ -47,10 +63,7 @@ def test_build_signal_management_context_uses_asset_analysis_name_service(monkey
         "apps.signal.application.query_services.DjangoSignalRepository",
         lambda: StubSignalRepository(),
     )
-    monkeypatch.setattr(
-        "apps.signal.application.query_services.resolve_asset_names_read_only",
-        lambda asset_codes: {code: f"name:{code}" for code in asset_codes},
-    )
+    monkeypatch.setattr(asset_name_resolver, "_resolve_names", names)
     monkeypatch.setattr(
         "apps.signal.application.query_services.get_current_regime_payload",
         lambda: {"dominant_regime": "Recovery"},
@@ -70,4 +83,8 @@ def test_build_signal_management_context_uses_asset_analysis_name_service(monkey
 
     context = build_signal_management_context(reader_id=7)
 
-    assert context["signals"][0].asset_name == "name:000001.SZ"
+    assert lookups == [("canonical_asset", {"000001.SZ", "600000.SH"})]
+    assert [row.asset_name for row in context["signals"]] == [
+        "Local name" if catalog_available else "000001.SZ",
+        "600000.SH",
+    ]
