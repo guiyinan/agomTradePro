@@ -5701,7 +5701,7 @@
     },
     {
       "category": "current_data_surface",
-      "evidence": "governed current-data contract; source_files=28",
+      "evidence": "governed current-data contract; source_files=29",
       "id": "current_data_surface:governance/current_data_contracts.json:data_center.publication_only_d2_d3:Current quote and macro consumers use Data Center publication-only ports",
       "locator": "Current quote and macro consumers use Data Center publication-only ports",
       "path": "governance/current_data_contracts.json",
@@ -5731,7 +5731,7 @@
     },
     {
       "category": "current_data_surface",
-      "evidence": "governed current-data contract; source_files=49",
+      "evidence": "governed current-data contract; source_files=50",
       "id": "current_data_surface:governance/current_data_contracts.json:data_center.publication_writer_atomicity:Canonical publication writer and member snapshot commit",
       "locator": "Canonical publication writer and member snapshot commit",
       "path": "governance/current_data_contracts.json",

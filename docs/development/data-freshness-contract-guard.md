@@ -936,6 +936,8 @@ M1 内部编排只接受一个 Tushare provider、一个规范 A 股代码和明
 
 #### 研究池净值事实的入库批次
 
+[净值仓储](../../apps/data_center/infrastructure/fund_nav_repository.py) 负责写入和保存点管理。[净值证据核验](../../apps/data_center/infrastructure/fund_nav_publication_evidence.py) 在同一仓储实例内核对原始审计、持久化行和候选绑定，沿用写入事务。调用方仍通过 `FundNavRepository` 操作。
+
 首次入库前，原受控采集方用 `NavSourceBatch` 交接冻结批准、全量物理请求、十份主行、逐条发布时间关联、核验时刻和截止时刻。此时不得预填事实编号、事实内容摘要、签发或发布时间。用 `NavIngestionReplay(source, verifier)` 核对原件。它与发布端共用 `validate_nav_sources`，按主请求编号关联补证，按冻结代码顺序输出十个单位净值。需要舍入、缺行、补证关联错误或原件被替换时整批停止。
 
 `NavIngestionVerifier.reopen_ingestion` 须独立认证整批范围、核验时刻和截止时刻，按主请求重开原始审计、实际运行、入库批次以及已登记的载荷摘要。禁止从正文摘要或待验事实反推。
