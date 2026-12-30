@@ -67,19 +67,11 @@ def _list_financial_publication_candidates(
             .order_by("-revision_number", "-id")
             .first()
         )
-        if row is None or str(row.pk) in seen_fact_pks:
-            continue
-        if row.available_at is None:
-            # Never substitute period_end or fetched_at for source availability.
-            continue
-        fact_pk = str(row.pk)
-        seen_fact_pks.add(fact_pk)
+        if row is None or str(row.pk) in seen_fact_pks or row.available_at is None:
+            continue  # Never substitute period_end or fetched_at for source availability.
+        seen_fact_pks.add(str(row.pk))
         references.append(
-            reference_factory(
-                row,
-                require_verified_source_evidence,
-                source_time_evidence_verifier,
-            )
+            reference_factory(row, require_verified_source_evidence, source_time_evidence_verifier)
         )
     return references
 
@@ -98,10 +90,7 @@ def _list_current_financial_publication_candidates(
         return []
     latest_available_period = (
         latest_fact_revisions(FinancialFactModel, natural_key)
-        .filter(
-            asset_code=OuterRef("asset_code"),
-            available_at__isnull=False,
-        )
+        .filter(asset_code=OuterRef("asset_code"), available_at__isnull=False)
         .order_by("-period_end")
         .values("period_end")[:1]
     )
@@ -140,8 +129,7 @@ def _financial_publication_reference_impl(
 
     if row.available_at is None:
         raise ValueError("financial publication candidate requires available_at")
-    # Strict references reopen both originals in the shared evidence reader.
-    # Respect a separately scoped verifier without repeating the default replay.
+    # Strict reads reopen both originals via the shared reader. Skip only the default replay.
     if (
         not require_verified_source_evidence
         or source_time_evidence_verifier
@@ -214,9 +202,7 @@ def _require_publication_decision_evidence_impl(
         "financial_source_time_body_sha256": source_time_artifact.body_sha256,
         "financial_source_time_row_sha256": source_time.row_projection_sha256,
         "financial_source_time_match_contract_id": source_time.governed_match_contract_id,
-        "financial_source_time_match_contract_version": (
-            source_time.governed_match_contract_version
-        ),
+        "financial_source_time_match_contract_version": source_time.governed_match_contract_version,
         "financial_source_time_match_contract_sha256": source_time.governed_match_contract_sha256,
         "financial_source_time_matched_row_count": source_time.matched_row_count,
     }
