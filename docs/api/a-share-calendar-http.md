@@ -56,7 +56,7 @@
 
 办理写端身份时，先核实发布人会话与权限关联行、原文和快照行所需的行锁，以及数据集契约、供应商绑定、发布策略和供应商配置四张表的共享锁。只读回查身份与采集写端分离。缺锁权限时停止，不能改用库主、取消锁或临时扩大配置写权限。监听成功本身不证明数据库权限或当天审批有效。
 
-**受管 Linux 进程交接**　[原任务端](../../scripts/calendar_gateway_task.py) 在新的私有目录 `/run/calendar-control` 中调用 `accept_worker`，只接一个连接。任务和工作进程分别使用两个非特权 UID，仅共享专用 GID。目录属于任务端，权限为 0750，套接字为 0660，工作进程只读挂载该目录。双方按内核提供的对端 UID 核验。受管方另核 UID 映射、镜像、进程和挂载来源。不得删除旧套接字来接替尚未核清的进程。
+**受管 Linux 进程交接**　[原任务端](../../scripts/calendar_gateway_task.py) 在新建的私有目录内调用 `accept_worker`，通过 Unix 域套接字 `/run/calendar-control/task.sock` 只接受一个连接。任务和工作进程分别使用两个非特权 UID，仅共享专用 GID。目录属于任务端，权限为 0750，套接字为 0660，工作进程只读挂载该目录。双方按内核提供的对端 UID 核验。受管方另核 UID 映射、镜像、进程和挂载来源。不得删除旧套接字来接替尚未核清的进程。
 
 [工作进程](../../scripts/run_calendar_gateway.py) 仅以独立命令 `python -m scripts.run_calendar_gateway --task-uid <任务端UID> --timeout <核准秒数>` 启动。独立只读挂载 `/run/calendar-services/pg_service.conf`，由受管方核准 `calendar_store_writer`、`calendar_store_reader`、`calendar_independent_writer`、`calendar_independent_reader` 四个服务的专用登录、主机和信任根。仅允许经核验的 TLS 端点，工作进程使用 `verify-full`。不得把口令、授权、旧实例编号或当轮意图放进启动参数。
 
