@@ -263,6 +263,7 @@ class WorkbenchSummary:
         pending_review_count: 待审核数量
         sla_exceeded_count: SLA 超时数量
         today_events_count: 今日新增事件数量
+        effective_today_count: 今日生效事件数量
     """
 
     policy_level: PolicyLevel
@@ -278,6 +279,7 @@ class WorkbenchSummary:
     pending_review_count: int = 0
     sla_exceeded_count: int = 0
     today_events_count: int = 0
+    effective_today_count: int = 0
 
 
 @dataclass(frozen=True)
@@ -288,8 +290,8 @@ class WorkbenchEvent:
     Attributes:
         id: 事件 ID
         event_date: 事件日期
-        event_type: 事件类型 (policy/hotspot/sentiment/mixed)
-        level: 政策档位 (P0-P3)
+        event_type: 事件类型 (policy/hotspot/sentiment/mixed/unknown)
+        level: 政策档位 (PX/P0-P3)
         title: 标题
         description: 描述
         gate_level: 闸门等级 (L0-L3)
@@ -304,7 +306,7 @@ class WorkbenchEvent:
 
     id: int
     event_date: date
-    event_type: EventType
+    event_type: EventType | Literal["unknown"]
     level: PolicyLevel
     title: str
     description: str | None = None

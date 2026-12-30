@@ -4,6 +4,7 @@ from unittest.mock import call, patch
 import pytest
 
 from agomtradepro import AgomTradeProClient
+from agomtradepro.exceptions import AgomTradeProAPIError, ValidationError
 
 
 def _client() -> AgomTradeProClient:
@@ -410,3 +411,184 @@ def test_policy_trigger_fetch_uses_synchronous_canonical_endpoint() -> None:
         data=None,
         json={"source_id": 3, "force_refetch": True},
     )
+
+
+@pytest.mark.parametrize("value", [None, "", "not-a-day", "2025-02-29", 20250101])
+@pytest.mark.parametrize("source", ["history", "workbench", "status"])
+def test_policy_event_read_requires_reported_date(source, value):
+    client = _client()
+    item = {"id": 1, "description": "Public notice", "event_date": value}
+    payload, read = {
+        "history": ({"events": [item]}, client.policy.get_events),
+        "workbench": ({"items": [item]}, client.policy.get_workbench_items),
+        "status": ({"latest_event": item}, client.policy.get_status),
+    }[source]
+    with (
+        patch.object(client, "get", return_value=payload),
+        pytest.raises(AgomTradeProAPIError, match="event_date"),
+    ):
+        read()
+
+
+def test_policy_detail_by_identity_uses_workbench_item() -> None:
+    client = _client()
+    item = {
+        "id": 31,
+        "event_date": "2024-03-01",
+        "event_type": "sentiment",
+        "level": "P1",
+        "description": "Survey",
+    }
+    with patch.object(client, "get", return_value={"success": True, "item": item}) as get:
+        event = client.policy.get_event(31)
+    get.assert_called_once_with("/api/policy/workbench/items/31/", params=None)
+    assert (event.id, event.event_date, event.event_type, event.gear) == (
+        31,
+        date(2024, 3, 1),
+        "sentiment",
+        "tightening",
+    )
+
+
+@pytest.mark.parametrize("identifier", [True, 0, -1, "1"])
+def test_policy_detail_rejects_ambiguous_identifier_before_request(identifier):
+    client = _client()
+    with patch.object(client, "get") as get, pytest.raises(ValidationError):
+        client.policy.get_event(identifier)
+    get.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        {},
+        {"item": None},
+        {"item": {"id": 2}},
+        {"item": {"id": True}},
+        {"success": False, "item": {"id": 1}},
+    ],
+)
+def test_policy_detail_requires_matching_response(response):
+    client = _client()
+    with (
+        patch.object(client, "get", return_value=response),
+        pytest.raises(AgomTradeProAPIError, match="identity"),
+    ):
+        client.policy.get_event(1)
+
+
+def test_policy_workbench_preserves_totals_and_unknown_type(caplog):
+    client = _client()
+    item = {
+        "id": 1,
+        "event_date": "2024-01-01",
+        "event_type": "future-kind-private",
+        "description": "Notice",
+    }
+    payload = {"items": [item], "total": 59, "count": 1, "page": 3, "page_size": 20}
+    with patch.object(client, "get", return_value=payload):
+        result = client.policy.get_workbench_items(page=3)
+    assert (result.total_count, result.page, result.page_size) == (59, 3, 20)
+    assert result.items[0].event_type == "unknown"
+    assert result.items[0].level == "PX"
+    assert "Unknown policy event type" in caplog.text
+    assert "future-kind-private" not in caplog.text
+    with patch.object(client, "get", return_value={"items": [], "total": 59, "page": 4}):
+        assert client.policy.get_workbench_items(page=4).total_count == 59
+    with patch.object(client, "get", return_value={"events": [item]}):
+        assert client.policy.get_events()[0].event_type == "unknown"
+
+
+def test_workbench_summary_maps_canonical_global_fields_and_separate_counts() -> None:
+    client = _client()
+    data = {
+        "policy_level": "P1",
+        "global_gate_level": "L2",
+        "global_heat_score": 0.0,
+        "global_sentiment_score": -0.3,
+        "global_heat": 91.0,
+        "effective_today_count": 4,
+        "today_events_count": 7,
+    }
+    with patch.object(client, "get", return_value=data):
+        summary = client.policy.get_workbench_summary()
+    assert (summary.gate_level, summary.global_heat, summary.global_sentiment) == ("L2", 0.0, -0.3)
+    assert (summary.effective_today_count, summary.today_events_count) == (4, 7)
+
+
+@pytest.mark.parametrize(
+    ("data", "review", "reason"),
+    [
+        (None, True, "policy_unclassified_manual_review"),
+        (
+            {"policy_level": "P0", "last_fetch_at": "2024-01-01T00:00:00Z"},
+            False,
+            "policy_source_observation_missing",
+        ),
+        ({"policy_level": "P1", "observed_at": "2024-01-01T00:00:00Z"}, False, ""),
+        (
+            {"policy_level": "P0", "observed_at": "2099-01-01T00:00:00Z"},
+            True,
+            "policy_observation_inconsistent",
+        ),
+        (
+            {"policy_level": "P2", "requires_manual_approval": False},
+            True,
+            "policy_manual_approval_required",
+        ),
+        (
+            {"policy_level": "P3", "must_not_use_for_decision": False},
+            True,
+            "policy_manual_approval_required",
+        ),
+        (
+            {"policy_level": "PX", "requires_manual_approval": False},
+            True,
+            "policy_unclassified_manual_review",
+        ),
+        (
+            {
+                "policy_level": "P0",
+                "observed_at": "2024-01-01T00:00:00Z",
+                "blocked_reason": "source_paused",
+            },
+            False,
+            "source_paused",
+        ),
+    ],
+)
+def test_policy_bootstrap_keeps_summary_decision_restrictions(data, review, reason):
+    client = _client()
+    response = {"summary": data, "default_list": [{"id": 1}], "success": True}
+    before = dict(data or {})
+    with patch.object(client, "get", return_value=response):
+        payload = client.policy.get_workbench_bootstrap()
+    assert payload["default_list"] == [{"id": 1}]
+    assert (data or {}) == before
+    nested = payload["summary"]
+    assert nested["requires_manual_approval"] is review
+    assert nested["must_not_use_for_decision"] is bool(reason)
+    assert nested["blocked_reason"] == reason
+    if "observed_at" not in before:
+        assert nested.get("observed_at") is None
+    if data is not None:
+        with patch.object(client, "get", return_value=data):
+            standalone = client.policy.get_workbench_summary()
+        assert standalone.blocked_reason == reason
+        assert standalone.requires_manual_approval is review
+
+
+def test_policy_bootstrap_discards_unsafe_diagnostics() -> None:
+    client = _client()
+    nested = {
+        "policy_level": "P1",
+        "observed_at": "2024-01-01T00:00:00Z",
+        "blocked_reason": "secret-key",
+        "policy_level_name": "secret-value",
+        "freshness_status": "secret-value",
+        "trace_id": "secret-value",
+    }
+    with patch.object(client, "get", return_value={"summary": nested}):
+        summary = client.policy.get_workbench_bootstrap()["summary"]
+    assert summary["must_not_use_for_decision"]
+    assert "secret" not in str(summary)

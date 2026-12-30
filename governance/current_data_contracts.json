@@ -11194,6 +11194,21 @@
           "test_function": "test_workbench_fetch_time_does_not_clear_policy_restrictions"
         },
         {
+          "case": "policy_reader_api_sdk_mcp_are_read_only",
+          "test_file": "tests/api/test_signal_policy_read_contract.py",
+          "test_function": "test_policy_reader_matches_sdk_and_mcp_without_writes"
+        },
+        {
+          "case": "policy_bootstrap_summary_review_floor",
+          "test_file": "sdk/tests/test_sdk/test_policy_read_contract.py",
+          "test_function": "test_policy_bootstrap_keeps_summary_decision_restrictions"
+        },
+        {
+          "case": "policy_event_clock_requires_reported_date",
+          "test_file": "sdk/tests/test_sdk/test_policy_read_contract.py",
+          "test_function": "test_policy_event_read_requires_reported_date"
+        },
+        {
           "case": "policy_mcp_review_and_resource",
           "test_file": "sdk/tests/test_mcp/test_t5_server_resource_contracts.py",
           "test_function": "test_policy_status_review_survives_tools_and_resource"

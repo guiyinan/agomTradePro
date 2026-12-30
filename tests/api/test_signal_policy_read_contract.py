@@ -1,6 +1,8 @@
 """DATA-18 read contracts across Django authentication, DRF and persisted rows."""
 
 from datetime import date, timedelta
+from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 from django.contrib.auth import get_user_model
@@ -8,7 +10,7 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
-from apps.policy.infrastructure.models import PolicyLog
+from apps.policy.infrastructure.models import PolicyIngestionConfig, PolicyLog
 from apps.signal.infrastructure.models import InvestmentSignalModel
 
 pytestmark = pytest.mark.django_db
@@ -196,3 +198,113 @@ def test_policy_cutoff_and_review_are_read_only(reader):
             assert body["blocked_reason"] == reason
             assert body["must_not_use_for_decision"] is bool(reason)
             assert body["requires_manual_approval"] is bool(reason)
+
+
+@pytest.mark.parametrize(
+    ("path", "params"),
+    [
+        ("status", {"as_of_date": ["2024-01-01", "2024-01-02"]}),
+        ("status", {"as_of_date": ""}),
+        ("events", {"start_date": ["2024-01-01", "2024-01-02"], "end_date": "2024-01-03"}),
+        ("events", {"start_date": "2024-01-01", "end_date": "2024-01-03", "level": ["P1", "P2"]}),
+        ("workbench/items", {"level": ["P0", "P2"]}),
+        ("workbench/items", {"limit": [1, 10]}),
+        ("workbench/items", {"offset": [1, 0]}),
+        ("workbench/items", {"start_date": "2024-01-02", "end_date": "2024-01-01"}),
+    ],
+)
+def test_policy_read_rejects_ambiguous_filters(reader, path, params):
+    _read(reader, f"/api/policy/{path}/", params, status=400)
+
+
+def test_policy_reader_matches_sdk_and_mcp_without_writes(reader, auth_user, monkeypatch):
+    """Exercise authenticated DRF reads using the SDK transport and real MCP dispatcher."""
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "sdk"))
+    from agomtradepro import AgomTradeProClient
+    from agomtradepro_mcp import audit, rbac, server
+
+    assert not auth_user.is_staff
+    monkeypatch.setenv("AGOMTRADEPRO_MCP_ENFORCE_RBAC", "true")
+    monkeypatch.setenv("AGOMTRADEPRO_API_TOKEN", "offline-synthetic")
+    monkeypatch.setenv("AGOMTRADEPRO_BASE_URL", "http://127.0.0.1")
+    monkeypatch.setattr(
+        rbac, "_get_backend_profile", lambda: {"user_id": auth_user.pk, "rbac_role": "read_only"}
+    )
+    monkeypatch.setattr(audit, "_audit_logger", MagicMock())
+    requests = []
+    endpoints = {
+        "/api/policy/status/",
+        "/api/policy/workbench/summary/",
+        "/api/policy/workbench/bootstrap/",
+        "/api/policy/workbench/items/",
+    }
+
+    def transport(self, method, endpoint, *, params=None):
+        assert method == "GET"
+        assert endpoint in endpoints
+        payload = _read(reader, endpoint, params)
+        requests.append((endpoint, payload.get("blocked_reason")))
+        return payload
+
+    monkeypatch.setattr(AgomTradeProClient, "_request", transport)
+    assert not PolicyIngestionConfig.objects.exists()
+    assert not PolicyLog.objects.exists()
+    policy = AgomTradeProClient().policy
+    for day, (level, gear, reason) in enumerate(
+        [
+            (None, "unclassified", "policy_source_observation_missing"),
+            ("P0", "neutral", ""),
+            ("P1", "tightening", ""),
+            ("P2", "stimulus", "policy_manual_approval_required"),
+            ("P3", "stimulus", "policy_manual_approval_required"),
+            ("PX", "unclassified", "policy_unclassified_manual_review"),
+        ],
+        start=1,
+    ):
+        observed = date(2020, 1, day)
+        if level:
+            PolicyLog.objects.create(
+                event_date=observed,
+                level=level,
+                title="Classification",
+                description="Synthetic observation",
+                evidence_url="https://example.org/source",
+                gate_effective=True,
+            )
+        status = server.CORE_DISPATCHER.call(
+            capability_key="system.read.policy.status", arguments={}
+        )
+        assert status["status"] == "completed"
+        body = status["result"]
+        assert body["current_level"] == (level or "P0")
+        assert body["current_gear"] == gear
+        assert body["blocked_reason"] == reason
+        assert requests[-1] == ("/api/policy/status/", reason)
+        assert body["requires_manual_approval"] is bool(reason)
+        assert body["must_not_use_for_decision"] is bool(reason)
+        assert body["observed_at"] == (observed.isoformat() if level else None)
+        assert ("不可用于决策" in server.resource_policy_status()) == bool(reason)
+        summary = policy.get_workbench_summary()
+        bootstrap = server.CORE_DISPATCHER.call(
+            capability_key="policy.read.workbench.bootstrap", arguments={}
+        )
+        assert bootstrap["status"] == "completed"
+        nested = bootstrap["result"]["summary"]
+        assert nested["policy_level"] == summary.policy_level == (level or "P0")
+        assert nested["must_not_use_for_decision"] is summary.must_not_use_for_decision is True
+        assert (
+            nested["requires_manual_approval"]
+            is summary.requires_manual_approval
+            is (level in ("PX", "P2", "P3"))
+        )
+        assert nested["blocked_reason"] == summary.blocked_reason
+        assert not PolicyIngestionConfig.objects.exists()
+    assert len(requests) == 24
+
+    target = PolicyLog.objects.get(level="P1")
+    endpoints.add(f"/api/policy/workbench/items/{target.pk}/")
+    event = policy.get_event(target.pk)
+    assert (event.id, event.event_date, event.gear) == (target.pk, target.event_date, "tightening")
+    tail = policy.get_workbench_items(tab="all", page=4, page_size=2)
+    assert (tail.items, tail.total_count, tail.page, tail.page_size) == ([], 5, 4, 2)
+    assert not PolicyIngestionConfig.objects.exists()

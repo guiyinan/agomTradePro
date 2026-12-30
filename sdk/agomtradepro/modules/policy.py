@@ -4,11 +4,12 @@ AgomTradePro SDK - Policy 政策事件模块
 提供政策事件管理相关的 API 操作。
 """
 
+import logging
 import re
-from datetime import date, datetime
-from typing import Any
+from datetime import UTC, date, datetime
+from typing import Any, Literal, cast
 
-from ..exceptions import ValidationError
+from ..exceptions import AgomTradeProAPIError, ValidationError
 from ..types import (
     EventType,
     GateLevel,
@@ -23,6 +24,7 @@ from ..types import (
 )
 from .base import BaseModule
 
+logger = logging.getLogger(__name__)
 _UNSAFE_POLICY_TEXT_PATTERN = re.compile(
     r"(?:password|passwd|secret|token|authorization|traceback|select\s+.+\s+from|sqlalchemy)",
     re.IGNORECASE,
@@ -42,6 +44,43 @@ def _policy_day(value: object) -> date | None:
         except ValueError:
             return None
     return None
+
+
+def _required_event_day(data: dict[str, Any]) -> date:
+    """Never manufacture a policy event date from the request clock."""
+    reported = _policy_day(data.get("event_date"))
+    if reported is None:
+        raise AgomTradeProAPIError("Policy response requires a valid event_date")
+    return reported
+
+
+def _event_type(value: object) -> EventType | Literal["unknown"]:
+    """Preserve an unknown source kind without logging untrusted payloads."""
+    if value in ("policy", "hotspot", "sentiment", "mixed"):
+        return cast(EventType, value)
+    logger.warning("Unknown policy event type")
+    return "unknown"
+
+
+def _trace_id(value: object) -> str | None:
+    """Limit policy diagnostics to stable, non-sensitive identifiers."""
+    if (
+        isinstance(value, str)
+        and _SAFE_POLICY_CODE_PATTERN.fullmatch(value)
+        and not _UNSAFE_POLICY_TEXT_PATTERN.search(value)
+    ):
+        return value
+    return None
+
+
+def _freshness(value: object) -> str:
+    """Retain only published freshness statuses."""
+    return (
+        value
+        if isinstance(value, str)
+        and value in ("fresh", "stale", "missing", "unavailable", "unknown")
+        else "unknown"
+    )
 
 
 def _policy_restrictions(
@@ -192,8 +231,18 @@ class PolicyModule(BaseModule):
             >>> print(f"事件类型: {event.event_type}")
             >>> print(f"描述: {event.description}")
         """
-        response = self._get(f"events/{event_id}/")
-        return self._parse_event(response)
+        if type(event_id) is not int or event_id <= 0:
+            raise ValidationError("event_id must be a positive integer")
+        response = self.get_workbench_event_detail(event_id)
+        item = response.get("item") if isinstance(response, dict) else None
+        if (
+            not isinstance(item, dict)
+            or response.get("success") is not True
+            or type(item.get("id")) is not int
+            or item["id"] != event_id
+        ):
+            raise AgomTradeProAPIError("Policy detail identity mismatch")
+        return self._parse_event(item, history=False)
 
     def create_event(
         self,
@@ -547,7 +596,26 @@ class PolicyModule(BaseModule):
             >>> print(f"政策档位: {bootstrap['summary']['policy_level']}")
             >>> print(f"事件数量: {len(bootstrap['default_list'])}")
         """
-        return self._get("workbench/bootstrap/")
+        response = self._get("workbench/bootstrap/")
+        raw = response.get("summary")
+        data = raw if isinstance(raw, dict) else {}
+        summary = self._parse_workbench_summary(data)
+        nested = {
+            **data,
+            "policy_level": summary.policy_level,
+            "policy_level_name": summary.policy_level_name,
+            "requires_manual_approval": summary.requires_manual_approval,
+            "must_not_use_for_decision": summary.must_not_use_for_decision,
+            "blocked_reason": summary.blocked_reason,
+        }
+        # Do not promote last_fetch_at to an effective classification time.
+        if "observed_at" in data and summary.observed_at is None:
+            nested["observed_at"] = None
+        if "trace_id" in data:
+            nested["trace_id"] = _trace_id(data["trace_id"])
+        if "freshness_status" in data:
+            nested["freshness_status"] = _freshness(data["freshness_status"])
+        return {**response, "summary": nested}
 
     def get_workbench_event_detail(self, event_id: int) -> dict[str, Any]:
         """
@@ -664,16 +732,8 @@ class PolicyModule(BaseModule):
             or _UNSAFE_POLICY_TEXT_PATTERN.search(level_name)
         ):
             level_name = "待分类" if current_gear == "unclassified" else None
-        freshness_status = data.get("freshness_status", "unknown")
-        if freshness_status not in ("fresh", "stale", "missing", "unavailable", "unknown"):
-            freshness_status = "unknown"
-        trace_id = data.get("trace_id")
-        if (
-            not isinstance(trace_id, str)
-            or not _SAFE_POLICY_CODE_PATTERN.fullmatch(trace_id)
-            or _UNSAFE_POLICY_TEXT_PATTERN.search(trace_id)
-        ):
-            trace_id = None
+        freshness_status = _freshness(data.get("freshness_status"))
+        trace_id = _trace_id(data.get("trace_id"))
 
         recent_event_payloads = list(data.get("recent_events", []))
         latest_event = data.get("latest_event")
@@ -697,20 +757,16 @@ class PolicyModule(BaseModule):
             trace_id=trace_id,
         )
 
-    def _parse_event(self, data: dict[str, Any]) -> PolicyEvent:
+    def _parse_event(self, data: dict[str, Any], *, history: bool = True) -> PolicyEvent:
         """解析政策事件数据"""
-        if "event" in data and isinstance(data["event"], dict):
+        if history and "event" in data and isinstance(data["event"], dict):
             data = data["event"]
-        event_date = data.get("event_date")
-        if isinstance(event_date, str):
-            event_date = datetime.fromisoformat(event_date).date()
-        elif event_date is None:
-            event_date = date.today()
+        event_date = _required_event_day(data)
 
         return PolicyEvent(
             id=data.get("id", data.get("event_id", 0)),
             event_date=event_date,
-            event_type=data.get("event_type", "policy"),
+            event_type=_event_type(data.get("event_type", "policy" if history else None)),
             description=data["description"],
             gear=data.get("gear", self._level_to_gear(data.get("level"))),
         )
@@ -768,8 +824,12 @@ class PolicyModule(BaseModule):
         elif not isinstance(observed_at, datetime) or observed_at.tzinfo is None:
             observed_at = None
         # A fetch time describes the workbench feed, not an effective classification.
+        explicit = "observed_at" in data and observed_at is not None
+        future = explicit and observed_at > datetime.now(UTC)
+        if future:
+            observed_at = None
         requires_manual_approval, blocked_reason = _policy_restrictions(
-            data, policy_level, observed="observed_at" in data and observed_at is not None
+            data, policy_level, observed=explicit and not future, inconsistent=future
         )
         return WorkbenchSummary(
             policy_level=policy_level,
@@ -778,45 +838,43 @@ class PolicyModule(BaseModule):
             requires_manual_approval=requires_manual_approval,
             must_not_use_for_decision=bool(blocked_reason),
             blocked_reason=blocked_reason,
-            gate_level=data.get("gate_level"),
+            gate_level=data.get("global_gate_level", data.get("gate_level")),
             gate_level_name=data.get("gate_level_name"),
-            global_heat=data.get("global_heat"),
-            global_sentiment=data.get("global_sentiment"),
+            global_heat=data.get("global_heat_score", data.get("global_heat")),
+            global_sentiment=data.get("global_sentiment_score", data.get("global_sentiment")),
             pending_review_count=data.get("pending_review_count", 0),
             sla_exceeded_count=data.get("sla_exceeded_count", 0),
             today_events_count=data.get("today_events_count", 0),
+            effective_today_count=data.get("effective_today_count", 0),
         )
 
     def _parse_workbench_items(self, data: dict[str, Any]) -> WorkbenchItemsResult:
         """解析工作台事件列表数据"""
         items = []
-        for item_data in data.get("results", data.get("items", [])):
+        for item_data in data.get("items", data.get("results", [])):
             items.append(self._parse_workbench_event(item_data))
 
         return WorkbenchItemsResult(
             items=items,
-            total_count=data.get("count", data.get("total_count", len(items))),
+            total_count=data.get("total", data.get("count", data.get("total_count", len(items)))),
             page=data.get("page", 1),
             page_size=data.get("page_size", 20),
         )
 
     def _parse_workbench_event(self, data: dict[str, Any]) -> WorkbenchEvent:
         """解析工作台事件数据"""
-        event_date = data.get("event_date")
-        if isinstance(event_date, str):
-            event_date = datetime.fromisoformat(event_date).date()
-        elif event_date is None:
-            event_date = date.today()
+        event_date = _required_event_day(data)
 
         created_at = data.get("created_at")
         if isinstance(created_at, str):
             created_at = datetime.fromisoformat(created_at.replace("Z", "+00:00"))
 
+        level = data.get("level")
         return WorkbenchEvent(
             id=data["id"],
             event_date=event_date,
-            event_type=data.get("event_type", "policy"),
-            level=data.get("level", "P0"),
+            event_type=_event_type(data.get("event_type")),
+            level=level if level in ("PX", "P0", "P1", "P2", "P3") else "PX",
             title=data.get("title", ""),
             description=data.get("description"),
             gate_level=data.get("gate_level"),

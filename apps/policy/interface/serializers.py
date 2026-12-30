@@ -10,6 +10,7 @@ from collections.abc import Callable, Mapping
 from datetime import date
 from typing import Any, TypeAlias, TypeVar, cast
 
+from django.http import QueryDict
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
@@ -67,6 +68,24 @@ RSSHUB_FORMAT_CHOICES = [
 ]
 
 
+def _validate_scalar_query(
+    data: object, fields: Mapping[str, object], *, reject_blank: bool
+) -> None:
+    """Validate explicit selectors before DRF keeps only the final query value."""
+    if not isinstance(data, QueryDict):
+        return
+    errors = {}
+    for name, values in data.lists():
+        if name not in fields:
+            continue
+        if len(values) != 1:
+            errors[name] = ["Specify each query parameter once."]
+        elif reject_blank and not values[0].strip():
+            errors[name] = ["Omit the parameter or specify a value."]
+    if errors:
+        raise serializers.ValidationError(errors)
+
+
 class StrictFieldsSerializer(serializers.Serializer[dict[str, Any]]):
     """Reject request fields outside the published API contract."""
 
@@ -80,6 +99,7 @@ class StrictFieldsSerializer(serializers.Serializer[dict[str, Any]]):
             raise serializers.ValidationError(
                 {"non_field_errors": [f"Unknown parameters: {', '.join(unknown_fields)}"]}
             )
+        _validate_scalar_query(data, self.fields, reject_blank=True)
         return cast(dict[str, Any], super().to_internal_value(data))
 
 
@@ -550,6 +570,19 @@ class WorkbenchItemsQuerySerializer(serializers.Serializer[dict[str, Any]]):
     search = serializers.CharField(required=False, allow_blank=True)
     limit = serializers.IntegerField(default=50, min_value=1, max_value=200)
     offset = serializers.IntegerField(default=0, min_value=0)
+
+    def to_internal_value(self, data: Any) -> dict[str, Any]:
+        """Reject repeated selectors while allowing empty optional UI filters."""
+        _validate_scalar_query(data, self.fields, reject_blank=False)
+        return cast(dict[str, Any], super().to_internal_value(data))
+
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        """Reject reversed workbench date ranges before querying."""
+        start = cast(date | None, attrs.get("start_date"))
+        end = cast(date | None, attrs.get("end_date"))
+        if start is not None and end is not None and start > end:
+            raise serializers.ValidationError("start_date cannot be after end_date")
+        return attrs
 
 
 class WorkbenchItemsResponseSerializer(serializers.Serializer[dict[str, Any]]):

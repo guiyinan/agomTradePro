@@ -248,6 +248,11 @@ GET /api/regime/health/
 |------|------|------|
 | `/api/policy/events/` | GET | 获取政策事件列表 (需认证) |
 | `/api/policy/events/{event_date}/` | GET | 获取指定日期政策事件 (需认证) |
+| `/api/policy/events/{event_date}/` | PUT、DELETE | 更新或删除指定日期事件，精确选择时仅传一个正整数 `event_id` |
+| `/api/policy/workbench/items/{event_id}/` | GET | 按事件 ID 获取单条详情，记录位于 `item` |
+| `/api/policy/workbench/items/` | GET | 按筛选条件读取分页列表，`total` 表示筛选后总条数 |
+| `/api/policy/workbench/summary/` | GET | 获取政策工作台摘要 |
+| `/api/policy/workbench/bootstrap/` | GET | 获取摘要、默认列表与筛选选项 |
 | `/api/policy/events/` | POST | 创建政策事件 (需认证) |
 | `/policy/events/` | GET | 政策事件列表页 |
 | `/policy/events/new/` | GET | 新增政策事件页面 |
@@ -255,6 +260,8 @@ GET /api/regime/health/
 | `/api/policy/status/` | GET | 获取当前政策档位 |
 | `/api/hedge/pairs/` | GET | 获取对冲配对 |
 | `/api/hedge/actions/` | POST | 执行对冲相关计算/动作 |
+
+状态截止日、历史区间、政策级别和精确事件 ID 等单值参数均只接受一个值。可选参数无需筛选时直接省略。显式空值、重复值和反向日期区间返回 JSON 400。工作台列表保留空的可选筛选项，拒绝重复的已声明参数和反向区间。
 
 #### 请求示例
 

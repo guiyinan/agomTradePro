@@ -58,6 +58,12 @@ client.regime.get_regime_distribution(start_date, end_date) -> dict[RegimeType, 
 | `growth_value` | `float | None` | Indicator value |
 | `inflation_value` | `float | None` | Indicator value |
 
+## Policy reads
+
+Use `client.policy.get_event(event_id)` for one positive integer ID. The SDK reads the workbench detail, checks the returned identity and retains the reported event date. History, status events and workbench rows raise `AgomTradeProAPIError` for missing or invalid event dates. Unrecognized event types are reported as `unknown`.
+
+`get_workbench_items()` returns the filtered total even on an empty page. `get_workbench_summary()` maps the global gate, heat and sentiment scores and keeps `effective_today_count` separate from new events. Check `must_not_use_for_decision`, `requires_manual_approval` and `blocked_reason` on both the summary and `get_workbench_bootstrap()["summary"]`. A feed fetch time alone cannot qualify a classification for decisions.
+
 ## Signal Module
 
 ```python

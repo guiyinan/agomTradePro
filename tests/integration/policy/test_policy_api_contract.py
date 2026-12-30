@@ -357,3 +357,40 @@ def test_update_policy_event_by_id_only_updates_target_event():
     assert target.level == "P3"
     assert untouched.title == "Untouched Event"
     assert untouched.level == "P2"
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("method", ["put", "delete"])
+@pytest.mark.parametrize("selection", ["event_id=", "event_id={first}&event_id={second}"])
+def test_policy_event_identity_cannot_be_empty_or_repeated(method, selection):
+    client = _build_authenticated_api_client("policy_strict_identity", is_staff=True)
+    day = date(2026, 2, 2)
+    rows = [
+        PolicyLog.objects.create(
+            event_date=day,
+            level="P1",
+            title=title,
+            description="Original description for the selected event.",
+            evidence_url="https://example.org/source",
+        )
+        for title in ("First", "Second")
+    ]
+    query = selection.format(first=rows[0].pk, second=rows[1].pk)
+    path = f"/api/policy/events/{day.isoformat()}/?{query}"
+    response = getattr(client, method)(
+        path,
+        data={
+            "event_date": day.isoformat(),
+            "level": "P3",
+            "title": "Unexpected update",
+            "description": "This update must not be persisted by either action.",
+            "evidence_url": "https://example.org/new",
+        },
+        format="json",
+    )
+    assert response.status_code == 400
+    assert response.headers["Content-Type"].startswith("application/json")
+    assert response.json()["error"] == "Invalid request parameters"
+    assert list(
+        PolicyLog.objects.filter(event_date=day).order_by("pk").values_list("pk", "title")
+    ) == [(row.pk, row.title) for row in rows]
