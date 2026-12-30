@@ -1,8 +1,8 @@
 {
   "version": "0.2.0",
   "source_owner": "AgomTradePro",
-  "upstream_commit": "f4b811ac7226d1daf75f785745d3c700ec820938",
-  "build_id": "agomtui-runtime-0.2.0+2bba8091222d",
+  "upstream_commit": "4da90273ccc9fe0b4ab6009b68f609b5f0218ec4",
+  "build_id": "agomtui-runtime-0.2.0+312b0a3b6f1f",
   "direction": "AgomTradePro -> AgOMTUI",
   "contracts": {
     "screen_dashboard_layouts": [
@@ -27,7 +27,7 @@
     "apps/terminal/application/tui_decision_data_presentation.py": "d034bfe7a9d826a73dd51af7ae6cdda194107e20d7ad31a146eb697c05038e7b",
     "apps/terminal/application/tui_workbench.py": "94e50ece91eab9acfecdbbe680a72371a27a8189687c9054581dc970eb813f48",
     "apps/terminal/application/tui_workbench_execution.py": "9545a61013cf76822d247a429d9919fefcd81710654d04355b20f38cbe049065",
-    "apps/terminal/application/tui_workbench_result_models.py": "d8bd8bfba4f8b9c6e780e960cefff39cff3c1fc6dbb97f48f7e08bd7b6c19af2",
+    "apps/terminal/application/tui_workbench_result_models.py": "c4109939af6e6817f25e32c927bd5f6f654900191add97567c40a6c4b800a3ba",
     "apps/terminal/application/tui_workbench_calendar_result_models.py": "3612b9fd7bf5f92388a2c60cefc6d8330933b4d87f19fb116b0e9285f0ff74d7",
     "apps/terminal/application/tui_workbench_result_models_specialized.py": "7616832ea514b9172c48b3fc85ad12e22de4f005425f9f895093e6024bded2d1",
     "apps/terminal/application/tui_workbench_regime_result_models.py": "798cc5b10369061e1efe4c984ff08d2fe82e123d6ec578df9829fb5a9a480e3d",
