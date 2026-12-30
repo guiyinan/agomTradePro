@@ -15,23 +15,17 @@ from apps.terminal.application.tui_institutional_calendar_result import (
 from apps.terminal.application.tui_m1_risk_policy_result import (
     project_m1_risk_policy_mutation_result,
 )
-from apps.terminal.application.tui_reference_price_result import (
-    project_reference_price_context,
-)
+from apps.terminal.application.tui_reference_price_result import project_reference_price_context
 from apps.terminal.application.tui_task_focus_result import project_tui_task_focus_result
 from apps.terminal.application.tui_task_selector_result import (
     project_account_selector_payload,
     project_portfolio_selector_payload,
 )
-from apps.terminal.application.tui_temporary_target_result import (
-    project_temporary_target_context,
-)
+from apps.terminal.application.tui_temporary_target_result import project_temporary_target_context
 from apps.terminal.application.tui_workbench_collection_result_models import (
     TuiWorkbenchCollectionResultMixin,
 )
-from apps.terminal.application.tui_workbench_constants import (
-    STATUS_LABELS,
-)
+from apps.terminal.application.tui_workbench_constants import STATUS_LABELS
 from apps.terminal.application.tui_workbench_detail_result_models import (
     TuiWorkbenchDetailResultMixin,
 )
