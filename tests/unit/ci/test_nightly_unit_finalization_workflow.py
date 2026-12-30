@@ -547,6 +547,8 @@ def test_sqlite_contract_results_reach_main_quality_report() -> None:
         assert producer["id"] == gate["id"] == key
         assert "--cov" not in producer["run"]
         assert "--pytest-arg=--reuse-db" in producer["run"]
+        # Account migration 0065 creates the singleton checked at each transaction flush.
+        assert "--no-migrations" not in producer["run"] and "--nomigrations" not in producer["run"]
         assert "--pytest-arg=--timeout=300" in producer["run"]
         assert runner["outputs"][key] == "${{ steps." + key + ".outcome }}"
         assert (

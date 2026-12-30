@@ -1050,7 +1050,6 @@ jobs:
           python scripts/run_celery_task_contract_tests.py \
             --pytest-arg=-q \
             --pytest-arg=--reuse-db \
-            --pytest-arg=--no-migrations \
             --pytest-arg=--timeout=300
 
   critical-postgres:
