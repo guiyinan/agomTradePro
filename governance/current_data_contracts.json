@@ -13015,6 +13015,11 @@
           "test_function": "test_unordered_physical_rows_one_statement"
         },
         {
+          "case": "calendar_readback_disjoint_financial_scope_postgres",
+          "test_file": "tests/component/data_center/test_calendar_capture_configuration_postgres.py",
+          "test_function": "test_calendar_readback_with_existing_financial_route"
+        },
+        {
           "case": "calendar_readback_identity",
           "test_file": "tests/unit/data_center/test_calendar_egress_readback.py",
           "test_function": "test_reader_or_row_mismatch"

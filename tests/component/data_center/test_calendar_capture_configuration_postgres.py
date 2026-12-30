@@ -5,6 +5,7 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime
 from threading import Barrier, Event
+from uuid import uuid4
 
 import pytest
 from django.db import close_old_connections, connection, connections, models, transaction
@@ -19,6 +20,7 @@ from apps.data_center.application.calendar_capture_configuration import (
 from apps.data_center.application.calendar_publication_operations import (
     CaptureExchangeCalendarSnapshotIntent,
 )
+from apps.data_center.infrastructure import calendar_egress_readback
 from apps.data_center.infrastructure.calendar_capture_configuration_repository import (
     DjangoCalendarCaptureConfigurationRepository,
 )
@@ -27,11 +29,15 @@ from apps.data_center.infrastructure.catalog_models import (
     DatasetProviderBindingModel,
     DatasetPublicationPolicyModel,
 )
+from apps.data_center.infrastructure.egress_models import EgressRoutingRuleModel
 from apps.data_center.infrastructure.fact_and_operational_models import (
     ExchangeCalendarSnapshotFactModel,
     RawPayloadModel,
 )
 from apps.data_center.infrastructure.models import ProviderConfigModel
+from apps.data_center.infrastructure.publication_rollback_models import (
+    CanonicalPublicationPointerModel,
+)
 from tests.component.data_center.test_calendar_snapshot_capture_composition import (
     _calendar_body,
     _central_secrets,
@@ -43,6 +49,7 @@ from tests.component.data_center.test_formal_calendar_publication_postgres impor
     _set_worker_timeouts,
     _wait_for_exact_blocker,
 )
+from tests.support.isolated_schema import isolated_schema
 from tests.unit.data_center.test_tushare_provider_response_capture import _Response, _Session
 
 __all__ = ["_schema"]
@@ -54,6 +61,30 @@ pytestmark = [
         transaction=True, available_apps=["apps.config_center", "apps.data_center"]
     ),
 ]
+
+
+def test_calendar_readback_with_existing_financial_route() -> None:
+    """Run the settlement statement against coexisting financial and calendar scopes."""
+
+    now = datetime.now(UTC)
+    params = (now, now, *(uuid4() for _ in range(8)), 1)
+    with isolated_schema((CanonicalPublicationPointerModel,)), connection.cursor() as cursor:
+        rule = EgressRoutingRuleModel.objects.create(
+            provider_id=2,
+            dataset_key="equity.financial.fact",
+            domain_pattern="api.example.com",
+            deployment_region="*",
+            strategy="direct",
+            enabled=True,
+        )
+        cursor.execute(calendar_egress_readback._QUERY, params)
+        assert cursor.fetchone()[12] is True
+
+        for scope in ("data_center.exchange_calendar_snapshot", "*", " * "):
+            rule.dataset_key = scope
+            rule.save(update_fields=["dataset_key"])
+            cursor.execute(calendar_egress_readback._QUERY, params)
+            assert cursor.fetchone()[12] is False
 
 
 def _select_configuration(

@@ -93,7 +93,12 @@ SELECT d.oid::bigint, pg_catalog.pg_backend_pid(),
  AND pg_catalog.has_table_privilege(c.oid,'SELECT')
  AND NOT pg_catalog.has_table_privilege(c.oid,'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
  AND NOT pg_catalog.has_any_column_privilege(c.oid,'INSERT,UPDATE,REFERENCES')),
- NOT EXISTS (SELECT 1 FROM public.data_center_egress_routing_rule),
+ -- Only canonical, disjoint dataset keys prove irrelevance. A wildcard or padded key blocks.
+ NOT EXISTS (
+   SELECT 1 FROM public.data_center_egress_routing_rule
+   WHERE dataset_key = 'data_center.exchange_calendar_snapshot'
+      OR dataset_key IS NULL OR dataset_key !~ '^[A-Za-z0-9_.-]+$'
+ ),
  {_columns("audits",_AUDIT_FIELDS,"id")},
  {_columns("facts",FACT_FIELDS,"snapshot_id")},
  {_columns("raws",RAW_FIELDS,"payload_id")},
