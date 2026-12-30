@@ -645,6 +645,7 @@
         "apps/data_center/domain/model_market_data.py",
         "apps/data_center/infrastructure/tushare_model_market_source.py",
         "apps/alpha/infrastructure/qlib_builder.py",
+        "apps/alpha/infrastructure/qlib_feature_storage.py",
         "apps/alpha/infrastructure/qlib_prediction_runtime.py",
         "apps/data_center/infrastructure/tencent_history_units.py",
         "apps/data_center/infrastructure/model_market_wiring.py",
@@ -676,10 +677,15 @@
         ],
         "apps/alpha/infrastructure/qlib_builder.py": [
           "_history_anchors(",
-          "_validate_history_anchors("
+          "_validate_history_anchors(",
+          "validate_feature_layout("
         ],
         "apps/alpha/application/ops_services.py": [
           "incremental=True"
+        ],
+        "apps/alpha/infrastructure/qlib_feature_storage.py": [
+          "MODEL_MARKET_LOCAL_FEATURE_INVALID",
+          "start.is_integer()"
         ]
       },
       "required_tests": [
@@ -867,6 +873,36 @@
           "case": "qlib_anchor_coverage_before_writes",
           "test_file": "tests/component/test_qlib_builder.py",
           "test_function": "test_incremental_qlib_refresh_checks_anchor_and_calendar_before_writes"
+        },
+        {
+          "case": "qlib_fallback_binary_layout",
+          "test_file": "tests/component/test_qlib_builder.py",
+          "test_function": "test_qlib_fallback_rejects_misaligned_features_before_writes"
+        },
+        {
+          "case": "qlib_shared_calendar_offsets",
+          "test_file": "tests/component/test_qlib_builder.py",
+          "test_function": "test_qlib_refresh_cannot_shift_dates_of_another_pool"
+        },
+        {
+          "case": "qlib_scale_overlap_preflight",
+          "test_file": "tests/component/test_qlib_builder.py",
+          "test_function": "test_qlib_full_refresh_requires_matching_factor_before_calendar_write"
+        },
+        {
+          "case": "qlib_index_preflight",
+          "test_file": "tests/component/test_qlib_builder.py",
+          "test_function": "test_qlib_rejects_corrupt_index_before_writing_stock_features"
+        },
+        {
+          "case": "qlib_full_observation_coverage",
+          "test_file": "tests/component/test_qlib_builder.py",
+          "test_function": "test_qlib_full_refresh_rejects_missing_observation_day"
+        },
+        {
+          "case": "qlib_recover_missing_feature",
+          "test_file": "tests/component/test_qlib_builder.py",
+          "test_function": "test_qlib_fallback_can_restore_a_missing_feature_on_an_unchanged_prefix"
         },
         {
           "case": "member_overlap_after_general_refresh",

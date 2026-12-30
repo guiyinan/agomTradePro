@@ -14,6 +14,11 @@ from typing import Any
 
 import numpy as np
 
+from apps.alpha.infrastructure.qlib_feature_storage import (
+    FEATURE_NAMES,
+    validate_feature_layout,
+    write_feature,
+)
 from apps.alpha.infrastructure.qlib_runtime_lock import qlib_runtime_lock
 from apps.alpha.infrastructure.qlib_scope_evidence import write_scope_evidence
 from apps.alpha.infrastructure.scientific_runtime import get_pandas
@@ -368,46 +373,67 @@ class DataCenterQlibBuilder:
                     if pd.notna(row.adj_factor)
                 }
         trade_days = self._fetch_trade_days(requested_start_date, effective_target_date)
-        if effective_target_date not in trade_days or (
-            observed_codes & suspended_codes
-            and not set(self._suspended_codes.values()).issubset(trade_days)
+        sessions = set(trade_days)
+        if (
+            effective_target_date not in sessions
+            or not set(stock_daily["trade_date"].dt.date).issubset(sessions)
+            or (
+                observed_codes & suspended_codes
+                and not set(self._suspended_codes.values()).issubset(sessions)
+            )
         ):
             raise DataFetchError(
-                "Qlib calendar does not cover the latest price observation",
+                "Qlib calendar does not cover the price observations",
                 code="MODEL_MARKET_CALENDAR_UNAVAILABLE",
             )
+        existing = _read_calendar_values(self._calendar_path)
         if anchors:
-            # Inserting a session inside the existing calendar shifts every binary offset.
-            existing = _read_calendar_values(self._calendar_path)
             overlap = [day for day in existing if day >= requested_start_date]
-            if [day for day in trade_days if day <= existing[-1]] != overlap or not set(
-                stock_daily["trade_date"].dt.date
-            ).issubset(trade_days):
+            if [day for day in trade_days if day <= existing[-1]] != overlap:
                 raise DataFetchError(
                     "Qlib incremental calendar conflicts with the local feature dates",
                     code="MODEL_MARKET_CALENDAR_UNAVAILABLE",
                 )
-
         index_frames = {
             code: self._fetch_index_daily(code, requested_start_date, effective_target_date)
             for code in sorted(set(index_codes))
         }
-        # Reject corrupt existing scaling before advancing the shared calendar.
-        for code in [*stock_codes, *index_frames]:
-            if code not in self._suspended_codes or code in observed_codes:
-                self._read_existing_factor_scale(code)
+        if any(
+            not frame.empty and not set(frame["trade_date"].dt.date).issubset(sessions)
+            for frame in index_frames.values()
+        ):
+            raise DataFetchError(
+                "Qlib calendar does not cover the index observations",
+                code="MODEL_MARKET_CALENDAR_UNAVAILABLE",
+            )
+
+        # A wide retry still merges into the old files. Check their original coordinates
+        # before appending days that could make an out-of-range offset appear valid.
+        for code in sorted((observed_codes - anchors.keys()) | index_frames.keys()):
+            validate_feature_layout(
+                self._features_dir / normalize_feature_symbol(code), len(existing), code
+            )
+        stock_groups = self._merge_stock_frame(stock_daily, stock_adj).groupby("ts_code")
+        prior_index = {day: idx for idx, day in enumerate(existing)}
+        denominators = {
+            code: self._resolve_existing_stock_denominator(
+                code, frame, scale_reference_adj_map.get(code), prior_index
+            )
+            for code, frame in stock_groups
+        }
+        index_scales = {code: self._read_existing_factor_scale(code) for code in index_frames}
         self._ensure_layout()
         calendar_days_written = self._upsert_calendar(trade_days)
         calendar_values = _read_calendar_values(self._calendar_path)
         calendar_index = {calendar_day: idx for idx, calendar_day in enumerate(calendar_values)}
 
         feature_series_written = 0
-        for ts_code, frame in self._merge_stock_frame(stock_daily, stock_adj).groupby("ts_code"):
+        for ts_code, frame in stock_groups:
             written = self._write_stock_features(
                 ts_code=ts_code,
                 frame=frame.sort_values("trade_date").reset_index(drop=True),
                 calendar_index=calendar_index,
-                scale_reference_adj_map=scale_reference_adj_map,
+                base_denominator=denominators[ts_code],
             )
             feature_series_written += written
 
@@ -417,6 +443,7 @@ class DataCenterQlibBuilder:
             written = self._write_index_features(
                 ts_code=index_code,
                 frame=index_frame.sort_values("trade_date").reset_index(drop=True),
+                existing_scale=index_scales[index_code],
                 calendar_index=calendar_index,
             )
             feature_series_written += written
@@ -515,7 +542,7 @@ class DataCenterQlibBuilder:
                     return {}
                 folder = self._features_dir / normalize_feature_symbol(code)
                 ratio = None
-                for feature in ("open", "close", "high", "low", "factor", "volume", "change"):
+                for feature in FEATURE_NAMES:
                     path = folder / f"{feature}.day.bin"
                     values = np.fromfile(path, dtype="<f")
                     start = positions[tail] - values.size + 2
@@ -862,16 +889,13 @@ class DataCenterQlibBuilder:
         ts_code: str,
         frame: PandasDataFrame,
         calendar_index: dict[date, int],
-        scale_reference_adj_map: dict[str, float],
+        base_denominator: float | None,
     ) -> int:
         factor_series = pd.to_numeric(frame["adj_factor"], errors="coerce")
         factor_series = factor_series.where(np.isfinite(factor_series) & (factor_series > 0))
         if factor_series.notna().sum() == 0:
             return 0
 
-        base_denominator = self._resolve_existing_stock_denominator(
-            ts_code, frame, scale_reference_adj_map.get(ts_code)
-        )
         if base_denominator is None:
             latest_adj_factor = float(factor_series.dropna().iloc[-1])
             if not math.isfinite(latest_adj_factor) or latest_adj_factor <= 0:
@@ -896,8 +920,8 @@ class DataCenterQlibBuilder:
         ts_code: str,
         frame: PandasDataFrame,
         calendar_index: dict[date, int],
+        existing_scale: float | None,
     ) -> int:
-        existing_scale = self._read_existing_factor_scale(ts_code)
         if existing_scale is None:
             close_values = pd.to_numeric(frame["close"], errors="coerce")
             close_values = close_values.where(
@@ -970,13 +994,13 @@ class DataCenterQlibBuilder:
         )
 
         start_index = int(bundle["calendar_idx"].min())
-        self._write_bin(feature_dir / "factor.day.bin", factor_array, start_index)
-        self._write_bin(feature_dir / "open.day.bin", open_array, start_index)
-        self._write_bin(feature_dir / "high.day.bin", high_array, start_index)
-        self._write_bin(feature_dir / "low.day.bin", low_array, start_index)
-        self._write_bin(feature_dir / "close.day.bin", close_array, start_index)
-        self._write_bin(feature_dir / "change.day.bin", change_array, start_index)
-        self._write_bin(feature_dir / "volume.day.bin", volume_array, start_index)
+        write_feature(feature_dir / "factor.day.bin", factor_array, start_index)
+        write_feature(feature_dir / "open.day.bin", open_array, start_index)
+        write_feature(feature_dir / "high.day.bin", high_array, start_index)
+        write_feature(feature_dir / "low.day.bin", low_array, start_index)
+        write_feature(feature_dir / "close.day.bin", close_array, start_index)
+        write_feature(feature_dir / "change.day.bin", change_array, start_index)
+        write_feature(feature_dir / "volume.day.bin", volume_array, start_index)
         return 7
 
     @staticmethod
@@ -1010,13 +1034,20 @@ class DataCenterQlibBuilder:
 
     def _upsert_calendar(self, trade_days: list[date]) -> int:
         existing = _read_calendar_values(self._calendar_path)
-        existing_set = set(existing)
-        missing = [item for item in trade_days if item not in existing_set]
-        combined = sorted(existing + missing)
+        previous = set(existing)
+        combined = sorted(previous.union(trade_days))
+        # Other scopes use the same integer offsets, including on full-window retries.
+        if (not existing or combined[: len(existing)] != existing) and any(
+            self._features_dir.glob("*/*.day.bin")
+        ):
+            raise DataFetchError(
+                "Qlib calendar update would move existing feature dates",
+                code="MODEL_MARKET_CALENDAR_UNAVAILABLE",
+            )
         with self._calendar_path.open("w", encoding="utf-8") as fp:
             for item in combined:
                 fp.write(f"{item.isoformat()}\n")
-        return len(missing)
+        return len(combined) - len(previous)
 
     def _upsert_instruments(
         self,
@@ -1098,6 +1129,7 @@ class DataCenterQlibBuilder:
         ts_code: str,
         frame: PandasDataFrame,
         reference_adj: float | None,
+        calendar: dict[date, int],
     ) -> float | None:
         existing_scale = self._read_existing_factor_scale(ts_code)
         if existing_scale is None:
@@ -1108,12 +1140,11 @@ class DataCenterQlibBuilder:
         factor_path = self._features_dir / normalize_feature_symbol(ts_code) / "factor.day.bin"
         raw = np.fromfile(factor_path, dtype="<f")
         first_index = int(raw[0])
-        calendar = {
-            day: index for index, day in enumerate(_read_calendar_values(self._calendar_path))
-        }
         valid_adj = pd.to_numeric(frame["adj_factor"], errors="coerce")
-        valid_frame = frame.loc[np.isfinite(valid_adj) & (valid_adj > 0)]
-        for row in valid_frame.iloc[::-1].itertuples(index=False):
+        valid_frame = frame.loc[np.isfinite(valid_adj) & (valid_adj > 0)].sort_values(
+            "trade_date", ascending=False
+        )
+        for row in valid_frame.itertuples(index=False):
             position = calendar.get(row.trade_date.date())
             if position is None:
                 continue
@@ -1137,53 +1168,13 @@ class DataCenterQlibBuilder:
             return None
         factor_values = values[1:]
         non_nan = factor_values[~np.isnan(factor_values)]
-        if non_nan.size == 0:
-            return None
-        if not np.isfinite(non_nan).all() or np.any(non_nan <= 0):
+        if non_nan.size == 0 or not np.isfinite(non_nan).all() or np.any(non_nan <= 0):
             raise DataFetchError(
                 "Existing Qlib factor data is invalid",
                 code="MODEL_MARKET_LOCAL_FEATURE_INVALID",
                 details={"asset_code": ts_code},
             )
         return float(non_nan[-1])
-
-    @staticmethod
-    def _write_bin(path: Path, values: np.ndarray, start_index: int) -> None:
-        existing_start: int | None = None
-        existing_values = np.array([], dtype=np.float32)
-        if path.exists():
-            raw = np.fromfile(path, dtype="<f")
-            if raw.size > 0:
-                existing_start = int(raw[0])
-                existing_values = raw[1:].astype(np.float32, copy=False)
-
-        if existing_start is None:
-            payload = np.hstack(([float(start_index)], values.astype(np.float32, copy=False)))
-            payload.astype("<f").tofile(path)
-            return
-
-        end_index = existing_start + len(existing_values) - 1
-        new_end_index = start_index + len(values) - 1
-        merged_start = min(existing_start, start_index)
-        merged_end = max(end_index, new_end_index)
-        merged: np.ndarray = np.full(
-            merged_end - merged_start + 1,
-            np.nan,
-            dtype=np.float32,
-        )
-
-        old_offset = existing_start - merged_start
-        merged[old_offset : old_offset + len(existing_values)] = existing_values
-
-        new_offset = start_index - merged_start
-        candidate: np.ndarray = values.astype(np.float32, copy=False)
-        overwrite_mask = ~np.isnan(candidate)
-        merged_slice = merged[new_offset : new_offset + len(candidate)]
-        merged_slice[overwrite_mask] = candidate[overwrite_mask]
-        merged[new_offset : new_offset + len(candidate)] = merged_slice
-
-        payload = np.hstack(([float(merged_start)], merged))
-        payload.astype("<f").tofile(path)
 
 
 # Compatibility name for existing callers; provider selection belongs to Data Center.

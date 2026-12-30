@@ -793,15 +793,26 @@ def test_unverified_stale_stock_still_blocks_whole_build(tmp_path: Path):
     assert inspect_latest_trade_date(str(tmp_path)) is None
 
 
-def test_repeated_qlib_refresh_does_not_compound_corporate_actions(tmp_path: Path):
+@pytest.mark.parametrize("reverse_order", [False, True])
+def test_repeated_qlib_refresh_does_not_compound_corporate_actions(
+    tmp_path: Path, reverse_order: bool
+) -> None:
     class CorporateActionClient(_MockTushareProClient):
         def adj_factor(self, ts_code, start_date, end_date):
             frame = super().adj_factor(ts_code, start_date, end_date)
             frame["adj_factor"] = [16.5345, 17.9832, 50.3901]
             return frame
 
+    class ReverseHistory(_PerAssetTusharePort):
+        def stock_history(
+            self, asset_code: str, start_date: date, end_date: date
+        ) -> tuple[ModelDailyBar, ...]:
+            return super().stock_history(asset_code, start_date, end_date)[::-1]
+
+    client = CorporateActionClient()
     builder = TushareQlibBuilder(
-        str(tmp_path), data_port=TushareModelMarketSource(CorporateActionClient())
+        str(tmp_path),
+        data_port=ReverseHistory(client) if reverse_order else TushareModelMarketSource(client),
     )
     builder.build_recent_data_for_codes(target_date=date(2026, 4, 3), stock_codes=["600000.SH"])
     original = {path: path.read_bytes() for path in (tmp_path / "features").rglob("*.bin")}
@@ -825,6 +836,174 @@ def test_corrupt_qlib_factors_block_before_calendar_advances(tmp_path: Path):
         builder.build_recent_data_for_codes(target_date=date(2026, 4, 3), stock_codes=["600000.SH"])
     assert caught.value.code == "MODEL_MARKET_LOCAL_FEATURE_INVALID"
     assert inspect_latest_trade_date(str(tmp_path)) == date(2026, 3, 31)
+
+
+def _qlib_snapshot(root: Path) -> dict[Path, bytes]:
+    return {path: path.read_bytes() for path in root.rglob("*") if path.is_file()}
+
+
+@pytest.mark.parametrize(
+    ("feature", "damage"),
+    [
+        ("factor", "fractional"),
+        ("factor", "negative"),
+        ("factor", "all_missing"),
+        ("open", "nan"),
+        ("volume", "partial"),
+        ("change", "empty"),
+        ("close", "header_only"),
+        ("high", "overrun"),
+    ],
+)
+def test_qlib_fallback_rejects_misaligned_features_before_writes(
+    tmp_path: Path, feature: str, damage: str
+) -> None:
+    """Falling back to a wider fetch must not merge corrupt offsets into the new window."""
+    builder = TushareQlibBuilder(
+        str(tmp_path), data_port=TushareModelMarketSource(_MockTushareProClient())
+    )
+    codes = ["600000.SH"]
+    builder.build_recent_data_for_codes(target_date=date(2026, 4, 1), stock_codes=codes)
+    path = tmp_path / "features" / "sh600000" / f"{feature}.day.bin"
+    raw = path.read_bytes()
+    corrupt = {
+        "fractional": np.array([0.5], dtype="<f").tobytes() + raw[4:],
+        "negative": np.array([-1], dtype="<f").tobytes() + raw[4:],
+        "nan": np.array([np.nan], dtype="<f").tobytes() + raw[4:],
+        "all_missing": np.array([0, np.nan, np.nan], dtype="<f").tobytes(),
+        "partial": raw + b"X",
+        "empty": b"",
+        "header_only": raw[:4],
+        "overrun": raw + raw[-4:],
+    }
+    path.write_bytes(corrupt[damage])
+    before = _qlib_snapshot(tmp_path)
+    with pytest.raises(DataFetchError) as caught:
+        builder.build_recent_data_for_codes(
+            target_date=date(2026, 4, 3), stock_codes=codes, incremental=True
+        )
+    assert caught.value.code == "MODEL_MARKET_LOCAL_FEATURE_INVALID"
+    assert _qlib_snapshot(tmp_path) == before
+
+
+@pytest.mark.parametrize("incremental", [False, True])
+@pytest.mark.parametrize(
+    "prior_sessions",
+    [[date(2026, 3, 31), date(2026, 4, 2)], [date(2026, 4, 1), date(2026, 4, 2)], []],
+    ids=["insert", "prepend", "lost_calendar"],
+)
+def test_qlib_refresh_cannot_shift_dates_of_another_pool(
+    tmp_path: Path, incremental: bool, prior_sessions: list[date]
+) -> None:
+    """A different pool's binaries share this calendar even without a usable scope proof."""
+    from apps.alpha.infrastructure.qlib_runtime_lock import qlib_runtime_lock
+
+    builder = TushareQlibBuilder(
+        str(tmp_path), data_port=TushareModelMarketSource(_MockTushareProClient())
+    )
+    with qlib_runtime_lock(tmp_path):
+        builder._ensure_layout()
+        builder._upsert_calendar(prior_sessions)
+        other = tmp_path / "features" / "sz000001"
+        other.mkdir()
+        np.array([1, 11.0], dtype="<f").tofile(other / "close.day.bin")
+    before = _qlib_snapshot(tmp_path)
+    with pytest.raises(DataFetchError) as caught:
+        builder.build_recent_data_for_codes(
+            target_date=date(2026, 4, 3), stock_codes=["600000.SH"], incremental=incremental
+        )
+    assert caught.value.code == "MODEL_MARKET_CALENDAR_UNAVAILABLE"
+    assert _qlib_snapshot(tmp_path) == before
+
+
+def test_qlib_full_refresh_requires_matching_factor_before_calendar_write(tmp_path: Path) -> None:
+    """An unpaired historical scale must fail before extending the shared calendar."""
+
+    class NoOverlap(_MockTushareProClient):
+        def daily(self, ts_code: str, start_date: str, end_date: str) -> pd.DataFrame:
+            frame = super().daily(ts_code, start_date, end_date)
+            if end_date == "20260403":
+                return frame.loc[frame["trade_date"] == end_date]
+            return frame
+
+    builder = TushareQlibBuilder(str(tmp_path), data_port=TushareModelMarketSource(NoOverlap()))
+    codes = ["600000.SH"]
+    builder.build_recent_data_for_codes(target_date=date(2026, 4, 1), stock_codes=codes)
+    before = _qlib_snapshot(tmp_path)
+    with pytest.raises(DataFetchError) as caught:
+        builder.build_recent_data_for_codes(target_date=date(2026, 4, 3), stock_codes=codes)
+    assert caught.value.code == "MODEL_MARKET_LOCAL_FEATURE_INVALID"
+    assert _qlib_snapshot(tmp_path) == before
+
+
+def test_qlib_rejects_corrupt_index_before_writing_stock_features(tmp_path: Path) -> None:
+    builder = TushareQlibBuilder(
+        str(tmp_path), data_port=TushareModelMarketSource(_MockTushareProClient())
+    )
+
+    def refresh(target: date) -> None:
+        builder._build_recent_data_for_members(
+            target_date=target,
+            universe_members={"test": ["600000.SH"]},
+            lookback_days=30,
+            index_codes=["000300.SH"],
+        )
+
+    refresh(date(2026, 4, 1))
+    index_close = tmp_path / "features" / "sh000300" / "close.day.bin"
+    index_close.write_bytes(index_close.read_bytes()[:-1])
+    before = _qlib_snapshot(tmp_path)
+    with pytest.raises(DataFetchError) as caught:
+        refresh(date(2026, 4, 3))
+    assert caught.value.code == "MODEL_MARKET_LOCAL_FEATURE_INVALID"
+    assert _qlib_snapshot(tmp_path) == before
+
+
+@pytest.mark.parametrize("gap", ["stock", "index"])
+def test_qlib_full_refresh_rejects_missing_observation_day(tmp_path: Path, gap: str) -> None:
+    class CalendarGap(_MockTushareProClient):
+        def trade_cal(
+            self, exchange: str, start_date: str, end_date: str, is_open: str
+        ) -> pd.DataFrame:
+            frame = super().trade_cal(exchange, start_date, end_date, is_open)
+            missing = "20260401" if gap == "stock" else "20260402"
+            return frame.loc[frame["cal_date"] != missing]
+
+        def index_daily(self, ts_code: str, start_date: str, end_date: str) -> pd.DataFrame:
+            frame = super().index_daily(ts_code, start_date, end_date)
+            frame.loc[frame["trade_date"] == "20260401", "trade_date"] = "20260402"
+            return frame
+
+    builder = TushareQlibBuilder(str(tmp_path), data_port=TushareModelMarketSource(CalendarGap()))
+    with pytest.raises(DataFetchError) as caught:
+        builder._build_recent_data_for_members(
+            target_date=date(2026, 4, 3),
+            universe_members={"test": ["600000.SH"]},
+            lookback_days=30,
+            index_codes=["000300.SH"],
+        )
+    assert caught.value.code == "MODEL_MARKET_CALENDAR_UNAVAILABLE"
+    assert not (tmp_path / "calendars" / "day.txt").exists()
+    assert not (tmp_path / "build_evidence").exists()
+    assert not (tmp_path / "features").exists()
+
+
+def test_qlib_fallback_can_restore_a_missing_feature_on_an_unchanged_prefix(
+    tmp_path: Path,
+) -> None:
+    builder = TushareQlibBuilder(
+        str(tmp_path), data_port=TushareModelMarketSource(_MockTushareProClient())
+    )
+    codes = ["600000.SH"]
+    builder.build_recent_data_for_codes(target_date=date(2026, 4, 1), stock_codes=codes)
+    volume = tmp_path / "features" / "sh600000" / "volume.day.bin"
+    volume.unlink()
+    builder.build_recent_data_for_codes(
+        target_date=date(2026, 4, 3), stock_codes=codes, incremental=True
+    )
+    assert inspect_latest_trade_date(str(tmp_path)) == date(2026, 4, 3)
+    values = np.fromfile(volume, dtype="<f")
+    np.testing.assert_allclose(values, [0, 120000, 130000, np.nan, 140000])
 
 
 def test_qlib_feature_float32_overflow_is_rejected():
@@ -925,17 +1104,14 @@ def test_incremental_qlib_refresh_checks_anchor_and_calendar_before_writes(
     )
     builder.build_recent_data_for_codes(target_date=prior, stock_codes=codes)
 
-    def snapshot() -> dict[Path, bytes]:
-        return {path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()}
-
     if error_code:
-        before = snapshot()
+        before = _qlib_snapshot(tmp_path)
         with pytest.raises(DataFetchError) as caught:
             builder.build_recent_data_for_codes(
                 target_date=target, stock_codes=codes, incremental=True
             )
         assert caught.value.code == error_code
-        assert snapshot() == before
+        assert _qlib_snapshot(tmp_path) == before
         return
 
     builder.build_recent_data_for_codes(target_date=target, stock_codes=codes, incremental=True)

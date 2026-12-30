@@ -39,7 +39,7 @@
   "counts": {
     "approved_non_data_http_imports": 5,
     "cross_app_orm_imports": 47,
-    "current_surface_references": 8220,
+    "current_surface_references": 8219,
     "data_write_task_decorators": 66,
     "direct_data_center_imports_outside_data_center": 0,
     "external_http_imports_for_review": 0,
@@ -6165,10 +6165,6 @@
     {
       "path": "apps/alpha/infrastructure/qlib_builder.py",
       "text": "\"Qlib builder requested %s but latest available stock date is %s\","
-    },
-    {
-      "path": "apps/alpha/infrastructure/qlib_builder.py",
-      "text": "\"Qlib calendar does not cover the latest price observation\","
     },
     {
       "path": "apps/alpha/infrastructure/qlib_builder.py",

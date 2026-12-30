@@ -2072,7 +2072,7 @@
       "layers": {
         "application": 23,
         "domain": 5,
-        "infrastructure": 22,
+        "infrastructure": 23,
         "interface": 6,
         "management": 11,
         "root": 5,
