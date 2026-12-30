@@ -3,7 +3,7 @@
 import operator
 import unittest
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from uuid import UUID
 
 from apps.data_center.domain.provider_response import (
@@ -37,8 +37,11 @@ class Cursor:
 
 class ListingAuditTests(unittest.TestCase):
     def setUp(self) -> None:
+        self._prepare_round(date(2026, 12, 25))
+
+    def _prepare_round(self, day: date) -> None:
         suite = fixtures.ListingTests()
-        suite.setUp()
+        suite._prepare_round(day)
         self.mock = suite
         self.order = tuple(str(item[0]["id"]) for item in suite.items)
         self.target = ListingAuditTarget(
@@ -84,7 +87,7 @@ class ListingAuditTests(unittest.TestCase):
             approval_sha256="a" * 64,
             binding_sha256="b" * 64,
         )
-        self.finished = datetime(2026, 12, 25, 7, 2, tzinfo=UTC)
+        self.finished = datetime(day.year, day.month, day.day, 7, 2, tzinfo=UTC)
         self.response = ProviderResponseCapture(
             raw,
             parse_provider_response_json(raw),
@@ -135,6 +138,15 @@ class ListingAuditTests(unittest.TestCase):
             reopen_intent=lambda uid: self.original if uid == self.uid else None,
             reopen_dispatch=lambda uid: (self.record, self.response) if uid == self.uid else None,
         )
+
+    def test_extended_checkpoint(self) -> None:
+        for day in (date(2027, 1, 8), date(2027, 1, 14)):
+            with self.subTest(day=day):
+                self._prepare_round(day)
+                self.check()
+        self._prepare_round(date(2027, 1, 15))
+        with self.assertRaises(ValueError):
+            self.check()
 
     def test_bound_query(self) -> None:
         self.check()

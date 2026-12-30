@@ -15,8 +15,11 @@ def encode(obj: object) -> bytes:
 
 class ListingTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.day = date(2026, 12, 25)
-        self.end = datetime.fromisoformat("2026-12-25T20:30:00+08:00")
+        self._prepare_round(date(2026, 12, 25))
+
+    def _prepare_round(self, day: date) -> None:
+        self.day = day
+        self.end = datetime.fromisoformat(f"{day}T20:30:00+08:00")
         self.pool = {f"{i:06}": ("sh" if i % 2 else "sz") for i in range(14)}
         self.items: list[tuple[dict[str, object], dict[str, object], bytes]] = []
         self.audit: dict[str, dict[str, object]] = {}
@@ -90,7 +93,7 @@ class ListingTests(unittest.TestCase):
                     "method": method,
                     "url": url,
                     "payload": payload,
-                    "at": "2026-12-25T15:00:00+08:00",
+                    "at": f"{day}T15:00:00+08:00",
                     "round_id": "mock",
                 }
                 proof: dict[str, object] = {
@@ -98,8 +101,8 @@ class ListingTests(unittest.TestCase):
                     "round_id": "mock",
                     "attempts": 1,
                     "redirects": 0,
-                    "started_at": "2026-12-25T07:01:00Z",
-                    "completed_at": "2026-12-25T15:02:00+08:00",
+                    "started_at": f"{day}T07:01:00Z",
+                    "completed_at": f"{day}T15:02:00+08:00",
                     "status": 200,
                     "sha256": hashlib.sha256(body).hexdigest(),
                     "length": len(body),
@@ -107,7 +110,7 @@ class ListingTests(unittest.TestCase):
                 }
                 self.audit[ref] = proof
                 self.items.append(
-                    (intent, dict(proof, at="2026-12-25T15:02:01+08:00", audit_ref=ref), body)
+                    (intent, dict(proof, at=f"{day}T15:02:01+08:00", audit_ref=ref), body)
                 )
 
     def check(self, prior: tuple[tuple[str, str, str], ...] = ()) -> None:
@@ -247,8 +250,13 @@ class ListingTests(unittest.TestCase):
         self.items[0][1].update(at="2026-12-25T20:30:00.000001+08:00")
         with self.assertRaises(ValueError):
             self.check()
-        self.setUp()
-        self.day = date(2027, 1, 8)
+
+    def test_extended_listing_window(self) -> None:
+        for day in (date(2027, 1, 8), date(2027, 1, 14)):
+            with self.subTest(day=day):
+                self._prepare_round(day)
+                self.check()
+        self._prepare_round(date(2027, 1, 15))
         with self.assertRaisesRegex(ValueError, "scope"):
             self.check()
 

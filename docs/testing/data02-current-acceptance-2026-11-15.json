@@ -23390,6 +23390,65 @@
       "production_data_writes": 0,
       "data02_exit_met": false,
       "data03_started": false
+    },
+    "dec30_coordinator_close": {
+      "private_process_release": {
+        "owner_decision": "批准独立进程按上述 L1 口径验收，其余门禁保留",
+        "scope": "Private isolated L1 process only, on existing hosts and within existing frozen scope. No site changes, ordinary database schema changes, source, quota or trading expansion.",
+        "same_candidate": [
+          "complete CI",
+          "official PostgreSQL artifacts",
+          "immutable image and build inventory",
+          "isolated rehearsal on that same image",
+          "policy and limited privileges",
+          "independent recovery and rollback",
+          "independent approval",
+          "serving audit capability",
+          "fresh day binding"
+        ],
+        "exclusions": "Site, full-market and long-term capacity retain their original gates. This decision grants no production qualification or S6 receipt.",
+        "status": "criteria_only"
+      },
+      "close_executor": "01a2c5f1-c70f-7e01-ba33-9c8107f8b2c0",
+      "observed_at": "2026-12-30T18:15:10.754989+08:00",
+      "owner_handoff": "Owner paused the 18:15 scheduler and transferred execution to this coordinator before the window. Verified the paused task and idle original thread. Its last completed turn was December 29. This is the December 30 coordinator verdict. January 7 audit renewal remains separate.",
+      "outcome": "stopped_before_claim",
+      "reason": "Handoff still contains no authorized live worker and no independently approved current day binding. Last confirmed serving revision has a proven missing direct dispatch audit. The old operator, including its check, is forbidden. No new business logins, claims, intent, run directories, backups or acquisitions for this close.",
+      "release_seen_before_window": "1989146cb66491e62695b59a48a83e7f6f94c2f0",
+      "audit_verified_in_service": false,
+      "daily_binding_verified": false,
+      "new_claims": 0,
+      "requests": 0,
+      "writes": 0,
+      "unresolved_new_attempts": 0,
+      "market_consumed": 27,
+      "pilot_passed": false,
+      "pilot_consumed": false,
+      "verified_items": 0,
+      "required_items": 442,
+      "qualifying_days": 0,
+      "required_days": 5,
+      "data02_exit_met": false,
+      "data03_started": false,
+      "extension": {
+        "condition_met": true,
+        "exclusive_until_local": "2027-01-15T00:00:00+08:00",
+        "scope": "Research supplementation, restricted writes and separate SSE/SZSE calendar evidence only. Keep frozen membership and prior debits, one pilot and five subsequent qualifying sessions. No repeat or implicit renewal. Require valid range, fresh binding and earliest actual expiry for each day."
+      },
+      "owner_decisions": {
+        "infrastructure": "Independent restricted processes, research database and durable recovery controls on existing local and VPS resources. Verify recovery isolation, release and rollback before activation. No business schema changes or general Web replacement.",
+        "nav": "L1 only. Latest independently proven public unit NAV from the session or previous open exchange date, keep actual NAV date. Unknown publication instant stays null with a separately verified upper bound. Exact time remains required for L3. No historical credits. Tushare fund_nav may only supplement the original source within the existing 10/60 limits. Announcement date or API visibility alone do not establish public availability or version.",
+        "issuer": "Only the one unresolved correction chain, after both verified lists identify the item. Separately at most two physical requests total for distinct official PDFs. Stop after sufficient evidence. Second only if explicitly cited by the first for a missing period or figure. No retries, pages, redirects or other issuers. Preserve expiry, audit and unresolved debits."
+      },
+      "development_only": {
+        "calendar": "bc941bce75cb9354967ce29f4cd01dd108581b2e",
+        "restricted_nav": "f430eee193e7a76a5c0bf7853d7e507924cdad4b",
+        "verified": "Disposable PostgreSQL 16.15. Mixed-day NAV roundtrip with synthetic authority. Disabled empty pool restored independently. Isolated cross-host WAL recovery drill successful. None of these qualify a live ledger or replace the required real backup and release controls."
+      },
+      "remaining": "Authoritative journal, witness, custody and approvals. Eligible calendar deployment and current binding. Independent public NAV rows. The 42 missing Balance currencies overlap with one issuer under review. Reopen the 28 corresponding originals and confirm V3 eligibility, publication and independent 442-field readback.",
+      "relative_to_tmp": "coord-l1-1227/index.json",
+      "section": "dec30_integration.dec30_close_takeover",
+      "close_record_sha256_utf8_sorted_compact": "3e716b6a7f129d5258ea233c604c06afa04677899b3199b63663e17d7fc60c85"
     }
   }
 }

@@ -151,7 +151,7 @@ def _plan(scope: ListingScope, reader: ListingAuditReader) -> dict[str, tuple[st
         and bool(_text(scope.round_id))
         and bool(_text(scope.region))
         and type(scope.session) is date
-        and date(2026, 12, 25) <= scope.session < date(2027, 1, 8)
+        and date(2026, 12, 25) <= scope.session < date(2027, 1, 15)
         and type(scope.cutoff) is datetime
         and scope.cutoff.utcoffset() == timedelta(0)
         and cn_market_date_from_observation(scope.cutoff) == scope.session

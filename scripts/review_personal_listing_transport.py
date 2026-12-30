@@ -246,7 +246,7 @@ def verify_listing_round(
     )
     _need(len(prior) + len(captures) <= 168, "total")
     _need(len(pool) == 14 and len(captures) == len(audit) == 28, "round incomplete or excess")
-    _need(date(2026, 12, 25) <= session < date(2027, 1, 8), "scope")
+    _need(date(2026, 12, 25) <= session < date(2027, 1, 15), "scope")
     rounds = Counter(row[0] for row in prior)
     _need(
         round_id not in rounds and len(rounds) <= 5 and all(0 < n <= 28 for n in rounds.values()),
