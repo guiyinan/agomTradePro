@@ -23,7 +23,7 @@
       "runbook": 7,
       "runtime_config_key": 52,
       "scheduler_writer": 18,
-      "script": 42,
+      "script": 44,
       "sdk": 57,
       "terminal_tui": 32,
       "test_evidence": 181,
@@ -32,11 +32,11 @@
     "by_status": {
       "active_public": 986,
       "adjacent_operational": 352,
-      "candidate-review": 118,
+      "candidate-review": 120,
       "compatibility": 140,
       "retired_blocked": 0
     },
-    "total": 1596
+    "total": 1598
   },
   "entries": [
     {
@@ -12731,6 +12731,16 @@
     },
     {
       "category": "script",
+      "evidence": "static Data Center reference; explicit owner review required",
+      "id": "script:scripts/calendar_gateway_task.py:__main__:",
+      "locator": "",
+      "path": "scripts/calendar_gateway_task.py",
+      "status": "candidate-review",
+      "symbol": "__main__",
+      "target": ""
+    },
+    {
+      "category": "script",
       "evidence": "Data Center governance/measurement tooling",
       "id": "script:scripts/check_data_center_runtime_catalog.py:__main__:",
       "locator": "",
@@ -13045,6 +13055,16 @@
       "id": "script:scripts/run_cal03_synthetic_walk_forward.py:__main__:",
       "locator": "",
       "path": "scripts/run_cal03_synthetic_walk_forward.py",
+      "status": "candidate-review",
+      "symbol": "__main__",
+      "target": ""
+    },
+    {
+      "category": "script",
+      "evidence": "static Data Center reference; explicit owner review required",
+      "id": "script:scripts/run_calendar_gateway.py:__main__:",
+      "locator": "",
+      "path": "scripts/run_calendar_gateway.py",
       "status": "candidate-review",
       "symbol": "__main__",
       "target": ""
