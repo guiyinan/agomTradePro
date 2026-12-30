@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -10,7 +9,6 @@ from uuid import UUID, uuid4
 
 import pytest
 from django.db import connection
-from django.test.utils import CaptureQueriesContext
 
 from apps.data_center.domain.entities import FinancialFact
 from apps.data_center.domain.enums import FinancialPeriodType
@@ -53,19 +51,6 @@ SOURCE_HASH_A = "a" * 64
 SOURCE_HASH_B = "b" * 64
 CAPTURE_ID = UUID("20000000-0000-4000-8000-000000000003")
 _UNSET = object()
-
-
-def _postgres_write_control_select_kind(sql: str) -> str | None:
-    """Classify only the exact PostgreSQL queries used by the bounded write lock."""
-
-    normalized_sql = " ".join(sql.split()).rstrip(";").strip().casefold()
-    if normalized_sql == ("select setting::bigint from pg_settings where name = 'lock_timeout'"):
-        return "lock_timeout_read"
-    if re.fullmatch(r"select set_config\('lock_timeout', '\d+', true\)", normalized_sql):
-        return "lock_timeout_update"
-    if re.fullmatch(r"select pg_advisory_xact_lock_shared\(-?\d+\)", normalized_sql):
-        return "shared_table_lock"
-    return None
 
 
 def test_verified_financial_correction_preserves_publication_and_past_knowledge():
@@ -470,30 +455,46 @@ def test_existing_batch_locks_and_updates_with_bounded_query_count() -> None:
         )
     facts = [_fact(metric_code=metric_code, value=124.45) for metric_code in metric_codes]
 
-    with CaptureQueriesContext(connection) as queries:
+    # Observe parameterized SQL before driver rendering. Both lock CTEs start with WITH.
+    controls = (
+        "WITH prior AS MATERIALIZED ( "
+        "SELECT (EXTRACT(EPOCH FROM current_setting('lock_timeout')::interval) "
+        "* 1000)::bigint AS timeout_ms ) SELECT timeout_ms, "
+        "set_config('lock_timeout', LEAST(NULLIF(timeout_ms, 0), %s)::text, true) FROM prior",
+        "SELECT pg_advisory_xact_lock_shared(%s)",
+        "WITH lock_plan AS MATERIALIZED ( SELECT unnest(%s::bigint[]) AS lock_id "
+        "ORDER BY lock_id ) SELECT pg_advisory_xact_lock(lock_id) FROM lock_plan",
+        "SELECT set_config('lock_timeout', %s, true)",
+    )
+    statements: list[str] = []
+
+    def capture(execute, sql, params, many, context):
+        statement = " ".join(sql.split())
+        if statement.upper().startswith(("SELECT ", "WITH ", "UPDATE ", "INSERT ", "DELETE ")):
+            statements.append(statement)
+        if statement in controls:
+            assert not many and len(params) == 1
+            value = params[0]
+            if statement == controls[0]:
+                assert value == 5_000
+            elif statement == controls[1]:
+                assert type(value) is int
+            elif statement == controls[2]:
+                assert len(value) == len(facts) and list(value) == sorted(set(value))
+            else:
+                assert isinstance(value, str) and value.isdecimal()
+        return execute(sql, params, many, context)
+
+    with connection.execute_wrapper(capture):
         assert _repository().bulk_upsert(facts) == len(facts)
 
-    select_queries = [
-        query["sql"] for query in queries if query["sql"].lstrip().upper().startswith("SELECT")
-    ]
-    control_select_kinds = [
-        kind
-        for query in select_queries
-        if (kind := _postgres_write_control_select_kind(query)) is not None
-    ]
-    business_select_queries = [
-        query for query in select_queries if _postgres_write_control_select_kind(query) is None
-    ]
-    update_queries = [
-        query["sql"] for query in queries if query["sql"].lstrip().upper().startswith("UPDATE")
-    ]
     if connection.vendor == "postgresql":
-        assert len(control_select_kinds) == 4
-        assert control_select_kinds.count("lock_timeout_read") == 1
-        assert control_select_kinds.count("lock_timeout_update") == 2
-        assert control_select_kinds.count("shared_table_lock") == 1
-    else:
-        assert control_select_kinds == []
+        assert tuple(statements[:3]) == controls[:3]
+        assert statements[-1] == controls[-1]
+        statements = statements[3:-1]
+    assert len(statements) == 3
+    business_select_queries = [q for q in statements if q.upper().startswith("SELECT ")]
+    update_queries = [q for q in statements if q.upper().startswith("UPDATE ")]
     assert len(business_select_queries) == 2
     assert (
         sum('FROM "data_center_financial_fact"' in query for query in business_select_queries) == 1
