@@ -1053,6 +1053,10 @@ def test_owner_http_positive_sell_uses_real_uow_and_replays_without_duplicate(
     assert trade.stamp_duty == expected_stamp_duty
     assert trade.slippage == expected_slippage
     assert trade.total_cost == expected_total_cost
+    expected_pnl = Decimal("-115070.13") if caller == "account_stop_loss" else Decimal("-25182.00")
+    assert trade.realized_pnl == expected_pnl
+    assert trade.cost_basis_known is True
+    assert trade.settlement_market_session == TRADE_DATE
     assert trade.settlement_plan_binding_version == 3
     assert trade.settlement_status is None
     assert trade.settlement_release_date is None
@@ -1136,6 +1140,7 @@ def test_owner_http_positive_sell_uses_real_uow_and_replays_without_duplicate(
     assert account.total_value == expected_cash
     assert account.current_cash + account.current_market_value == account.total_value
     assert account.total_trades == 1
+    assert account.winning_trades == 0
 
     replay_response = _post_owner_auto_trading_run(
         client,
@@ -1152,6 +1157,9 @@ def test_owner_http_positive_sell_uses_real_uow_and_replays_without_duplicate(
     assert SimulatedTradeModel._default_manager.filter(account_id=account_id).count() == 1
     replayed_trade = SimulatedTradeModel._default_manager.get(pk=trade.pk)
     assert replayed_trade.idempotency_key == f"auto:{invocation.invocation_id.hex}:1:sell"
+    assert replayed_trade.realized_pnl == trade.realized_pnl
+    assert replayed_trade.cost_basis_known is True
+    assert replayed_trade.settlement_market_session == TRADE_DATE
     assert not PositionModel._default_manager.filter(
         account_id=account_id,
         asset_code=ASSET_CODE,
@@ -1161,6 +1169,7 @@ def test_owner_http_positive_sell_uses_real_uow_and_replays_without_duplicate(
     assert account.current_market_value == Decimal("0.00")
     assert account.total_value == expected_cash
     assert account.total_trades == 1
+    assert account.winning_trades == 0
 
 
 def test_owner_http_stop_loss_uses_recovered_sina_price_instead_of_stale_mark(
@@ -1856,6 +1865,9 @@ def test_auto_caller_positive_sell_uses_real_uow_and_replays_without_duplicate(
     assert trade.stamp_duty == Decimal("50.00")
     assert trade.slippage == Decimal("100.00")
     assert trade.total_cost == Decimal("182.00")
+    assert trade.realized_pnl == Decimal("9818.00")
+    assert trade.cost_basis_known is True
+    assert trade.settlement_market_session == TRADE_DATE
     assert trade.settlement_plan_binding_version == 3
     assert trade.settlement_status is None
     assert trade.settlement_release_date is None
@@ -1889,6 +1901,7 @@ def test_auto_caller_positive_sell_uses_real_uow_and_replays_without_duplicate(
     assert account.total_value == Decimal("199818.00")
     assert account.current_cash + account.current_market_value == account.total_value
     assert account.total_trades == 1
+    assert account.winning_trades == 1
 
     replayed_outcome = interface_services.run_auto_trading_for_scope(
         trade_date=TRADE_DATE,
@@ -1900,9 +1913,11 @@ def test_auto_caller_positive_sell_uses_real_uow_and_replays_without_duplicate(
     assert invocation.state == AutomaticTradingInvocationModel.STATE_FINISHED
     assert invocation.outcome_payload == outcome.to_payload()
     assert SimulatedTradeModel._default_manager.filter(account_id=account_id).count() == 1
-    assert SimulatedTradeModel._default_manager.get(pk=trade.pk).idempotency_key == (
-        f"auto:{invocation.invocation_id.hex}:1:sell"
-    )
+    replayed_trade = SimulatedTradeModel._default_manager.get(pk=trade.pk)
+    assert replayed_trade.idempotency_key == f"auto:{invocation.invocation_id.hex}:1:sell"
+    assert replayed_trade.realized_pnl == trade.realized_pnl
+    assert replayed_trade.cost_basis_known is True
+    assert replayed_trade.settlement_market_session == TRADE_DATE
     assert not PositionModel._default_manager.filter(
         account_id=account_id,
         asset_code=ASSET_CODE,
@@ -1912,6 +1927,7 @@ def test_auto_caller_positive_sell_uses_real_uow_and_replays_without_duplicate(
     assert account.current_market_value == Decimal("0.00")
     assert account.total_value == Decimal("199818.00")
     assert account.total_trades == 1
+    assert account.winning_trades == 1
 
 
 def test_auto_caller_new_buy_uses_real_uow_and_keeps_t1_shares_unavailable(
