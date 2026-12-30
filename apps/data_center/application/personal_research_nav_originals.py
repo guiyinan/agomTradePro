@@ -31,6 +31,7 @@ from apps.data_center.application.personal_research_nav_group import (
     _digest,
     _positive_id,
     _uuid,
+    l1_nav_proof_hash,
     validate_nav_sources,
     validate_personal_research_nav_group,
 )
@@ -63,7 +64,8 @@ class NavIngestionVerifier(NavSourceVerifier, Protocol):
 @dataclass(frozen=True, slots=True)
 class _IngestionRow:
     primary: PrimaryNavEvidence
-    released: datetime
+    link: NavAvailabilityBinding
+    proof_hash: str | None
     audit: NavIngestionAudit
 
     def fact(self) -> FundNavFact:
@@ -77,11 +79,22 @@ class _IngestionRow:
             nav_date=p.nav_date,
             source=p.source,
             nav=value,
-            available_at=self.released,
+            available_at=self.link.available_at,
+            extra=l1_nav_extra(self.link, self.proof_hash),
             fetched_at=p.fetched_at,
             source_record_id=p.source_record_id,
             raw_payload_hash=self.audit.payload_hash,
         )
+
+
+def l1_nav_extra(link: NavAvailabilityBinding, proof_hash: str | None) -> dict[str, str]:
+    """Store a bound independently of the exact availability column."""
+    if proof_hash is None:
+        return {}
+    extra = {"l1_nav_proof_hash": proof_hash}
+    if link.available_by is not None:
+        extra["l1_available_by"] = _utc(link.available_by).isoformat()
+    return extra
 
 
 class NavIngestionReplay:
@@ -94,7 +107,7 @@ class NavIngestionReplay:
         """Require a complete authenticated ten-member source batch before exposing rows."""
         validate_nav_sources(source, verifier)
         requests = {r.request_id: r for r in source.requests}
-        times = {a.primary_request_id: a.available_at for a in source.availability}
+        links = {a.primary_request_id: a for a in source.availability}
         rows: dict[str, _IngestionRow] = {}
         for p in sorted(source.primaries, key=lambda row: row.fund_code):
             request = requests[p.request_id]
@@ -115,7 +128,8 @@ class NavIngestionReplay:
                 and _uuid(ref.ingested_run_id)
             ):
                 raise NavGroupError("NAV ingestion audit does not match the original request")
-            row = _IngestionRow(p, times[p.request_id], audit)
+            link = links[p.request_id]
+            row = _IngestionRow(p, link, l1_nav_proof_hash(source.scope, p, link), audit)
             row.fact()
             rows[p.fund_code] = row
         self._source = source
@@ -198,7 +212,8 @@ def verify_nav_originals(
         original.publication == release
         and original.scope.approval_id == release.approval_id
         and original.scope.scope_hash == release.scope_hash
-        and original.scope.nav_date == release.nav_date,
+        and original.scope.nav_date == release.nav_date
+        and original.scope.l1_previous_open == release.l1_previous_open,
         "original NAV approval or release differs",
     )
     verified = validate_personal_research_nav_group(

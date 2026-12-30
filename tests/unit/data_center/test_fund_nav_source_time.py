@@ -24,7 +24,7 @@ from apps.data_center.infrastructure.fund_nav_repository import FundNavRepositor
 from apps.data_center.infrastructure.models import FundNavFactModel, RawAuditModel
 from apps.data_center.infrastructure.provider_state_repositories import RawAuditRepository
 from core.exceptions import DataFetchError
-from tests.unit.data_center.test_personal_research_nav_originals import IngestArchive, ingestion
+from tests.unit.data_center.test_personal_research_nav_originals import ingestion
 
 AVAILABLE = datetime(2026, 8, 3, 12, tzinfo=UTC)
 FETCHED = datetime(2026, 8, 4, 12, tzinfo=UTC)
@@ -356,8 +356,8 @@ def test_nav_ingestion_duplicate_or_changed_audit_rolls_back_batch() -> None:
     assert not FundNavFactModel.objects.exists()
 
 
-def _research_batch():
-    source, archive = ingestion()
+def _research_batch(material=ingestion):
+    source, archive = material()
     rows = NavIngestionReplay(source, archive).facts
     actual = {}
     requests = []
@@ -366,7 +366,7 @@ def _research_batch():
         actual[primary.request_id] = NavIngestionAudit(pin, fact.raw_payload_hash)
         requests.append(replace(request, audit_ref=pin.raw_audit_id, audit_hash=pin.content_hash))
     source = replace(source, requests=(*requests, *source.requests[10:]))
-    custody = IngestArchive(source, actual)
+    custody = type(archive)(source, actual)
     replay = NavIngestionReplay(source, custody)
     return replay, custody, FundNavRepository(replay, reopen_audit=replay.reopen_audit)
 
@@ -488,3 +488,25 @@ def test_research_ingestion_late_conflict_rolls_back_all_rows(fault):
             last.update(fetched_at=replay.facts[-1].fetched_at + timedelta(seconds=1))
         repo.resolve_ingested_group()
     assert not FundNavFactModel.objects.exists()
+
+
+@pytest.mark.django_db
+def test_l1_research_ingestion_keeps_bound_separate_and_audited():
+    from tests.unit.data_center.test_personal_research_nav_originals import l1_ingestion
+
+    replay, _, repo = _research_batch(l1_ingestion)
+    first = replay.facts[0]
+    with transaction.atomic():
+        bindings = repo.ingest_research_group()
+        assert len(bindings) == 10
+        row = FundNavFactModel.objects.get(pk=bindings[0].fact_id)
+        assert row.nav_date == date(2026, 12, 18) and row.available_at is None
+        assert row.fetched_at == first.fetched_at and row.extra == first.extra
+        assert row.source_record_id == first.source_record_id
+        assert bindings == repo.resolve_ingested_group()
+        with pytest.raises(ValueError):
+            FundNavRepository().bulk_upsert([first])
+        row.extra["l1_available_by"] = row.fetched_at.isoformat()
+        row.save(update_fields=["extra"])
+        with pytest.raises(ValueError):
+            repo.resolve_ingested_group()

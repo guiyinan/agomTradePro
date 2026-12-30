@@ -100,7 +100,7 @@ def pool_for(scope):
         NavPoolMember(m.fund_code, NavPoolKind.LISTED_ETF, f"{i + 30:064x}", m.source)
         for i, m in enumerate(scope.members)
     )
-    members = equities + etfs
+    members = tuple(sorted(equities + etfs, key=lambda member: member.fund_code))
     return NavPoolBinding(
         "pool-1",
         "pool-approval",

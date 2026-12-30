@@ -460,3 +460,17 @@ class TestPrimary(unittest.TestCase):
                 intent=self.intent,
                 receipt=self.receipt,
             )
+
+
+def test_l1_most_recent_row_preserves_day_and_exact_span():
+    from scripts.decode_research_nav_primary import _decode
+
+    previous = date(2026, 12, 17)
+    data = payload(PAST)
+    row = _decode(data, MEMBER.fund_code, DAY, previous)
+    assert row.nav_date == previous and data[row.row_start : row.row_end] == PAST.encode()
+    for rows in (ROW + "," + PAST, PAST + "," + ROW):
+        assert _decode(payload(rows), MEMBER.fund_code, DAY, previous).nav_date == DAY
+    for rows in (PAST + "," + PAST, PAST.replace("1797436800000", "1797350400000")):
+        with unittest.TestCase().assertRaises(NavGroupError):
+            _decode(payload(rows), MEMBER.fund_code, DAY, previous)

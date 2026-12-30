@@ -112,30 +112,37 @@ class SyntheticTrust:
                     item["timestamp_kind"],
                     offset,
                     offset + len(raw),
+                    item.get("available_by"),
                 )
             )
             offset += len(line)
         return tuple(rows)
 
 
-def fixture(day=DAY):
+def fixture(day=DAY, *, previous_open=None):
     close = cn_market_session_close_utc(day)
-    members = tuple(ApprovedNavMember(f"F{i:02}", "vendor") for i in range(10))
+    members = tuple(
+        ApprovedNavMember(f"F{i:02}" if previous_open is None else f"{i:06}.SH", "vendor")
+        for i in range(10)
+    )
+    dates = (previous_open, previous_open) if previous_open is not None else None
     first, last = close.isoformat(), (close + timedelta(minutes=1)).isoformat()
     scope = FrozenNavGroupScope(
         "approval-1",
         day,
         members,
-        nav_group_scope_hash("approval-1", day, members, first, last),
+        nav_group_scope_hash("approval-1", day, members, first, last, dates),
         first,
         last,
+        dates,
     )
     requests, bindings, supplement_rows = [], [], []
     for i, member in enumerate(members):
         code = member.fund_code
+        nav_day = previous_open if previous_open is not None and i == 0 else day
         row = {
             "fund_code": code,
-            "nav_date": day.isoformat(),
+            "nav_date": nav_day.isoformat(),
             "source": "vendor",
             "nav_decimal": "1.234567",
         }
@@ -164,7 +171,7 @@ def fixture(day=DAY):
             request.body_hash,
             digest(body),
             code,
-            day,
+            nav_day,
             "vendor",
             Decimal(row["nav_decimal"]),
             f"record-{i}",
@@ -189,13 +196,19 @@ def fixture(day=DAY):
                 "primary_row_hash": primary.row_hash,
                 "source_record_id": primary.source_record_id,
                 "fund_code": code,
-                "nav_date": day.isoformat(),
+                "nav_date": nav_day.isoformat(),
                 "source": "vendor",
                 "nav_decimal": row["nav_decimal"],
                 "evidence_id": f"evidence-{i}",
                 "available_at": (close + timedelta(seconds=1)).isoformat(),
                 "timestamp_kind": "public_release",
             }
+        )
+    if dates:
+        supplement_rows[0].update(
+            available_at=None,
+            timestamp_kind="public_observation",
+            available_by=(close + timedelta(seconds=5)).isoformat(),
         )
     lines = [encoded(row) for row in supplement_rows]
     supplement_body = b"\n".join(lines) + b"\n"
@@ -227,9 +240,10 @@ def fixture(day=DAY):
             supplement.completed_at,
             f"evidence-{i}",
             digest(lines[i]),
-            close + timedelta(seconds=1),
+            None if dates and i == 0 else close + timedelta(seconds=1),
             supplement.audit_ref,
             supplement.audit_hash,
+            completed if dates and i == 0 else None,
         )
         for i, binding in enumerate(bindings)
     )

@@ -21,7 +21,10 @@ from apps.data_center.application.calendar_catalog_bootstrap import CALENDAR_DAT
 from apps.data_center.application.formal_exchange_calendar_publication import (
     CurrentPublishedExchangeCalendar,
 )
-from apps.data_center.application.personal_research_nav_group import parse_nav_evidence_timestamp
+from apps.data_center.application.personal_research_nav_group import (
+    parse_nav_evidence_timestamp,
+    previous_nav_session,
+)
 from apps.data_center.application.price_response_capture import (
     ExactPriceBarValues,
     _exact_price_values_from_row,
@@ -63,9 +66,11 @@ class EtfNavEvidence:
     source: str
     nav_date: date
     nav: Decimal
-    available_at: datetime
+    available_at: datetime | None
     fetched_at: datetime
     publication_id: str
+    available_by: datetime | None = None
+    l1_proof_hash: str | None = None
 
 
 def _require(condition: bool) -> None:
@@ -148,24 +153,48 @@ def _verify_nav_original(
     published: datetime,
     calendar: CurrentPublishedExchangeCalendar,
     cutoff: datetime,
+    *,
+    l1: bool = False,
 ) -> None:
     _require(_CODE.fullmatch(expected.fund_code) is not None)
     _require(expected.source.strip().casefold() not in {"", "unknown"})
     _require(expected.nav.is_finite() and expected.nav > 0)
     _require(bool(expected.publication_id.strip()))
+    instant = expected.available_at
+    upper = expected.available_by
     _require(
-        all(
+        type(expected.nav_date) is date
+        and all(
             isinstance(t, datetime) and t.utcoffset() is not None
-            for t in (expected.available_at, expected.fetched_at, published, cutoff)
+            for t in (expected.fetched_at, published, cutoff)
         )
+        and expected.fetched_at <= published <= cutoff
     )
-    _verify_session(calendar, expected.fund_code, expected.nav_date, cutoff)
+    if l1:
+        session = cn_market_date_from_observation(cutoff)
+        exchange = "SSE" if expected.fund_code.endswith(".SH") else "SZSE"
+        previous = previous_nav_session(calendar, exchange, cutoff)
+        _require(
+            expected.nav_date in (session, previous)
+            and type(expected.l1_proof_hash) is str
+            and re.fullmatch("[0-9a-f]{64}", expected.l1_proof_hash) is not None
+            and cn_market_session_close_utc(session) <= expected.fetched_at
+        )
+        if instant is None:
+            _require(
+                isinstance(upper, datetime)
+                and upper.utcoffset() is not None
+                and cn_market_session_close_utc(session) <= upper <= published
+            )
+            return
+    else:
+        _require(expected.l1_proof_hash is None)
+        _verify_session(calendar, expected.fund_code, expected.nav_date, cutoff)
     _require(
-        cn_market_session_close_utc(expected.nav_date)
-        <= expected.available_at
-        <= expected.fetched_at
-        <= published
-        <= cutoff
+        upper is None
+        and isinstance(instant, datetime)
+        and instant.utcoffset() is not None
+        and cn_market_session_close_utc(expected.nav_date) <= instant <= expected.fetched_at
     )
 
 

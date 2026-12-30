@@ -136,6 +136,7 @@ def _calendar(
     *,
     exchange: str = "SSE",
     day: date = _DAY,
+    previous_open: date | None = None,
     is_open: bool = True,
     cutoff: datetime = _END,
     dataset: str = CALENDAR_DATASET_KEY,
@@ -146,7 +147,7 @@ def _calendar(
         dataset_key=dataset,
         request_scope_sha256=exchange_calendar_request_scope_hash(exchange, day, day),
     )
-    observed = ExchangeCalendarDay(exchange, day, is_open, day - timedelta(days=1))
+    observed = ExchangeCalendarDay(exchange, day, is_open, previous_open or day - timedelta(days=1))
     candidate = replace(
         seed.candidate,
         exchange=exchange,

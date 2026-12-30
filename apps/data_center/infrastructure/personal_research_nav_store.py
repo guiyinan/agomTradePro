@@ -13,10 +13,23 @@ from apps.data_center.application.personal_research_nav_execution import (
     NavPublication,
     PublicationState,
 )
-from apps.data_center.application.personal_research_nav_ledger import NavLedgerScope, NavReplay
-from apps.data_center.application.personal_research_nav_originals import NavOriginals
+from apps.data_center.application.personal_research_nav_group import (
+    l1_nav_proof_hash,
+    parse_nav_evidence_timestamp,
+)
+from apps.data_center.application.personal_research_nav_ledger import (
+    NavLedgerScope,
+    NavReplay,
+    ServedNav,
+    _validate_book,
+)
+from apps.data_center.application.personal_research_nav_originals import NavOriginals, l1_nav_extra
+from apps.data_center.application.publication_member_scope import PublicationReadScope
+from apps.data_center.application.publication_query_bounds import publication_as_of_datetime
 from apps.data_center.application.publication_utils import publication_member_manifest_hash
+from apps.data_center.application.query_services import _publication_gate
 from apps.data_center.domain.entities import raw_audit_content_hash
+from apps.data_center.domain.market_time import cn_market_date_from_observation
 from apps.data_center.domain.publication_evidence import validate_publication_evidence
 from apps.data_center.domain.publication_snapshot_policy import validate_publication_snapshot_policy
 
@@ -24,6 +37,7 @@ from .catalog_models import DatasetPublicationPolicyModel
 from .fact_and_operational_models import RawAuditModel
 from .models import FundNavFactModel
 from .provider_state_repositories import RawAuditRepository
+from .publication_fact_evidence import canonical_fact_content_hash
 from .publication_member_store import publication_fact_content_hashes_and_ingested_runs
 from .publication_rollback_models import CanonicalPublicationModel, PublicationMemberModel
 
@@ -181,10 +195,12 @@ def verify_nav_release(
         [int(m.fact_id) for m in release.members]
     )
     originals_by_code = {b.primary.fund_code: b for b in originals.bindings}
-    clocks = {a.primary_request_id: a.available_at for a in originals.availability}
+    links = {a.primary_request_id: a for a in originals.availability}
     for expected, member in zip(release.members, members, strict=True):
         evidence = originals_by_code[expected.fund_code]
         source = evidence.primary
+        link = links[source.request_id]
+        proof = l1_nav_proof_hash(originals.scope, source, link)
         fact = facts.get(int(expected.fact_id))
         key = (member.fact_table, member.fact_pk)
         audit = audits.get(int(expected.raw_audit_id))
@@ -196,7 +212,8 @@ def verify_nav_release(
             and fact.source == source.source
             and member.source_record_id == fact.source_record_id == source.source_record_id
             and member.fetched_at == fact.fetched_at == source.fetched_at
-            and member.available_at == fact.available_at == clocks[source.request_id]
+            and member.available_at == fact.available_at == link.available_at
+            and (proof is None or fact.extra == l1_nav_extra(link, proof))
             and member.dataset_key == "fund.nav"
             and member.fact_table == "data_center_fund_nav_fact"
             and member.natural_key
@@ -204,7 +221,10 @@ def verify_nav_release(
             and member.fact_pk == expected.fact_id
             and member.source == expected.source
             and member.raw_payload_hash == expected.raw_payload_hash
-            and member.available_at is not None
+            and (
+                member.available_at is not None
+                or (proof is not None and link.available_by is not None)
+            )
             and member.fetched_at is not None
             and hashes.get(key) == member.fact_content_hash == expected.fact_content_hash
             and runs.get(key) == expected.ingested_run_id
@@ -223,3 +243,95 @@ def verify_nav_release(
             == raw_audit_content_hash(RawAuditRepository._from_model(audit))
         )
     return row.published_at
+
+
+def read_l1_nav_group(
+    book: NavLedgerScope, originals: NavOriginals, published: datetime, at: datetime
+) -> tuple[ServedNav, ...]:
+    """Read the exact isolated snapshot after release, ledger and original verification.
+
+    Apply the same active publication, policy, freshness and mutable-fact gates as
+    the public query. Only this dedicated reader accepts an independently verified
+    upper bound. No unclocked observation is exposed through the public query.
+    """
+    _validate_book(book)
+    release = originals.publication
+    require_nav(
+        originals.scope.l1_previous_open is not None
+        and release.l1_previous_open == originals.scope.l1_previous_open
+        and release.nav_date == originals.scope.nav_date
+        and release.pool_hash == book.pool.pool_hash
+    )
+    scope = PublicationReadScope()
+    gate = _publication_gate("fund.nav", book.publication_key, now=at, read_scope=scope)
+    if gate is None:
+        raise NavExecutionError("missing isolated NAV publication")
+    stamp = gate.get("published_at")
+    as_of = publication_as_of_datetime(gate)
+    if as_of is None or as_of > at:
+        raise NavExecutionError("invalid L1 NAV publication boundary")
+    require_nav(
+        gate.get("must_not_use_for_decision") is False
+        and gate.get("dataset_key") == "fund.nav"
+        and gate.get("freshness_status") == "fresh"
+        and gate.get("blocked_reason") == ""
+        and isinstance(stamp, str)
+        and parse_nav_evidence_timestamp(stamp) == published
+        and gate.get("publication_key") == book.publication_key
+        and gate.get("publication_id") == release.publication_id
+        and gate.get("publication_hash") == release.publication_hash
+        and scope.versioned_evidence
+        and not scope.blocks
+        and len(scope.members) == 10
+    )
+    members = {m.fact_pk: m for m in scope.members}
+    rows = FundNavFactModel.objects.using("default").in_bulk(
+        [int(m.fact_id) for m in release.members]
+    )
+    sources = {b.primary.fund_code: b.primary for b in originals.bindings}
+    links = {link.primary_request_id: link for link in originals.availability}
+    served: list[ServedNav] = []
+    for expected in release.members:
+        fact = rows.get(int(expected.fact_id))
+        member = members.pop(expected.fact_id, None)
+        primary = sources[expected.fund_code]
+        link = links[primary.request_id]
+        proof = l1_nav_proof_hash(originals.scope, primary, link)
+        if fact is None or member is None or proof is None or not isinstance(fact.extra, dict):
+            raise NavExecutionError("missing L1 NAV member or original proof")
+        require_nav(
+            member.dataset_key == "fund.nav"
+            and member.fact_table == "data_center_fund_nav_fact"
+            and member.natural_key
+            == f"{expected.fund_code}:{expected.nav_date.isoformat()}:{expected.source}"
+            and fact.fund_code == primary.fund_code == expected.fund_code
+            and fact.nav_date <= cn_market_date_from_observation(as_of)
+            and fact.nav_date == primary.nav_date == expected.nav_date
+            and fact.nav == primary.nav_decimal
+            and fact.source == member.source == primary.source == expected.source
+            and fact.available_at == member.available_at == link.available_at
+            and fact.fetched_at == member.fetched_at == primary.fetched_at
+            and fact.source_record_id == member.source_record_id == primary.source_record_id
+            and fact.raw_payload_hash == member.raw_payload_hash == expected.raw_payload_hash
+            and member.observed_at is not None
+            and cn_market_date_from_observation(member.observed_at) == fact.nav_date
+            and canonical_fact_content_hash(fact)
+            == member.fact_content_hash
+            == expected.fact_content_hash
+            and fact.extra == l1_nav_extra(link, proof)
+        )
+        bound = fact.extra.get("l1_available_by")
+        served.append(
+            ServedNav(
+                fact.fund_code,
+                fact.source,
+                fact.nav_date,
+                fact.nav,
+                fact.available_at,
+                fact.fetched_at,
+                parse_nav_evidence_timestamp(bound) if bound is not None else None,
+                fact.extra["l1_nav_proof_hash"],
+            )
+        )
+    require_nav(not members and len(served) == 10)
+    return tuple(served)

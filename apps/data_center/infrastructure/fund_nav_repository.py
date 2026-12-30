@@ -72,10 +72,19 @@ class FundNavRepository:
                 raise ValueError("fund_nav_ingestion_batch_unbound")
             replay.require_batch(facts)
 
+    def _verified_bound(self, fact: FundNavFact) -> bool:
+        verifier = self._source_time_verifier
+        return (
+            type(verifier) is NavIngestionReplay
+            and fact.available_at is None
+            and "l1_available_by" in fact.extra
+            and verifier.verify(fact) is True
+        )
+
     def _ingestion(self, fact: FundNavFact) -> RawAuditReference | None:
         if self._reopen_audit is None:
             return None
-        if fact.available_at is None:
+        if fact.available_at is None and not self._verified_bound(fact):
             raise ValueError("fund_nav_ingestion_clock_missing")
         pin = self._reopen_audit(fact)
         if type(pin) is not RawAuditReference:
@@ -160,7 +169,12 @@ class FundNavRepository:
         self._require_research_batch(facts)
         unique = unique_fund_nav_facts(facts)
         for fact in facts:
-            if fact.available_at is not None:
+            if ("l1_available_by" in fact.extra or "l1_nav_proof_hash" in fact.extra) and (
+                type(self._source_time_verifier) is not NavIngestionReplay
+                or self._source_time_verifier.verify(fact) is not True
+            ):
+                raise ValueError("fund_nav_unverified_personal_evidence")
+            if fact.available_at is not None or self._verified_bound(fact):
                 if (
                     self._source_time_verifier is None
                     or self._source_time_verifier.verify(fact) is not True
@@ -199,7 +213,7 @@ class FundNavRepository:
                 if run is not None and row.ingested_run_id != run:
                     raise ValueError("fund_nav_ingestion_conflict")
                 if created:
-                    if fact.available_at is not None:
+                    if fact.available_at is not None or pin is not None:
                         # auto_now_add otherwise replaces the verified acquisition clock.
                         rows = FundNavFactModel.objects.filter(pk=row.pk)
                         if pin is not None:
@@ -215,7 +229,7 @@ class FundNavRepository:
                     if not publication_fact_evidence.nav_row_matches(row, fact):
                         raise ValueError("fund_nav_verified_row_conflict")
                     continue
-                if fact.available_at is not None:
+                if fact.available_at is not None or pin is not None:
                     # Changing a previously published row would invalidate its content hash.
                     raise ValueError("fund_nav_legacy_row_requires_revision")
                 row.nav = fact.nav

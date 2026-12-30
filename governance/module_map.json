@@ -5352,6 +5352,7 @@
           "DecodedAvailabilityRow",
           "DecodedPrimaryNavRow",
           "FrozenNavGroupScope",
+          "L1NavWitness",
           "NavAvailabilityBinding",
           "NavExecutionBinding",
           "NavGroupError",
@@ -5362,9 +5363,12 @@
           "NavSourceVerifier",
           "PhysicalNavRequest",
           "PrimaryNavEvidence",
+          "l1_nav_proof_hash",
           "nav_group_scope_hash",
           "parse_nav_evidence_decimal",
           "parse_nav_evidence_timestamp",
+          "previous_nav_session",
+          "prior_nav_day",
           "validate_nav_sources",
           "validate_personal_research_nav_group"
         ],
@@ -5385,6 +5389,7 @@
           "NavIngestionReplay",
           "NavIngestionVerifier",
           "NavOriginals",
+          "l1_nav_extra",
           "verify_nav_originals"
         ],
         "application/personal_research_quote.py": [

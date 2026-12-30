@@ -31,6 +31,7 @@ from apps.data_center.application.personal_research_nav_execution import (
     _digest,
     _hash,
     _json_value,
+    _nav_wire_fields,
     _number,
     _require,
     _text,
@@ -134,8 +135,10 @@ class ServedNav:
     source: str
     nav_date: date
     nav: Decimal
-    available_at: datetime
+    available_at: datetime | None
     fetched_at: datetime
+    available_by: datetime | None = None
+    l1_proof_hash: str | None = None
 
 
 @dataclass(frozen=True, slots=True, repr=False)
@@ -210,6 +213,7 @@ def _validate_authority(book: NavLedgerScope, change: NavChange) -> None:
             scope.members,
             scope.window_start_literal,
             scope.window_end_literal,
+            scope.l1_previous_open,
         )
         and _text(scope.approval_id)
         and scope.approval_id == lease.approval_id
@@ -378,10 +382,11 @@ class _Replay:
             and meter.q3_total_count == self.q3,
             "shared meter omits or invents prior charges",
         )
+        # Meter real new charges on the review date, even for a prior-open NAV.
+        # Natural keys keep their source NAV date so exact reuse never charges twice.
+        self.counts[day, "nav"] += len(set(meter.nav_keys) - self.charged)
         self.charged.update(meter.nav_keys)
-        _require(
-            sum(key.nav_date == day for key in self.charged) <= 10, "daily NAV budget exceeded"
-        )
+        _require(self.counts[day, "nav"] <= 10, "daily NAV budget exceeded")
 
 
 def replay_nav_ledger(
@@ -423,7 +428,7 @@ def replay_nav_ledger(
                 "policy": policy,
                 "sequence": seq,
                 "previous": previous,
-                "entry": asdict(entry),
+                "entry": asdict(entry, dict_factory=_nav_wire_fields),
             },
             default=_json_value,
             sort_keys=True,

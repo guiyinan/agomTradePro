@@ -21,6 +21,7 @@ from apps.data_center.application.personal_research_nav_group import (
     NavGroupManifest,
     nav_group_scope_hash,
     parse_nav_evidence_timestamp,
+    prior_nav_day,
 )
 from apps.data_center.domain.market_time import (
     cn_market_date_from_observation,
@@ -187,6 +188,7 @@ class NavPublication:
     approval_id: str
     authorization_hash: str
     execution_hash: str
+    l1_previous_open: tuple[date, date] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -579,7 +581,12 @@ def nav_publication_members_hash(members: tuple[NavPublicationMember, ...]) -> s
 def nav_execution_request_hash(request: NavExecutionRequest) -> str:
     """Bind the operation, expected epoch and exact target to the lease."""
 
-    return _hash(asdict(request))
+    return _hash(asdict(request, dict_factory=_nav_wire_fields))
+
+
+def _nav_wire_fields(items: list[tuple[str, object]]) -> dict[str, object]:
+    """Preserve strict receipt digests when no L1 calendar was approved."""
+    return {k: v for k, v in items if k != "l1_previous_open" or v is not None}
 
 
 def _validate_identity(identity: NavDatabaseIdentity) -> None:
@@ -723,6 +730,17 @@ def _validate_publication(
         and _digest(publication.execution_hash)
         and type(publication.nav_date) is date
         and publication.nav_date <= scope.nav_date
+        and (
+            publication.l1_previous_open is None
+            or (
+                type(publication.l1_previous_open) is tuple
+                and len(publication.l1_previous_open) == 2
+                and all(
+                    type(day) is date and day < publication.nav_date
+                    for day in publication.l1_previous_open
+                )
+            )
+        )
         and type(publication.members) is tuple
         and len(publication.members) == 10
         and all(type(member) is NavPublicationMember for member in publication.members),
@@ -736,7 +754,10 @@ def _validate_publication(
     )
     for member in publication.members:
         _require(
-            member.nav_date == publication.nav_date
+            type(member.nav_date) is date
+            and member.nav_date <= publication.nav_date
+            and member.nav_date
+            in (publication.nav_date, prior_nav_day(member.fund_code, publication.l1_previous_open))
             and _positive_text(member.fact_id)
             and _positive_text(member.raw_audit_id)
             and _uuid(member.run_id)
@@ -854,6 +875,7 @@ def _validate_meter(
         and meter.operation_id == request.operation_id
         and meter.action is request.action
         and meter.nav_date == scope.nav_date
+        and current_group.l1_previous_open == scope.l1_previous_open
         and type(meter.nav_keys) is tuple
         and all(type(key) is NavMeterKey for key in meter.nav_keys)
         and type(meter.prior_nav_keys) is tuple
@@ -879,7 +901,6 @@ def _validate_meter(
         for publication in known_publications
         if publication is not None
         for m in publication.members
-        if m.nav_date == scope.nav_date
     }
     _require(
         known_keys.intersection(expected) <= set(meter.prior_nav_keys),
@@ -960,6 +981,7 @@ def validate_nav_execution(
             scope.members,
             scope.window_start_literal,
             scope.window_end_literal,
+            scope.l1_previous_open,
         )
         and group.scope_hash == scope.scope_hash
         and _digest(group.manifest_hash)

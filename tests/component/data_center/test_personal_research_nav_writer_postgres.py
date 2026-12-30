@@ -1,10 +1,11 @@
 """Disposable PostgreSQL only. No migrations, managed process or supplier."""
 
+import json
 import os
 from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -79,11 +80,12 @@ from apps.data_center.infrastructure.publication_rollback_models import (
 )
 from core.exceptions import DataValidationError
 from tests.component.account.test_account_authority_generation_postgres import _read_rr_proof
-from tests.unit.data_center.test_personal_research_nav_execution import fixture
+from tests.unit.data_center.test_personal_research_nav_execution import fixture, pool_for
 from tests.unit.data_center.test_personal_research_nav_group import SyntheticTrust
 from tests.unit.data_center.test_personal_research_nav_group import fixture as group_fixture
 from tests.unit.data_center.test_personal_research_nav_ledger import BOOK
 from tests.unit.data_center.test_personal_research_nav_originals import IngestArchive
+from tests.unit.test_review_personal_etf_close import _calendar
 
 pytest_plugins = ["tests.component.account.test_account_authority_generation_postgres"]
 TABLES = (
@@ -98,7 +100,7 @@ TABLES = (
 
 
 @pytest.fixture
-def isolated_nav(generation_alias, runtime_alias):
+def isolated_nav(generation_alias, runtime_alias, request):
     admin = connections[generation_alias]
     settings = deepcopy(connections[runtime_alias].settings_dict)
     assert settings["HOST"] == "127.0.0.1" and settings["NAME"] == "evid06_authority_test"
@@ -107,6 +109,9 @@ def isolated_nav(generation_alias, runtime_alias):
     db = DatabaseWrapper(settings, alias="default")
     before = connections["default"]
     book = replace(BOOK, pointer_id=uuid4())
+    if getattr(request, "param", None) == "daily_l1":
+        frozen, *_ = group_fixture(date(2026, 12, 21), previous_open=date(2026, 12, 18))
+        book = replace(book, pool=pool_for(frozen))
     sql = Path("docs/deployment/data02-research-nav-postgres.sql").read_text("utf8")
     with admin.schema_editor() as editor:
         for model in TABLES:
@@ -184,6 +189,35 @@ def reader_settings(isolated_nav):
             cur.execute(f"DROP ROLE {role}")
 
 
+class _DailyEvidence:
+    """The test authority attests the fixture calendar and its independent public rows."""
+
+    def reopen_nav_calendar(self, frozen, exchange, cutoff):
+        return _calendar(
+            day=frozen.nav_date,
+            exchange=exchange,
+            previous_open=frozen.l1_previous_open[0],
+            cutoff=cutoff,
+        )
+
+    def verify_latest_public_nav(self, batch, primary, link, row):
+        return (
+            batch.scope == self.scope
+            and link in batch.availability
+            and primary in batch.primaries
+            and link.primary_request_id == primary.request_id
+            and link.availability_evidence_id == row.evidence_id
+        )
+
+
+class _DailyArchive(_DailyEvidence, IngestArchive):
+    pass
+
+
+class _DailyTrust(_DailyEvidence, SyntheticTrust):
+    pass
+
+
 class SyntheticController:
     """Test-only approvals. All persisted facts and reads use native PostgreSQL."""
 
@@ -209,19 +243,28 @@ class SyntheticController:
         close = cn_market_session_close_utc(day)
         if now < close + timedelta(minutes=1):
             pytest.skip("activation requires the actual PostgreSQL Shanghai post-close window")
-        self.scope, requests, bindings, links, times, _ = group_fixture(day)
+        daily = self.book.pool != BOOK.pool
+        prior = day - timedelta(days=3) if daily else None
+        self.scope, requests, bindings, links, times, _ = group_fixture(day, previous_open=prior)
         times = replace(times, cutoff=close + timedelta(hours=9, microseconds=-1))
         originals = []
         pins = {}
         actual = []
         self.archive = {}
         target = NavDatabaseIdentity("ephemeral", sysid, oid, name)
-        b = replace(b, target=target, writer_role=user)
+        b = replace(b, target=target, writer_role=user, pool=self.book.pool)
         self.binding = replace(b, binding_hash=nav_database_binding_hash(b))
         self.evidence = replace(
             c, database=target, current_role=user, session_role=user, process_id=os.getpid()
         )
         self.alias = self.admin.alias
+        freshness = 172800
+        if daily:
+            contracts = json.loads(Path("governance/dataset_contracts.json").read_text("utf8"))
+            (nav_contract,) = (
+                item for item in contracts["contracts"] if item["dataset_key"] == "fund.nav"
+            )
+            freshness = nav_contract["freshness_seconds"]
         DatasetContractModel.objects.using(self.alias).create(
             dataset_key="fund.nav",
             contract_version="1.0",
@@ -229,7 +272,7 @@ class SyntheticController:
             owner="fixture",
             frequency="daily",
             fields=[{"name": "nav", "value_type": "decimal"}],
-            freshness_seconds=172800,
+            freshness_seconds=freshness,
         )
         self.members = []
         self.facts = []
@@ -265,7 +308,7 @@ class SyntheticController:
             times.verified_at,
             times.cutoff,
         )
-        custody = IngestArchive(batch, pins.copy())
+        custody = (_DailyArchive if daily else IngestArchive)(batch, pins.copy())
         replay = NavIngestionReplay(batch, custody)
         # Only this isolated fixture loader inserts facts. The publication
         # connection has no fact mutation permission.
@@ -330,7 +373,7 @@ class SyntheticController:
             self.members.append(
                 NavPublicationMember(
                     member.fund_code,
-                    day,
+                    fact.nav_date,
                     member.source,
                     str(fact.pk),
                     ref.fact_content_hash,
@@ -348,7 +391,7 @@ class SyntheticController:
             actual = resolved
         else:
             actual = tuple(actual)
-        trust = SyntheticTrust(self.scope, originals, actual, times)
+        trust = (_DailyTrust if daily else SyntheticTrust)(self.scope, originals, actual, times)
         self.sources = (self.scope, originals, actual, links, times, trust)
         self.group = validate_personal_research_nav_group(*self.sources)
         self.lease = replace(self.lease, group_hash=self.group.manifest_hash)
@@ -359,6 +402,9 @@ class SyntheticController:
 
     def policy(self, version):
         manager = DatasetPublicationPolicyModel.objects.using(self.alias)
+        required = ["source", "observed_at", "available_at", "payload_hash"]
+        if self.scope.l1_previous_open is not None:
+            required.remove("available_at")
         manager.update(active=False)
         row, _ = manager.update_or_create(
             dataset_key="fund.nav",
@@ -370,7 +416,7 @@ class SyntheticController:
                 "minimum_coverage_ratio": 1.0,
                 "allow_partial": False,
                 "conflict_action": "block",
-                "required_evidence": ["source", "observed_at", "available_at", "payload_hash"],
+                "required_evidence": required,
                 "retention_days": 10,
             },
         )
@@ -416,6 +462,9 @@ class SyntheticController:
             publication_hash=digest,
             nav_date=self.scope.nav_date,
             scope_hash=self.scope.scope_hash,
+            pool_hash=self.book.pool.pool_hash,
+            etf_hash=self.book.pool.etf_hash,
+            l1_previous_open=self.scope.l1_previous_open,
             members=tuple(self.members),
             members_hash=nav_publication_members_hash(tuple(self.members)),
         )
@@ -572,6 +621,22 @@ class SyntheticController:
         self.history = (*self.history, self.pending)
         self.unknown = False
         return True
+
+
+@pytest.mark.parametrize("isolated_nav", ["daily_l1"], indirect=True)
+def test_native_l1_nav_readback_preserves_observed_bound(isolated_nav, reader_settings):
+    controller = SyntheticController(isolated_nav, reader_settings)
+    result = controller.run(controller.stage("daily-l1"))
+    assert len(result.charged) == 10
+    assert result.readback is not None and len(result.readback.rows) == 10
+    prior, same_day, *_ = result.readback.rows
+    assert prior.nav_date == controller.scope.l1_previous_open[0]
+    assert prior.available_at is None
+    assert prior.available_by == controller.sources[3][0].available_by
+    assert prior.l1_proof_hash and prior.available_by <= result.readback.cutoff
+    assert same_day.nav_date == controller.scope.nav_date
+    assert same_day.available_at == controller.sources[3][1].available_at
+    assert same_day.available_by is None
 
 
 def test_native_nav_chain(isolated_nav, reader_settings):

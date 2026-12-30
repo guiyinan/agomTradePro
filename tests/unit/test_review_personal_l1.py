@@ -405,6 +405,45 @@ def test_dedicated_nav_consumes_confirmed_read_without_http_fallback(monkeypatch
     )
     observed = FundEvidence(origin, batch)
     assert _compare(market, observed, scope).compared_fields == 12
+
+    from apps.data_center.application.personal_research_nav_execution import (
+        nav_publication_members_hash,
+    )
+
+    prior = market.calendar.record.seal.snapshot.days[0].previous_open_date
+    original = replace(
+        origin,
+        nav_date=prior,
+        available_at=None,
+        available_by=origin.fetched_at,
+        l1_proof_hash="3" * 64,
+    )
+    group_members = (replace(release.members[0], nav_date=prior), *release.members[1:])
+    mixed = replace(
+        release,
+        members=group_members,
+        l1_previous_open=(prior, prior),
+        members_hash=nav_publication_members_hash(group_members),
+    )
+    prior_row = replace(
+        rows[0],
+        nav_date=prior,
+        available_at=None,
+        available_by=origin.fetched_at,
+        l1_proof_hash=original.l1_proof_hash,
+    )
+    mixed_read = replace(batch, publication=mixed, rows=(prior_row, *rows[1:]))
+    proof = FundEvidence(original, mixed_read)
+    reopened = replace(
+        scope, reopen_nav=lambda day, cutoff: mixed_read if (day, cutoff) == (DAY, END) else None
+    )
+    assert _compare(market, proof, reopened).compared_fields == 12
+    with pytest.raises(ValueError):
+        _compare(
+            market, replace(proof, original=replace(original, l1_proof_hash="4" * 64)), reopened
+        )
+    with pytest.raises(ValueError):
+        _compare(market, replace(proof, original=replace(original, nav_date=DAY)), reopened)
     with pytest.raises(ValueError):
         _compare(market, observed)
     with pytest.raises(ValueError):
@@ -434,3 +473,25 @@ def test_dedicated_nav_consumes_confirmed_read_without_http_fallback(monkeypatch
                 FundEvidence(origin, wrong),
                 replace(scope, reopen_nav=Mock(return_value=wrong)),
             )
+
+
+def test_l1_original_only_uses_prior_open_with_separate_public_bound():
+    from scripts.review_personal_etf_close import _verify_nav_original
+
+    raw = prices._nav_original()
+    prior = DAY - timedelta(days=1)
+    bound = END - timedelta(minutes=20)
+    original = replace(
+        raw, nav_date=prior, available_at=None, available_by=bound, l1_proof_hash="a" * 64
+    )
+    _verify_nav_original(original, END, prices._calendar(), END, l1=True)
+    for changed in (
+        replace(original, available_by=None),
+        replace(original, available_by=END + timedelta(seconds=1)),
+        replace(original, l1_proof_hash=None),
+        replace(original, nav_date=prior - timedelta(days=1)),
+    ):
+        with pytest.raises(ValueError):
+            _verify_nav_original(changed, END, prices._calendar(), END, l1=True)
+    with pytest.raises(ValueError):
+        _verify_nav_original(original, END, prices._calendar(), END)

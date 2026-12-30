@@ -12,13 +12,21 @@ import re
 from dataclasses import asdict, dataclass
 from datetime import UTC, date, datetime
 from decimal import Decimal
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol, runtime_checkable
 from uuid import UUID
 
+from apps.data_center.domain.formal_exchange_calendar_publication import (
+    validate_current_calendar_publication,
+)
 from apps.data_center.domain.market_time import (
     cn_market_date_from_observation,
     cn_market_session_close_utc,
 )
+
+if TYPE_CHECKING:
+    from apps.data_center.application.formal_exchange_calendar_publication import (
+        CurrentPublishedExchangeCalendar,
+    )
 
 
 class NavGroupError(ValueError):
@@ -43,6 +51,27 @@ class FrozenNavGroupScope:
     scope_hash: str
     window_start_literal: str
     window_end_literal: str
+    # Review day stays in nav_date. Only this explicitly approved scope admits
+    # a prior open NAV. Tuple order is SSE, SZSE.
+    l1_previous_open: tuple[date, date] | None = None
+
+    def previous_for(self, code: str) -> date | None:
+        """Return the exchange-specific day pinned by this L1 approval."""
+        return prior_nav_day(code, self.l1_previous_open)
+
+
+def prior_nav_day(code: str, dates: tuple[date, date] | None) -> date | None:
+    """Resolve the previous day only for an explicitly approved Shanghai/Shenzhen ETF."""
+    if dates is None:
+        return None
+    _require(
+        type(dates) is tuple
+        and len(dates) == 2
+        and all(type(day) is date for day in dates)
+        and re.fullmatch(r"[0-9]{6}\.(?:SH|SZ)", code) is not None,
+        "invalid L1 NAV dates or ETF",
+    )
+    return dates[0 if code.endswith(".SH") else 1]
 
 
 @dataclass(frozen=True, slots=True)
@@ -120,9 +149,10 @@ class NavAvailabilityBinding:
     supplement_fetched_at: datetime
     availability_evidence_id: str
     availability_evidence_hash: str
-    available_at: datetime
+    available_at: datetime | None
     supplement_audit_ref: str
     supplement_audit_hash: str
+    available_by: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -150,10 +180,11 @@ class DecodedAvailabilityRow:
     source: str
     nav_decimal: str
     evidence_id: str
-    available_at: str
+    available_at: str | None
     timestamp_kind: str
     row_start: int
     row_end: int
+    available_by: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -218,6 +249,62 @@ class NavSourceVerifier(Protocol):
     ) -> tuple[DecodedAvailabilityRow, ...]:
         """Decode authenticated availability evidence and exact original links."""
         ...
+
+
+@runtime_checkable
+class L1NavWitness(Protocol):
+    """Independent authority for current calendars and complete official row evidence."""
+
+    def reopen_nav_calendar(
+        self, scope: FrozenNavGroupScope, exchange: str, cutoff: datetime
+    ) -> CurrentPublishedExchangeCalendar:
+        """Reopen the approved exchange publication at the actual review cutoff."""
+        ...
+
+    def verify_latest_public_nav(
+        self,
+        batch: NavSourceBatch,
+        primary: PrimaryNavEvidence,
+        link: NavAvailabilityBinding,
+        row: DecodedAvailabilityRow,
+    ) -> bool:
+        """Reopen both audits and certify the latest public row as of cutoff.
+
+        Confirm the independent public response, exact record version and absence of
+        a newer eligible disclosure. Preserve any known release instant. A primary
+        download, a date label or an unsigned caller assertion is insufficient.
+        """
+        ...
+
+
+def previous_nav_session(
+    calendar: CurrentPublishedExchangeCalendar, exchange: str, cutoff: datetime
+) -> date:
+    """Read the prior open date from the current formal calendar, never date arithmetic."""
+    # Keep the standalone strict decoder independent of configured web settings.
+    from apps.data_center.application.calendar_catalog_bootstrap import CALENDAR_DATASET_KEY
+    from apps.data_center.application.formal_exchange_calendar_publication import (
+        CurrentPublishedExchangeCalendar,
+    )
+
+    _require(
+        type(calendar) is CurrentPublishedExchangeCalendar and calendar.as_of == cutoff,
+        "NAV calendar cutoff differs",
+    )
+    validate_current_calendar_publication(calendar.record, calendar.pointer, as_of=_utc(cutoff))
+    seal = calendar.record.seal
+    session = cn_market_date_from_observation(cutoff)
+    days = [entry for entry in seal.snapshot.days if entry.calendar_date == session]
+    _require(
+        seal.dataset.value == CALENDAR_DATASET_KEY
+        and exchange in ("SSE", "SZSE")
+        and seal.snapshot.exchange == exchange
+        and len(days) == 1
+        and days[0].is_open is True
+        and days[0].previous_open_date < session,
+        "NAV review requires the approved open exchange session",
+    )
+    return days[0].previous_open_date
 
 
 class NavGroupEvidenceVerifier(NavSourceVerifier, Protocol):
@@ -349,17 +436,36 @@ def nav_group_scope_hash(
     members: tuple[ApprovedNavMember, ...],
     window_start_literal: str,
     window_end_literal: str,
+    l1_previous_open: tuple[date, date] | None = None,
 ) -> str:
     """Compute the scope digest for comparison with the independent approval."""
 
+    identity = (
+        approval_id,
+        nav_date,
+        tuple((m.fund_code, m.source) for m in members),
+        window_start_literal,
+        window_end_literal,
+    )
+    if l1_previous_open is None:
+        return _json_hash(identity)
+    _require(
+        type(l1_previous_open) is tuple
+        and len(l1_previous_open) == 2
+        and all(type(day) is date and day < nav_date for day in l1_previous_open),
+        "invalid approved L1 calendar days",
+    )
+    return _json_hash(("personal-research-l1-nav.v1", identity, l1_previous_open))
+
+
+def l1_nav_proof_hash(
+    scope: FrozenNavGroupScope, primary: PrimaryNavEvidence, link: NavAvailabilityBinding
+) -> str | None:
+    """Bind an independently verified public record to this approval and primary row."""
+    if scope.l1_previous_open is None:
+        return None
     return _json_hash(
-        (
-            approval_id,
-            nav_date,
-            tuple((m.fund_code, m.source) for m in members),
-            window_start_literal,
-            window_end_literal,
-        )
+        ("personal-nav-public-row.v1", scope.scope_hash, asdict(primary), asdict(link))
     )
 
 
@@ -461,6 +567,8 @@ def _validate_availability(
     primary: PrimaryNavEvidence,
     request: PhysicalNavRequest,
     rows: tuple[DecodedAvailabilityRow, ...],
+    batch: NavSourceBatch,
+    witness: L1NavWitness | None,
 ) -> None:
     _require(
         _text(binding.availability_evidence_id)
@@ -485,13 +593,36 @@ def _validate_availability(
         and row.nav_date == primary.nav_date
         and row.source == primary.source
         and parse_nav_evidence_decimal(row.nav_decimal) == primary.nav_decimal
-        and row.timestamp_kind == "public_release"
-        and parse_nav_evidence_timestamp(row.available_at) == _utc(binding.available_at)
         and _row_hash(request, row.row_start, row.row_end) == binding.availability_evidence_hash,
         "availability row does not bind the exact original NAV",
     )
+    if witness is not None:
+        _require(
+            witness.verify_latest_public_nav(batch, primary, binding, row) is True,
+            "latest public NAV not independently verified",
+        )
+    if binding.available_at is None:
+        # Only the independent, audited public observation can provide this bound.
+        # The market file fetch, observation date or page metadata never can.
+        _require(
+            witness is not None
+            and row.timestamp_kind == "public_observation"
+            and row.available_at is None
+            and binding.available_by is not None
+            and row.available_by is not None
+            and parse_nav_evidence_timestamp(row.available_by)
+            == _utc(binding.available_by)
+            == _utc(request.completed_at),
+            "missing independent L1 public observation",
+        )
+        return
     _require(
-        cn_market_session_close_utc(primary.nav_date)
+        row.timestamp_kind == "public_release"
+        and row.available_at is not None
+        and binding.available_by is None
+        and row.available_by is None
+        and parse_nav_evidence_timestamp(row.available_at) == _utc(binding.available_at)
+        and cn_market_session_close_utc(primary.nav_date)
         <= _utc(binding.available_at)
         <= _utc(primary.fetched_at)
         and _utc(binding.available_at) <= _utc(binding.supplement_fetched_at),
@@ -534,10 +665,22 @@ def validate_nav_sources(batch: NavSourceBatch, verifier: NavSourceVerifier) -> 
             scope.members,
             scope.window_start_literal,
             scope.window_end_literal,
+            scope.l1_previous_open,
         )
         and verifier.verify_scope(scope) is True,
         "frozen scope is invalid or not independently approved",
     )
+    witness: L1NavWitness | None = None
+    if scope.l1_previous_open is not None:
+        if not isinstance(verifier, L1NavWitness):
+            raise NavGroupError("independent L1 NAV verifier required")
+        witness = verifier
+        for exchange, previous in zip(("SSE", "SZSE"), scope.l1_previous_open, strict=True):
+            calendar = witness.reopen_nav_calendar(scope, exchange, cutoff)
+            _require(
+                previous_nav_session(calendar, exchange, cutoff) == previous,
+                "approved L1 prior NAV session differs",
+            )
     window_start = parse_nav_evidence_timestamp(scope.window_start_literal)
     window_end = parse_nav_evidence_timestamp(scope.window_end_literal)
     _require(
@@ -585,7 +728,7 @@ def validate_nav_sources(batch: NavSourceBatch, verifier: NavSourceVerifier) -> 
     sources = {m.fund_code: m.source for m in scope.members}
     for primary in primaries:
         _require(
-            primary.nav_date == scope.nav_date
+            primary.nav_date in (scope.nav_date, scope.previous_for(primary.fund_code))
             and primary.source == sources[primary.fund_code]
             and primary.request_id in by_request,
             "original NAV is outside the frozen scope",
@@ -641,6 +784,8 @@ def validate_nav_sources(batch: NavSourceBatch, verifier: NavSourceVerifier) -> 
             primary,
             by_request[link.supplement_request_id],
             decoded[link.supplement_request_id],
+            batch,
+            witness,
         )
 
 
@@ -725,12 +870,17 @@ def validate_personal_research_nav_group(
         }
         for r in sorted(requests, key=lambda item: item.request_id)
     )
+    # Preserve the exact pre-L1 wire representation for strict archives.
+    links = [asdict(by_availability[by_code[code].primary.request_id]) for code in codes]
+    if scope.l1_previous_open is None:
+        for data in links:
+            del data["available_by"]
     manifest_hash = _json_hash(
         (
             scope.scope_hash,
             request_metadata,
             tuple(asdict(by_code[code]) for code in codes),
-            tuple(asdict(by_availability[by_code[code].primary.request_id]) for code in codes),
+            tuple(links),
             asdict(times),
         )
     )

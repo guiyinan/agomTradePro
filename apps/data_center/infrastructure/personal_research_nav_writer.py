@@ -66,6 +66,7 @@ from .personal_research_nav_postgres_probe import (
 )
 from .personal_research_nav_store import (
     lock_nav_book,
+    read_l1_nav_group,
     require_nav,
     require_restricted_nav_role,
     verify_nav_release,
@@ -479,11 +480,16 @@ def _verify_readback(
         )
     active = state.head.current.publication
     served: list[ServedNav] = []
+    strict_members = m.pending.scope.members
     if verified is not None:
         originals, published = verified
         sources = {b.primary.fund_code: b.primary for b in originals.bindings}
         clocks = {a.primary_request_id: a.available_at for a in originals.availability}
-    for member in m.pending.scope.members:
+        if originals.scope.l1_previous_open is not None:
+            require_nav(active == originals.publication)
+            served.extend(read_l1_nav_group(m.book, originals, published, observed_at))
+            strict_members = ()
+    for member in strict_members:
         result = query_published_fund_nav_series(
             member.fund_code, publication_key=m.book.publication_key
         )

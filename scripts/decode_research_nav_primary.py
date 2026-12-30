@@ -112,6 +112,7 @@ def _bound_source(
             scope.members,
             scope.window_start_literal,
             scope.window_end_literal,
+            scope.l1_previous_open,
         )
         or endpoint.request_id != request.request_id
         or endpoint.request_hash != request.request_hash
@@ -181,9 +182,12 @@ class UnidentifiedNavRow:
     nav_decimal: str
     row_start: int
     row_end: int
+    nav_date: date
 
 
-def _decode(body: bytes, fund_code: str, day: date) -> UnidentifiedNavRow:
+def _decode(
+    body: bytes, fund_code: str, day: date, previous_open: date | None = None
+) -> UnidentifiedNavRow:
     text = body.decode("utf-8-sig", errors="strict")
     code, _, _ = nav_declaration(text, "fS_code")
     trend, start, end = nav_declaration(text, "Data_netWorthTrend")
@@ -194,6 +198,7 @@ def _decode(body: bytes, fund_code: str, day: date) -> UnidentifiedNavRow:
     decoder = json.JSONDecoder(parse_float=str)
     cursor = start + 1
     chosen: UnidentifiedNavRow | None = None
+    seen: set[date] = set()
     for index in range(len(trend)):
         if index:
             while cursor < end and text[cursor] in " \t\r\n":
@@ -210,10 +215,13 @@ def _decode(body: bytes, fund_code: str, day: date) -> UnidentifiedNavRow:
         marker = _day(row.get("x"))
         if marker > day:
             raise NavGroupError("future NAV row")
-        if marker != day:
+        if marker != day and marker != previous_open:
             continue
-        if chosen is not None:
+        if marker in seen:
             raise NavGroupError("multiple NAV rows for one day")
+        seen.add(marker)
+        if chosen is not None and marker < chosen.nav_date:
+            continue
         value = row.get("y")
         if type(value) not in (int, str):
             raise NavGroupError("unsupported original NAV value")
@@ -222,7 +230,7 @@ def _decode(body: bytes, fund_code: str, day: date) -> UnidentifiedNavRow:
         # Measure from the original start, including any BOM and multibyte prefix.
         offset = len(body) - len(text[left:].encode("utf-8"))
         stop = offset + len(text[left:cursor].encode("utf-8"))
-        chosen = UnidentifiedNavRow(amount, offset, stop)
+        chosen = UnidentifiedNavRow(amount, offset, stop, marker)
     if chosen is None:
         raise NavGroupError("missing NAV row for the requested day")
     return chosen
@@ -236,6 +244,7 @@ def inspect_primary_nav(
     intent: Mapping[str, object],
     receipt: Mapping[str, object],
     body: bytes,
+    previous_open: date | None = None,
 ) -> UnidentifiedNavRow:
     """Inspect a pinned capture even when no execution or raw audit exists.
 
@@ -261,7 +270,9 @@ def inspect_primary_nav(
     ):
         raise NavGroupError("NAV intent or receipt clocks differ")
     try:
-        return _decode(body, fund_code, day)
+        if previous_open is not None and (type(previous_open) is not date or previous_open >= day):
+            raise NavGroupError("invalid prior NAV session")
+        return _decode(body, fund_code, day, previous_open)
     except NavGroupError:
         raise
     except (ValueError, RecursionError, ArithmeticError) as exc:
@@ -331,11 +342,12 @@ def decode_primary_nav(
         intent=intent,
         receipt=receipt,
         body=request.body_bytes,
+        previous_open=scope.previous_for(member.fund_code),
     )
     return (
         DecodedPrimaryNavRow(
             fund_code=member.fund_code,
-            nav_date=scope.nav_date,
+            nav_date=row.nav_date,
             source=source,
             nav_decimal=row.nav_decimal,
             source_record_id=None,

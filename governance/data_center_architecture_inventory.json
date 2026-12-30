@@ -39,7 +39,7 @@
   "counts": {
     "approved_non_data_http_imports": 5,
     "cross_app_orm_imports": 47,
-    "current_surface_references": 8219,
+    "current_surface_references": 8223,
     "data_write_task_decorators": 66,
     "direct_data_center_imports_outside_data_center": 0,
     "external_http_imports_for_review": 0,
@@ -10937,6 +10937,22 @@
     {
       "path": "apps/data_center/application/personal_research_nav_execution.py",
       "text": "scope, None, binding, connection, head.current.publication, \"published\""
+    },
+    {
+      "path": "apps/data_center/application/personal_research_nav_group.py",
+      "text": "\"\"\"Independent authority for current calendars and complete official row evidence.\"\"\""
+    },
+    {
+      "path": "apps/data_center/application/personal_research_nav_group.py",
+      "text": "\"\"\"Read the prior open date from the current formal calendar, never date arithmetic.\"\"\""
+    },
+    {
+      "path": "apps/data_center/application/personal_research_nav_group.py",
+      "text": "\"\"\"Reopen both audits and certify the latest public row as of cutoff."
+    },
+    {
+      "path": "apps/data_center/application/personal_research_nav_group.py",
+      "text": "\"latest public NAV not independently verified\","
     },
     {
       "path": "apps/data_center/application/personal_research_nav_ledger.py",

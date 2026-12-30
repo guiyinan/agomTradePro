@@ -27,6 +27,10 @@ from apps.data_center.application.personal_research_nav_execution import (
     _uuid,
     nav_publication_members_hash,
 )
+from apps.data_center.application.personal_research_nav_group import (
+    previous_nav_session,
+    prior_nav_day,
+)
 from apps.data_center.application.personal_research_nav_ledger import (
     NavLedgerScope,
     NavReadback,
@@ -35,6 +39,7 @@ from apps.data_center.application.personal_research_nav_ledger import (
 )
 from apps.data_center.domain.enums import AssetType
 from apps.data_center.domain.financial_market_dates import MarketFiling
+from apps.data_center.domain.market_time import cn_market_date_from_observation
 from apps.data_center.domain.provider_response import ProviderResponseCapture
 from apps.equity.application.research_snapshot import EquityResearchSnapshotResult
 from scripts.review_personal_etf_close import (
@@ -289,9 +294,18 @@ def _compare_fund(
         return
     if book is None or reopen is None or type(payload) is not NavReadback:
         raise ValueError("l1_nav_route")
-    _verify_nav_original(original, payload.published_at, calendar, cutoff)
-    retained = reopen(original.nav_date, cutoff)
     release = payload.publication
+    session = cn_market_date_from_observation(cutoff)
+    previous = release.l1_previous_open
+    _verify_nav_original(original, payload.published_at, calendar, cutoff, l1=previous is not None)
+    if previous is not None:
+        exchange = "SSE" if original.fund_code.endswith(".SH") else "SZSE"
+        _require(
+            prior_nav_day(original.fund_code, previous)
+            == previous_nav_session(calendar, exchange, cutoff),
+            "l1_nav_prior_session",
+        )
+    retained = reopen(session, cutoff)
     expected = tuple(
         (m.fund_code, m.nav_source) for m in book.pool.members if m.kind is NavPoolKind.LISTED_ETF
     )
@@ -309,15 +323,25 @@ def _compare_fund(
         and payload.observed_at.utcoffset() is not None
         and payload.published_at <= payload.observed_at <= cutoff
         and release.publication_id == original.publication_id
-        and release.nav_date == original.nav_date
+        and release.nav_date == session
         and release.pool_id == book.pool.pool_id
         and release.pool_hash == book.pool.pool_hash
         and release.etf_hash == book.pool.etf_hash
         and release.members_hash == nav_publication_members_hash(release.members)
-        and all(m.nav_date == original.nav_date for m in release.members)
+        and (previous is None or all(day < session for day in previous))
+        and all(
+            type(m.nav_date) is date
+            and m.nav_date <= session
+            and m.nav_date in (session, prior_nav_day(m.fund_code, previous))
+            for m in release.members
+        )
         and tuple((m.fund_code, m.source) for m in release.members) == expected
         and type(payload.rows) is tuple
-        and all(type(r) is ServedNav and r.nav_date == original.nav_date for r in payload.rows)
+        and len(payload.rows) == len(release.members)
+        and all(
+            type(r) is ServedNav and r.nav_date == m.nav_date
+            for r, m in zip(payload.rows, release.members, strict=True)
+        )
         and tuple((r.fund_code, r.source) for r in payload.rows) == expected,
         "l1_nav_readback",
     )
@@ -326,7 +350,10 @@ def _compare_fund(
         type(row.nav) is Decimal
         and row.nav == original.nav
         and row.source == original.source
+        and row.nav_date == original.nav_date
         and row.available_at == original.available_at
+        and row.available_by == original.available_by
+        and row.l1_proof_hash == original.l1_proof_hash
         and row.fetched_at == original.fetched_at,
         "l1_nav_original",
     )

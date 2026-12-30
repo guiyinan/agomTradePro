@@ -232,3 +232,57 @@ def test_nav_source_replay_rejects_incomplete_or_mixed_custody(fault):
     archive.source = source
     with pytest.raises(NavGroupError):
         NavIngestionReplay(source, archive)
+
+
+def l1_ingestion():
+    from datetime import date
+
+    from tests.unit.test_review_personal_etf_close import _calendar
+
+    day, friday = date(2026, 12, 21), date(2026, 12, 18)
+    scope, requests, bindings, links, times, _ = fixture(day, previous_open=friday)
+    source = NavSourceBatch(
+        scope, requests, tuple(b.primary for b in bindings), links, times.verified_at, times.cutoff
+    )
+    _, strict = ingestion()
+
+    class Witness(IngestArchive):
+        previous = friday
+        latest = True
+
+        def reopen_nav_calendar(self, frozen, exchange, cutoff):
+            return _calendar(day=day, exchange=exchange, previous_open=self.previous, cutoff=cutoff)
+
+        def verify_latest_public_nav(self, batch, primary, link, row):
+            return (
+                self.latest
+                and batch == self.source
+                and link in links
+                and link.primary_request_id == primary.request_id
+                and link.availability_evidence_id == row.evidence_id
+            )
+
+    return source, Witness(source, strict.audits)
+
+
+def test_l1_mixed_calendar_days_and_unknown_release_stay_bound_to_public_evidence():
+    from datetime import date
+
+    source, witness = l1_ingestion()
+    day, friday = date(2026, 12, 21), date(2026, 12, 18)
+    links = source.availability
+    replay = NavIngestionReplay(source, witness)
+    old, exact, *_ = replay.facts
+    assert old.nav_date == friday and old.available_at is None
+    assert old.extra["l1_available_by"] == links[0].available_by.isoformat()
+    assert exact.nav_date == day and exact.available_at == links[1].available_at
+    assert not replay.verify(replace(old, available_at=old.fetched_at))
+    witness.latest = False
+    with pytest.raises(NavGroupError):
+        replay.require_batch(replay.facts)
+    witness.latest = True
+    witness.previous = date(2026, 12, 20)
+    with pytest.raises(NavGroupError):
+        NavIngestionReplay(source, witness)
+    with pytest.raises(NavGroupError):
+        NavIngestionReplay(source, IngestArchive(source, witness.audits))

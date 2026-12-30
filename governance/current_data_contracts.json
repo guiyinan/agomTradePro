@@ -13193,7 +13193,10 @@
         "apps/data_center/application/personal_research_nav_group.py": [
           "class NavSourceBatch:",
           "validate_nav_sources(batch, verifier)",
-          "verifier.verify_execution(scope, binding)"
+          "verifier.verify_execution(scope, binding)",
+          "previous_nav_session(calendar, exchange, cutoff) == previous",
+          "witness.verify_latest_public_nav(batch, primary, binding, row) is True",
+          "parse_nav_evidence_timestamp(row.available_by)"
         ],
         "apps/data_center/application/personal_research_nav_originals.py": [
           "class NavIngestionReplay:",
@@ -13225,7 +13228,9 @@
         "apps/data_center/infrastructure/personal_research_nav_store.py": [
           "fact.nav == evidence.fact_nav_decimal == source.nav_decimal",
           "member.source_record_id == fact.source_record_id == source.source_record_id",
-          "member.available_at == fact.available_at == clocks[source.request_id]"
+          "member.available_at == fact.available_at == link.available_at",
+          "fact.extra == l1_nav_extra(link, proof)",
+          "fact.nav_date == primary.nav_date == expected.nav_date"
         ]
       },
       "required_tests": [
@@ -13298,6 +13303,11 @@
           "case": "nav_historical_approval",
           "test_file": "tests/component/data_center/test_personal_research_nav_writer_postgres.py",
           "test_function": "test_native_nav_chain"
+        },
+        {
+          "case": "nav_l1_postgres_independent_public_bound",
+          "test_file": "tests/component/data_center/test_personal_research_nav_writer_postgres.py",
+          "test_function": "test_native_l1_nav_readback_preserves_observed_bound"
         }
       ]
     },
