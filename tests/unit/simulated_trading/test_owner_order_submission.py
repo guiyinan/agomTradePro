@@ -939,6 +939,61 @@ def test_unknown_commit_outcome_is_not_returned_as_a_success() -> None:
     assert harness.writer_factory.writers[0].reserve_calls == 1
 
 
+@pytest.mark.parametrize("phase", ["preview", "confirm"])
+@pytest.mark.parametrize(
+    "changes",
+    [
+        pytest.param({"provenance": {"purpose": "close_snapshot_simulation"}}, id="close"),
+        pytest.param({"provenance": {"purpose": "unqualified"}}, id="unknown"),
+        pytest.param({"provenance": {"purpose": None}}, id="explicit-null"),
+        pytest.param({"provenance": None}, id="malformed"),
+        pytest.param({"close_bundle": object()}, id="foreign-bundle"),
+    ],
+)
+def test_local_market_rejects_conflicting_provenance_before_reservation(
+    monkeypatch: pytest.MonkeyPatch,
+    phase: str,
+    changes: dict[str, object],
+) -> None:
+    harness = _harness()
+    before = harness.repository.book
+    preview = (
+        harness.use_case.preview(_request(), fee_budget=Decimal("20.00"))
+        if phase == "confirm"
+        else None
+    )
+    original_read = _RetainedMarket.read_market
+
+    def changed_read(
+        self: _RetainedMarket,
+        *,
+        plan: SettlementExecutionPlanV2 | SettlementExecutionPlanV3,
+        execution_bundle: ExecutionSettlementBundleV3,
+        as_of: datetime,
+    ) -> LocalOrderSubmissionMarket:
+        selected = original_read(self, plan=plan, execution_bundle=execution_bundle, as_of=as_of)
+        return replace(selected, **changes)
+
+    monkeypatch.setattr(_RetainedMarket, "read_market", changed_read)
+    with pytest.raises(SimulatedTradeExecutionBlocked) as error:
+        if preview is None:
+            harness.use_case.preview(_request(), fee_budget=Decimal("20.00"))
+        else:
+            harness.use_case.confirm(account_id=7, user_id=11, token=preview.token, confirmed=True)
+
+    assert error.value.code == "SIMULATED_ORDER_MARKET_PURPOSE_MISMATCH"
+    if preview is None:
+        assert harness.writer_factory.build_calls == []
+    else:
+        assert len(harness.market_factory.restore_calls) == 1
+        (writer,) = harness.writer_factory.writers
+        assert writer.reserve_calls == 1
+        assert writer.guard_receipts == []
+    assert harness.repository.book == before
+    assert harness.repository.stored is None
+    assert harness.repository.write_calls == 0
+
+
 def test_changed_derived_calendar_market_is_rejected_under_writer_guard(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -988,11 +1043,16 @@ def test_original_preview_deadline_is_signed_and_cannot_be_extended_by_fresh_rea
     assert harness.repository.write_calls == 0
 
 
+@pytest.mark.parametrize("delay", [timedelta(0), timedelta(microseconds=1)])
 def test_preview_deadline_is_rechecked_after_writer_lock_delay(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, delay: timedelta
 ) -> None:
-    harness = _harness()
+    market_deadline = AS_OF + timedelta(seconds=1)
+    harness = _harness(market_valid_until=market_deadline)
+    before = harness.repository.book
     preview = harness.use_case.preview(_request(), fee_budget=Decimal("20.00"))
+    assert preview.expires_at == market_deadline
+    assert harness.repository.write_calls == 0
     original_reserve = _GuardedWriter.reserve_order
 
     def delayed_reserve(
@@ -1005,7 +1065,7 @@ def test_preview_deadline_is_rechecked_after_writer_lock_delay(
         transition_plan_binding: TransitionPlanOrderExecutionBinding | None = None,
         transition_plan_recorded_at: datetime | None = None,
     ) -> OrderReservationResult:
-        clock.value = preview.expires_at
+        clock.value = preview.expires_at + delay
         return original_reserve(
             self,
             plan=plan,
@@ -1021,6 +1081,11 @@ def test_preview_deadline_is_rechecked_after_writer_lock_delay(
         harness.use_case.confirm(account_id=7, user_id=11, token=preview.token, confirmed=True)
     assert error.value.code == "SIMULATED_ORDER_PREVIEW_EXPIRED"
     assert len(harness.writer_factory.build_calls) == 1
+    assert len(harness.market_factory.restore_calls) == 1
+    (writer,) = harness.writer_factory.writers
+    assert writer.reserve_calls == 1
+    assert writer.guard_receipts == []
+    assert harness.repository.book == before
     assert harness.repository.stored is None
     assert harness.repository.write_calls == 0
 

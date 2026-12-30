@@ -57,6 +57,30 @@ class LocalOrderSubmissionMarket:
     close_bundle: CloseSnapshotSimulationBundle | None = None
 
 
+def _require_market_purpose(selected: LocalOrderSubmissionMarket, expected: str) -> None:
+    """Bind the reader's evidence to the requested or signed simulation purpose."""
+    provenance = selected.provenance
+    if type(provenance) is dict:
+        if type(selected.market) is ExecutionSubmissionMarketV2:
+            # Older local captures omitted the purpose. Explicit null is not an omission.
+            if (
+                expected == LOCAL_ORDER_MARKET_PURPOSE
+                and selected.close_bundle is None
+                and provenance.get("purpose", LOCAL_ORDER_MARKET_PURPOSE) == expected
+            ):
+                return
+        elif (
+            type(selected.market) is CloseSnapshotSimulationMarket
+            and expected == CLOSE_ORDER_MARKET_PURPOSE
+            and provenance.get("purpose") == expected
+        ):
+            return
+    raise SimulatedTradeExecutionBlocked(
+        "模拟行情用途与订单要求不一致",
+        code="SIMULATED_ORDER_MARKET_PURPOSE_MISMATCH",
+    )
+
+
 def _close_submission_receipt(
     *,
     selected: LocalOrderSubmissionMarket,
@@ -72,7 +96,6 @@ def _close_submission_receipt(
         type(bundle) is not CloseSnapshotSimulationBundle
         or type(market) is not CloseSnapshotSimulationMarket
         or bundle.market != market
-        or selected.provenance.get("purpose") != CLOSE_ORDER_MARKET_PURPOSE
     ):
         raise SimulatedTradeExecutionBlocked("收盘快照的原件绑定不完整")
     intent = plan.intent
@@ -294,6 +317,7 @@ class LocalSimulatedOrderSubmissionGuard:
         )
         if type(selected) is not LocalOrderSubmissionMarket:
             raise SimulatedTradeExecutionBlocked("模拟行情返回了不可验证的合同")
+        _require_market_purpose(selected, self._market_purpose)
         market = selected.market
         market.__post_init__()
         source = market.market_evidence_v1
@@ -342,19 +366,13 @@ class LocalSimulatedOrderSubmissionGuard:
                 valid_until=market.market_evidence_v1.market_valid_until,
             )
         if isinstance(market, CloseSnapshotSimulationMarket):
-            close_receipt = _close_submission_receipt(
+            return _close_submission_receipt(
                 selected=selected,
                 plan=plan,
                 execution_bundle=execution_bundle,
                 position=position,
                 as_of=as_of,
             )
-            if close_receipt["purpose"] != self._market_purpose:
-                raise SimulatedTradeExecutionBlocked(
-                    "锁内行情用途与已签预览不一致",
-                    code="SIMULATED_ORDER_MARKET_PURPOSE_MISMATCH",
-                )
-            return close_receipt
         readers = _ExactSubmissionReaders(
             rule=execution_bundle.execution_submission_v2, market=market, position=position
         )
@@ -377,7 +395,7 @@ class LocalSimulatedOrderSubmissionGuard:
                 "当前行情、时段、价格或可卖量不允许预留",
                 code="SIMULATED_ORDER_MARKET_BLOCKED",
             )
-        local_receipt: dict[str, object] = {
+        return {
             "purpose": LOCAL_ORDER_MARKET_PURPOSE,
             "account_id": intent.account_id,
             "user_id": intent.user_id,
@@ -408,9 +426,3 @@ class LocalSimulatedOrderSubmissionGuard:
             ).isoformat(),
             "provenance": selected.provenance,
         }
-        if local_receipt["purpose"] != self._market_purpose:
-            raise SimulatedTradeExecutionBlocked(
-                "锁内行情用途与已签预览不一致",
-                code="SIMULATED_ORDER_MARKET_PURPOSE_MISMATCH",
-            )
-        return local_receipt

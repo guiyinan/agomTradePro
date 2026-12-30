@@ -16557,6 +16557,11 @@
           "test_function": "test_changed_derived_calendar_market_is_rejected_under_writer_guard"
         },
         {
+          "case": "reject_cross_purpose_market_provenance_before_preview_or_write",
+          "test_file": "tests/unit/simulated_trading/test_owner_order_submission.py",
+          "test_function": "test_local_market_rejects_conflicting_provenance_before_reservation"
+        },
+        {
           "case": "preview_deadline_locked",
           "test_file": "tests/unit/simulated_trading/test_owner_order_submission.py",
           "test_function": "test_preview_deadline_is_rechecked_after_writer_lock_delay"

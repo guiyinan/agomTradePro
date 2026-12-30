@@ -871,6 +871,8 @@ M1 内部编排只接受一个 Tushare provider、一个规范 A 股代码和明
 
 模拟资格要求显式运行政策、可信状态映射、同一连续交易时段、源 TTL、精确身份/日历/规则及配置价界；确认在账户锁内重新核对原件、政策和当前余额。通过后的资格发布 freshness、reliability、阻断标记/原因及 `decision_scope=local_simulation_only`，只用于本地模拟预留；vendor-reported 状态与 paper-derived 价界不升级为交易所断言，受限 Publication 和其他消费者的原有标记不变。原定位回读只展示持久历史，不重授当前来源资格。
 
+预览和锁内确认都要核对行情类型、原件用途与订单用途。仅盘中模拟兼容旧原件省略用途字段，显式空值、未知用途、用途冲突或夹带收盘证据包一律以 `SIMULATED_ORDER_MARKET_PURPOSE_MISMATCH` 阻断。收盘模拟必须显式声明 `close_snapshot_simulation` 并绑定同一收盘快照。锁内时钟到达原预览截止时刻即失效，不能签发预留凭据或写账。
+
 `simulated_trading.historical_sellable_ledger_repair` 对自建模拟持仓使用可核验零起点、全部 V4 已应用成交/释放及当前 SELL hold 的完整证明。cutoff/proof 与逐行 before 值绑定预览，未知链或映射不修；apply/rollback 在共享账户锁下重验、CAS 并追加专属 journal，真实写入时间独立于证据 cutoff。历史重建与修复不构成实仓快照、当前报价或新的全局数据资格。
 
 账户止损与公开新单共享上述受限模拟来源合同：实际源价参与触发和执行，锁内复核账户自动开关、阈值、成本、数量、hold、TTL 与规则/日历。追加的 V3 local market audit 必须绑定 Risk V2 外层 `market.content_hash`、实际执行价、原始捕获及策略/观测/本地接收时钟；它不能将全局 `must_not_use_for_decision` / `must_not_execute` 改成生产许可。`market_available_at_basis` 明确是本地响应完成时间，不是供应商发布时钟。源码与确定性合同覆盖不代替 opt-in 真实盘中正向来源验收；跳过不得记作通过。
