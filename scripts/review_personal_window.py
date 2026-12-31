@@ -17,7 +17,6 @@ from apps.data_center.domain.market_time import (
     cn_market_date_from_observation,
     cn_market_session_close_utc,
 )
-from scripts.review_personal_etf_close import _verify_session
 from scripts.review_personal_l1 import (
     DailyMarketEvidence,
     FrozenResearchScope,
@@ -65,22 +64,6 @@ def _check_capture(row: SessionReadback, reviewed_at: datetime) -> None:
         raise ValueError("l1_window_clock")
 
 
-def _check_continuity(row: SessionReadback, previous: date | None) -> None:
-    predecessors: set[date] = set()
-    venues: set[str] = set()
-    for market, _ in row.reads:
-        venue = market.receipt.asset_code[-2:]
-        if venue in venues:
-            continue  # The pool comparison has already required identical venue snapshots.
-        venues.add(venue)
-        _verify_session(market.calendar, market.receipt.asset_code, row.session, row.cutoff)
-        snapshot = market.calendar.record.seal.snapshot
-        (day,) = (d for d in snapshot.days if d.calendar_date == row.session)
-        predecessors.add(day.previous_open_date)
-    if len(predecessors) != 1 or (previous is not None and predecessors != {previous}):
-        raise ValueError("l1_window_gap")
-
-
 def compare_five_sessions(
     scope: FrozenResearchScope,
     observations: Sequence[SessionReadback],
@@ -113,10 +96,9 @@ def compare_five_sessions(
             raise ValueError("l1_window_binding")
         _check_capture(row, reviewed_at)
         result = _compare_research_pool(
-            scope, row.reads, session=row.session, cutoff=row.cutoff, seen=seen
+            scope, row.reads, session=row.session, cutoff=row.cutoff, seen=seen, previous=previous
         )
         if result.members != members or result.compared_fields != fields:
             raise ValueError("l1_window_coverage")
-        _check_continuity(row, previous)
         previous = row.session
     return WindowComparison(tuple(row.session for row in rows), fields)

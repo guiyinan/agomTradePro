@@ -200,6 +200,19 @@ def test_no_rebinding_or_late_recording(compared, change):
         _run(compared)
 
 
+def test_first_day_rejects_conflicting_exchange_predecessors(compared):
+    row = compared[0]
+    first, (market, fund) = row.reads
+    calendar = _calendar("SZSE", row.session, date(2026, 12, 15), row.cutoff)
+    reads = (first, (replace(market, calendar=calendar), fund))
+    compared[0] = replace(row, reads=reads)
+
+    with pytest.raises(ValueError, match="l1_window_gap"):
+        _run(compared)
+    with pytest.raises(ValueError, match="l1_window_gap"):
+        daily.compare_research_pool(SCOPE, reads, session=row.session, cutoff=row.cutoff)
+
+
 @pytest.mark.parametrize("indices", [(0,), (1,), (0, 1)])
 def test_exchange_gap_on_one_or_both_venues(compared, indices):
     row = compared[2]

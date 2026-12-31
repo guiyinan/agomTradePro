@@ -6325,6 +6325,11 @@
           "test_function": "test_observation_is_bound_to_the_sealed_checkout"
         },
         {
+          "case": "daily_pool_agrees_on_previous_open",
+          "test_file": "tests/unit/test_review_personal_window.py",
+          "test_function": "test_first_day_rejects_conflicting_exchange_predecessors"
+        },
+        {
           "case": "daily_pool_requires_distinct_quote_audits",
           "test_file": "tests/unit/test_review_personal_window.py",
           "test_function": "test_different_requests_cannot_share_one_audit_in_a_session"

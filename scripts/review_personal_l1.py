@@ -48,6 +48,7 @@ from scripts.review_personal_etf_close import (
     _compare_daily_bar_readback,
     _instant,
     _verify_nav_original,
+    _verify_session,
     verify_etf_nav_readback,
 )
 from scripts.review_personal_financial import (
@@ -528,6 +529,7 @@ def _compare_research_pool(
     session: date,
     cutoff: datetime,
     seen: _ReadIdentities,
+    previous: date | None = None,
 ) -> DataComparison:
     expected = scope.stocks | scope.funds
     pairs = tuple(reads)
@@ -538,10 +540,19 @@ def _compare_research_pool(
     _require(len({m.receipt.request_id for m, _ in pairs}) == len(pairs), "l1_quote_replay")
     calendars: dict[str, CurrentPublishedExchangeCalendar] = {}
     for market, _ in pairs:
-        exchange = market.receipt.asset_code[-2:]
-        _require(
-            calendars.setdefault(exchange, market.calendar) == market.calendar, "l1_calendar_drift"
-        )
+        code = market.receipt.asset_code
+        exchange = code[-2:]
+        if exchange in calendars:
+            _require(calendars[exchange] == market.calendar, "l1_calendar_drift")
+            continue
+        calendars[exchange] = market.calendar
+        _verify_session(market.calendar, code, session, cutoff)
+        snapshot = market.calendar.record.seal.snapshot
+        (day,) = (d for d in snapshot.days if d.calendar_date == session)
+        # Even the first retained pool must agree on its predecessor across venues.
+        if previous is None:
+            previous = day.previous_open_date
+        _require(day.previous_open_date == previous, "l1_window_gap")
     runtime = pairs[0][0].snapshot.decision_readiness
     _require(all(m.snapshot.decision_readiness == runtime for m, _ in pairs), "l1_runtime_drift")
     results = []
