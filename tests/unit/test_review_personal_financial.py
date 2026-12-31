@@ -438,6 +438,7 @@ def test_personnel_review_requires_the_bound_original(evidence):
     "title",
     [
         "关于前期会计差错更正专项鉴证报告延期的公告",
+        "关于延期披露前期会计差错专项鉴证报告的公告",
         "关于变更持续督导独立财务顾问主办人的公告及财务更正",
         "三季度报告（更新）",
         "第三季度报告",

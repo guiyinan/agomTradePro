@@ -191,6 +191,9 @@ def _screen_filing_notices(review: FinancialAmendmentReview, cutoff: datetime) -
                 _require(row.source_url == entry.source_url and row.title == entry.title, reason)
         elif _Q3.search(title):
             raise ValueError(reason)
+        # A delayed accounting assurance notice need not repeat the correction verb.
+        if "会计差错" in title and "专项鉴证" in title and "延期" in title:
+            raise ValueError(reason)
         if _CHANGE.search(title) and _SUBJECT.search(title):
             _require(title == "关于变更持续督导独立财务顾问主办人的公告", reason)
             hits.add(row)
