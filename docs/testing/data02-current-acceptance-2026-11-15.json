@@ -23449,6 +23449,50 @@
       "relative_to_tmp": "coord-l1-1227/index.json",
       "section": "dec30_integration.dec30_close_takeover",
       "close_record_sha256_utf8_sorted_compact": "3e716b6a7f129d5258ea233c604c06afa04677899b3199b63663e17d7fc60c85"
+    },
+    "dec31_coordinator_close": {
+      "close_executor": "01a2c5f1-c70f-7e01-ba33-9c8107f8b2c0",
+      "observed_at": "2026-12-31T20:31:24.172393+08:00",
+      "outcome": "stopped_unbound_before_lease_or_claim",
+      "candidate": "9cb1ba50d0bc0e1f1544e48e0414adea92d1f98b",
+      "image": "sha256:90ebb0f8a45da106728605fb0229c0926ba8d49112f0db5f4dd293f076bcf820",
+      "first_stop": {
+        "at": "2026-12-31T18:16:16.783936+08:00",
+        "reason": "The service check expected four containers. All ten project services matched the approved site identity. The worker had not started.",
+        "terminal_sha256": "7c875ea5ec03dc7870a7d0866791f58f5a90a3cc0705977ee87b06ef30a1d3f2"
+      },
+      "corrected_release": {
+        "owner_decision": "允许，仅此一次修正后的新发布，原试点额度不变",
+        "used": true,
+        "packet_sha256": "27329eb28129f7382cfbbb6434f69bc55f90a2438b018c902169943f4a5379f5",
+        "terminal_sha256": "f89a1447f136a94a74fe2d90ca597e4626a805cb722cea2cda1772c4122659a6",
+        "worker_started": true,
+        "worker_bound": false,
+        "lease_issued": false
+      },
+      "reason": "The private request audit store stopped at its disk and memory gate before startup. Free disk measured 13517766656 bytes before the check and 13483814912 afterward. The gate required more than 13530000000 bytes. No separate readings were captured at failure.",
+      "shutdown": "Journal and witness each reported zero logins and debits. Both transport senders exited abnormally during sealing. Independent checks found the isolated processes stopped. Durability and formal retirement remain unverified.",
+      "audit_verified_in_service": false,
+      "daily_binding_verified": false,
+      "new_claims": 0,
+      "requests": 0,
+      "independent_nav_witness_calls": 0,
+      "writes": 0,
+      "unresolved_new_attempts": 0,
+      "market_consumed": 27,
+      "pilot_consumed": false,
+      "pilot_passed": false,
+      "retry_authorized": false,
+      "verified_items": 0,
+      "required_items": 442,
+      "qualifying_days": 0,
+      "required_days": 5,
+      "data02_exit_met": false,
+      "data03_started": false,
+      "remaining": "Keep both runs sealed. Verify storage recovery, audit controls and capacity before a separately authorized release. The original time and quota limits remain in force. No pilot or holiday qualifies as an observation day.",
+      "relative_to_tmp": "coord-l1-1227/index.json",
+      "section": "dec30_integration.dec31_private_stop",
+      "close_record_sha256_utf8_sorted_compact": "fa0e1e16328c55c709b64b28fc5316efd0e6c7a8683cfa04f1ea267c46f31259"
     }
   }
 }
