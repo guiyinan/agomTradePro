@@ -13122,6 +13122,16 @@
       },
       "required_tests": [
         {
+          "case": "nav_rollback_keeps_physical_count",
+          "test_file": "tests/unit/data_center/test_personal_research_nav_ledger.py",
+          "test_function": "test_rollback_preserves_physical_requests_even_with_a_shared_supplement"
+        },
+        {
+          "case": "nav_replay_requires_integer_count",
+          "test_file": "tests/unit/data_center/test_personal_research_nav_ledger.py",
+          "test_function": "test_replay_rejects_boolean_supplement_count"
+        },
+        {
           "case": "withdrawal_keeps_charge",
           "test_file": "tests/unit/data_center/test_personal_research_nav_ledger.py",
           "test_function": "test_withdraw_reopen_rotate_and_restore_original_activation"

@@ -217,9 +217,14 @@ def _validate_authority(book: NavLedgerScope, change: NavChange) -> None:
         )
         and _text(scope.approval_id)
         and scope.approval_id == lease.approval_id
+        and type(group) is NavGroupManifest
         and scope.scope_hash == group.scope_hash == lease.scope_hash
         and _digest(group.manifest_hash)
         and group.manifest_hash == lease.group_hash
+        and _number(group.member_count)
+        and _number(group.primary_request_count)
+        and _number(group.supplement_request_count)
+        and _number(group.physical_request_count)
         and group.member_count == group.primary_request_count == 10
         and 1 <= group.supplement_request_count <= 10
         and group.physical_request_count == 10 + group.supplement_request_count
@@ -260,6 +265,7 @@ class _Replay:
         self.activations: set[str] = set()
         self.leases: set[str] = set()
         self.releases: dict[str, NavPublication] = {}
+        self.groups: dict[str, NavGroupManifest] = {}
         self.charged: set[NavMeterKey] = set()
         self.external: set[tuple[date | None, SharedCharge]] = set()
         self.counts: Counter[tuple[date, str]] = Counter()
@@ -308,6 +314,8 @@ class _Replay:
     def add_change(self, change: NavChange, digest: str) -> None:
         """Replay a verified command against every historical release."""
         _validate_authority(self.book, change)
+        original = self.groups.setdefault(change.group.manifest_hash, change.group)
+        _require(original == change.group, "same NAV manifest has different request counts")
         request, scope = change.request, change.scope
         target = request.target
         _require(

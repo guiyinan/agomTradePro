@@ -102,6 +102,21 @@ def test_withdraw_reopen_rotate_and_restore_original_activation():
     assert state.head.journal_hash == state.rows[-1].digest
 
 
+def test_rollback_preserves_physical_requests_even_with_a_shared_supplement():
+    shared = replace(GROUP, physical_request_count=11, supplement_request_count=1)
+    withdrawal = replace(EMPTY, group=shared)
+    state = replay_nav_ledger(BOOK, (replace(FIRST, group=shared), withdrawal))
+    assert state.charged == frozenset(METER.nav_keys)
+    with pytest.raises(NavExecutionError):
+        replay_nav_ledger(BOOK, (FIRST, withdrawal))
+
+
+def test_replay_rejects_boolean_supplement_count():
+    invalid = replace(GROUP, physical_request_count=11, supplement_request_count=True)
+    with pytest.raises(NavExecutionError):
+        replay_nav_ledger(BOOK, (replace(FIRST, group=invalid),))
+
+
 def test_withdrawn_fact_conflicts_even_after_its_edge_is_hidden():
     bad = replace(TARGET.members[0], raw_audit_hash="f" * 64)
     members = (bad, *TARGET.members[1:])
