@@ -1118,6 +1118,34 @@ M1 内部编排只接受一个 Tushare provider、一个规范 A 股代码和明
 
 分别统计原始事实和当前发布成员的最新日期。较新的未发布事实不能推进已发布日期。报价需有时区，按上海交易日核对，并拒绝晚于观测时刻的报价。日期较早的净值只标记待复核，须结合披露和交易日历判断可用时间。输出仅含汇总。预检不修改指针，不授予可用资格或连续天数。正式计日仍按 DATA-02 L1 要求独立验证实际研究读取、原件、时间和异常隔离。
 
+#### 已发布候选的独立预检
+
+首次发布仍核对拟发布提交、开发分支、工件与独立批准。观察期间用单独的干净检出固定已发布提交和源码树，禁用共享 Git 对象。开发分支可继续前进。受信监督方先核实原发布、当日许可与撤销状态，分别固定观察程序、原始清单、构建记录、双角色运行回执、当天在服回执和证据目录摘要。不得由待验目录自签。候选、镜像、受控配置或在服身份改变时按原契约重验。
+
+在隔离目录下，`checkout/` 保存分离 HEAD 的原候选，`observer.py` 使用独立核准的 [观察程序](../../scripts/observe_personal_daily_coverage.py) 原始字节。受信父进程用独立解释器 `-I -B -S -c`，在该目录执行以下引导代码。首个参数为核准的观察程序 SHA-256，随后传入 `--candidate`、`--image`、`--session`、`--coverage` 及表中的四份外部固定摘要。
+
+```python
+import hashlib
+import sys
+from pathlib import Path
+
+code = Path("observer.py").read_bytes()
+if hashlib.sha256(code).hexdigest() != sys.argv.pop(1):
+    raise SystemExit("checker mismatch")
+exec(compile(code, "observer.py", "exec"))
+```
+
+| 参数 | `evidence/` 中的原件 |
+| --- | --- |
+| `--packet` | `candidate.json` 和清单所指的入口原件，入口只核摘要 |
+| `--build`、`--runtime` | 依次为私网构建 `observed.json`、双角色核验 `runtime.json`，后者另核 `provider-settings.json` 原字节 |
+| `--serving` | `serving-lease.json`，另核同一进程的 `instance-review.json`、`daily-lease-decision.json`、`release-authorization.json` 和 `binding-YYYYMMDD.json` |
+| `--evidence` | 冻结版 `tree_digest` 的整目录摘要，含时区文件 `zoneinfo/Asia/Shanghai` 与当日汇总 `metadata.json` |
+
+父进程按既有保管流程核验冻结名单、字段、记录引用和当日汇总，在内存解封 `scope-status.dpapi`。按 `review_coverage` 入参组装不超过 16 MiB 的 UTF-8 JSON，名单用数组，日期和带时区的时刻保留 ISO 原文。以原始输入字节的 SHA-256 作为 `--coverage`，通过匿名管道向标准输入一次送入相同字节并关闭写端。禁止将名单或逐行内容传入命令行、写入日志或另存明文文件。
+
+核验前后确认工作目录和原件未变。校验器从固定检出导入预检逻辑，不能签发许可、重启收盘流程或计日。单日比对和五日重放仍须绑定同一候选与范围并独立核对真实原件。
+
 个人池报价隔离写入用例 `StageCloseQuoteBatch` 只接收已取回的原始响应，不提供外采、重试、发布或生产入口。装配方须从独立证据核验授权、冻结池、来源资格、开市日历、交易日、数据集版本与请求账本，按代码排序提供逐笔回执和实际出网审计。不得用响应的返回范围反推授权范围。写前、事务内及提交前重读授权；单条缺失、错码、重复、选路变化、已有自然键或授权失效均阻断整批。以 UTC 表达原始观测时刻，与请求完成和记账时刻分开。每笔按请求编号关联原件和单条事实，以稳定序号区分同一运行的采集事件。只追加报价，原件、身份、采集审计、系统审计事件与发件箱同事务回滚。写入不更新指针，不代表已发布或可计日。
 
 专库装配方通过 `execute_research_quotes` 把上述暂存与共享账本合并为一次事务。仅在另行批准的研究专库上，先建置净值共享账本和唯一范围，再由独立对象所有者在单一事务应用 [报价专库 SQL](../deployment/data02-research-quote-postgres.sql)。禁止对业务库、既有只读库或全市场任务安装。脚本不创建账号、不授予权限、不登记实际目标。接入前核验数据库与排除清单、恢复隔离、原始批准、路由、缓存、Account 代次、当前租约、完整历史和可用时间，缺一项即停。

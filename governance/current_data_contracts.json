@@ -6320,6 +6320,11 @@
           "test_function": "test_one_nav_publication_per_session_across_exchanges"
         },
         {
+          "case": "daily_coverage_pins_released_checkout",
+          "test_file": "tests/unit/test_observe_personal_daily_coverage.py",
+          "test_function": "test_observation_is_bound_to_the_sealed_checkout"
+        },
+        {
           "case": "daily_pool_requires_distinct_quote_audits",
           "test_file": "tests/unit/test_review_personal_window.py",
           "test_function": "test_different_requests_cannot_share_one_audit_in_a_session"
