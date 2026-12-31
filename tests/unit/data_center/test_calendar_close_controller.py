@@ -1,9 +1,11 @@
 """The close must never infer an unused request from a missing business row."""
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
 from dataclasses import replace
 from datetime import timedelta
+from threading import Barrier
 from unittest.mock import Mock, patch
 from uuid import uuid4
 
@@ -141,6 +143,24 @@ def test_original_ids_survive_restart_and_only_one_pair_can_settle(pair):
     assert rows[0] == rows[1] and len(rows[0]) == 6
     with pytest.raises(DataFetchError):
         settle(start(task=True), seal)
+
+
+def test_committed_pair_requires_stable_journals_during_reply_check(pair):
+    pin, start, rows, _, _ = pair
+    for n in (0, 1):
+        capture(start(), pin, n)
+    task = start(task=True)
+    seal = task.reopen()
+    settle(task, seal)
+
+    def changed(record):
+        if record == pin.records[1]:
+            rows[1].pop()
+        return True
+
+    with pytest.raises(DataFetchError):
+        start(confirm=changed, task=True).witness.reopen_settlement(seal)
+    assert [len(side) for side in rows] == [6, 5]
 
 
 def test_competing_claims_and_unconfirmed_attempts_never_release_quota(pair):
@@ -588,7 +608,8 @@ def test_bound_worker_dispatch_uses_original_read_only_handoff(pair, monkeypatch
     assert pair[2] == [[], []]
 
 
-def test_real_five_table_validation_after_only_the_two_received_replies(monkeypatch):
+@pytest.fixture
+def before_shenzhen_reply(monkeypatch):
     first, second = _case(), _case("SZSE", offset_us=10)
     a, b = first[0], second[0]
     b = replace(b, key=replace(b.key, binding=replace(b.key.binding, intent_sha256="c" * 64)))
@@ -603,7 +624,7 @@ def test_real_five_table_validation_after_only_the_two_received_replies(monkeypa
         pointers=tuple(replace(p, updated_at=at) for p in template.pointers),
     )
     pair = _pair(monkeypatch, pin)
-    _, _, histories, clock, _ = pair
+    _, _, _, clock, _ = pair
     originals = _Originals()
     task = _handoff(pair, originals)
     dedicated = _handoff(pair, originals, worker=True)
@@ -633,11 +654,84 @@ def test_real_five_table_validation_after_only_the_two_received_replies(monkeypa
         for key in fields
     ]
     cursor.fetchall.return_value = [tuple(row)]
+    return pair, task, originals, reader, cursor
+
+
+def test_real_five_table_validation_after_only_the_two_received_replies(before_shenzhen_reply):
+    pair, task, originals, reader, cursor = before_shenzhen_reply
+    pin, _, histories, _, _ = pair
+    b = pin.records[1]
     head = task.accept_response(_http(b), open_reader=reader)
     assert head == history_head(tuple(histories[0])) == history_head(tuple(histories[1]))
     assert len(histories[0]) == 6 and len(originals.rows) == 2
     with pytest.raises(DataFetchError):
         task.accept_response(_http(b), open_reader=reader)
+    reader.assert_called_once_with()
+    cursor.execute.assert_called_once()
+
+
+@pytest.mark.parametrize("missing", [0, 1])
+def test_committed_pair_needs_both_original_replies(before_shenzhen_reply, missing):
+    pair, task, originals, reader, cursor = before_shenzhen_reply
+    pin, _, histories, _, _ = pair
+    finish = task.controller._finish_settlement
+
+    def lose_reply(prepared, body):
+        head = finish(prepared, body)
+        intent = pin.records[missing].key.binding.intent_sha256
+        del originals.rows[task.controller.scope.generation, intent]
+        return head
+
+    with (
+        patch.object(task.controller, "_finish_settlement", lose_reply),
+        pytest.raises(DataFetchError),
+    ):
+        task.accept_response(_http(pin.records[1]), open_reader=reader)
+    with pytest.raises(DataFetchError):
+        task.accept_response(_http(pin.records[1]), open_reader=reader)
+    assert histories[0] == histories[1] and len(histories[0]) == 6
+    assert tuple(row.request_id for row in histories[0] if row.request_id) == pin.attempts
+    assert len(originals.rows) == 1
+    reader.assert_called_once_with()
+    cursor.execute.assert_called_once()
+
+
+def test_concurrent_readback_after_lost_commit_ack_is_read_only(before_shenzhen_reply):
+    pair, task, originals, reader, cursor = before_shenzhen_reply
+    pin, _, histories, _, _ = pair
+    settle = task.controller._settle_once
+
+    def disconnect(seal):
+        settle(seal)
+        raise TimeoutError
+
+    with (
+        patch.object(task.controller, "_settle_once", side_effect=disconnect) as settle_once,
+        pytest.raises(TimeoutError),
+    ):
+        task.accept_response(_http(pin.records[1]), open_reader=reader)
+    settle_once.assert_called_once()
+    seal = settle_once.call_args.args[0]
+    committed = tuple(histories[0])
+    assert len(committed) == 6 and tuple(histories[1]) == committed
+    assert tuple(row.request_id for row in committed if row.request_id) == pin.attempts
+    assert seal.head_sha256 == history_head(committed[:4])
+    barrier = Barrier(2, timeout=5)
+    reopen = originals.reopen
+
+    def simultaneous(generation, intent):
+        barrier.wait()
+        return reopen(generation, intent)
+
+    with patch.object(originals, "reopen", side_effect=simultaneous) as read:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            witnesses = [_handoff(pair, originals).controller.witness for _ in range(2)]
+            reads = [pool.submit(w.reopen_settlement, seal) for w in witnesses]
+            assert [r.result() for r in reads] == [history_head(committed)] * 2
+        assert read.call_count == 4
+    with pytest.raises(DataFetchError):
+        task.accept_response(_http(pin.records[1]), open_reader=reader)
+    assert tuple(histories[0]) == tuple(histories[1]) == committed
     reader.assert_called_once_with()
     cursor.execute.assert_called_once()
 

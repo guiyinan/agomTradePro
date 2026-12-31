@@ -90,6 +90,8 @@
 
 沪市回执核对并重读成功后返回 `None`，仅可继续原深市流程。认领及扣额前均检查未用槽位没有历史回执。若两库同步倒退但留存回执仍在，禁止再认领。深市回执通过后才调用 `open_reader()` 取得同一目标的全新独立只读连接游标，执行 `settle_calendar_close` 并返回见证确认的共同后继摘要。任何异常均停止，保留原件、占额和未决状态，不重复接收、核销或派发。只有原受控发布流程可以决定后续激活。
 
+共同后继已提交时，见证端用原封存值执行只读复核。按原授权代次和意图分别重开沪深两份真实回执，前后都要核实有效租约及两库同一份完整历史。缺少原封存值、任一回执无法唯一核实或两次读账不一致，均保留占额并停止。确认同一后继也不再派发、补写或重复核销。
+
 受管方在业务库以外的日志库和见证库分别核对[外部存储结构](../deployment/calendar-close-journal.sql)。将两份 [`JournalIdentity`](../../apps/data_center/infrastructure/calendar_close_journal.py) 按 `store`、`independent` 的顺序交给 `CalendarCloseHandoff`。每份须独立确认 `system_identifier`、`database`、`database_oid`、`writer`、`reader` 和认证端点。两库及 `CalendarRound.target` 的集群标识须两两不同。业务目标库的独立读端另由原任务提供，不能拿研究池或见证库替代。
 
 | 每库两个独立登录 | 受管方核对的有效权限 |

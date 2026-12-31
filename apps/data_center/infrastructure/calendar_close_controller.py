@@ -679,4 +679,8 @@ class _Witness:
         state = self.controller._read(6)
         if state.seal() != pin:
             raise unavailable()
+        self.controller._require_delivery(state)
+        # The archive is external. Recheck both journals and the lease after reopening it.
+        if self.controller._read(6) != state:
+            raise unavailable()
         return history_head(state.rows)
