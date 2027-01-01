@@ -29,8 +29,13 @@ from apps.account.domain.account_owner_assignment_actor_authority_source_v3 impo
     AccountOwnerAssignmentActorAuthoritySourceV3,
 )
 from apps.account.domain.owner_tenant_authority_v3 import OwnerTenantAuthorityV3
+from apps.account.infrastructure.account_authority_generation import (
+    current_account_authority_generation,
+)
 from apps.account.infrastructure.account_authority_shadow_scanner import (
+    AccountAuthorityCurrentGraphReaderV3,
     AccountAuthorityShadowScannerV3,
+    _read_database_clock_timestamp,
 )
 from apps.account.infrastructure.account_owner_assignment_actor_authority_source_v3_repository import (
     DjangoAccountOwnerAssignmentActorAuthoritySourceV3Repository,
@@ -91,7 +96,25 @@ class AccountSystemAuditOwnerTenantAuthorityV3Reader:
                 using=self.database_alias,
             ).read_current_snapshot(command)
 
-        # An existing write transaction needs its original lock lifetime through commit.
+        generation = current_account_authority_generation(
+            using=self.database_alias, connection=connection
+        )
+        if generation is not None:
+            graph = AccountAuthorityCurrentGraphReaderV3(
+                actor_source_id=self.actor_source_id,
+                actor_source_version=self.actor_source_version,
+                actor_content_hash=self.actor_content_hash,
+                physical_row_provider=self.physical_row_provider,
+                using=self.database_alias,
+                transaction_mode="generation_fenced_read_committed_read_write",
+            ).read(command, generation=generation)
+            current = graph.authority
+            if current is None:
+                return None
+            finished = _read_database_clock_timestamp(connection, self.database_alias)
+            return current if graph.checked_at <= finished < current.valid_until else None
+
+        # Without a generation fence, retain the original source locks through commit.
         authority = self._sealed_authority(command)
         if authority is None:
             return None

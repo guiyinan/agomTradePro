@@ -39,7 +39,7 @@
   "counts": {
     "approved_non_data_http_imports": 5,
     "cross_app_orm_imports": 47,
-    "current_surface_references": 8234,
+    "current_surface_references": 8237,
     "data_write_task_decorators": 66,
     "direct_data_center_imports_outside_data_center": 0,
     "external_http_imports_for_review": 0,
@@ -4748,7 +4748,19 @@
     },
     {
       "path": "apps/account/system_audit_authority_v3_composition.py",
+      "text": "current = graph.authority"
+    },
+    {
+      "path": "apps/account/system_audit_authority_v3_composition.py",
+      "text": "if current is None:"
+    },
+    {
+      "path": "apps/account/system_audit_authority_v3_composition.py",
       "text": "its locks. A second standalone current read here adds no authority."
+    },
+    {
+      "path": "apps/account/system_audit_authority_v3_composition.py",
+      "text": "return current if graph.checked_at <= finished < current.valid_until else None"
     },
     {
       "path": "apps/agent_runtime/application/config_summary_service.py",

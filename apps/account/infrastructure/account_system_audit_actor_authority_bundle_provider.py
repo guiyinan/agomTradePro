@@ -20,6 +20,9 @@ from apps.account.infrastructure.account_actor_authority_raw_source_models_v3 im
     AccountUserAuthoritySourceV3AnchorModel,
     AccountUserAuthoritySourceV3Model,
 )
+from apps.account.infrastructure.account_authority_generation import (
+    current_account_authority_generation,
+)
 from apps.account.infrastructure.account_owner_assignment_actor_authority_bundle_provider import (
     DjangoAccountActorAuthorityInputBundleProviderV3,
     _immutable_raw_bundle_snapshot,
@@ -37,6 +40,14 @@ class DjangoAccountSystemAuditActorAuthorityBundleProviderV3(
         if not connection.in_atomic_block and connection.get_autocommit():
             return super()._snapshot(connection)
         _require_system_audit_connection(connection, self._using)
+        if (
+            current_account_authority_generation(using=self._using, connection=connection)
+            is not None
+        ):
+            # The same outer generation lock covers all six raw authority tables.
+            return _immutable_raw_bundle_snapshot(
+                connection, expected_connection=connection.connection, isolated=True
+            )
         try:
             with connection.cursor() as cursor:
                 cursor.execute("SHOW transaction_isolation")

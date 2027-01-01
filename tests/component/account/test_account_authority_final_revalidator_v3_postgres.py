@@ -45,8 +45,10 @@ from apps.account.infrastructure.account_authority_final_revalidator_v3 import (
 )
 from apps.account.infrastructure.account_authority_generation import (
     AccountAuthorityGenerationChanged,
+    AccountAuthorityGenerationUnavailable,
     capture_account_authority_snapshot_physical_provider_identity,
     capture_active_account_authority_physical_provider_identity,
+    current_account_authority_generation,
     read_account_authority_generation_proof,
     verify_account_authority_generation_coverage,
 )
@@ -64,6 +66,9 @@ from apps.account.infrastructure.account_owner_assignment_actor_authority_source
 )
 from apps.account.infrastructure.account_owner_assignment_evidence_v5_repository import (
     DjangoAccountOwnerAssignmentEvidenceV5Repository,
+)
+from apps.account.infrastructure.account_system_audit_actor_authority_bundle_provider import (
+    DjangoAccountSystemAuditActorAuthorityBundleProviderV3,
 )
 from apps.account.infrastructure.generation_fenced_owner_tenant_authority_v3_repository import (
     GenerationFencedOwnerTenantAuthorityV3Repository,
@@ -539,13 +544,24 @@ def test_postgres_complete_fence_locks_generation_before_same_transaction_graph_
         statements.append(sql)
         return execute(sql, params, many, context)
 
-    with connections[runtime_alias].execute_wrapper(collect):
+    audit = DjangoAccountSystemAuditActorAuthorityBundleProviderV3(using=runtime_alias)
+    connection = connections[runtime_alias]
+    assert current_account_authority_generation(using=runtime_alias, connection=connection) is None
+    with connection.execute_wrapper(collect):
         with finalizer.fence_complete(proof) as result:
+            with audit._snapshot(connection):
+                assert (
+                    current_account_authority_generation(using=runtime_alias, connection=connection)
+                    == result.generation
+                )
+                with pytest.raises(AccountAuthorityGenerationUnavailable, match="alias"):
+                    current_account_authority_generation(using="other", connection=connection)
             assert connections[runtime_alias].in_atomic_block
             assert result.scope == "account_authority_complete_graph"
             assert result.generation == scan.proof_generation
             assert result.transaction_xid == graph_reader.read_identities[-1].transaction_xid
             assert result.backend_pid == graph_reader.read_identities[-1].backend_pid
+    assert current_account_authority_generation(using=runtime_alias, connection=connection) is None
 
     lowered = [statement.lower() for statement in statements]
     lock_indices = [

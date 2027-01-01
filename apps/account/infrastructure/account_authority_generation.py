@@ -366,6 +366,15 @@ def caller_owned_account_authority_generation_fence(
             _ACTIVE_GENERATION_FENCE.reset(token)
 
 
+def current_account_authority_generation(
+    *, using: str, connection: BaseDatabaseWrapper
+) -> int | None:
+    """Return an existing verified fence, rejecting mismatched transaction identities."""
+    if _ACTIVE_GENERATION_FENCE.get() is None:
+        return None
+    return require_active_account_authority_generation_fence(using=using, connection=connection)
+
+
 def require_active_account_authority_generation_fence(
     *,
     using: str,
@@ -793,6 +802,7 @@ __all__ = [
     "caller_owned_account_authority_generation_fence",
     "capture_account_authority_snapshot_physical_provider_identity",
     "capture_active_account_authority_physical_provider_identity",
+    "current_account_authority_generation",
     "lock_account_authority_generation_fence",
     "require_active_account_authority_generation_fence",
     "read_account_authority_generation_proof",
