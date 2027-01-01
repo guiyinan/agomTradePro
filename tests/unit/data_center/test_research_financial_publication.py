@@ -316,24 +316,10 @@ def test_q3_locked_policy_rejects_scope_drift_and_first_ten_injection(monkeypatc
         check(snapshot, target.members, read.as_of, dates)
 
 
-def test_q3_publisher_checks_locked_raw_and_policy_without_direct_row_locks(monkeypatch):
-    from types import SimpleNamespace
-    from unittest.mock import MagicMock
-
-    from apps.data_center.application.personal_research_financial import (
-        prepare_research_financial_candidate,
-        review_research_dates,
-    )
+def _publication_observation(pub, read):
     from apps.data_center.infrastructure import publication_activation_repository as activation
 
-    scope, read = financial_scope_and_read(continuous=True)
-    index = "b" * 64
-    dates = review_research_dates(scope, read, index)
-    target = prepare_research_financial_candidate(
-        scope, read, date_contract=dates, index_sha256=index
-    )
-    pub = target.publication
-    obs = activation.DataPublicationAuditObservation(
+    return activation.DataPublicationAuditObservation(
         dataset_key=pub.dataset_key,
         publication_key=pub.publication_key,
         publication_id=pub.publication_id,
@@ -353,6 +339,26 @@ def test_q3_publisher_checks_locked_raw_and_policy_without_direct_row_locks(monk
         occurred_at=read.as_of,
         recorded_at=read.as_of,
     )
+
+
+def test_q3_publisher_checks_locked_raw_and_policy_without_direct_row_locks(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    from apps.data_center.application.personal_research_financial import (
+        prepare_research_financial_candidate,
+        review_research_dates,
+    )
+    from apps.data_center.infrastructure import publication_activation_repository as activation
+
+    scope, read = financial_scope_and_read(continuous=True)
+    index = "b" * 64
+    dates = review_research_dates(scope, read, index)
+    target = prepare_research_financial_candidate(
+        scope, read, date_contract=dates, index_sha256=index
+    )
+    pub = target.publication
+    obs = _publication_observation(pub, read)
     manager = MagicMock()
     raw = SimpleNamespace(
         content_hash=obs.raw_audit_content_hash,
@@ -406,3 +412,105 @@ def test_q3_publisher_checks_locked_raw_and_policy_without_direct_row_locks(monk
     raw.content_hash = obs.raw_audit_content_hash
     repo._validate_audit_observation(obs, pub, read.as_of)
     manager.select_for_update.assert_called_once_with()
+
+
+def test_research_release_rechecks_all_issuers_and_daily_gate(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    from apps.data_center.application.personal_research_financial import (
+        ResearchFinancialAccess,
+        ResearchFinancialRelease,
+        prepare_research_financial_candidate,
+        review_research_dates,
+    )
+    from apps.data_center.application.publication_activation import PublicationActivationRequest
+    from apps.data_center.domain.control_plane import PublicationState
+    from apps.data_center.infrastructure import research_financial_publication as publication
+    from core.integration.data_center_audit import AuditScopeRef
+
+    scope, read = financial_scope_and_read(continuous=True)
+    index = "c" * 64
+    dates = review_research_dates(scope, read, index)
+    target = prepare_research_financial_candidate(
+        scope, read, date_contract=dates, index_sha256=index
+    )
+    pub = target.publication
+    pairs = tuple(pair.evidence for pair in read.pairs)
+    observation = replace(
+        _publication_observation(pub, read),
+        raw_audit_id=pairs[0].main.raw_audit_id,
+        scope=AuditScopeRef(scope.book.tenant_id, scope.book.owner_id),
+    )
+    request = PublicationActivationRequest(
+        pub.dataset_key,
+        scope.publication_key,
+        pub.publication_id,
+        pub.publication_hash,
+        "fixture-q3",
+        observation,
+    )
+    release = ResearchFinancialRelease(
+        scope,
+        request,
+        batch("q3", 140),
+        read.binding,
+        read.matrix.identity,
+        read.scope.manifest_sha256,
+        index,
+        pairs,
+        dates,
+    )
+    # No controller or approval. Recompute the candidate from the reordered fixture originals.
+    access = ResearchFinancialAccess(release, None, replace(read, pairs=read.pairs[::-1]))
+    assert access.candidate() == target
+    reused = replace(pairs[-1], balance=pairs[0].balance)
+    with pytest.raises(ValueError, match="reused research financial originals"):
+        replace(release, evidence=(*pairs[:-1], reused))
+    with pytest.raises(ValueError, match="independently approved target"):
+        replace(
+            access,
+            release=replace(release, request=replace(request, candidate_publication_hash="0" * 64)),
+        ).candidate()
+
+    # Only the repository reads are supplied. Hashes come from the original fact references.
+    refs = [f.reference for f in read.facts]
+    hashes = {(r.fact_table, r.fact_pk): r.fact_content_hash for r in refs}
+    oldest = min(r.observed_at for r in refs)
+    close = read.as_of.replace(hour=11, minute=0, second=0)
+    ttl = int((close - oldest).total_seconds())
+    catalog = SimpleNamespace(key=read.active_policy.dataset, freshness_seconds=ttl)
+    repo = MagicMock()
+    repo.get_current.return_value = replace(
+        pub, state=PublicationState.PUBLISHED, published_at=read.as_of
+    )
+    repo.list_members.return_value = target.members
+    repo.get_fact_content_hashes.return_value = hashes
+    repo.get_oldest_member_observed_at.return_value = oldest
+    monkeypatch.setattr(publication, "CanonicalPublicationRepository", lambda: repo)
+    monkeypatch.setattr(
+        publication.PublicationPolicyRepository, "get_active", lambda self, key: read.active_policy
+    )
+    monkeypatch.setattr(
+        publication.DatasetContractRepository, "get_active", lambda self, key: catalog
+    )
+
+    selected = publication.PublicationReadScope()
+    with pytest.raises(ValueError, match="publication_policy_violation"):
+        publication._daily_gate(access, selected)
+    assert not selected.members and not selected.versioned_evidence
+    daily = replace(access, evidence=replace(read, as_of=close))
+    gate = publication._daily_gate(daily, selected)
+    repo.get_current.assert_called_with(pub.dataset_key, scope.publication_key)
+    assert gate["must_not_use_for_decision"] is False and gate["freshness_status"] == "fresh"
+    assert gate["age_seconds"] == ttl and gate["coverage_selected_count"] == 140
+    assert (
+        selected.versioned_evidence and selected.members == target.members and not selected.blocks
+    )
+    late = replace(access, evidence=replace(read, as_of=close + timedelta(seconds=1)))
+    stale = publication._daily_gate(late, publication.PublicationReadScope())
+    assert stale["must_not_use_for_decision"] is True
+    assert stale["blocked_reason"] == "canonical_publication_stale"
+    hashes[refs[-1].fact_table, refs[-1].fact_pk] = "0" * 64
+    with pytest.raises(ValueError, match="publication_member_fact_changed"):
+        publication._daily_gate(daily, publication.PublicationReadScope())

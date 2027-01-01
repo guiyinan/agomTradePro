@@ -53,8 +53,9 @@ def test_unscoped_store_cannot_publish_or_expose_research_rows():
         assert CanonicalPublicationRepository().get_current(dataset, key) is None
 
 
-def test_confirmed_bar_members_bind_both_batches_and_the_complete_frozen_pool():
-    from dataclasses import replace
+@pytest.fixture
+def bar_candidate():
+    from dataclasses import asdict, replace
     from pathlib import Path
     from types import SimpleNamespace
     from uuid import uuid4
@@ -63,20 +64,16 @@ def test_confirmed_bar_members_bind_both_batches_and_the_complete_frozen_pool():
     from apps.data_center.application.current_publication_rebuild import (
         CurrentPublicationRebuildUseCase,
     )
-    from apps.data_center.application.personal_research_nav_execution import NavExecutionError
     from apps.data_center.infrastructure import research_table_facts as tables
     from apps.data_center.infrastructure.control_plane_repositories import (
         CanonicalPublicationRepository,
     )
+    from apps.data_center.infrastructure.fact_and_operational_models import RawAuditModel
     from apps.data_center.infrastructure.publication_fact_evidence import (
         publication_fact_reference_for_dataset,
     )
-    from apps.data_center.infrastructure.publication_member_store import (
-        _fact_hash_when_provenance_matches,
-    )
     from apps.data_center.infrastructure.research_market_publication import _Selection
     from apps.data_center.infrastructure.research_market_read import ResearchFact
-    from apps.data_center.infrastructure.research_market_source import check_research_members
     from apps.data_center.management.commands.initialize_data_center_catalog import (
         _load_contracts,
         _load_policies,
@@ -91,6 +88,7 @@ def test_confirmed_bar_members_bind_both_batches_and_the_complete_frozen_pool():
     decoded = decode_close_tables(members, scope, captures, closes, _CUTOFF)
     rows = []
     bars = {}
+    audits = []
     dataset = scope.price.value
     for slot in (0, 1):
         receipt = scope.receipts[slot]
@@ -113,7 +111,10 @@ def test_confirmed_bar_members_bind_both_batches_and_the_complete_frozen_pool():
         )
         original = replace(
             audit, raw_audit_id=str(slot + 1), content_hash=tables.raw_audit_content_hash(audit)
-        ).exact_reference()
+        )
+        record = asdict(original)
+        audits.append(RawAuditModel(pk=int(record.pop("raw_audit_id")), **record))
+        original = original.exact_reference()
         for row in batch:
             row.pk = len(rows) + 1
             row.fetched_at = receipt.completed_at
@@ -148,6 +149,20 @@ def test_confirmed_bar_members_bind_both_batches_and_the_complete_frozen_pool():
         run_id=str(uuid4()),
         required_observation_date=scope.session,
     )
+    return selector, candidate, bars, audits
+
+
+def test_confirmed_bar_members_bind_both_batches_and_the_complete_frozen_pool(bar_candidate):
+    from dataclasses import replace
+
+    from apps.data_center.application.personal_research_nav_execution import NavExecutionError
+    from apps.data_center.infrastructure.publication_member_store import (
+        _fact_hash_when_provenance_matches,
+    )
+    from apps.data_center.infrastructure.research_market_source import check_research_members
+
+    selector, candidate, bars, _ = bar_candidate
+    market, dataset = selector.market, selector.dataset
     chosen = candidate.members
     assert len(chosen) == 24 and len({m.raw_payload_hash for m in chosen}) == 2
     assert all(_fact_hash_when_provenance_matches([m], bars[m.fact_pk]) is None for m in chosen)
@@ -163,3 +178,86 @@ def test_confirmed_bar_members_bind_both_batches_and_the_complete_frozen_pool():
             check_research_members(market, changed, datasets)
     with pytest.raises(NavExecutionError, match="incomplete research pool"):
         selector.list_current_publication_candidates(selector.codes[:-1])
+
+
+def test_reopened_research_bars_require_both_originals_and_one_manifest_event(
+    bar_candidate, monkeypatch
+):
+    from dataclasses import replace
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from apps.audit.application.data_publication_audit import (
+        build_data_publication_manifest_audit_event,
+    )
+    from apps.data_center.application.personal_research_nav_execution import NavExecutionError
+    from apps.data_center.domain.control_plane import PublicationState
+    from apps.data_center.domain.raw_audit_manifest import (
+        CandidateRawAuditManifest,
+        CandidateRawAuditManifestError,
+    )
+    from apps.data_center.infrastructure import research_market_publication as reader
+    from apps.data_center.infrastructure.fact_and_operational_models import RawAuditModel
+    from apps.data_center.infrastructure.publication_group_activation_evidence import (
+        PublicationGroupActivationEvidenceRepository,
+    )
+    from apps.data_center.infrastructure.research_market_read import _bindings
+    from tests.unit.data_center.test_research_close_tables import _CUTOFF
+
+    selector, candidate, _, audits = bar_candidate
+    query = Mock()
+    query.filter.return_value.order_by.return_value = audits
+    monkeypatch.setattr(RawAuditModel._default_manager, "using", Mock(return_value=query))
+    facts = {row.asset_code: row.bar for row in selector.market.rows}
+    bindings = _bindings(selector.dataset, facts, 2)
+    assert [b.reference.raw_audit_id for b in bindings] == ["1", "2"]
+
+    # Project a read-side fixture only. No activation, pointer write or authority is involved.
+    pub = replace(candidate.publication, state=PublicationState.PUBLISHED, published_at=_CUTOFF)
+    manifest = CandidateRawAuditManifest.create(
+        publication_id=pub.publication_id,
+        publication_hash=pub.publication_hash,
+        run_id=pub.run_id,
+        dataset_key=pub.dataset_key,
+        publication_key=pub.publication_key,
+        task_attempt_id="research-bars:test",
+        raw_audits=reader.DjangoCandidateRawAuditMetadataResolver().resolve(
+            bindings, dataset_key=pub.dataset_key
+        ),
+    )
+    scope = reader.AuditScopeRef("research", "test")
+    # Only the two scope identifiers are consumed by the observation mapper.
+    observation = PublicationGroupActivationEvidenceRepository._manifest_audit_observation(
+        publication=pub, manifest=manifest, recorded_at=_CUTOFF, lease=scope
+    )
+    event = build_data_publication_manifest_audit_event(
+        observation, sequence_no=1, predecessor_hash=None
+    )
+    lookup = Mock(return_value=manifest)
+    snapshot = Mock(return_value=(SimpleNamespace(event=event),))
+    monkeypatch.setattr(
+        reader.DjangoCandidateRawAuditManifestRepository, "get_by_publication_id", lookup
+    )
+    monkeypatch.setattr(reader, "read_data_center_audit_snapshot", snapshot)
+    selection = replace(selector, audits=bindings)
+    reopened = reader._verify_manifest(pub, selection, scope, _CUTOFF)
+    assert [item.content_hash for item in reopened.raw_audits] == [a.content_hash for a in audits]
+    lookup.assert_called_once_with(pub.publication_id)
+    snapshot.assert_called_once_with(
+        stream_id="data.publication:equity.price.bar", scope=scope, using="default", as_of=_CUTOFF
+    )
+
+    query.filter.assert_called_with(pk__in=(1, 2))
+    with pytest.raises(NavExecutionError, match="research raw audit manifest differs"):
+        reader._verify_manifest(pub, replace(selection, audits=bindings[::-1]), scope, _CUTOFF)
+
+    pair = snapshot.return_value[0]
+    for events in ((), (pair, pair)):
+        snapshot.return_value = events
+        with pytest.raises(NavExecutionError, match="research publication audit mismatch"):
+            reader._verify_manifest(pub, selection, scope, _CUTOFF)
+
+    snapshot.return_value = (pair,)
+    audits[1].response_payload_hash = audits[0].response_payload_hash
+    with pytest.raises(CandidateRawAuditManifestError, match="content hash changed"):
+        reader._verify_manifest(pub, selection, scope, _CUTOFF)

@@ -145,6 +145,23 @@ def test_only_the_confirmed_quarter_may_follow_the_original_nav():
             _financial_state(m, _scope(), bad_f, (q, t, n, bad_f))
 
 
+def _served_rows(originals):
+    from apps.data_center.application.personal_research_nav_ledger import ServedNav
+
+    clocks = {a.primary_request_id: a.available_at for a in originals.availability}
+    return tuple(
+        ServedNav(
+            raw.fund_code,
+            raw.source,
+            raw.nav_date,
+            raw.nav_decimal,
+            clocks[raw.request_id],
+            raw.fetched_at,
+        )
+        for raw in (b.primary for b in originals.bindings)
+    )
+
+
 def test_nav_still_checks_original_approval_but_reopens_the_full_shared_head(
     monkeypatch,
 ):
@@ -153,7 +170,6 @@ def test_nav_still_checks_original_approval_but_reopens_the_full_shared_head(
 
     from apps.data_center.application.personal_research_nav_ledger import (
         NavReadback,
-        ServedNav,
         replay_nav_ledger,
     )
     from apps.data_center.infrastructure import personal_research_nav_reconciliation as rec
@@ -172,18 +188,7 @@ def test_nav_still_checks_original_approval_but_reopens_the_full_shared_head(
     reservation = replace(RESERVATION, mandate=m, digest=head)
     at = n.at
     _, originals, _ = material()
-    clocks = {a.primary_request_id: a.available_at for a in originals.availability}
-    rows = tuple(
-        ServedNav(
-            raw.fund_code,
-            raw.source,
-            raw.nav_date,
-            raw.nav_decimal,
-            clocks[raw.request_id],
-            raw.fetched_at,
-        )
-        for raw in (b.primary for b in originals.bindings)
-    )
+    rows = _served_rows(originals)
     assert len(rows) == 10
     receipt = NavReadback(
         n.request.operation_id,
@@ -260,3 +265,263 @@ def test_approved_stock_only_financial_group_keeps_etfs_missing_without_masking_
     standard.get_financials.assert_not_called()
     assert section("600001.SH").status == "failed"
     assert section("510002.SH").status == "failed"
+
+
+def _same_pool_nav(monkeypatch, quote):
+    """Generate the existing synthetic NAV responses for the quote pool before hashing."""
+    from apps.data_center.application.personal_research_nav_execution import (
+        NavMeterKey,
+        nav_execution_request_hash,
+    )
+    from apps.data_center.application.personal_research_nav_group import ApprovedNavMember
+    from tests.unit.data_center import test_personal_research_nav_group as groups
+    from tests.unit.data_center import test_personal_research_nav_originals as originals
+
+    pool = quote.book.pool
+    funds = iter(m for m in pool.members if m.nav_source)
+    with monkeypatch.context() as samples:
+        samples.setattr(
+            groups,
+            "ApprovedNavMember",
+            lambda _, source: ApprovedNavMember(next(funds).fund_code, source),
+        )
+        scope, requests, bindings, availability, times, _ = groups.fixture(quote.scope.session)
+        times = replace(times, published_at=_CUTOFF - timedelta(seconds=1), cutoff=_CUTOFF)
+        trust = groups.SyntheticTrust(scope, requests, bindings, times)
+        samples.setattr(
+            originals, "fixture", lambda: (scope, requests, bindings, availability, times, trust)
+        )
+        target, evidence, group = originals.material()
+    target = replace(target, pool_hash=pool.pool_hash, etf_hash=pool.etf_hash)
+    request = replace(FIRST.request, target=target)
+    pins = {"scope_hash": scope.scope_hash, "group_hash": group.manifest_hash}
+    lease = replace(
+        FIRST.lease,
+        **pins,
+        database_binding_hash=quote.binding.binding_hash,
+        request_hash=nav_execution_request_hash(request),
+        checked_at=times.issued_at,
+        acquired_at=times.issued_at,
+        valid_until=quote.valid_until,
+    )
+    meter = replace(
+        FIRST.meter,
+        **pins,
+        nav_date=scope.nav_date,
+        nav_keys=tuple(
+            NavMeterKey(m.fund_code, m.nav_date, m.source, m.fact_content_hash)
+            for m in target.members
+        ),
+        quote_count=24,
+        daily_bar_count=24,
+        valuation_count=14,
+    )
+    nav = replace(
+        FIRST,
+        scope=scope,
+        group=group,
+        request=request,
+        lease=lease,
+        meter=meter,
+        at=times.published_at,
+    )
+    return nav, replace(evidence, publication=target)
+
+
+def test_sealed_market_reopens_originals_and_rechecks_the_tail_on_exit(monkeypatch):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+    from unittest.mock import Mock, call
+
+    from apps.data_center import research_market_composition as market
+    from apps.data_center.application.personal_research_nav_execution import (
+        nav_database_binding_hash,
+        nav_execution_lease_hash,
+    )
+    from apps.data_center.application.personal_research_nav_ledger import (
+        NavReadback,
+        replay_nav_ledger,
+    )
+    from apps.data_center.application.personal_research_quote import quote_debits
+    from apps.data_center.application.research_table_settlement import TableMandate
+    from apps.data_center.infrastructure import personal_research_nav_reconciliation as rec
+    from apps.data_center.infrastructure import research_market_publication as published
+    from scripts.read_personal_market import _funds
+    from tests.unit import test_review_personal_quote as quotes
+    from tests.unit.data_center.test_personal_research_nav_reconciliation import (
+        RESERVATION,
+        WITNESS,
+    )
+    from tests.unit.data_center.test_research_close_tables import decode_close_tables, sample
+
+    qm, bodies = plan()
+    n, originals = _same_pool_nav(monkeypatch, qm)
+    q, t, _, _ = _book_entries()
+    day = ResearchMarketDay(
+        qm.book,
+        qm.binding.target,
+        qm.scope.session,
+        _CUTOFF,
+        qm.operation_id,
+        t.operation_id,
+        n.request.operation_id,
+    )
+
+    def role(name):
+        binding = replace(qm.binding, writer_role=name)
+        return replace(binding, binding_hash=nav_database_binding_hash(binding))
+
+    nav_binding = qm.binding
+    qm = replace(qm, binding=role("quote_writer"))
+    q = replace(
+        q,
+        day=day.session,
+        operation_id=qm.operation_id,
+        receipt_id=qm.receipt_id,
+        audit_id=qm.audit_id,
+        authorization_hash=qm.authorization_hash,
+        charges=quote_debits(qm, bodies, day.cutoff),
+    )
+    pool, scope, captures, prices = sample(day.session, day.book.pool)
+    decoded = decode_close_tables(pool, scope, captures, prices, _CUTOFF)
+    t = replace(t, day=day.session, charges=decoded.charges)
+    tm = TableMandate(
+        day.book,
+        role("table_writer"),
+        (q,),
+        scope,
+        qm.actor,
+        "table_reader",
+        "issuer",
+        t.operation_id,
+        t.receipt_id,
+        t.audit_id,
+        t.authorization_hash,
+        q.operation_id,
+        qm.account_generation,
+        19,
+        43,
+        "78",
+        qm.valid_from,
+        qm.valid_until,
+    )
+    nm = replace(MANDATE, book=day.book, binding=nav_binding, history=(q, t), pending=n)
+    history = (q, t, n)
+    state = replay_nav_ledger(day.book, history)
+    head = state.rows[-1].digest
+    rows = _served_rows(originals)
+    receipt = NavReadback(
+        day.nav_operation_id,
+        head,
+        day.book.digest,
+        nm.binding.binding_hash,
+        day.book.publication_key,
+        n.request.target,
+        n.at,
+        n.at,
+        day.cutoff,
+        rows,
+    )
+    source = Mock()
+    source.reopen.return_value = replace(RESERVATION, mandate=nm, digest=head)
+    source.witness.return_value = replace(
+        WITNESS,
+        lease_hash=nav_execution_lease_hash(n.lease),
+        digest=head,
+        head_digest=head,
+        readback=receipt,
+    )
+    source.open_group.side_effect = {originals.publication.publication_id: originals}.get
+    source.independent_reader.side_effect = nullcontext
+    source.verify_external_write.side_effect = lambda b, batch, item: (
+        b == day.book and batch in (q, t) and item in batch.charges
+    )
+    monkeypatch.setattr(rec, "_reader_snapshot", lambda *args: nullcontext(day.cutoff))
+    monkeypatch.setattr(rec, "_transaction_status", lambda *args: "committed")
+    monkeypatch.setattr(rec, "_read_finished_at", lambda: day.cutoff)
+
+    def served(mandate, replay, at, archive):
+        assert mandate == nm and replay == state and at == day.cutoff and archive is source
+        evidence = market._originals(mandate, replay.head.current.publication, archive)
+        return evidence.times.published_at, evidence.times.cutoff, _served_rows(evidence)
+
+    monkeypatch.setattr(rec, "_verify_readback", served)
+
+    bindings = []
+    for i, (body, request) in enumerate(zip(bodies, qm.scope.receipts, strict=True), 1):
+        with monkeypatch.context() as samples:
+            samples.setattr(quotes, "_REQUEST", request.request_id)
+            for key in ("_RUN", "_INGESTED", "_BATCH"):
+                samples.setattr(quotes, key, uuid4())
+            binding = quotes._binding(body, request.asset_code)
+        audit = replace(binding.raw_audit, raw_audit_id=str(100 + i))
+        bindings.append(replace(binding, raw_audit=audit, audit_reference=audit.exact_reference()))
+    staged = SimpleNamespace(
+        payloads=tuple(b.payload_reference for b in bindings),
+        audits=tuple(b.audit_reference for b in bindings),
+    )
+    qa, ta = Mock(), Mock()
+    qa.reopen.return_value = (qm, bodies, SimpleNamespace(batch=q, staged=staged), history)
+    ta.reopen.return_value = (tm, captures, SimpleNamespace(batch=t, decoded=decoded), history)
+    selection = SimpleNamespace(
+        day=day.session,
+        journal_head=head,
+        quote_operation_id=qm.operation_id,
+        table_operation_id=tm.operation_id,
+        rows=tuple(SimpleNamespace(asset_code=b.code) for b in decoded.bars),
+    )
+    snapshot = SimpleNamespace(market=selection, publications=object())
+    opened = Mock(side_effect=lambda **kwargs: nullcontext(snapshot))
+    monkeypatch.setattr(published, "open_published_research_market", opened)
+    clock = Mock(return_value=day.cutoff)
+    monkeypatch.setattr(market, "_read_finished_at", clock)
+    contract = SimpleNamespace(key=qm.scope.dataset, freshness_seconds=14400)
+    monkeypatch.setattr(
+        market,
+        "get_dataset_contract_repository",
+        lambda: SimpleNamespace(get_active={contract.key.value: contract}.get),
+    )
+    landing = {b.payload_reference.payload_id: b.retained_payload for b in bindings}
+    records = {b.audit_reference.raw_audit_id: b.raw_audit for b in bindings}
+    monkeypatch.setattr(market.RawLandingRepository, "get_by_id", lambda _, pk: landing.get(pk))
+    monkeypatch.setattr(market.RawAuditRepository, "get_by_id", lambda _, pk: records.get(pk))
+    db = SimpleNamespace(atomic_blocks=[object()])
+    monkeypatch.setattr(market, "connections", {"default": db})
+    retained = Mock(return_value=receipt)
+
+    def read():
+        return market.open_research_market(
+            day=day,
+            quote_archive=qa,
+            archive=ta,
+            nav_source=source,
+            reopen_nav=retained,
+            calendars={k: quotes._calendar(k) for k in ("SSE", "SZSE")},
+        )
+
+    with read() as result:
+        assert result.market.journal_head == result.nav.journal_digest == head
+        assert result.captures == captures and result.quote_age_limit == contract.freshness_seconds
+        assert result.publications is snapshot.publications
+        for (raw, audit), receipt_q, binding, body in zip(
+            result.quote_originals, qm.scope.receipts, bindings, bodies, strict=True
+        ):
+            observed = replace(binding, retained_payload=raw, raw_audit=audit)
+            assert quotes.reopen_close_quote_capture(receipt_q, observed, cutoff=day.cutoff) == body
+        funds = _funds(result)
+        assert set(funds) == {m.fund_code for m in pool.members if m.nav_source}
+        for row in result.nav.rows:
+            fund = funds[row.fund_code]
+            assert fund.payload is receipt and fund.original.nav == row.nav
+            assert fund.original.available_at == row.available_at <= day.cutoff
+        assert market._research_read.get() == (snapshot, day.cutoff, db.atomic_blocks[0])
+    assert market._research_read.get() is None
+    assert retained.call_args_list == [call(day.session, day.cutoff)] * 2
+    opened.assert_called_once_with(
+        operation_id=t.operation_id, archive=ta, quote_archive=qa, as_of=day.cutoff
+    )
+    assert source.verify_external_write.call_count == 2 * (24 + 24 + 14)
+    with pytest.raises(NavExecutionError, match="market archives changed"):
+        with read():
+            retained.return_value = None
+    assert market._research_read.get() is None
