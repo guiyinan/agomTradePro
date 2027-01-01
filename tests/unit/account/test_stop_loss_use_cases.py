@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -310,7 +310,7 @@ def test_trailing_high_water_rejected_update_is_unavailable() -> None:
         lambda metadata: metadata.update(price=Decimal("0")),
         lambda metadata: metadata.update(observed_at=None),
         lambda metadata: metadata.update(observed_at=datetime(2026, 4, 1)),
-        lambda metadata: metadata.update(observed_at=datetime(2027, 1, 1, tzinfo=UTC)),
+        lambda metadata: metadata.update(observed_at=datetime.now(UTC) + timedelta(days=1)),
     ],
 )
 def test_unqualified_price_metadata_is_unavailable_for_both_exit_rules(kind, change) -> None:
