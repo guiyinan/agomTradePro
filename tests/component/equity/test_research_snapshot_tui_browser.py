@@ -300,7 +300,14 @@ def research_reader(
         calls=reader_calls,
         quote_missing_observation=research_case.quote_missing_observation,
     )
-    monkeypatch.setattr(composition, "DataCenterEquityResearchSnapshotReader", lambda: reader)
+
+    def ordinary_reader(
+        *, financial_research: None = None, financial_knowledge_cutoff: None = None
+    ) -> FixtureDataCenterResearchReader:
+        assert financial_research is None and financial_knowledge_cutoff is None
+        return reader
+
+    monkeypatch.setattr(composition, "DataCenterEquityResearchSnapshotReader", ordinary_reader)
     return reader
 
 
