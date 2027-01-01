@@ -23,20 +23,20 @@
       "runbook": 7,
       "runtime_config_key": 52,
       "scheduler_writer": 18,
-      "script": 44,
+      "script": 45,
       "sdk": 57,
       "terminal_tui": 32,
-      "test_evidence": 182,
+      "test_evidence": 183,
       "workflow_step": 18
     },
     "by_status": {
       "active_public": 988,
       "adjacent_operational": 352,
-      "candidate-review": 121,
+      "candidate-review": 123,
       "compatibility": 140,
       "retired_blocked": 0
     },
-    "total": 1601
+    "total": 1603
   },
   "entries": [
     {
@@ -12842,6 +12842,16 @@
     {
       "category": "script",
       "evidence": "static Data Center reference; explicit owner review required",
+      "id": "script:scripts/read_personal_market.py:__main__:",
+      "locator": "",
+      "path": "scripts/read_personal_market.py",
+      "status": "candidate-review",
+      "symbol": "__main__",
+      "target": ""
+    },
+    {
+      "category": "script",
+      "evidence": "static Data Center reference; explicit owner review required",
       "id": "script:scripts/reconcile_financial_issuer_holds.py:__main__:",
       "locator": "",
       "path": "scripts/reconcile_financial_issuer_holds.py",
@@ -14697,6 +14707,16 @@
       "path": "tests/component/data_center/test_research_market_publication_postgres.py",
       "status": "candidate-review",
       "symbol": "test_research_market_publication_postgres",
+      "target": ""
+    },
+    {
+      "category": "test_evidence",
+      "evidence": "executable operational test/migration evidence; governance review required",
+      "id": "test_evidence:tests/component/data_center/test_research_transaction_receipts_postgres.py:test_research_transaction_receipts_postgres:",
+      "locator": "",
+      "path": "tests/component/data_center/test_research_transaction_receipts_postgres.py",
+      "status": "candidate-review",
+      "symbol": "test_research_transaction_receipts_postgres",
       "target": ""
     },
     {

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
 from datetime import datetime
 from typing import Protocol
@@ -410,6 +410,7 @@ def execute_research_tables(
     authority: ManagedTableAuthority,
     capture_fence: NavAccountFenceCapture,
     audit_writer: DataFetchAuditWriter,
+    check_market: Callable[[TableMandate], None] | None = None,
 ) -> TableSettlement:
     """Stage daily prices and valuations as one operation, without activating any market."""
     db = connections["default"]
@@ -447,6 +448,8 @@ def execute_research_tables(
                     and m.scope.market_cap_multiplier == TUSHARE_MARKET_CAP_MULTIPLIER_TO_CNY,
                     "table reservation target differs",
                 )
+                if check_market is not None:
+                    check_market(m)
                 ctx = _FencedTables(
                     db, identity, m, capture_fence, authority, captures, audit_writer, quotes
                 )

@@ -7,7 +7,7 @@ transaction. There is intentionally no default authority or database route.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, replace
 from datetime import date, datetime
@@ -657,7 +657,11 @@ def _checkpoint(verifier: _Verifier, capture: NavAccountFenceCapture) -> None:
 
 
 def execute_research_nav(
-    *, operation_id: str, authority: NavManagedAuthority, capture_fence: NavAccountFenceCapture
+    *,
+    operation_id: str,
+    authority: NavManagedAuthority,
+    capture_fence: NavAccountFenceCapture,
+    check_market: Callable[[NavMandate], None] | None = None,
 ) -> NavReplay:
     """Execute one reserved operation and require a separate committed business read.
 
@@ -691,6 +695,8 @@ def execute_research_nav(
                     and bool(m.reader_role)
                     and m.reader_role != m.binding.writer_role
                 )
+                if check_market is not None:
+                    check_market(m)
                 verifier = _prepare(authority, m, capture_fence)
                 digest = verifier.fresh.rows[-1].digest
                 releasing = True

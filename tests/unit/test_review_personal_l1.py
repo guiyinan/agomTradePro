@@ -406,6 +406,69 @@ def test_dedicated_nav_consumes_confirmed_read_without_http_fallback(monkeypatch
     observed = FundEvidence(origin, batch)
     assert _compare(market, observed, scope).compared_fields == 12
 
+    # A dedicated quote/bar may only use the same independently retained
+    # publication set. An ordinary reader must still reject the foreign key.
+    from apps.data_center.domain.control_plane import (
+        CanonicalPublication,
+        CoverageSnapshot,
+        PublicationState,
+    )
+
+    operation_id = str(uuid4())
+    key = f"research-{operation_id}"
+    sections = dict(market.snapshot.sections)
+    for name in ("latest_quote", "price_history"):
+        section = sections[name]
+        sections[name] = replace(section, data={**section.data, "publication_key": key})
+    isolated = replace(market, snapshot=replace(market.snapshot, sections=sections))
+    with pytest.raises(ValueError):
+        _compare(isolated, observed, scope)
+
+    def retained(dataset, identity, digest, count):
+        return CanonicalPublication(
+            identity,
+            dataset,
+            key,
+            "test",
+            PublicationState.PUBLISHED,
+            "test",
+            digest,
+            CoverageSnapshot("fixture", identity, count, count, count),
+            member_count=count,
+            as_of=END,
+            published_at=END,
+        )
+
+    approved = (
+        retained("equity.quote.snapshot", market.binding.publication_id, "1" * 64, 24),
+        retained("equity.price.bar", market.bar.publication_id, market.bar.publication_hash, 24),
+        retained("equity.valuation.fact", str(uuid4()), "2" * 64, 14),
+    )
+    dedicated = replace(scope, reopen_market=lambda day, cutoff: (operation_id, approved))
+    assert _compare(isolated, observed, dedicated).compared_fields == 12
+    with pytest.raises(ValueError, match="l1_market_publication"):
+        _compare(
+            isolated, observed, replace(scope, reopen_market=lambda *a: (str(uuid4()), approved))
+        )
+    with pytest.raises(ValueError, match="l1_market_publication"):
+        _compare(
+            isolated,
+            observed,
+            replace(
+                scope,
+                reopen_market=lambda *a: (
+                    operation_id,
+                    (
+                        approved[0],
+                        replace(approved[1], publication_hash="f" * 64),
+                        approved[2],
+                    ),
+                ),
+            ),
+        )
+    with pytest.raises(ValueError):
+        _compare(market, observed, dedicated)
+
     from apps.data_center.application.personal_research_nav_execution import (
         nav_publication_members_hash,
     )

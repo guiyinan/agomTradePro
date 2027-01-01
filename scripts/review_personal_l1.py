@@ -37,6 +37,7 @@ from apps.data_center.application.personal_research_nav_ledger import (
     ServedNav,
     _validate_book,
 )
+from apps.data_center.domain.control_plane import CanonicalPublication, PublicationState
 from apps.data_center.domain.enums import AssetType
 from apps.data_center.domain.financial_market_dates import MarketFiling
 from apps.data_center.domain.market_time import cn_market_date_from_observation
@@ -80,6 +81,9 @@ class FrozenResearchScope:
     metrics: frozenset[str]
     nav_book: NavLedgerScope | None = None
     reopen_nav: Callable[[date, datetime], NavReadback | None] | None = None
+    reopen_market: (
+        Callable[[date, datetime], tuple[str, tuple[CanonicalPublication, ...]] | None] | None
+    ) = None
 
     def __post_init__(self) -> None:
         _require(
@@ -104,7 +108,7 @@ class FrozenResearchScope:
             "l1_metrics",
         )
         if self.nav_book is None:
-            _require(self.reopen_nav is None, "l1_nav_scope")
+            _require(self.reopen_nav is None and self.reopen_market is None, "l1_nav_scope")
             return
         _validate_book(self.nav_book)
         members = self.nav_book.pool.members
@@ -257,13 +261,93 @@ def _snapshot_reason(snapshot: EquityResearchSnapshotResult, *, is_fund: bool) -
     return reason
 
 
-def _compare_market(m: DailyMarketEvidence, session: date, cutoff: datetime) -> Decimal:
+def _validate_market_publications(
+    selection: tuple[str, tuple[CanonicalPublication, ...]] | None, session: date, cutoff: datetime
+) -> str:
+    from apps.data_center.domain.publication_lanes import is_research_market_key
+
+    if type(selection) is not tuple or len(selection) != 2:
+        raise ValueError("l1_market_publication")
+    operation_id, original = selection
+    if not _uuid(operation_id) or type(original) is not tuple or len(original) != 3:
+        raise ValueError("l1_market_publication")
+    pubs = {p.dataset_key: p for p in original}
+    key = original[0].publication_key
+    counts = {"equity.quote.snapshot": 24, "equity.price.bar": 24, "equity.valuation.fact": 14}
+    _require(
+        pubs.keys() == counts.keys()
+        and len({p.publication_id for p in original}) == 3
+        and key == f"research-{operation_id}"
+        and all(
+            type(p) is CanonicalPublication
+            and p.publication_key == key
+            and is_research_market_key(p.dataset_key, key)
+            and p.state is PublicationState.PUBLISHED
+            and p.member_count == counts[p.dataset_key]
+            and p.published_at is not None
+            and p.published_at <= cutoff
+            and cn_market_date_from_observation(p.published_at) == session
+            and _digest(p.publication_hash)
+            for p in original
+        ),
+        "l1_market_publication",
+    )
+    return key
+
+
+def _market_key(
+    scope: FrozenResearchScope,
+    market: DailyMarketEvidence,
+    evidence: FundEvidence | StockEvidence,
+    session: date,
+    cutoff: datetime,
+) -> str:
+    """Resolve the key only from the independently retained publication selection."""
+    if scope.reopen_market is None:
+        return "current"
+    selection = scope.reopen_market(session, cutoff)
+    if selection is None or scope.nav_book is None:
+        raise ValueError("l1_market_publication")
+    key = _validate_market_publications(selection, session, cutoff)
+    pubs = {p.dataset_key: p for p in selection[1]}
+    bar = pubs["equity.price.bar"]
+    valuation = pubs["equity.valuation.fact"]
+    _require(
+        market.binding.publication_id == pubs["equity.quote.snapshot"].publication_id
+        and market.bar.publication_id == bar.publication_id
+        and market.bar.publication_hash == bar.publication_hash
+        and (
+            not isinstance(evidence, StockEvidence)
+            or (
+                evidence.valuation.publication_id == valuation.publication_id
+                and evidence.valuation.publication_hash == valuation.publication_hash
+            )
+        ),
+        "l1_market_publication",
+    )
+    return key
+
+
+def _compare_market(
+    m: DailyMarketEvidence, session: date, cutoff: datetime, publication_key: str
+) -> Decimal:
     _require(m.bar.session == m.receipt.session == session, "l1_market_session")
     _compare_close_quote_readback(
-        m.snapshot, m.capture, m.receipt, m.binding, cutoff=cutoff, calendar=m.calendar
+        m.snapshot,
+        m.capture,
+        m.receipt,
+        m.binding,
+        cutoff=cutoff,
+        calendar=m.calendar,
+        publication_key=publication_key,
     )
     _compare_daily_bar_readback(
-        m.snapshot, m.bar, body=m.bar_body, calendar=m.calendar, cutoff=cutoff
+        m.snapshot,
+        m.bar,
+        body=m.bar_body,
+        calendar=m.calendar,
+        cutoff=cutoff,
+        publication_key=publication_key,
     )
     quote = m.snapshot.sections["latest_quote"].data
     bars = m.snapshot.sections["price_history"].data
@@ -380,7 +464,8 @@ def compare_research_member(
         "l1_asset_type",
     )
     reason = _snapshot_reason(market.snapshot, is_fund=is_fund)
-    daily_close = _compare_market(market, session, cutoff)
+    publication_key = _market_key(scope, market, evidence, session, cutoff)
+    daily_close = _compare_market(market, session, cutoff, publication_key)
     if is_fund:
         if not isinstance(evidence, FundEvidence) or evidence.original.fund_code != code:
             raise ValueError("l1_nav_binding")
@@ -404,6 +489,7 @@ def compare_research_member(
         evidence.valuation,
         body=evidence.body,
         daily_close=daily_close,
+        publication_key=publication_key,
         calendar=market.calendar,
         cutoff=cutoff,
     )
@@ -555,6 +641,13 @@ def _compare_research_pool(
         _require(day.previous_open_date == previous, "l1_window_gap")
     runtime = pairs[0][0].snapshot.decision_readiness
     _require(all(m.snapshot.decision_readiness == runtime for m, _ in pairs), "l1_runtime_drift")
+    if scope.reopen_market is not None:
+        # All 24 reads must compare against the same authenticated operation.
+        selected = scope.reopen_market(session, cutoff)
+        _validate_market_publications(selected, session, cutoff)
+        scope = replace(
+            scope, reopen_market=lambda d, c: selected if (d, c) == (session, cutoff) else None
+        )
     results = []
     for market, evidence in pairs:
         prior_listings = len(seen.listing_requests)

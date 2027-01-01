@@ -333,6 +333,7 @@ def _price_member(
     snapshot: EquityResearchSnapshotResult,
     expected: DailyBarEvidence,
     cutoff: datetime,
+    publication_key: str,
 ) -> Mapping[str, object]:
     code = expected.asset_code
     kind = {"daily": AssetType.STOCK, "fund_daily": AssetType.ETF}.get(expected.api_name)
@@ -366,7 +367,7 @@ def _price_member(
         and gate.get("freshness_scope") == "asset"
         and gate.get("asset_code") == code
         and gate.get("dataset_key") == "equity.price.bar"
-        and gate.get("publication_key") == "current"
+        and gate.get("publication_key") == publication_key
         and gate.get("publication_outcome") == "success"
         and gate.get("selected_source") == "tushare"
         and gate.get("publication_id") == expected.publication_id
@@ -434,6 +435,7 @@ def _compare_daily_bar_readback(
     body: bytes,
     calendar: CurrentPublishedExchangeCalendar,
     cutoff: datetime,
+    publication_key: str = "current",
 ) -> None:
     """Compare only the applicable published data. The caller enforces the read scope."""
     code = expected.asset_code
@@ -457,7 +459,7 @@ def _compare_daily_bar_readback(
         body_sha256=expected.body_sha256,
         stock_table=expected.api_name == "daily",
     )
-    row = _price_member(snapshot, expected, cutoff)
+    row = _price_member(snapshot, expected, cutoff, publication_key)
     _require(
         row.get("source") == "tushare"
         and row.get("ingested_run_id") == expected.ingested_run_id

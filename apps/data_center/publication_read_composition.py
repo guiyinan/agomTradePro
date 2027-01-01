@@ -4,14 +4,68 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from contextlib import ExitStack
+from contextvars import ContextVar
+from datetime import date, datetime
 from functools import wraps
 from time import monotonic
-from typing import ParamSpec, TypeVar
+from typing import TYPE_CHECKING, ParamSpec, TypeVar
 
+from django.db import connections
+
+from apps.data_center.domain.control_plane import CanonicalPublication, PublicationMember
 from apps.data_center.infrastructure.publication_read_snapshot import (
     MAX_PUBLICATION_READ_LOCK_SECONDS,
     consistent_publication_read,
 )
+
+if TYPE_CHECKING:
+    from apps.data_center.infrastructure.research_market_publication import PublishedResearchMarket
+
+
+# Only open_research_market binds this while the archived pair's original
+# repeatable-read transaction is live. The key alone is never sufficient.
+_research_read: ContextVar[tuple[PublishedResearchMarket, datetime, object] | None] = ContextVar(
+    "research_market_read", default=None
+)
+
+
+def active_research_publication(
+    dataset: str,
+    key: str,
+    at: datetime | None,
+) -> (
+    tuple[
+        CanonicalPublication,
+        tuple[PublicationMember, ...],
+        dict[tuple[str, str], str],
+        datetime,
+        date,
+    ]
+    | None
+):
+    """Resolve one approved selection only in its original independent snapshot."""
+    bound = _research_read.get()
+    if bound is None:
+        return None
+    group, cutoff, transaction = bound
+    db = connections["default"]
+    if (
+        not db.in_atomic_block
+        or not db.atomic_blocks
+        or db.atomic_blocks[0] is not transaction
+        or (at is not None and at != cutoff)
+        or key != "research-" + group.market.table_operation_id
+    ):
+        return None
+    from apps.data_center.infrastructure.research_market_source import check_research_members
+
+    (pub,) = (
+        p for p in group.publications if p.dataset_key == dataset and p.publication_key == key
+    )
+    members = tuple(m for m in group.members if m.dataset_key == dataset)
+    hashes = check_research_members(group.market, members, frozenset((dataset,)))
+    return pub, members, hashes, cutoff, group.market.day
+
 
 _P = ParamSpec("_P")
 _R = TypeVar("_R")

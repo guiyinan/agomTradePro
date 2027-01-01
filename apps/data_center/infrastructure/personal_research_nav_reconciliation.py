@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
+from datetime import datetime
 from enum import StrEnum
 from typing import Protocol
 from uuid import UUID
@@ -21,6 +22,7 @@ from apps.data_center.application.personal_research_nav_execution import (
 )
 from apps.data_center.application.personal_research_nav_ledger import (
     NavLedgerScope,
+    NavReadback,
     NavReplay,
     SharedBatch,
     SharedCharge,
@@ -30,7 +32,12 @@ from apps.data_center.application.personal_research_nav_originals import NavGrou
 from core.exceptions import DataFetchError
 
 from .personal_research_nav_store import require_nav
-from .personal_research_nav_writer import NavMandate, _reader_snapshot, _verify_readback
+from .personal_research_nav_writer import (
+    NavMandate,
+    _read_finished_at,
+    _reader_snapshot,
+    _verify_readback,
+)
 
 
 class NavResolution(StrEnum):
@@ -64,6 +71,9 @@ class NavWitness:
     digest: str
     head_digest: str
     outcome: NavResolution
+    readback: NavReadback | None = None
+    reader_pid: int | None = None
+    observed_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,6 +82,7 @@ class NavReconciliation:
 
     operation_id: str
     outcome: NavResolution
+    readback: NavReadback | None = None
 
 
 class NavReconciliationSource(NavGroupArchive, Protocol):
@@ -188,6 +199,7 @@ def _observe(
     prior: NavReplay,
     applied: NavReplay,
     witness: NavWitness | None,
+    retained: NavReadback | None = None,
 ) -> NavResolution:
     m = reservation.mandate
     with _reader_snapshot(m, reservation.backend_pid) as at:
@@ -199,40 +211,69 @@ def _observe(
             if type(batch) is SharedBatch:
                 for item in batch.charges:
                     require_nav(source.verify_external_write(m.book, batch, item))
-        _verify_readback(m, expected, at, source)
+        served = _verify_readback(m, expected, at, source)
+        if witness is not None:
+            if witness.observed_at is not None:
+                require_nav(witness.observed_at <= at)
+            if witness.readback is not None:
+                require_nav(retained is None or retained == witness.readback)
+                retained = witness.readback
+        if retained is not None:
+            # Never issue another receipt. Compare the independent, original read
+            # (including its completion clock) to the currently served publication.
+            require_nav(
+                status == "committed"
+                and served is not None
+                and served == (retained.published_at, retained.cutoff, retained.rows)
+                and retained.operation_id == m.pending.request.operation_id
+                and retained.journal_digest == reservation.digest
+                and retained.binding_hash == m.binding.binding_hash
+                and retained.policy_hash == m.book.digest
+                and retained.publication_key == m.book.publication_key
+                and retained.publication == applied.head.current.publication
+                and retained.published_at <= retained.observed_at <= at
+                and retained.observed_at <= retained.cutoff
+                and at <= _read_finished_at()
+            )
         return _compare_witness(
             reservation, status, witness, prior.rows[-1].digest if prior.rows else ""
         )
 
 
-def _reconcile(operation_id: str, source: NavReconciliationSource) -> NavResolution:
+def _reconcile(
+    operation_id: str, source: NavReconciliationSource, retained: NavReadback | None = None
+) -> NavReconciliation:
     require_nav(str(UUID(operation_id)) == operation_id and UUID(operation_id).int > 0)
     reservation = source.reopen(operation_id)
     if reservation is None:
-        return NavResolution.PENDING
+        return NavReconciliation(operation_id, NavResolution.PENDING)
     prior, applied = _states(operation_id, reservation)
     witness = source.witness(operation_id)
-    outcome = NavResolution.PENDING
     with source.independent_reader():
-        first = _observe(source, reservation, prior, applied, witness)
+        first = _observe(source, reservation, prior, applied, witness, retained)
         if first in (NavResolution.CONFLICT, NavResolution.PENDING):
-            return first
+            return NavReconciliation(operation_id, first)
         # Reopen originals before taking a second fresh database snapshot.
         again = source.reopen(operation_id)
         second = source.witness(operation_id)
         if again is None or second is None:
-            return NavResolution.PENDING
+            return NavReconciliation(operation_id, NavResolution.PENDING)
         require_nav(again == reservation and second == witness)
-        outcome = _observe(source, reservation, prior, applied, witness)
-    return outcome
+        outcome = _observe(source, reservation, prior, applied, witness, retained)
+    return NavReconciliation(
+        operation_id, outcome, second.readback if outcome is NavResolution.COMMITTED else None
+    )
 
 
 def reconcile_research_nav(
-    *, operation_id: str, source: NavReconciliationSource
+    *,
+    operation_id: str,
+    source: NavReconciliationSource,
+    retained: NavReadback | None = None,
 ) -> NavReconciliation:
     """Classify one reserved ID without confirming, resubmitting or mutating it."""
     try:
-        outcome = _reconcile(operation_id, source)
+        return _reconcile(operation_id, source, retained)
     except (DatabaseError, DataFetchError, OSError):
         outcome = NavResolution.PENDING
     except (ValueError, TypeError, AttributeError, ObjectDoesNotExist, MultipleObjectsReturned):

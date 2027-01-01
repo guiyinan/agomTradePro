@@ -121,6 +121,7 @@ def _compare_valuation_readback(
     calendar: CurrentPublishedExchangeCalendar,
     cutoff: datetime,
     daily_close: Decimal | None,
+    publication_key: str = "current",
 ) -> None:
     """Compare only the applicable published data. The caller enforces the read scope."""
     code, day, end = expected.asset_code, expected.session, expected.completed_at
@@ -184,7 +185,7 @@ def _compare_valuation_readback(
     gate = section.data
     _require(
         gate.get("dataset_key") == "equity.valuation.fact"
-        and gate.get("publication_key") == "current"
+        and gate.get("publication_key") == publication_key
         and gate.get("publication_id") == expected.publication_id
         and gate.get("publication_hash") == expected.publication_hash
         and gate.get("selected_source") == "tushare",

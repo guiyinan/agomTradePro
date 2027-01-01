@@ -7,6 +7,7 @@ Only the approved close process can supply the Account and independent archive p
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
 from contextlib import AbstractContextManager
 from datetime import datetime
 from typing import Protocol
@@ -510,6 +511,7 @@ def execute_research_quotes(
     authority: ManagedQuoteAuthority,
     capture_fence: NavAccountFenceCapture,
     audit_writer: DataFetchAuditWriter,
+    check_market: Callable[[QuoteMandate], None] | None = None,
 ) -> QuoteSettlement:
     """Charge and append the frozen pool once, with no retry, activation or refund."""
     db = connections["default"]
@@ -539,6 +541,8 @@ def execute_research_quotes(
                     and m.process_id == os.getpid(),
                     "quote reservation target differs",
                 )
+                if check_market is not None:
+                    check_market(m)
                 ctx = _Quotes(db, identity, m, capture_fence, authority, captures, audit_writer)
                 quote_debits(m, captures, ctx.now())
                 ctx.checkpoint()

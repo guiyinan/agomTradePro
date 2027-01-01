@@ -5638,6 +5638,7 @@
           "publication_activation_lease_from_complete_graph"
         ],
         "application/publication_gate_metadata.py": [
+          "publication_freshness_seconds",
           "publication_gate_metadata"
         ],
         "application/publication_idempotence.py": [
@@ -6134,10 +6135,10 @@
       "layers": {
         "application": 225,
         "domain": 76,
-        "infrastructure": 354,
+        "infrastructure": 355,
         "interface": 36,
         "management": 57,
-        "root": 60
+        "root": 61
       },
       "orm_models": {
         "infrastructure/models.py": [

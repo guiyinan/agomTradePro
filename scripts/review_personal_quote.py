@@ -222,10 +222,11 @@ def _verify_gate(
     receipt: CloseQuoteReceipt,
     obs: CloseObservation,
     cutoff: datetime,
+    publication_key: str,
 ) -> None:
     _check(
         data.get("dataset_key") == _DATASET
-        and data.get("publication_key") == "current"
+        and data.get("publication_key") == publication_key
         and data.get("publication_id") == binding.publication_id
         and data.get("blocked_reason") == ""
         and data.get("must_not_use_for_decision") is False
@@ -292,6 +293,7 @@ def _compare_close_quote_readback(
     *,
     cutoff: datetime,
     calendar: CurrentPublishedExchangeCalendar,
+    publication_key: str = "current",
 ) -> None:
     """Compare only the applicable published data. The caller enforces the read scope."""
     obs = review_close_quote(capture, receipt, cutoff=cutoff)
@@ -326,7 +328,7 @@ def _compare_close_quote_readback(
         "quote_section_blocked",
     )
     data = section.data
-    _verify_gate(data, binding, receipt, obs, cutoff)
+    _verify_gate(data, binding, receipt, obs, cutoff, publication_key)
     extra = data.get("extra")
     _check(
         data.get("asset_code") == code

@@ -5,13 +5,17 @@ from __future__ import annotations
 import math
 from collections.abc import Sequence
 from datetime import UTC, date, datetime
+from functools import partial
 from typing import Any
 
 from apps.data_center.application.current_publication_evidence import (
     current_publication_evidence_blocked_reason,
 )
 from apps.data_center.application.price_payload_helpers import _price_bar_payload
-from apps.data_center.application.publication_gate_metadata import publication_gate_metadata
+from apps.data_center.application.publication_gate_metadata import (
+    publication_freshness_seconds,
+    publication_gate_metadata,
+)
 from apps.data_center.application.publication_member_scope import (
     PublicationReadScope,
     select_asset_members_for_freshness,
@@ -60,12 +64,18 @@ from apps.data_center.composition import (
     get_sector_membership_repository,
     get_valuation_fact_repository,
 )
-from apps.data_center.domain.contracts import DatasetContractAmbiguousError, PublicationPolicy
+from apps.data_center.domain import market_time
+from apps.data_center.domain.contracts import PublicationPolicy
+from apps.data_center.domain.control_plane import CanonicalPublication
 from apps.data_center.domain.entities import CapitalFlowFact
 from apps.data_center.domain.enums import AssetType, MarketExchange
 from apps.data_center.domain.execution_quotes import CURRENT_ACTIVE_CONTRACT_RESOLUTION
 from apps.data_center.domain.market_time import cn_market_date_from_observation
-from apps.data_center.publication_read_composition import publication_snapshot
+from apps.data_center.domain.publication_lanes import is_research_market_key
+from apps.data_center.publication_read_composition import (
+    active_research_publication,
+    publication_snapshot,
+)
 from core.exceptions import DataFetchError, DataValidationError
 
 A_SHARE_BEHAVIOR_INDICATORS: dict[str, str] = {
@@ -325,7 +335,16 @@ def _publication_gate(
     """Validate active policy, frozen evidence, mutable facts and source freshness."""
 
     repository = get_canonical_publication_repository()
-    publication = repository.get_current(dataset_key, publication_key)
+    publication: CanonicalPublication | None
+    research = None
+    if is_research_market_key(dataset_key, publication_key):
+        research = active_research_publication(dataset_key, publication_key, now)
+        if research is None:
+            return None
+        publication = research[0]
+        now = research[3]
+    else:
+        publication = repository.get_current(dataset_key, publication_key)
     if publication is None:
         return None
     publication_as_of = getattr(publication, "as_of", None)
@@ -351,13 +370,19 @@ def _publication_gate(
     reference = now or datetime.now(UTC)
     active_policy: PublicationPolicy | None = None
     try:
-        members = tuple(repository.list_members(publication.publication_id))
+        members = (
+            research[1]
+            if research is not None
+            else tuple(repository.list_members(publication.publication_id))
+        )
         active_policy = get_publication_policy_repository().get_active(dataset_key)
         evidence_reason = current_publication_evidence_blocked_reason(
             publication,
             policy=active_policy,
             members=members,
-            fact_content_hashes=repository.get_fact_content_hashes(members),
+            fact_content_hashes=(
+                research[2] if research is not None else repository.get_fact_content_hashes(members)
+            ),
             knowledge_cutoff=reference,
         )
     except (AttributeError, DataFetchError, TypeError, ValueError):
@@ -369,55 +394,14 @@ def _publication_gate(
             freshness_status="unverified",
         )
         return gate
-    try:
-        contract_repository = get_dataset_contract_repository()
-        if publication_key == "execution":
-            contract = contract_repository.get_active_for_execution(dataset_key)
-        else:
-            contract = contract_repository.get_active(dataset_key)
-    except DatasetContractAmbiguousError:
-        if publication_key != "execution":
-            raise
-        gate.update(
-            must_not_use_for_decision=True,
-            blocked_reason="execution_catalog_contract_ambiguous",
-            freshness_status="invalid",
-        )
-        return gate
-    except (OverflowError, TypeError, ValueError):
-        if publication_key != "execution":
-            raise
-        gate.update(
-            must_not_use_for_decision=True,
-            blocked_reason="execution_catalog_contract_invalid",
-            freshness_status="invalid",
-        )
-        return gate
-    if publication_key == "execution":
-        if active_policy is None or (
-            contract is not None and contract.key != active_policy.dataset
-        ):
-            gate.update(
-                must_not_use_for_decision=True,
-                blocked_reason="execution_contract_policy_version_mismatch",
-                freshness_status="invalid",
-            )
-            return gate
-        max_age_seconds = contract.execution_freshness_seconds if contract is not None else None
-        gate.update(
-            contract_version=(contract.key.contract_version if contract is not None else ""),
-            schema_version=(contract.key.schema_version if contract is not None else ""),
-            contract_resolution=CURRENT_ACTIVE_CONTRACT_RESOLUTION,
-            execution_freshness_seconds=max_age_seconds,
-        )
-    else:
-        max_age_seconds = contract.freshness_seconds if contract is not None else None
+    max_age_seconds = publication_freshness_seconds(
+        gate,
+        dataset_key=dataset_key,
+        publication_key=publication_key,
+        active_policy=active_policy,
+        repository=get_dataset_contract_repository,
+    )
     if max_age_seconds is None:
-        gate.update(
-            must_not_use_for_decision=True,
-            blocked_reason="publication_freshness_policy_missing",
-            freshness_status="unverified",
-        )
         return gate
     if asset_code is None:
         oldest_observed_at = repository.get_oldest_member_observed_at(publication.publication_id)
@@ -447,7 +431,18 @@ def _publication_gate(
         freshness_gate.get("blocked_reason") == "canonical_publication_stale"
         and publication_key != "execution"
         and dataset_key in {"equity.quote.snapshot", "equity.price.bar"}
-        and _same_close(members, oldest_observed_at, reference, latest_completed_cn_market_session)
+        and _same_close(
+            members,
+            oldest_observed_at,
+            reference,
+            (
+                latest_completed_cn_market_session
+                if research is None
+                else partial(
+                    market_time.latest_completed_cn_market_session, open_sessions=(research[4],)
+                )
+            ),
+        )
     ):
         freshness_gate.update(
             must_not_use_for_decision=False,
