@@ -70,6 +70,8 @@ from shared.infrastructure.postgres_advisory_lock import (
     derive_scoped_advisory_lock_id,
 )
 
+from .research_financial_calendar import calendar_rows, lock_research_calendar
+
 _DEFAULT_ALIAS: Final[str] = "default"
 _LOCK_TIMEOUT_MS: Final[int] = 5_000
 _LOCK_TIMEOUT_RE: Final[re.Pattern[str]] = re.compile(
@@ -232,8 +234,10 @@ class _FormalExchangeCalendarPublicationSupport:
                 code="CALENDAR_PUBLICATION_AUTHORITY_INVALID",
             ) from error
 
-    def _acquire_catalog_fence(self, connection: BaseDatabaseWrapper) -> None:
-        """Fence catalog phantoms before reading config rows, without row-lock inversion."""
+    def _acquire_catalog_fence(
+        self, connection: BaseDatabaseWrapper, *, reading: bool = False
+    ) -> bool:
+        """Fence catalog phantoms. Return true only with verified Q3 relation locks."""
 
         if connection.vendor == "postgresql":
             # SET LOCAL remains in force for scope and row locks through the
@@ -243,6 +247,10 @@ class _FormalExchangeCalendarPublicationSupport:
                 with connection.cursor() as cursor:
                     previous_timeout = _read_pg_lock_timeout(cursor)
                     _set_pg_lock_timeout(cursor, _bounded_pg_lock_timeout_ms(previous_timeout))
+                    if reading and lock_research_calendar(
+                        cursor, self._using, tables, _PUBLICATION_MODELS
+                    ):
+                        return True
                     for table_name in tables:
                         cursor.execute(
                             f"LOCK TABLE {connection.ops.quote_name(table_name)} IN SHARE MODE"
@@ -252,7 +260,7 @@ class _FormalExchangeCalendarPublicationSupport:
                     "Formal calendar catalog fence is unavailable",
                     code="CALENDAR_FORMAL_STORAGE_UNAVAILABLE",
                 ) from error
-            return
+            return False
         if connection.vendor == "sqlite":
             table_name = connection.ops.quote_name(_SQLITE_FENCE_MODEL._meta.db_table)
             try:
@@ -263,7 +271,7 @@ class _FormalExchangeCalendarPublicationSupport:
                     "Formal calendar SQLite catalog write fence is unavailable",
                     code="CALENDAR_FORMAL_STORAGE_UNAVAILABLE",
                 ) from error
-            return
+            return False
         raise DataFetchError(
             "Formal calendar publication supports only PostgreSQL and SQLite",
             code="CALENDAR_FORMAL_DATABASE_UNSUPPORTED",
@@ -459,6 +467,8 @@ class _FormalExchangeCalendarPublicationSupport:
     def _lock_and_rebuild_snapshots(
         self,
         snapshot_ids: Sequence[str],
+        *,
+        fenced: bool = False,
     ) -> tuple[
         dict[str, ExchangeCalendarSnapshot],
         dict[str, ExchangeCalendarSnapshotFactModel],
@@ -485,8 +495,7 @@ class _FormalExchangeCalendarPublicationSupport:
             )
         raw_ids = tuple(sorted({raw_id for _snapshot_id, raw_id in raw_links}))
         locked_raw_rows = list(
-            RawPayloadModel._default_manager.using(self._using)
-            .select_for_update()
+            calendar_rows(RawPayloadModel, self._using, fenced)
             .filter(payload_id__in=raw_ids)
             .order_by("payload_id")
         )
@@ -496,8 +505,7 @@ class _FormalExchangeCalendarPublicationSupport:
                 code="CALENDAR_FORMAL_RAW_PAYLOAD_MISSING",
             )
         facts = tuple(
-            ExchangeCalendarSnapshotFactModel._default_manager.using(self._using)
-            .select_for_update()
+            calendar_rows(ExchangeCalendarSnapshotFactModel, self._using, fenced)
             .select_related("raw_payload")
             .filter(snapshot_id__in=parsed_ids)
             .order_by("snapshot_id")

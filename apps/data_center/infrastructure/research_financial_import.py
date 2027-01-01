@@ -87,6 +87,7 @@ from .personal_research_nav_store import require_restricted_nav_role, verify_nav
 from .personal_research_nav_writer import _read_finished_at, _reader_snapshot
 from .provider_state_repositories import RawAuditRepository
 from .publication_policy_repository import PublicationPolicyRepository
+from .research_financial_calendar import research_calendar
 from .research_financial_claim import (
     claimed_workflow,
     existing_cursors,
@@ -757,7 +758,8 @@ def forecast_research_financial(
         forecasts = []
         for ordinal, pair in enumerate(pairs):
             checkpoint()
-            forecast = _preview(m, identity, inputs, ordinal, pair, guard, run)[-1]
+            with research_calendar(m.scope.book.digest, m.binding.writer_role):
+                forecast = _preview(m, identity, inputs, ordinal, pair, guard, run)[-1]
             forecast.record(selected_count=len(forecast.required_metrics))
             forecasts.append(forecast)
         seal_preparation(
@@ -786,7 +788,8 @@ def ingest_research_financial(
             occupied = True
             _require(authority.reserve(m, observed) is True, "cannot reserve Q3")
             checkpoint()
-            evidence, events, facts = _write(m, identity, inputs, pairs, guard)
+            with research_calendar(m.scope.book.digest, m.binding.writer_role):
+                evidence, events, facts = _write(m, identity, inputs, pairs, guard)
             at = checkpoint().observed_at
             read = authority.evidence(m, evidence, facts, at)
             _require(

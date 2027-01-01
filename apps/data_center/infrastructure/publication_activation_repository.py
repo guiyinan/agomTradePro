@@ -11,7 +11,10 @@ from uuid import UUID
 from django.db import DatabaseError, connections, transaction
 from django.utils import timezone
 
-from apps.data_center.application.personal_research_financial import ResearchFinancialAccess
+from apps.data_center.application.personal_research_financial import (
+    ResearchFinancialAccess,
+    ResearchFinancialScope,
+)
 from apps.data_center.application.publication_activation import (
     PublicationActivationAuditWriter,
     PublicationActivationAuthorityFence,
@@ -46,6 +49,7 @@ from core.integration.data_center_audit import (
     SystemAuditEventOutboxCommit,
 )
 
+from .catalog_models import DatasetPublicationPolicyModel
 from .fact_and_operational_models import RawAuditModel
 from .market_structure_snapshot import (
     MARKET_STRUCTURE_DATASET,
@@ -70,6 +74,43 @@ _DEFAULT_ALIAS: Final[str] = "default"
 _CANDIDATE_STATES: Final[frozenset[str]] = frozenset(
     {PublicationState.CANDIDATE.value, PublicationState.PUBLISHED.value}
 )
+
+
+def _require_publisher_locks(login: str) -> None:
+    """The approved Q3 login must already hold both locks in this transaction."""
+    with connections[_DEFAULT_ALIAS].cursor() as cursor:
+        cursor.execute("""
+            SELECT current_user, session_user, count(*)=2 AND bool_and(
+                c.relkind='r' AND NOT c.relrowsecurity AND NOT c.relhassubclass
+                AND pg_catalog.to_regclass(c.relname::text)::oid=c.oid
+                AND EXISTS (
+                    SELECT FROM pg_catalog.pg_locks l
+                    WHERE l.pid=pg_backend_pid() AND l.granted AND l.locktype='relation'
+                    AND l.database=(SELECT oid FROM pg_catalog.pg_database WHERE datname=current_database())
+                    AND l.relation=c.oid AND l.mode='ExclusiveLock'))
+            FROM pg_catalog.pg_class c
+            WHERE c.oid IN ('public.data_center_dataset_publication_policy'::regclass,
+                            'public.data_center_raw_audit'::regclass)
+            """)
+        row = cursor.fetchone()
+    if row is None or len(row) != 3 or row[:2] != (login, login) or row[2] is not True:
+        raise PublicationActivationError("unconfirmed Q3 publisher locks")
+
+
+def _research_evidence_locked(
+    scope: ResearchFinancialScope | None, publication: CanonicalPublication
+) -> bool:
+    if scope is None:
+        return False
+    if (
+        type(scope) is not ResearchFinancialScope
+        or publication.dataset_key != "equity.financial.fact"
+        or publication.publication_key != scope.publication_key
+        or DatasetPublicationPolicyModel._default_manager.db != _DEFAULT_ALIAS
+    ):
+        raise PublicationActivationError("Q3 publisher locks outside the approved scope")
+    _require_publisher_locks(scope.binding.writer_role)
+    return True
 
 
 class DjangoPublicationActivationRepository:
@@ -313,6 +354,7 @@ class DjangoPublicationActivationRepository:
                 "publication fact activation fence is unavailable"
             ) from error
 
+        research_scope = None
         if self._research_financial is not None or (
             request.dataset_key == "equity.financial.fact"
             and request.publication_key.startswith("research-q3-")
@@ -327,6 +369,7 @@ class DjangoPublicationActivationRepository:
             ):
                 raise PublicationActivationError("A Q3 publication requires its isolated approval.")
             stage_research_financial(self, self._research_financial, lease)
+            research_scope = self._research_financial.release.scope
 
         pointer = (
             CanonicalPublicationPointerModel._default_manager.select_for_update()
@@ -411,6 +454,7 @@ class DjangoPublicationActivationRepository:
             effective_observation,
             candidate.to_domain(),
             activation_at,
+            research_scope=research_scope,
         )
 
         members = tuple(
@@ -438,6 +482,7 @@ class DjangoPublicationActivationRepository:
                 if self._research_financial is not None
                 else self._date_contract
             ),
+            research_scope=research_scope,
         )
         if is_financial_batch_key(candidate.dataset_key, candidate.publication_key):
             if self._batch_authority is None or (
@@ -586,6 +631,8 @@ class DjangoPublicationActivationRepository:
         observation: DataPublicationAuditObservation,
         publication: CanonicalPublication,
         activation_at: datetime,
+        *,
+        research_scope: ResearchFinancialScope | None = None,
     ) -> None:
         """Require the prebuilt publication audit evidence to match the candidate."""
 
@@ -615,11 +662,13 @@ class DjangoPublicationActivationRepository:
             raise PublicationActivationError("publication audit timing or run evidence differs")
         if not observation.raw_audit_id.isdecimal() or int(observation.raw_audit_id) <= 0:
             raise PublicationActivationError("publication raw audit identity is invalid")
-        raw_audit = (
-            RawAuditModel._default_manager.select_for_update()
-            .filter(pk=int(observation.raw_audit_id))
-            .first()
+        audits = RawAuditModel._default_manager
+        rows = (
+            audits.using(_DEFAULT_ALIAS)
+            if _research_evidence_locked(research_scope, publication)
+            else audits.select_for_update()
         )
+        raw_audit = rows.filter(pk=int(observation.raw_audit_id)).first()
         if raw_audit is None:
             raise PublicationActivationError("publication raw audit evidence is missing")
         if (
@@ -731,10 +780,17 @@ class DjangoPublicationActivationRepository:
         members: tuple[PublicationMember, ...],
         activated_at: datetime,
         date_contract: FirstBatchDateContract | ResearchDateContract | None = None,
+        *,
+        research_scope: ResearchFinancialScope | None = None,
     ) -> None:
         """Revalidate current policy and evidence immediately before switching."""
 
-        policy = PublicationPolicyRepository().get_locked_active(publication.dataset_key)
+        policies = PublicationPolicyRepository()
+        policy = (
+            policies.get_active(publication.dataset_key)
+            if _research_evidence_locked(research_scope, publication)
+            else policies.get_locked_active(publication.dataset_key)
+        )
         if policy is None:
             raise PublicationActivationError("publication active policy changed")
         try:

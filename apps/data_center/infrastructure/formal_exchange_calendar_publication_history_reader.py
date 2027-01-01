@@ -46,6 +46,7 @@ from .formal_exchange_calendar_publication_support import (
     _is_utc_datetime,
     _parse_uuid,
 )
+from .research_financial_calendar import calendar_rows
 
 
 class DjangoFormalExchangeCalendarPublicationHistoryReader(
@@ -104,7 +105,7 @@ class DjangoFormalExchangeCalendarPublicationHistoryReader(
                 code="CALENDAR_PUBLICATION_AUDIT_ALIAS_MISMATCH",
             )
         self._require_postgresql_read_committed(connection)
-        self._acquire_catalog_fence(connection)
+        fenced = self._acquire_catalog_fence(connection, reading=True)
         publication_key = exchange_calendar_publication_key(query.exchange)
         self._acquire_scope_fence(connection, query.dataset_key, publication_key)
         server_now = self._clock_now()
@@ -121,8 +122,7 @@ class DjangoFormalExchangeCalendarPublicationHistoryReader(
         try:
             publication_id = _parse_uuid(query.publication_id, "publication_id")
             publication = (
-                CanonicalPublicationModel._default_manager.using(self._using)
-                .select_for_update()
+                calendar_rows(CanonicalPublicationModel, self._using, fenced)
                 .filter(publication_id=publication_id)
                 .first()
             )
@@ -151,19 +151,18 @@ class DjangoFormalExchangeCalendarPublicationHistoryReader(
                 dataset_key=query.dataset_key,
                 publication_key=publication_key,
                 target_publication_id=publication.publication_id,
+                fenced=fenced,
                 as_of=query.as_of,
                 server_now=server_now,
             )
 
             members = list(
-                PublicationMemberModel._default_manager.using(self._using)
-                .select_for_update()
+                calendar_rows(PublicationMemberModel, self._using, fenced)
                 .filter(publication_id=publication_id)
                 .order_by("member_id")
             )
             coverages = list(
-                CoverageSnapshotModel._default_manager.using(self._using)
-                .select_for_update()
+                calendar_rows(CoverageSnapshotModel, self._using, fenced)
                 .filter(publication_id=publication_id)
                 .order_by("coverage_id")
             )
@@ -173,7 +172,7 @@ class DjangoFormalExchangeCalendarPublicationHistoryReader(
                     code="CALENDAR_FORMAL_PUBLICATION_CARDINALITY_INVALID",
                 )
             snapshot_ids = self._snapshot_ids_for_publication(query.publication_id)
-            snapshots, facts = self._lock_and_rebuild_snapshots(snapshot_ids)
+            snapshots, facts = self._lock_and_rebuild_snapshots(snapshot_ids, fenced=fenced)
             snapshot = snapshots.get(snapshot_ids[0])
             fact_model = facts.get(snapshot_ids[0])
             if snapshot is None or fact_model is None:
@@ -424,6 +423,7 @@ class DjangoFormalExchangeCalendarPublicationHistoryReader(
         dataset_key: str,
         publication_key: str,
         target_publication_id: UUID,
+        fenced: bool,
         as_of: datetime,
         server_now: datetime,
     ) -> None:
@@ -439,8 +439,7 @@ class DjangoFormalExchangeCalendarPublicationHistoryReader(
                 code="CALENDAR_HISTORY_ROLLBACK_UNSUPPORTED",
             )
         rows = list(
-            CanonicalPublicationModel._default_manager.using(self._using)
-            .select_for_update()
+            calendar_rows(CanonicalPublicationModel, self._using, fenced)
             .filter(
                 dataset_key=dataset_key,
                 publication_key=publication_key,

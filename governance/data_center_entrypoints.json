@@ -26,17 +26,17 @@
       "script": 46,
       "sdk": 57,
       "terminal_tui": 32,
-      "test_evidence": 183,
+      "test_evidence": 184,
       "workflow_step": 18
     },
     "by_status": {
       "active_public": 988,
       "adjacent_operational": 352,
-      "candidate-review": 124,
+      "candidate-review": 125,
       "compatibility": 140,
       "retired_blocked": 0
     },
-    "total": 1604
+    "total": 1605
   },
   "entries": [
     {
@@ -14707,6 +14707,16 @@
       "path": "tests/component/data_center/test_research_close_tables_postgres.py",
       "status": "candidate-review",
       "symbol": "test_research_close_tables_postgres",
+      "target": ""
+    },
+    {
+      "category": "test_evidence",
+      "evidence": "executable operational test/migration evidence; governance review required",
+      "id": "test_evidence:tests/component/data_center/test_research_financial_calendar_postgres.py:test_research_financial_calendar_postgres:",
+      "locator": "",
+      "path": "tests/component/data_center/test_research_financial_calendar_postgres.py",
+      "status": "candidate-review",
+      "symbol": "test_research_financial_calendar_postgres",
       "target": ""
     },
     {

@@ -61,6 +61,7 @@ from apps.data_center.infrastructure.publication_models import (
 from .catalog_runtime_repositories import DatasetContractRepository
 from .control_plane_repositories import CanonicalPublicationRepository
 from .publication_policy_repository import PublicationPolicyRepository
+from .research_financial_calendar import research_calendar
 
 if TYPE_CHECKING:
     from apps.data_center.infrastructure.publication_activation_repository import (
@@ -196,14 +197,15 @@ def stage_research_financial(
         guard.assert_current()
         group = [(repo, fact) for repo, fact in pending if fact.asset_code == code]
         _require(len(group) == 10, "incomplete financial group")
-        actual.extend(
-            group[0][0].list_publication_candidates(
-                [fact for _, fact in group],
-                verification_request=FinancialV3FactVerificationRequest(
-                    Purpose.CURRENT_PUBLICATION
-                ),
+        with research_calendar(s.book.digest, s.binding.writer_role):
+            actual.extend(
+                group[0][0].list_publication_candidates(
+                    [fact for _, fact in group],
+                    verification_request=FinancialV3FactVerificationRequest(
+                        Purpose.CURRENT_PUBLICATION
+                    ),
+                )
             )
-        )
     guard.assert_current()
     _require(
         tuple(sorted(actual, key=lambda x: x.natural_key)) == candidate.references,
@@ -358,32 +360,38 @@ def read_research_financial_group(access: ResearchFinancialAccess) -> dict[str, 
     read = access.evidence
     before = _snapshot(access, candidate)
     reader = _reader(access)
-    reader._verify_current_calendars(read)
-    request = FinancialV3FactVerificationRequest(Purpose.POINT_IN_TIME_READ, known_at=read.as_of)
-    result: dict[str, dict[str, object]] = {}
-    for code in access.release.scope.codes:
-        group = [(repo, fact) for repo, fact in before.pending if fact.asset_code == code]
-        pks = tuple(m.fact_pk for m in candidate.members if m.natural_key.split(":", 1)[0] == code)
-        _require(len(group) == len(pks) == 10, "incomplete Q3 issuer")
-        facts = group[0][0].get_facts(
-            code,
-            limit=10,
-            end=cn_market_date_from_observation(read.as_of),
-            fact_pks=pks,
-            knowledge_cutoff=read.as_of,
-            verification_request=request,
+    r = access.release.scope
+    with research_calendar(r.book.digest, r.reader_role):
+        reader._verify_current_calendars(read)
+        request = FinancialV3FactVerificationRequest(
+            Purpose.POINT_IN_TIME_READ, known_at=read.as_of
         )
-        _require(
-            len(facts) == 10
-            and {f.metric_code: f for f in facts} == {f.metric_code: f for _, f in group},
-            "Q3 PIT member drift",
-        )
-        result[code] = {
-            **before.gate,
-            "asset_code": code,
-            "freshness_scope": "asset",
-            "rows": [f.to_dict() for f in facts],
-        }
-    reader._verify_current_calendars(read)
+        result: dict[str, dict[str, object]] = {}
+        for code in access.release.scope.codes:
+            group = [(repo, fact) for repo, fact in before.pending if fact.asset_code == code]
+            pks = tuple(
+                m.fact_pk for m in candidate.members if m.natural_key.split(":", 1)[0] == code
+            )
+            _require(len(group) == len(pks) == 10, "incomplete Q3 issuer")
+            facts = group[0][0].get_facts(
+                code,
+                limit=10,
+                end=cn_market_date_from_observation(read.as_of),
+                fact_pks=pks,
+                knowledge_cutoff=read.as_of,
+                verification_request=request,
+            )
+            _require(
+                len(facts) == 10
+                and {f.metric_code: f for f in facts} == {f.metric_code: f for _, f in group},
+                "Q3 PIT member drift",
+            )
+            result[code] = {
+                **before.gate,
+                "asset_code": code,
+                "freshness_scope": "asset",
+                "rows": [f.to_dict() for f in facts],
+            }
+        reader._verify_current_calendars(read)
     _require(_snapshot(access, candidate) == before, "research publication changed during read")
     return result

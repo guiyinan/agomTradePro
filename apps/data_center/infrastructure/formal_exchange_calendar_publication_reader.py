@@ -71,7 +71,7 @@ class _FormalExchangeCalendarPublicationReader(_FormalExchangeCalendarPublicatio
         )
         self._require_router_alias()
         self._require_postgresql_read_committed(connection)
-        self._acquire_catalog_fence(connection)
+        fenced = self._acquire_catalog_fence(connection, reading=True)
         publication_key = exchange_calendar_publication_key(query.exchange)
         self._acquire_scope_fence(connection, query.dataset_key, publication_key)
         pointer_hint = self._read_pointer(query.dataset_key, publication_key)
@@ -89,8 +89,12 @@ class _FormalExchangeCalendarPublicationReader(_FormalExchangeCalendarPublicatio
                 code="CALENDAR_FORMAL_POINTER_PLACEHOLDER",
             )
         snapshot_ids = self._snapshot_ids_for_publication(hint.publication_id)
-        snapshots, facts = self._lock_and_rebuild_snapshots(snapshot_ids)
-        pointer_model = self._lock_pointer(query.dataset_key, publication_key)
+        snapshots, facts = self._lock_and_rebuild_snapshots(snapshot_ids, fenced=fenced)
+        pointer_model = (
+            self._read_pointer(query.dataset_key, publication_key)
+            if fenced
+            else self._lock_pointer(query.dataset_key, publication_key)
+        )
         if pointer_model is None:
             raise DataFetchError(
                 "Formal calendar pointer disappeared during read",
@@ -108,7 +112,7 @@ class _FormalExchangeCalendarPublicationReader(_FormalExchangeCalendarPublicatio
             snapshots=snapshots,
             facts=facts,
             knowledge_cutoff=query.as_of,
-            lock_rows=True,
+            lock_rows=not fenced,
         )
         try:
             result = CurrentPublishedExchangeCalendar(

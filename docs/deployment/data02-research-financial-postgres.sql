@@ -11,9 +11,14 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
     pinned text;
 BEGIN
-    SELECT policy INTO STRICT pinned FROM research_nav.scope
-        WHERE writer <> session_user FOR UPDATE;
+    -- Install the import binding before the first call. Only its publisher
+    -- may hold these locks, never grant publisher DML on raw audit or policy.
+    SELECT n.policy INTO STRICT pinned FROM research_nav.scope n
+        JOIN research_financial.binding b ON n.policy=b.policy
+        WHERE n.writer <> session_user AND b.publisher=session_user FOR UPDATE OF n,b;
     LOCK TABLE research_nav.journal, research_nav.audit, research_nav.outbox IN SHARE MODE;
+    LOCK TABLE public.data_center_dataset_publication_policy, public.data_center_raw_audit
+        IN EXCLUSIVE MODE;
     RETURN pinned;
 END;
 $$;

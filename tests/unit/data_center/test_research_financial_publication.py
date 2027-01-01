@@ -314,3 +314,95 @@ def test_q3_locked_policy_rejects_scope_drift_and_first_ten_injection(monkeypatc
     active = replace(active, allow_partial=False)
     with pytest.raises(activation.PublicationActivationError):
         check(snapshot, target.members, read.as_of, dates)
+
+
+def test_q3_publisher_checks_locked_raw_and_policy_without_direct_row_locks(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    from apps.data_center.application.personal_research_financial import (
+        prepare_research_financial_candidate,
+        review_research_dates,
+    )
+    from apps.data_center.infrastructure import publication_activation_repository as activation
+
+    scope, read = financial_scope_and_read(continuous=True)
+    index = "b" * 64
+    dates = review_research_dates(scope, read, index)
+    target = prepare_research_financial_candidate(
+        scope, read, date_contract=dates, index_sha256=index
+    )
+    pub = target.publication
+    obs = activation.DataPublicationAuditObservation(
+        dataset_key=pub.dataset_key,
+        publication_key=pub.publication_key,
+        publication_id=pub.publication_id,
+        publication_version=pub.policy_version,
+        publication_hash=pub.publication_hash,
+        provider_key=pub.selected_source,
+        run_id=pub.run_id,
+        ingested_run_id=pub.run_id,
+        member_count=pub.member_count,
+        coverage_requested_count=pub.coverage.requested_count,
+        coverage_eligible_count=pub.coverage.eligible_count,
+        coverage_selected_count=pub.coverage.selected_count,
+        outcome=activation.AuditOutcome.PUBLISHED,
+        raw_audit_id="7",
+        raw_audit_version="1",
+        raw_audit_content_hash="a" * 64,
+        occurred_at=read.as_of,
+        recorded_at=read.as_of,
+    )
+    manager = MagicMock()
+    raw = SimpleNamespace(
+        content_hash=obs.raw_audit_content_hash,
+        run_id=pub.run_id,
+        ingested_run_id=pub.run_id,
+        provider_name=pub.selected_source,
+    )
+    manager.filter.return_value.first.return_value = raw
+    manager.using.return_value = manager
+    manager.select_for_update.return_value = manager
+    monkeypatch.setattr(activation, "RawAuditModel", SimpleNamespace(_default_manager=manager))
+    policies = MagicMock()
+    policies.return_value.get_active.return_value = read.active_policy
+    monkeypatch.setattr(activation, "PublicationPolicyRepository", policies)
+    db = MagicMock()
+    cursor = db.cursor.return_value.__enter__.return_value
+    role = scope.binding.writer_role
+    cursor.fetchone.return_value = (role, role, True)
+    monkeypatch.setattr(activation, "connections", {"default": db})
+    repo = activation.DjangoPublicationActivationRepository
+    repo._validate_audit_observation(obs, pub, read.as_of, research_scope=scope)
+    repo._validate_policy_snapshot(pub, target.members, read.as_of, dates, research_scope=scope)
+    manager.using.assert_called_once_with("default")
+    manager.filter.assert_called_once_with(pk=7)
+    manager.select_for_update.assert_not_called()
+    policies.return_value.get_locked_active.assert_not_called()
+    policies.return_value.get_active.assert_called_once_with(pub.dataset_key)
+    with pytest.raises(activation.PublicationActivationError, match="outside the approved scope"):
+        repo._validate_policy_snapshot(
+            replace(pub, publication_key="batch-" + scope.book.digest),
+            target.members,
+            read.as_of,
+            dates,
+            research_scope=scope,
+        )
+    raw.content_hash = "f" * 64
+    with pytest.raises(activation.PublicationActivationError, match="evidence drifted"):
+        repo._validate_audit_observation(obs, pub, read.as_of, research_scope=scope)
+    policies.return_value.get_active.return_value = replace(read.active_policy, allow_partial=False)
+    with pytest.raises(activation.PublicationActivationError):
+        repo._validate_policy_snapshot(pub, target.members, read.as_of, dates, research_scope=scope)
+    for wrong in [(role, role, False), (role, role, 1), ("other", role, True), None]:
+        cursor.fetchone.return_value = wrong
+        with pytest.raises(activation.PublicationActivationError, match="publisher locks"):
+            repo._validate_audit_observation(obs, pub, read.as_of, research_scope=scope)
+        with pytest.raises(activation.PublicationActivationError, match="publisher locks"):
+            repo._validate_policy_snapshot(
+                pub, target.members, read.as_of, dates, research_scope=scope
+            )
+    # A key alone does not opt an ordinary caller into the dedicated lock path.
+    raw.content_hash = obs.raw_audit_content_hash
+    repo._validate_audit_observation(obs, pub, read.as_of)
+    manager.select_for_update.assert_called_once_with()

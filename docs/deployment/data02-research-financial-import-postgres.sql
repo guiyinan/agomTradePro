@@ -3,7 +3,8 @@
 -- No grants, registrations, role creation, fabricated approvals or pointer writes.
 -- Register exactly one approved binding externally. Only issuer inserts approval.
 -- The writer needs the existing audited native fact UOW, never ledger DML.
--- The independent reader has SELECT only. Owner installation must be atomic.
+-- For table access the independent reader has SELECT only. Only writer, publisher and
+-- reader may EXECUTE lock_calendar. Owner installation must be atomic.
 CREATE SCHEMA research_financial;
 REVOKE ALL ON SCHEMA research_financial FROM PUBLIC;
 
@@ -37,6 +38,26 @@ END;
 $$;
 CREATE TRIGGER pin_issuer BEFORE INSERT ON research_financial.approval
 FOR EACH ROW EXECUTE FUNCTION research_financial.pin_issuer();
+
+-- Dedicated Q3 callers only. No table DML or role membership is delegated.
+-- The same installation owner as lock_import must hold the fixed table locks.
+CREATE FUNCTION research_financial.lock_calendar() RETURNS text
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE pinned text;
+BEGIN
+    SELECT n.policy INTO STRICT pinned FROM research_nav.scope n
+        JOIN research_financial.binding b ON n.policy=b.policy
+        WHERE session_user IN (b.writer,b.reader,b.publisher);
+    LOCK TABLE public.data_center_dataset_contract,public.data_center_dataset_publication_policy
+        IN SHARE MODE;
+    -- Block row lockers and DML, while allowing ordinary SELECT. Never use in a shared catalog.
+    LOCK TABLE public.data_center_raw_payload,public.data_center_exchange_calendar_snapshot_fact,
+        public.data_center_canonical_publication_pointer,public.data_center_canonical_publication,
+        public.data_center_publication_member,public.data_center_coverage_snapshot IN EXCLUSIVE MODE;
+    RETURN pinned;
+END;
+$$;
+REVOKE ALL ON FUNCTION research_financial.lock_calendar() FROM PUBLIC;
 
 CREATE FUNCTION research_financial.lock_import() RETURNS text
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
