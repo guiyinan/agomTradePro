@@ -192,11 +192,13 @@ def test_data_center_script_imports_remain_candidate_review_after_registration(
         "scripts/decode_research_nav_primary.py",
         "scripts/prepare_financial_hundred_scope.py",
         "scripts/prepare_s6_candidate_source_snapshot.py",
+        "scripts/read_personal_market.py",
         "scripts/reconcile_financial_issuer_holds.py",
         "scripts/reconcile_financial_source_dates.py",
         "scripts/refresh_s6_isolated_market_graph.py",
         "scripts/reopen_financial_followup_filings.py",
         "scripts/reopen_financial_market_filings.py",
+        "scripts/reopen_research_nav.py",
         "scripts/replay_ref05_public_evidence.py",
         "scripts/review_financial_hundred_dates.py",
         "scripts/review_financial_issuer_documents.py",
@@ -218,6 +220,8 @@ def test_data_center_script_imports_remain_candidate_review_after_registration(
     ]
     for path in (
         "scripts/decode_research_nav_primary.py",
+        "scripts/read_personal_market.py",
+        "scripts/reopen_research_nav.py",
         "scripts/review_personal_listing_audit.py",
         "scripts/review_personal_listing_binding.py",
         "scripts/review_personal_listing_transport.py",
