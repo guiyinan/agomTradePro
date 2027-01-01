@@ -53,6 +53,7 @@ from apps.data_center.infrastructure.financial_availability_governance_models im
     FinancialAvailabilityGovernanceRecordModel,
     FinancialAvailabilityOwnerEventModel,
 )
+from apps.data_center.infrastructure.research_financial_calendar import research_source_rows
 from apps.data_center.infrastructure.statutory_source_models import (
     StatutorySourceDocumentCaptureModel,
     StatutorySourceDocumentRevisionModel,
@@ -438,8 +439,9 @@ class DjangoFinancialAvailabilityGovernanceRepository:
                 code="FIN_AVAILABILITY_CURRENT_SCOPE_INVALID",
             )
         rows = (
-            FinancialAvailabilityGovernanceRecordModel._default_manager.using(self._using)
-            .select_for_update()
+            research_source_rows(
+                FinancialAvailabilityGovernanceRecordModel._default_manager.using(self._using)
+            )
             .filter(kind=kind.value, exchange=exchange)
             .order_by("record_id", "record_version", "row_id")
         )
@@ -638,8 +640,10 @@ class DjangoFinancialAvailabilityOwnerEventRepository:
 
         _require_single_read_committed_uow(connections[self._using], self._using)
         rows = (
-            FinancialAvailabilityOwnerEventModel._default_manager.using(self._using)
-            .select_for_update(of=("self",))
+            research_source_rows(
+                FinancialAvailabilityOwnerEventModel._default_manager.using(self._using),
+                self_only=True,
+            )
             .select_related(
                 "governance_record",
                 "actor",

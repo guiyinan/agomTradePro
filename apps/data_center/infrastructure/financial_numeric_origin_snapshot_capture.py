@@ -29,6 +29,7 @@ from apps.data_center.infrastructure.financial_numeric_origin_snapshot_codec imp
     encode_origin_snapshot,
 )
 from apps.data_center.infrastructure.models import ProviderConfigModel, PublisherCatalogModel
+from apps.data_center.infrastructure.research_financial_calendar import research_source_rows
 from core.exceptions import DataValidationError
 
 _CATALOG_CONFIG_KEY = "statutory_source_catalog"
@@ -112,8 +113,7 @@ def load_origin_snapshot_seed(
         raise _blocked("Statutory source catalog is disabled")
     selected_index = select_rule_index(profile, capture)
     publisher_row = (
-        PublisherCatalogModel._default_manager.using(using)
-        .select_for_update()
+        research_source_rows(PublisherCatalogModel._default_manager.using(using))
         .filter(code=profile.publisher_code)
         .first()
     )

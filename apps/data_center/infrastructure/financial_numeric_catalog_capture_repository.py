@@ -35,6 +35,7 @@ from apps.data_center.infrastructure.financial_numeric_origin_snapshot_capture i
     prepare_origin_snapshot_seed_for_capture,
 )
 from apps.data_center.infrastructure.models import ProviderConfigModel
+from apps.data_center.infrastructure.research_financial_calendar import research_source_rows
 from apps.data_center.infrastructure.statutory_source_models import (
     _activate_statutory_source_uow,
     _claim_statutory_source_insert,
@@ -188,7 +189,7 @@ class DjangoFinancialNumericSourceCaptureRepository:
 
         query = ProviderConfigModel._default_manager.using(self._using)
         if for_update:
-            query = query.select_for_update()
+            query = research_source_rows(query)
         provider = query.filter(pk=provider_id).first()
         if (
             provider is None
@@ -251,8 +252,7 @@ class DjangoFinancialNumericSourceCaptureRepository:
         """Lock one exact successful audit row without sampling a pre-lock cutoff."""
 
         audits = tuple(
-            EgressRequestAuditModel._default_manager.using(self._using)
-            .select_for_update()
+            research_source_rows(EgressRequestAuditModel._default_manager.using(self._using))
             .filter(
                 request_id=capture_id,
                 provider_id=provider_id,
@@ -469,8 +469,10 @@ class DjangoFinancialNumericSourceCaptureRepository:
             )
         self._require_postgres_read_committed_uow()
         row = (
-            FinancialNumericSourceDocumentCaptureModel._default_manager.using(self._using)
-            .select_for_update(of=("self",))
+            research_source_rows(
+                FinancialNumericSourceDocumentCaptureModel._default_manager.using(self._using),
+                self_only=True,
+            )
             .filter(capture_id=reference.capture_id)
             .first()
         )

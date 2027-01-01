@@ -41,6 +41,44 @@ FOR EACH ROW EXECUTE FUNCTION research_financial.pin_issuer();
 
 -- Dedicated Q3 callers only. No table DML or role membership is delegated.
 -- The same installation owner as lock_import must hold the fixed table locks.
+-- Q3 evidence only. In the same transaction, at the original lock site.
+-- Grant EXECUTE like lock_calendar below. The PIT reader only needs the
+-- statutory SHARE pair. Fixed relations and modes; no dynamic SQL.
+CREATE FUNCTION research_financial.lock_source(relation_name text) RETURNS text
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE pinned text; pit boolean;
+BEGIN
+    SELECT n.policy,b.reader=session_user INTO STRICT pinned,pit FROM research_nav.scope n
+        JOIN research_financial.binding b ON n.policy=b.policy
+        WHERE session_user IN (b.writer,b.reader,b.publisher)
+          AND n.writer NOT IN (b.writer,b.reader,b.publisher,b.issuer);
+    CASE
+        WHEN relation_name='dc_statutory_source_revision' THEN
+            LOCK TABLE public.dc_statutory_source_revision IN SHARE MODE;
+        WHEN relation_name='dc_statutory_source_capture' THEN
+            LOCK TABLE public.dc_statutory_source_capture IN SHARE MODE;
+        WHEN pit THEN RAISE insufficient_privilege;
+        WHEN relation_name='data_center_financial_availability_governance_record' THEN
+            LOCK TABLE public.data_center_financial_availability_governance_record IN EXCLUSIVE MODE;
+        WHEN relation_name='data_center_financial_availability_owner_event' THEN
+            LOCK TABLE public.data_center_financial_availability_owner_event IN EXCLUSIVE MODE;
+        WHEN relation_name='data_center_fin_numeric_doc_capture' THEN
+            LOCK TABLE public.data_center_fin_numeric_doc_capture IN EXCLUSIVE MODE;
+        WHEN relation_name='data_center_provider_config' THEN
+            LOCK TABLE public.data_center_provider_config IN EXCLUSIVE MODE;
+        WHEN relation_name='data_center_egress_request_audit' THEN
+            LOCK TABLE public.data_center_egress_request_audit IN EXCLUSIVE MODE;
+        WHEN relation_name='data_center_publisher_catalog' THEN
+            LOCK TABLE public.data_center_publisher_catalog IN EXCLUSIVE MODE;
+        WHEN relation_name='data_center_fin_metric_source_entry' THEN
+            LOCK TABLE public.data_center_fin_metric_source_entry IN EXCLUSIVE MODE;
+        ELSE RAISE insufficient_privilege;
+    END CASE;
+    RETURN pinned;
+END;
+$$;
+REVOKE ALL ON FUNCTION research_financial.lock_source(text) FROM PUBLIC;
+
 CREATE FUNCTION research_financial.lock_calendar() RETURNS text
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE pinned text;

@@ -45,6 +45,7 @@ from apps.data_center.infrastructure.financial_v3_current_uow import (
     require_financial_v3_caller_owned_uow,
 )
 from apps.data_center.infrastructure.models import ProviderConfigModel, PublisherCatalogModel
+from apps.data_center.infrastructure.research_financial_calendar import research_source_rows
 from apps.data_center.statutory_source_capture_composition import _publisher_scope
 from core.exceptions import DataValidationError
 
@@ -218,8 +219,7 @@ class FinancialV3ConfiguredOfficialSourceQualifier(FinancialV3OfficialSourceQual
         """Read and lock the exact configured provider and publisher in the outer UOW."""
 
         provider = (
-            ProviderConfigModel._default_manager.using(self._using)
-            .select_for_update()
+            research_source_rows(ProviderConfigModel._default_manager.using(self._using))
             .filter(pk=snapshot.provider_id)
             .first()
         )
@@ -255,8 +255,7 @@ class FinancialV3ConfiguredOfficialSourceQualifier(FinancialV3OfficialSourceQual
                 "FINANCIAL_V3_OFFICIAL_PROFILE_DISABLED",
             )
         publisher = (
-            PublisherCatalogModel._default_manager.using(self._using)
-            .select_for_update()
+            research_source_rows(PublisherCatalogModel._default_manager.using(self._using))
             .filter(code=profile.publisher_code)
             .first()
         )
@@ -461,7 +460,7 @@ def _require_source_success_audit(
         )
     audits = EgressRequestAuditModel._default_manager.using(using)
     if lock_rows:
-        audits = audits.select_for_update()
+        audits = research_source_rows(audits)
     rows = tuple(
         audits.filter(
             request_id=capture.capture_id,

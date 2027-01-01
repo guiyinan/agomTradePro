@@ -40,6 +40,7 @@ from apps.data_center.infrastructure.financial_numeric_catalog_models import (
 from apps.data_center.infrastructure.financial_source_time_matchers import (
     AKSHARE_FINANCIAL_NUMERIC_ENDPOINTS,
 )
+from apps.data_center.infrastructure.research_financial_calendar import research_source_rows
 
 _MAX_OWNER_USERNAME_LENGTH = 150
 _MAX_CONTRACT_REVISIONS = 256
@@ -605,7 +606,7 @@ class DjangoFinancialMetricSourceCatalogRepository(FinancialNumericSourceCatalog
             if purpose is FinancialNumericCatalogResolutionPurpose.POINT_IN_TIME_READ:
                 entry_query = entry_query.filter(recorded_at__lte=cutoff)
             entry_rows = tuple(
-                entry_query.select_for_update(of=("self",)).order_by("entry_id")[
+                research_source_rows(entry_query, self_only=True).order_by("entry_id")[
                     : _MAX_CONTRACT_REVISIONS + 1
                 ]
             )

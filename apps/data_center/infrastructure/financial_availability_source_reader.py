@@ -26,6 +26,7 @@ from apps.data_center.domain.financial_availability_governance import (
 from apps.data_center.domain.statutory_source_documents import (
     RetainedStatutorySourceDocumentCapture,
 )
+from apps.data_center.infrastructure.research_financial_calendar import lock_research_source
 from apps.data_center.infrastructure.statutory_source_models import (
     StatutorySourceDocumentCaptureModel,
     StatutorySourceDocumentRevisionModel,
@@ -311,7 +312,8 @@ class DjangoFinancialAvailabilitySourceReader:
                     f"{connection.ops.quote_name('public')}"
                     f".{connection.ops.quote_name(actual_table)}"
                 )
-                cursor.execute(f"LOCK TABLE {quoted_table} IN SHARE MODE")
+                if not lock_research_source(cursor, self._using, actual_table, statutory=True):
+                    cursor.execute(f"LOCK TABLE {quoted_table} IN SHARE MODE")
                 cursor.execute(
                     "SELECT to_regclass(%s)::oid, to_regclass(%s)::oid",
                     [unqualified, qualified],
