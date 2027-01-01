@@ -56,7 +56,11 @@ from apps.data_center.infrastructure.research_table_facts import (
 from apps.data_center.infrastructure.tushare_replay_parser import (
     TUSHARE_MARKET_CAP_MULTIPLIER_TO_CNY,
 )
-from core.integration.data_center_audit import AuditScopeRef, read_data_center_audit_snapshot
+from core.integration.data_center_audit import (
+    AuditScopeRef,
+    read_data_center_audit_snapshot,
+    read_data_center_retained_system_audit_stream,
+)
 
 
 class TableSettlementUnconfirmed(NavExecutionError):
@@ -228,12 +232,18 @@ def _verify_approval(m: TableMandate, s: TableSettlement) -> datetime:
     return stamp
 
 
-def _verify_audit(m: TableMandate, s: TableSettlement, at: datetime, *, latest: bool) -> None:
+def _verify_audit(
+    m: TableMandate, s: TableSettlement, at: datetime, *, latest: bool, lock: bool = False
+) -> None:
     for dataset, group in (
         (m.scope.price.value, s.evidence[:2]),
         (m.scope.valuation.value, s.evidence[2:]),
     ):
-        pairs = read_data_center_audit_snapshot(
+        pairs = (
+            read_data_center_retained_system_audit_stream
+            if lock
+            else read_data_center_audit_snapshot
+        )(
             stream_id=f"data.fetch:{dataset}",
             scope=AuditScopeRef(m.actor.tenant_id, m.actor.owner_id),
             using="default",

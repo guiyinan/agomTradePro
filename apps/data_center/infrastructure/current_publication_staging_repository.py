@@ -21,6 +21,7 @@ from apps.data_center.application.current_publication_staging import (
 )
 from apps.data_center.application.publication_utils import publication_member_manifest_hash
 from apps.data_center.domain.control_plane import PublicationMember, PublicationState
+from apps.data_center.domain.publication_lanes import is_research_market_key
 from apps.data_center.domain.raw_audit_manifest import (
     CandidateRawAuditManifest,
     CandidateRawAuditManifestError,
@@ -35,6 +36,7 @@ from .publication_models import (
     PublicationMemberModel,
 )
 from .quote_session_capture_lineage import validate_quote_session_capture_lineage
+from .research_market_source import ResearchMarketSource
 
 _MEMBER_INSERT_BATCH_SIZE = 500
 _DEFAULT_ALIAS = "default"
@@ -47,6 +49,7 @@ class DjangoCurrentPublicationStagingRepository(CurrentPublicationStagingReposit
         self,
         *,
         using: str = _DEFAULT_ALIAS,
+        research: ResearchMarketSource | None = None,
         publication_repository: CanonicalPublicationRepositoryPort | None = None,
         manifest_repository: CandidateRawAuditManifestRepositoryProtocol | None = None,
     ) -> None:
@@ -55,6 +58,7 @@ class DjangoCurrentPublicationStagingRepository(CurrentPublicationStagingReposit
         if using != _DEFAULT_ALIAS:
             raise ValueError("current publication staging currently requires the default database")
         self._using = using
+        self._research = research
         self._publications = publication_repository or CanonicalPublicationRepository()
         self._manifests = manifest_repository or DjangoCandidateRawAuditManifestRepository(
             using=using
@@ -82,6 +86,18 @@ class DjangoCurrentPublicationStagingRepository(CurrentPublicationStagingReposit
 
         publication = candidate.publication
         self._validate_bundle_identity(candidate, manifest)
+        if is_research_market_key(publication.dataset_key, publication.publication_key) != (
+            self._research is not None
+        ) or (
+            self._research is not None
+            and (
+                type(self._research) is not ResearchMarketSource
+                or self._research.key != publication.publication_key
+            )
+        ):
+            raise CandidateRawAuditManifestError(
+                "research staging requires its confirmed operation"
+            )
         source_type_map = _source_type_map(source_types)
         candidate_id = UUID(publication.publication_id)
         existing = (
@@ -111,8 +127,7 @@ class DjangoCurrentPublicationStagingRepository(CurrentPublicationStagingReposit
             raise CandidateRawAuditManifestError(
                 "persisted candidate members differ from the selected snapshot"
             )
-        validate_quote_session_capture_lineage(candidate, manifest, using=self._using)
-        self._validate_fact_lineage(candidate, manifest, source_type_map)
+        self._validate_source_lineage(candidate, manifest, source_type_map)
         self._seal_candidate(candidate, persisted_members)
         staged_manifest = self._manifests.stage(manifest)
         persisted_publication = self._publications.get_by_id(publication.publication_id)
@@ -231,8 +246,7 @@ class DjangoCurrentPublicationStagingRepository(CurrentPublicationStagingReposit
             raise CandidateRawAuditManifestError(
                 "existing candidate member seal is missing or changed"
             )
-        validate_quote_session_capture_lineage(candidate, manifest, using=self._using)
-        self._validate_fact_lineage(candidate, manifest, source_type_map)
+        self._validate_source_lineage(candidate, manifest, source_type_map)
         stored_manifest = self._manifests.get_by_publication_id(
             candidate.publication.publication_id
         )
@@ -305,11 +319,27 @@ class DjangoCurrentPublicationStagingRepository(CurrentPublicationStagingReposit
         ):
             raise CandidateRawAuditManifestError("existing candidate identity differs from retry")
 
+    def _validate_source_lineage(
+        self,
+        candidate: CurrentPublicationCandidateSnapshot,
+        manifest: CandidateRawAuditManifest,
+        source_type_map: dict[str, str],
+    ) -> None:
+        validate_quote_session_capture_lineage(candidate, manifest, using=self._using)
+        if self._research is None:
+            self._validate_fact_lineage(candidate, manifest, source_type_map)
+        else:
+            self._validate_fact_lineage(
+                candidate, manifest, source_type_map, research=self._research
+            )
+
     @staticmethod
     def _validate_fact_lineage(
         candidate: CurrentPublicationCandidateSnapshot,
         manifest: CandidateRawAuditManifest,
         source_type_map: dict[str, str],
+        *,
+        research: ResearchMarketSource | None = None,
     ) -> None:
         """Verify member fact hashes, ingestion ownership, and declared source types."""
 
@@ -321,6 +351,14 @@ class DjangoCurrentPublicationStagingRepository(CurrentPublicationStagingReposit
         fact_hashes, fact_ingested_run_ids = publication_fact_content_hashes_and_ingested_runs(
             candidate.members
         )
+        if research is not None:
+            research.verify_manifest(manifest)
+            research.verify_members(
+                candidate.members,
+                fact_hashes,
+                fact_ingested_run_ids,
+                dataset=candidate.publication.dataset_key,
+            )
         observed_audit_ids: set[str] = set()
         for member in candidate.members:
             key = (member.fact_table, member.fact_pk)

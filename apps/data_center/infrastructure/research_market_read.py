@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from typing import Literal
@@ -12,7 +14,7 @@ from apps.data_center.application.current_publication_staging import (
 from apps.data_center.application.personal_research_nav_execution import _require
 from apps.data_center.application.personal_research_nav_ledger import replay_nav_ledger
 from apps.data_center.application.personal_research_quote import QuoteSettlement
-from apps.data_center.application.research_table_settlement import TableSettlement
+from apps.data_center.application.research_table_settlement import TableMandate, TableSettlement
 from apps.data_center.domain.control_plane import PublicationFactReference
 from apps.data_center.domain.entities import RawAuditReference
 from apps.data_center.domain.market_time import cn_market_session_close_utc
@@ -182,6 +184,16 @@ def read_confirmed_research_market(
     *, operation_id: str, archive: TableHistoryReader, quote_archive: QuoteHistoryReader
 ) -> ConfirmedResearchMarket:
     """Reopen one confirmed pair of operations and return all 62 links or none."""
+    with _open_confirmed_market(
+        operation_id=operation_id, archive=archive, quote_archive=quote_archive
+    ) as (market, _, _):
+        return market
+
+
+@contextmanager
+def _open_confirmed_market(
+    *, operation_id: str, archive: TableHistoryReader, quote_archive: QuoteHistoryReader
+) -> Iterator[tuple[ConfirmedResearchMarket, TableMandate, datetime]]:
     with _confirmed_table_snapshot(
         operation_id=operation_id, archive=archive, quote_archive=quote_archive
     ) as (m, tables, quotes, head, at):
@@ -200,26 +212,31 @@ def read_confirmed_research_market(
         )
         _verify_quote_rows(qm, quotes)
         _verify_quote_audit(qm, quotes, at, latest=False)
-        snapshots = _quote_members(quotes, at)
-        bars, valuations = _table_members(tables, m.scope.session, at)
-        codes = tuple(row.code for row in tables.decoded.bars)
-        _require(
-            len(codes) == len(bars) == 24
-            and bars.keys() == snapshots.keys() == set(codes)
-            and len(valuations) == 14
-            and valuations.keys() == {x.code for x in tables.decoded.bars if x.slot == 0},
-            "incomplete research selection",
-        )
-        rows = tuple(ResearchMember(c, snapshots[c], bars[c], valuations.get(c)) for c in codes)
-        result = ConfirmedResearchMarket(
-            m.scope.session,
-            m.quote_operation_id,
-            operation_id,
-            head,
-            rows,
-            _bindings("equity.quote.snapshot", snapshots, 24),
-            _bindings("equity.price.bar", bars, 2),
-            _bindings("equity.valuation.fact", valuations, 1),
-        )
+        yield _market_rows(m, tables, quotes, head, at), m, at
     _require(quote_archive.reopen(m.quote_operation_id) == sealed, "quote archive changed")
-    return result
+
+
+def _market_rows(
+    m: TableMandate, tables: TableSettlement, quotes: QuoteSettlement, head: str, at: datetime
+) -> ConfirmedResearchMarket:
+    snapshots = _quote_members(quotes, at)
+    bars, valuations = _table_members(tables, m.scope.session, at)
+    codes = tuple(row.code for row in tables.decoded.bars)
+    _require(
+        len(codes) == len(bars) == 24
+        and bars.keys() == snapshots.keys() == set(codes)
+        and len(valuations) == 14
+        and valuations.keys() == {x.code for x in tables.decoded.bars if x.slot == 0},
+        "incomplete research selection",
+    )
+    rows = tuple(ResearchMember(c, snapshots[c], bars[c], valuations.get(c)) for c in codes)
+    return ConfirmedResearchMarket(
+        m.scope.session,
+        m.quote_operation_id,
+        m.operation_id,
+        head,
+        rows,
+        _bindings("equity.quote.snapshot", snapshots, 24),
+        _bindings("equity.price.bar", bars, 2),
+        _bindings("equity.valuation.fact", valuations, 1),
+    )

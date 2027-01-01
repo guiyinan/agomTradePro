@@ -39,7 +39,7 @@
   "counts": {
     "approved_non_data_http_imports": 5,
     "cross_app_orm_imports": 47,
-    "current_surface_references": 8223,
+    "current_surface_references": 8230,
     "data_write_task_decorators": 66,
     "direct_data_center_imports_outside_data_center": 0,
     "external_http_imports_for_review": 0,
@@ -11236,7 +11236,7 @@
     },
     {
       "path": "apps/data_center/application/publication_activation.py",
-      "text": "\"\"\"Accept only full current, one M1 reference price, or one execution quote.\"\"\""
+      "text": "\"\"\"Accept only full current or operation-bound research, one M1 reference price, or one execution quote.\"\"\""
     },
     {
       "path": "apps/data_center/application/publication_activation.py",
@@ -11272,7 +11272,7 @@
     },
     {
       "path": "apps/data_center/application/publication_activation.py",
-      "text": "and all(item.publication_key == \"current\" for item in self.candidates)"
+      "text": "item.publication_key == \"current\""
     },
     {
       "path": "apps/data_center/application/publication_activation.py",
@@ -15292,7 +15292,7 @@
     },
     {
       "path": "apps/data_center/infrastructure/personal_research_quote_writer.py",
-      "text": "def _verify_audit(m: QuoteMandate, s: QuoteSettlement, at: datetime, *, latest: bool) -> None:"
+      "text": "m: QuoteMandate, s: QuoteSettlement, at: datetime, *, latest: bool, lock: bool = False"
     },
     {
       "path": "apps/data_center/infrastructure/personal_research_quote_writer.py",
@@ -15539,8 +15539,36 @@
       "text": "\"\"\"Return exact versions only when they are the latest knowable facts.\"\"\""
     },
     {
+      "path": "apps/data_center/infrastructure/research_market_publication.py",
+      "text": "\"\"\"Select only the already-confirmed operation, never query latest prices.\"\"\""
+    },
+    {
       "path": "apps/data_center/infrastructure/research_market_read.py",
       "text": "_verify_quote_audit(qm, quotes, at, latest=False)"
+    },
+    {
+      "path": "apps/data_center/infrastructure/research_market_source.py",
+      "text": "\"\"\"Return one complete applicable set, never an arbitrary subset or a latest row.\"\"\""
+    },
+    {
+      "path": "apps/data_center/infrastructure/research_market_source.py",
+      "text": "_market_rows(m, s, quotes, current.rows[-1].digest, at) == self.market,"
+    },
+    {
+      "path": "apps/data_center/infrastructure/research_market_source.py",
+      "text": "_quote_audit(q, quotes, at, latest=False, lock=True)"
+    },
+    {
+      "path": "apps/data_center/infrastructure/research_market_source.py",
+      "text": "_verify_audit(m, s, at, latest=False, lock=True)"
+    },
+    {
+      "path": "apps/data_center/infrastructure/research_market_source.py",
+      "text": "current = replay_nav_ledger(m.book, history)"
+    },
+    {
+      "path": "apps/data_center/infrastructure/research_market_source.py",
+      "text": "verify_nav_storage(m.book, current)"
     },
     {
       "path": "apps/data_center/infrastructure/research_table_writer.py",
@@ -15564,7 +15592,7 @@
     },
     {
       "path": "apps/data_center/infrastructure/research_table_writer.py",
-      "text": "def _verify_audit(m: TableMandate, s: TableSettlement, at: datetime, *, latest: bool) -> None:"
+      "text": "m: TableMandate, s: TableSettlement, at: datetime, *, latest: bool, lock: bool = False"
     },
     {
       "path": "apps/data_center/infrastructure/research_table_writer.py",

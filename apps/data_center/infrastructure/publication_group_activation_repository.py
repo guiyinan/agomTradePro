@@ -30,6 +30,7 @@ from apps.data_center.domain.control_plane import (
     PublicationMember,
     PublicationState,
 )
+from apps.data_center.domain.publication_lanes import is_research_market_key
 from apps.data_center.domain.raw_audit_manifest import CandidateRawAuditManifestError
 
 from .execution_quote_freshness import validate_execution_quote_member_freshness
@@ -49,6 +50,7 @@ from .publication_models import (
     CoverageSnapshotModel,
     PublicationMemberModel,
 )
+from .research_market_source import ResearchMarketSource
 
 _DEFAULT_ALIAS: Final[str] = "default"
 _CANDIDATE_STATES: Final[frozenset[str]] = frozenset(
@@ -59,12 +61,15 @@ _CANDIDATE_STATES: Final[frozenset[str]] = frozenset(
 class DjangoPublicationActivationGroupRepository:
     """Validate and switch a supported publication scope atomically."""
 
-    def __init__(self, *, using: str = _DEFAULT_ALIAS) -> None:
+    def __init__(
+        self, *, using: str = _DEFAULT_ALIAS, research: ResearchMarketSource | None = None
+    ) -> None:
         """Bind group activation to the Account fence's database alias."""
 
         if using != _DEFAULT_ALIAS:
             raise ValueError("publication activation currently requires the default database alias")
         self._using = using
+        self._research = research
 
     @property
     def database_alias(self) -> str:
@@ -85,6 +90,17 @@ class DjangoPublicationActivationGroupRepository:
         if type(request) is not PublicationActivationGroupRequest:
             raise PublicationActivationError("group activation request is invalid")
         _revalidate_group_activation_request(request)
+        first = request.candidates[0]
+        if is_research_market_key(first.dataset_key, first.publication_key) != (
+            self._research is not None
+        ) or (
+            self._research is not None
+            and (
+                type(self._research) is not ResearchMarketSource
+                or self._research.key != first.publication_key
+            )
+        ):
+            raise PublicationActivationError("research activation requires its confirmed operation")
         connection = connections[self._using]
         if connection.in_atomic_block:
             raise PublicationActivationError("group activation cannot join an ambient transaction")
@@ -101,11 +117,16 @@ class DjangoPublicationActivationGroupRepository:
                     raise PublicationActivationError("authority lease projection is invalid")
                 if lease.database_alias != self._using:
                     raise PublicationActivationError("authority lease database alias differs")
-                return self._activate_candidate_group_in_transaction(
+                result = self._activate_candidate_group_in_transaction(
                     request,
                     audit_writer,
                     lease,
                 )
+                if self._research is not None:
+                    self._research.check_archives()
+                    if timezone.now() >= lease.valid_until:
+                        raise PublicationActivationError("research activation lease expired")
+                return result
         except PublicationActivationError:
             raise
         except (CandidateRawAuditManifestError, TypeError, ValueError) as error:
@@ -344,6 +365,13 @@ class DjangoPublicationActivationGroupRepository:
             lock_rows=True,
         )
 
+        if self._research is not None:
+            self._research.verify(lease)
+            self._research.verify_members(all_members, fact_hashes, fact_ingested_runs)
+            if len({row.run_id for row in candidate_rows}) != 1 or any(
+                not row.run_id or row.scope_blocks for row in candidate_rows
+            ):
+                raise PublicationActivationError("research candidates must cover one complete run")
         coverage_rows = list(
             CoverageSnapshotModel._default_manager.using(self._using)
             .select_for_update()
@@ -420,6 +448,11 @@ class DjangoPublicationActivationGroupRepository:
             lease=lease,
         )
 
+        if self._research is not None:
+            if len({m.task_attempt_id for m in manifests_by_publication.values()}) != 1:
+                raise PublicationActivationError("research candidate attempts differ")
+            for manifest in manifests_by_publication.values():
+                self._research.verify_manifest(manifest)
         execution_pre_audit_at: datetime | None = None
         if execution_freshness_seconds is not None:
             execution_pre_audit_at = self._execution_activation_clock(

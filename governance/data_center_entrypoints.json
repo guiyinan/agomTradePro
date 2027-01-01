@@ -26,17 +26,17 @@
       "script": 44,
       "sdk": 57,
       "terminal_tui": 32,
-      "test_evidence": 181,
+      "test_evidence": 182,
       "workflow_step": 18
     },
     "by_status": {
       "active_public": 988,
       "adjacent_operational": 352,
-      "candidate-review": 120,
+      "candidate-review": 121,
       "compatibility": 140,
       "retired_blocked": 0
     },
-    "total": 1600
+    "total": 1601
   },
   "entries": [
     {
@@ -14687,6 +14687,16 @@
       "path": "tests/component/data_center/test_research_close_tables_postgres.py",
       "status": "candidate-review",
       "symbol": "test_research_close_tables_postgres",
+      "target": ""
+    },
+    {
+      "category": "test_evidence",
+      "evidence": "executable operational test/migration evidence; governance review required",
+      "id": "test_evidence:tests/component/data_center/test_research_market_publication_postgres.py:test_research_market_publication_postgres:",
+      "locator": "",
+      "path": "tests/component/data_center/test_research_market_publication_postgres.py",
+      "status": "candidate-review",
+      "symbol": "test_research_market_publication_postgres",
       "target": ""
     },
     {

@@ -22,6 +22,7 @@ from apps.data_center.domain.protocols import PublicationPolicyRepositoryProtoco
 from apps.data_center.domain.publication_lanes import (
     M1_REBALANCE_REFERENCE_PUBLICATION_KEY,
     is_financial_batch_key,
+    is_research_market_key,
 )
 
 from .control_plane import (
@@ -112,11 +113,16 @@ class CurrentPublicationRebuildUseCase:
         publication_key: str = "current",
         execution_candidate_guard: ExecutionPublicationCandidateGuardProtocol | None = None,
     ) -> None:
-        if publication_key not in {
-            "current",
-            "execution",
-            M1_REBALANCE_REFERENCE_PUBLICATION_KEY,
-        } and not is_financial_batch_key(dataset.dataset_key, publication_key):
+        if (
+            publication_key
+            not in {
+                "current",
+                "execution",
+                M1_REBALANCE_REFERENCE_PUBLICATION_KEY,
+            }
+            and not is_financial_batch_key(dataset.dataset_key, publication_key)
+            and not is_research_market_key(dataset.dataset_key, publication_key)
+        ):
             raise ValueError("Unsupported canonical publication key")
         if publication_key == "execution" and dataset.dataset_key != "equity.quote.snapshot":
             raise ValueError("Execution publication key is reserved for equity quotes")

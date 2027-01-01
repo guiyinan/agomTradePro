@@ -68,6 +68,7 @@ from core.integration.data_center_audit import (
     DataFetchAuditObservation,
     SystemAuditEventOutboxCommit,
     read_data_center_audit_snapshot,
+    read_data_center_retained_system_audit_stream,
 )
 
 
@@ -334,8 +335,12 @@ def _verify_approval(m: QuoteMandate, s: QuoteSettlement) -> datetime:
         return at
 
 
-def _verify_audit(m: QuoteMandate, s: QuoteSettlement, at: datetime, *, latest: bool) -> None:
-    pairs = read_data_center_audit_snapshot(
+def _verify_audit(
+    m: QuoteMandate, s: QuoteSettlement, at: datetime, *, latest: bool, lock: bool = False
+) -> None:
+    pairs = (
+        read_data_center_retained_system_audit_stream if lock else read_data_center_audit_snapshot
+    )(
         stream_id=f"data.fetch:{m.scope.dataset.value}",
         scope=AuditScopeRef(m.actor.tenant_id, m.actor.owner_id),
         using="default",

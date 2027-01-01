@@ -24,6 +24,7 @@ from apps.data_center.domain.control_plane import (
     SyncRun,
 )
 from apps.data_center.domain.publication_evidence import validate_publication_evidence
+from apps.data_center.domain.publication_lanes import is_research_market_key
 from apps.data_center.domain.publication_snapshot_policy import (
     validate_publication_snapshot_policy,
 )
@@ -988,6 +989,9 @@ class CanonicalPublicationRepository:
     def get_current(self, dataset_key: str, publication_key: str) -> CanonicalPublication | None:
         """Return only the active published publication for a scope."""
 
+        if is_research_market_key(dataset_key, publication_key):
+            return None  # Only the paired-archive reader may consume this dedicated lane.
+
         pointer = CanonicalPublicationPointerModel._default_manager.filter(
             dataset_key=dataset_key,
             publication_key=publication_key,
@@ -1023,6 +1027,9 @@ class CanonicalPublicationRepository:
         as_of: datetime,
     ) -> CanonicalPublication | None:
         """Return the latest publication visible at an historical boundary."""
+
+        if is_research_market_key(dataset_key, publication_key):
+            return None  # Only the paired-archive reader may consume this dedicated lane.
 
         model = (
             CanonicalPublicationModel._default_manager.filter(
