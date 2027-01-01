@@ -23,7 +23,7 @@
       "runbook": 7,
       "runtime_config_key": 52,
       "scheduler_writer": 18,
-      "script": 45,
+      "script": 46,
       "sdk": 57,
       "terminal_tui": 32,
       "test_evidence": 183,
@@ -32,11 +32,11 @@
     "by_status": {
       "active_public": 988,
       "adjacent_operational": 352,
-      "candidate-review": 123,
+      "candidate-review": 124,
       "compatibility": 140,
       "retired_blocked": 0
     },
-    "total": 1603
+    "total": 1604
   },
   "entries": [
     {
@@ -5621,7 +5621,7 @@
     },
     {
       "category": "current_data_surface",
-      "evidence": "governed current-data contract; source_files=4",
+      "evidence": "governed current-data contract; source_files=7",
       "id": "current_data_surface:governance/current_data_contracts.json:data_center.personal_research_nav_original_members:Exact personal NAV source originals and approved history for each publication member",
       "locator": "Exact personal NAV source originals and approved history for each publication member",
       "path": "governance/current_data_contracts.json",
@@ -12945,6 +12945,16 @@
       "id": "script:scripts/reopen_financial_market_filings.py:__main__:",
       "locator": "",
       "path": "scripts/reopen_financial_market_filings.py",
+      "status": "candidate-review",
+      "symbol": "__main__",
+      "target": ""
+    },
+    {
+      "category": "script",
+      "evidence": "static Data Center reference; explicit owner review required",
+      "id": "script:scripts/reopen_research_nav.py:__main__:",
+      "locator": "",
+      "path": "scripts/reopen_research_nav.py",
       "status": "candidate-review",
       "symbol": "__main__",
       "target": ""

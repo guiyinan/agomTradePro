@@ -199,6 +199,27 @@ class NavGroupArchive(Protocol):
         ...
 
 
+def nav_members_from_bindings(
+    bindings: tuple[NavExecutionBinding, ...],
+) -> tuple[NavPublicationMember, ...]:
+    """Bind each sealed member to its original execution, in approved fund order."""
+    return tuple(
+        NavPublicationMember(
+            fund_code=b.primary.fund_code,
+            nav_date=b.primary.nav_date,
+            source=b.primary.source,
+            fact_id=b.fact_id,
+            fact_content_hash=b.fact_content_hash,
+            raw_audit_id=b.raw_audit_id,
+            raw_audit_hash=b.raw_audit_hash,
+            run_id=b.run_id,
+            ingested_run_id=b.ingested_run_id,
+            raw_payload_hash=b.raw_payload_hash,
+        )
+        for b in sorted(bindings, key=lambda item: item.primary.fund_code)
+    )
+
+
 def verify_nav_originals(
     release: NavPublication,
     original: NavOriginals | None,
@@ -230,21 +251,7 @@ def verify_nav_originals(
         and _utc(original.times.published_at) <= _utc(activated_at) <= _utc(original.times.cutoff),
         "original NAV group or publication time differs",
     )
-    exact = tuple(
-        NavPublicationMember(
-            fund_code=b.primary.fund_code,
-            nav_date=b.primary.nav_date,
-            source=b.primary.source,
-            fact_id=b.fact_id,
-            fact_content_hash=b.fact_content_hash,
-            raw_audit_id=b.raw_audit_id,
-            raw_audit_hash=b.raw_audit_hash,
-            run_id=b.run_id,
-            ingested_run_id=b.ingested_run_id,
-            raw_payload_hash=b.raw_payload_hash,
-        )
-        for b in sorted(original.bindings, key=lambda item: item.primary.fund_code)
-    )
+    exact = nav_members_from_bindings(original.bindings)
     _require(
         exact == release.members and nav_publication_members_hash(exact) == release.members_hash,
         "original NAV execution differs from the published member",

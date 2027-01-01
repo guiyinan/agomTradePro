@@ -13219,14 +13219,18 @@
         "apps/data_center/application/personal_research_nav_group.py",
         "apps/data_center/application/personal_research_nav_originals.py",
         "apps/data_center/infrastructure/personal_research_nav_writer.py",
-        "apps/data_center/infrastructure/personal_research_nav_store.py"
+        "apps/data_center/infrastructure/personal_research_nav_store.py",
+        "scripts/reopen_research_nav.py",
+        "apps/data_center/infrastructure/personal_research_nav_staging.py",
+        "apps/data_center/research_market_composition.py"
       ],
       "required_markers": {
         "apps/data_center/application/personal_research_nav_group.py": [
           "class NavSourceBatch:",
           "validate_nav_sources(batch, verifier)",
           "verifier.verify_execution(scope, binding)",
-          "previous_nav_session(calendar, exchange, cutoff) == previous",
+          "review_at in (verified, cutoff)",
+          "previous_nav_session(calendar, exchange, review_at) == previous",
           "witness.verify_latest_public_nav(batch, primary, binding, row) is True",
           "parse_nav_evidence_timestamp(row.available_by)"
         ],
@@ -13263,6 +13267,22 @@
           "member.available_at == fact.available_at == link.available_at",
           "fact.extra == l1_nav_extra(link, proof)",
           "fact.nav_date == primary.nav_date == expected.nav_date"
+        ],
+        "scripts/reopen_research_nav.py": [
+          "class ReopenedNavArchive:",
+          "or latest.as_of != review_at",
+          "if not checked <= datetime.now(UTC) < _utc(self._window.cutoff):",
+          "cutoff != self.nav_review_at"
+        ],
+        "apps/data_center/infrastructure/personal_research_nav_staging.py": [
+          "def stage_research_nav(",
+          "_require_stage_role()",
+          "renewed = reopen_approval()",
+          "require_nav(_active_policy() == policy and check_session() >= sealed)"
+        ],
+        "apps/data_center/research_market_composition.py": [
+          "witness_reader.reopen_nav_calendar(originals.scope, exchange, day.cutoff)",
+          "== calendars[exchange]"
         ]
       },
       "required_tests": [
@@ -13340,6 +13360,16 @@
           "case": "nav_l1_postgres_independent_public_bound",
           "test_file": "tests/component/data_center/test_personal_research_nav_writer_postgres.py",
           "test_function": "test_native_l1_nav_readback_preserves_observed_bound"
+        },
+        {
+          "case": "nav_cutoff_recheck",
+          "test_file": "tests/unit/test_reopen_research_nav.py",
+          "test_function": "test_staging_uses_verified_calendar_and_requires_a_fresh_cutoff_review"
+        },
+        {
+          "case": "nav_candidate_custody",
+          "test_file": "tests/unit/data_center/test_personal_research_nav_staging.py",
+          "test_function": "test_candidate_is_invisible_complete_and_bound_to_both_audits"
         }
       ]
     },

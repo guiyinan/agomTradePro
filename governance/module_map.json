@@ -5390,6 +5390,7 @@
           "NavIngestionVerifier",
           "NavOriginals",
           "l1_nav_extra",
+          "nav_members_from_bindings",
           "verify_nav_originals"
         ],
         "application/personal_research_quote.py": [
@@ -6135,7 +6136,7 @@
       "layers": {
         "application": 225,
         "domain": 76,
-        "infrastructure": 355,
+        "infrastructure": 356,
         "interface": 36,
         "management": 57,
         "root": 61

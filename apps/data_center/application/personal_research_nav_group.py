@@ -277,6 +277,16 @@ class L1NavWitness(Protocol):
         ...
 
 
+@runtime_checkable
+class _StagedNavReview(Protocol):
+    """L1 preparation has its own evidenced source check before the final review."""
+
+    @property
+    def nav_review_at(self) -> datetime:
+        """Return the verified source instant for staging or the final cutoff."""
+        ...
+
+
 def previous_nav_session(
     calendar: CurrentPublishedExchangeCalendar, exchange: str, cutoff: datetime
 ) -> date:
@@ -675,10 +685,17 @@ def validate_nav_sources(batch: NavSourceBatch, verifier: NavSourceVerifier) -> 
         if not isinstance(verifier, L1NavWitness):
             raise NavGroupError("independent L1 NAV verifier required")
         witness = verifier
+        review_at = (
+            _utc(verifier.nav_review_at) if isinstance(verifier, _StagedNavReview) else cutoff
+        )
+        _require(
+            review_at in (verified, cutoff),
+            "NAV review must use the independent verification instant or final cutoff",
+        )
         for exchange, previous in zip(("SSE", "SZSE"), scope.l1_previous_open, strict=True):
-            calendar = witness.reopen_nav_calendar(scope, exchange, cutoff)
+            calendar = witness.reopen_nav_calendar(scope, exchange, review_at)
             _require(
-                previous_nav_session(calendar, exchange, cutoff) == previous,
+                previous_nav_session(calendar, exchange, review_at) == previous,
                 "approved L1 prior NAV session differs",
             )
     window_start = parse_nav_evidence_timestamp(scope.window_start_literal)

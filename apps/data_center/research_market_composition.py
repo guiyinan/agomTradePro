@@ -24,7 +24,10 @@ from apps.data_center.application.personal_research_nav_execution import (
     _utc,
     _uuid,
 )
-from apps.data_center.application.personal_research_nav_group import previous_nav_session
+from apps.data_center.application.personal_research_nav_group import (
+    L1NavWitness,
+    previous_nav_session,
+)
 from apps.data_center.application.personal_research_nav_ledger import (
     NavLedgerScope,
     NavReadback,
@@ -316,6 +319,16 @@ def open_research_market(
         "confirmed market tail differs",
     )
     originals = _originals(nm, retained.publication, nav_source)
+    if originals.scope.l1_previous_open is not None:
+        witness_reader = originals.verifier
+        if not isinstance(witness_reader, L1NavWitness):
+            raise NavExecutionError("independent NAV calendar reader required")
+        for exchange in ("SSE", "SZSE"):
+            _require(
+                witness_reader.reopen_nav_calendar(originals.scope, exchange, day.cutoff)
+                == calendars[exchange],
+                "NAV source and market cutoff calendars differ",
+            )
     _check_receipts(qm, tm, originals, day.cutoff)
     _require(
         reconcile_research_nav(
