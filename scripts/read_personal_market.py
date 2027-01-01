@@ -12,6 +12,7 @@ from apps.data_center.application import public
 from apps.data_center.application.formal_exchange_calendar_publication import (
     CurrentPublishedExchangeCalendar,
 )
+from apps.data_center.application.personal_research_financial import ResearchFinancialAccess
 from apps.data_center.application.personal_research_nav_group import l1_nav_proof_hash
 from apps.data_center.domain.control_plane import CanonicalPublication
 from apps.data_center.domain.enums import AssetType
@@ -38,6 +39,7 @@ from scripts.review_personal_l1 import (
     _compare_market,
     _require,
     _runtime_hold,
+    _snapshot_reason,
     _validate_market_publications,
 )
 from scripts.review_personal_quote import QuoteBinding, reopen_close_quote_capture
@@ -48,12 +50,18 @@ class _MarketReader(DataCenterEquityResearchSnapshotReader):
     """Keep standard Equity reads and use only the reopened market publication key."""
 
     def __init__(
-        self, key: str, day: ResearchMarketDay, standard: DataCenterEquityResearchSnapshotReader
+        self,
+        key: str,
+        day: ResearchMarketDay,
+        standard: DataCenterEquityResearchSnapshotReader,
+        *,
+        financial_exclusions: frozenset[str] = frozenset(),
     ) -> None:
         super().__init__()
         self.key = key
         self.day = day
         self.standard = standard
+        self.financial_exclusions = financial_exclusions
 
     def get_latest_quotes(self, stock_code: str, *, strict_freshness: bool = True) -> ReadPayload:
         """Read the exact publication behind the strict Equity quote."""
@@ -83,6 +91,9 @@ class _MarketReader(DataCenterEquityResearchSnapshotReader):
 
     def get_financials(self, stock_code: str, *, limit: int) -> ReadPayload:
         """Preserve the financial reader's own configured knowledge boundary."""
+        if stock_code in self.financial_exclusions:
+            # The independently approved Q3 publication covers only the 14 equities.
+            return None
         return self.standard.get_financials(stock_code, limit=limit)
 
 
@@ -129,7 +140,8 @@ def read_personal_market(
     quote_archive: QuoteHistoryReader,
     nav_source: NavReconciliationSource,
     calendars: Mapping[str, CurrentPublishedExchangeCalendar],
-    standard: DataCenterEquityResearchSnapshotReader,
+    standard: DataCenterEquityResearchSnapshotReader | None = None,
+    financial_research: ResearchFinancialAccess | None = None,
 ) -> ResearchMarketResult:
     """Reopen one authorized day and compare every market field, or return nothing.
 
@@ -139,8 +151,26 @@ def read_personal_market(
     if (
         scope.nav_book != day.book
         or scope.reopen_nav is None
-        or type(standard) is not DataCenterEquityResearchSnapshotReader
+        or (financial_research is None) != (scope.financial_release is None)
     ):
+        raise ValueError("l1_market_scope")
+    exclusions: frozenset[str] = frozenset()
+    if financial_research is not None:
+        _require(
+            standard is None
+            and type(financial_research) is ResearchFinancialAccess
+            and scope.financial_release == financial_research.release
+            and financial_research.release.scope.binding.target == day.target
+            and financial_research.release.batch.day == day.session
+            and financial_research.evidence.as_of == day.cutoff,
+            "l1_financial_binding",
+        )
+        # Complete the financial reader's own transactions before entering the table snapshot.
+        standard = DataCenterEquityResearchSnapshotReader(
+            financial_research=financial_research, financial_knowledge_cutoff=day.cutoff
+        )
+        exclusions = scope.funds
+    if type(standard) is not DataCenterEquityResearchSnapshotReader:
         raise ValueError("l1_market_scope")
     pinned = (
         scope.reopen_market(day.session, day.cutoff) if scope.reopen_market is not None else None
@@ -152,6 +182,7 @@ def read_personal_market(
         nav_source=nav_source,
         reopen_nav=scope.reopen_nav,
         calendars=calendars,
+        financial_research=financial_research,
     ) as read:
         selected = (read.market.table_operation_id, read.publications)
         key = _validate_market_publications(selected, day.session, day.cutoff)
@@ -175,7 +206,9 @@ def read_personal_market(
         quote, bar, val = (
             pubs[k] for k in ("equity.quote.snapshot", "equity.price.bar", "equity.valuation.fact")
         )
-        query = EquityResearchSnapshotUseCase(_MarketReader(key, day, standard))
+        query = EquityResearchSnapshotUseCase(
+            _MarketReader(key, day, standard, financial_exclusions=exclusions)
+        )
         rows = {r.asset_code: r for r in read.market.rows}
         funds = _funds(read)
         _require(
@@ -238,6 +271,9 @@ def read_personal_market(
             _require(
                 _runtime_hold(snapshot) and snapshot.must_not_use_for_decision is True, "l1_runtime"
             )
+            if financial_research is not None:
+                # Equity reports upstream exceptions as failed sections, not raises.
+                _snapshot_reason(snapshot, is_fund=not stock)
             market = DailyMarketEvidence(
                 snapshot, receipt, capture, binding, daily, read.captures[slot].body, calendar
             )

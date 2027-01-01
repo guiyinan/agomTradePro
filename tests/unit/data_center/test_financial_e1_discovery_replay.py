@@ -776,6 +776,13 @@ def test_retained_selection_replays_both_originals_without_another_capture() -> 
         retained_captures=captures,
     )
     candidates = use_case.prepare_retained_candidates(plan, main, balance)
+    selected, primary, secondary = use_case.prepare_retained_evidence(plan, main, balance)
+    assert selected == candidates
+    assert primary.row.artifact_reference == main.retention.reference
+    assert secondary.row.artifact_reference == balance.retention.reference
+    for item in selected:
+        replay = primary if item.qualification.endpoint == plan.main_request.endpoint else secondary
+        assert item.qualification.matches_source_context(replay.source_context)
     assert {item.qualification.identity for item in candidates} == set(entries)
     assert len(candidates) == len(entries)
     for item in candidates:

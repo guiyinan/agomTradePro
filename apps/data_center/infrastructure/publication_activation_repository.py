@@ -11,6 +11,7 @@ from uuid import UUID
 from django.db import DatabaseError, connections, transaction
 from django.utils import timezone
 
+from apps.data_center.application.personal_research_financial import ResearchFinancialAccess
 from apps.data_center.application.publication_activation import (
     PublicationActivationAuditWriter,
     PublicationActivationAuthorityFence,
@@ -32,6 +33,7 @@ from apps.data_center.domain.control_plane import (
     PublicationState,
 )
 from apps.data_center.domain.financial_batch_dates import FirstBatchDateContract
+from apps.data_center.domain.financial_research_dates import ResearchDateContract
 from apps.data_center.domain.publication_evidence import validate_publication_evidence
 from apps.data_center.domain.publication_lanes import is_financial_batch_key
 from apps.data_center.domain.publication_snapshot_policy import (
@@ -77,6 +79,7 @@ class DjangoPublicationActivationRepository:
         self,
         *,
         using: str = _DEFAULT_ALIAS,
+        research_financial: ResearchFinancialAccess | None = None,
         batch_authority: Callable[[CanonicalPublication], None] | None = None,
         date_contract: FirstBatchDateContract | None = None,
     ) -> None:
@@ -84,6 +87,7 @@ class DjangoPublicationActivationRepository:
             raise ValueError("publication activation currently requires the default database alias")
         self._using = using
         self._batch_authority = batch_authority
+        self._research_financial = research_financial
         self._date_contract = date_contract
         if date_contract is not None and (
             type(date_contract) is not FirstBatchDateContract or batch_authority is None
@@ -309,6 +313,21 @@ class DjangoPublicationActivationRepository:
                 "publication fact activation fence is unavailable"
             ) from error
 
+        if self._research_financial is not None or (
+            request.dataset_key == "equity.financial.fact"
+            and request.publication_key.startswith("research-q3-")
+        ):
+            from .research_financial_publication import stage_research_financial
+
+            if (
+                type(self._research_financial) is not ResearchFinancialAccess
+                or self._research_financial.release.request != request
+                or self._batch_authority is not None
+                or self._date_contract is not None
+            ):
+                raise PublicationActivationError("A Q3 publication requires its isolated approval.")
+            stage_research_financial(self, self._research_financial, lease)
+
         pointer = (
             CanonicalPublicationPointerModel._default_manager.select_for_update()
             .filter(dataset_key=request.dataset_key, publication_key=request.publication_key)
@@ -411,7 +430,14 @@ class DjangoPublicationActivationRepository:
             raise PublicationActivationError("candidate member manifest drifted")
         self._validate_fact_snapshot(candidate.to_domain(), members)
         self._validate_policy_snapshot(
-            candidate.to_domain(), members, activation_at, self._date_contract
+            candidate.to_domain(),
+            members,
+            activation_at,
+            (
+                self._research_financial.release.date_contract
+                if self._research_financial is not None
+                else self._date_contract
+            ),
         )
         if is_financial_batch_key(candidate.dataset_key, candidate.publication_key):
             if self._batch_authority is None or (
@@ -480,6 +506,11 @@ class DjangoPublicationActivationRepository:
             members=members,
             observation=effective_observation,
         )
+        if self._research_financial is not None:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT pg_catalog.clock_timestamp()")
+                if cursor.fetchone()[0] >= lease.valid_until:
+                    raise PublicationActivationError("Research publisher lease expired.")
         return candidate.to_domain()
 
     @staticmethod
@@ -699,7 +730,7 @@ class DjangoPublicationActivationRepository:
         publication: CanonicalPublication,
         members: tuple[PublicationMember, ...],
         activated_at: datetime,
-        date_contract: FirstBatchDateContract | None = None,
+        date_contract: FirstBatchDateContract | ResearchDateContract | None = None,
     ) -> None:
         """Revalidate current policy and evidence immediately before switching."""
 

@@ -364,6 +364,19 @@ class CaptureFinancialE1DiscoveryUseCase:
         balance: FinancialE1RetainedResponse,
     ) -> tuple[FinancialE1FactWriteCandidate, ...]:
         """Requalify both captured responses without constructing or sending a request."""
+        return self.prepare_retained_evidence(plan, main, balance)[0]
+
+    def prepare_retained_evidence(
+        self,
+        plan: FinancialE1DiscoveryPlanV2,
+        main: FinancialE1RetainedResponse,
+        balance: FinancialE1RetainedResponse,
+    ) -> tuple[
+        tuple[FinancialE1FactWriteCandidate, ...],
+        FinancialE1EndpointReplay,
+        FinancialE1EndpointReplay,
+    ]:
+        """Return the original validated contexts alongside the exact selected rows."""
 
         self._authority_guard.assert_current()
         cutoff = self._clock.now_utc()
@@ -386,13 +399,14 @@ class CaptureFinancialE1DiscoveryUseCase:
         balance_replay = self._replay_retained_role(
             plan, balance, qualifications, FinancialE1ResponseRole.BALANCE_NATIVE_NUMERIC
         )
-        return _resolve_candidates(
+        candidates = _resolve_candidates(
             qualifications=qualifications,
             main=main_replay,
             balance=balance_replay,
             resolver=self._qualification_resolver,
             known_at=self._clock.now_utc(),
         )
+        return candidates, main_replay, balance_replay
 
     def _replay_retained_role(
         self,

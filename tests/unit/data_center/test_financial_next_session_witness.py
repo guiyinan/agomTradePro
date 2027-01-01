@@ -11,6 +11,7 @@ import pytest
 from apps.data_center.domain.calendar_publication_window import CalendarPublicationLifecycle
 from apps.data_center.domain.enums import FinancialPeriodType
 from apps.data_center.domain.financial_next_session_availability import (
+    ExchangeSessionOpeningRule,
     FinancialNextSessionAvailability,
     resolve_financial_next_session_availability,
 )
@@ -52,7 +53,12 @@ NOTICE_DATE = date(2026, 11, 16)
 KNOWN_AT = CALENDAR_KNOWN_AT + timedelta(minutes=2)
 
 
-def _witness(*, exchange: str = "SZSE") -> FinancialNextSessionSourceTimeWitnessV3:
+def _witness(
+    *,
+    exchange: str = "SZSE",
+    opening_rule: ExchangeSessionOpeningRule | None = None,
+    ttl_seconds: int = 600,
+) -> FinancialNextSessionSourceTimeWitnessV3:
     """Build one future-open example from the existing pure calendar fixture."""
 
     calendar_record, pointer = _calendar_fixture(
@@ -60,9 +66,9 @@ def _witness(*, exchange: str = "SZSE") -> FinancialNextSessionSourceTimeWitness
         start=NOTICE_DATE,
         end=NOTICE_DATE + timedelta(days=2),
         open_dates=(NOTICE_DATE + timedelta(days=1), NOTICE_DATE + timedelta(days=2)),
-        ttl_seconds=600,
+        ttl_seconds=ttl_seconds,
     )
-    opening_rule = _opening_rule_fixture(exchange=exchange)
+    opening_rule = opening_rule or _opening_rule_fixture(exchange=exchange)
     availability = resolve_financial_next_session_availability(
         source_date=NOTICE_DATE,
         known_at=KNOWN_AT,
@@ -118,7 +124,7 @@ def _witness(*, exchange: str = "SZSE") -> FinancialNextSessionSourceTimeWitness
         opening_phase=opening_rule.phase,
         effective_start=date(2026, 1, 1),
         effective_end=date(2027, 12, 31),
-        calendar_response_max_age_seconds=600,
+        calendar_response_max_age_seconds=ttl_seconds,
         first_seen_at=KNOWN_AT - timedelta(minutes=10),
         recorded_at=KNOWN_AT - timedelta(minutes=9),
     )

@@ -4156,7 +4156,7 @@
           "imports": 4
         },
         "equity": {
-          "imports": 53
+          "imports": 55
         },
         "factor": {
           "imports": 4
@@ -5314,6 +5314,17 @@
           "close_quote_params",
           "review_close_quote"
         ],
+        "application/personal_research_financial.py": [
+          "ResearchFinancialAccess",
+          "ResearchFinancialAuthority",
+          "ResearchFinancialRelease",
+          "ResearchFinancialScope",
+          "prepare_research_financial_candidate",
+          "research_date_rule_sha256",
+          "research_financial_references",
+          "review_research_dates",
+          "validate_q3_history"
+        ],
         "application/personal_research_nav_execution.py": [
           "NavActor",
           "NavConnectionEvidence",
@@ -5873,6 +5884,15 @@
           "configure_research_data_foundation_facade",
           "get_research_data_foundation_facade"
         ],
+        "application/research_financial_settlement.py": [
+          "FinancialDebit",
+          "FinancialImportMandate",
+          "FinancialImportSettlement",
+          "financial_debits",
+          "require_native_policy",
+          "require_unused_q3",
+          "settle_financial_import"
+        ],
         "application/research_table_settlement.py": [
           "StoredRow",
           "TableEvidence",
@@ -6134,9 +6154,9 @@
         ]
       },
       "layers": {
-        "application": 225,
-        "domain": 76,
-        "infrastructure": 356,
+        "application": 227,
+        "domain": 77,
+        "infrastructure": 359,
         "interface": 36,
         "management": 57,
         "root": 61
@@ -6730,12 +6750,13 @@
           ]
         },
         "data_center": {
-          "imports": 53,
+          "imports": 55,
           "target_layers": [
             "application",
             "composition",
             "domain",
-            "infrastructure"
+            "infrastructure",
+            "publication_read_composition"
           ]
         },
         "fund": {

@@ -180,6 +180,43 @@ class DjangoMarketDateEvidenceReader:
                 raise DataValidationError("Market evidence runtime binding changed.")
             return backend, self._verify_run(read, inputs)
 
+    def verify_research_inputs(
+        self, read: MarketDateRead, expected_sha256: str
+    ) -> tuple[NativeBatchInputs, list[_Verification]]:
+        """Reopen this isolated index and its exact persisted acquisition within a caller snapshot."""
+        from .financial_publication_capacity_runtime import (
+            DjangoFinancialScopeCapacityBindingSource,
+        )
+
+        if (
+            type(self._bindings) is not DjangoFinancialScopeCapacityBindingSource
+            or not connection.in_atomic_block
+            or connection.vendor != "postgresql"
+            or read.reader is not self
+            or self._index_sha256 != expected_sha256
+            or self._run_id != read.run_id
+            or self._discovery_manifest_sha256 != read.scope.manifest_sha256
+            or read.binding.environment != "isolated"
+            or self._bindings.snapshot(
+                environment="isolated", candidate_sha=read.binding.candidate_sha
+            )
+            != read.binding
+        ):
+            raise DataValidationError("Research financial evidence identity changed.")
+        inputs = NativeBatchInputs.load(self._index, expected_sha256, allow_pending_import=True)
+        inputs.capacity_scope_sha256()
+        self._verify_filings(read)
+        if (
+            inputs.scope_import_id is not None
+            or inputs.candidate_sha != read.binding.candidate_sha
+            or tuple(m.item.asset_code for m in inputs.members) != read.active_codes
+            or inputs.required_metrics != {f.field_name for f in read.matrix.fields}
+        ):
+            raise DataValidationError(
+                "Research issuer index differs from the approved acquisition."
+            )
+        return inputs, self._verify_run(read, inputs)
+
     @staticmethod
     def _verify_run(read: MarketDateRead, inputs: NativeBatchInputs) -> list[_Verification]:
         run = SyncRunModel.objects.filter(run_id=read.run_id).first()

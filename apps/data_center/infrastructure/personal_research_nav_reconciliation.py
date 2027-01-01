@@ -16,11 +16,18 @@ from uuid import UUID
 from django.core.exceptions import MultipleObjectsReturned, ObjectDoesNotExist
 from django.db import DatabaseError, connections
 
+from apps.data_center.application.personal_research_financial import (
+    ResearchFinancialAccess,
+    ResearchFinancialScope,
+    validate_q3_history,
+)
 from apps.data_center.application.personal_research_nav_execution import (
+    NavExecutionAction,
     nav_database_binding_hash,
     nav_execution_lease_hash,
 )
 from apps.data_center.application.personal_research_nav_ledger import (
+    NavChange,
     NavLedgerScope,
     NavReadback,
     NavReplay,
@@ -93,7 +100,8 @@ class NavReconciliationSource(NavGroupArchive, Protocol):
 
         Reopen the physical deployment, exclusions, Account and source proofs
         for their original times. Require the independent current head to
-        exclude successors and reject any substitution or conflicting approval.
+        exclude unverified successors. Only a separately reopened Q3 release
+        may follow a confirmed activation. Never rewrite the original head.
         """
         ...
 
@@ -193,6 +201,23 @@ def _transaction_status(reservation: NavReservation, applied: NavReplay) -> str 
     return status
 
 
+def _financial_state(
+    m: NavMandate,
+    scope: ResearchFinancialScope,
+    batch: SharedBatch,
+    history: tuple[NavChange | SharedBatch, ...],
+) -> NavReplay:
+    # This is a successor of the committed activation, never a new NAV command.
+    require_nav(
+        m.pending.request.action is NavExecutionAction.ACTIVATE
+        and scope.book == m.book
+        and scope.binding.target == m.binding.target
+        and batch.day == m.pending.scope.nav_date
+        and history == (*m.history, m.pending, batch)
+    )
+    return validate_q3_history(scope, batch, history)
+
+
 def _observe(
     source: NavReconciliationSource,
     reservation: NavReservation,
@@ -200,6 +225,7 @@ def _observe(
     applied: NavReplay,
     witness: NavWitness | None,
     retained: NavReadback | None = None,
+    settled: NavReplay | None = None,
 ) -> NavResolution:
     m = reservation.mandate
     with _reader_snapshot(m, reservation.backend_pid) as at:
@@ -207,6 +233,16 @@ def _observe(
         if status is None:
             return NavResolution.PENDING
         expected = applied if status == "committed" else prior
+        if settled is not None:
+            require_nav(
+                status == "committed"
+                and retained is not None
+                and witness is not None
+                and witness.readback == retained
+                and settled.rows[:-1] == applied.rows
+                and settled.head == applied.head
+            )
+            expected = settled
         for batch in m.history:
             if type(batch) is SharedBatch:
                 for item in batch.charges:
@@ -241,7 +277,10 @@ def _observe(
 
 
 def _reconcile(
-    operation_id: str, source: NavReconciliationSource, retained: NavReadback | None = None
+    operation_id: str,
+    source: NavReconciliationSource,
+    retained: NavReadback | None = None,
+    financial_research: ResearchFinancialAccess | None = None,
 ) -> NavReconciliation:
     require_nav(str(UUID(operation_id)) == operation_id and UUID(operation_id).int > 0)
     reservation = source.reopen(operation_id)
@@ -249,8 +288,23 @@ def _reconcile(
         return NavReconciliation(operation_id, NavResolution.PENDING)
     prior, applied = _states(operation_id, reservation)
     witness = source.witness(operation_id)
+    settled = None
+    if financial_research is not None:
+        from .research_financial_publication import _reopen, _snapshot
+
+        require_nav(type(financial_research) is ResearchFinancialAccess)
+        if witness is None or retained is None or witness.readback is None:
+            return NavReconciliation(operation_id, NavResolution.PENDING)
+        require_nav(
+            witness.readback == retained
+            and witness.outcome is NavResolution.COMMITTED
+            and financial_research.evidence.as_of == retained.cutoff
+        )
+        release = financial_research.release
+        history, publisher = _reopen(financial_research, "read")
+        settled = _financial_state(reservation.mandate, release.scope, release.batch, history)
     with source.independent_reader():
-        first = _observe(source, reservation, prior, applied, witness, retained)
+        first = _observe(source, reservation, prior, applied, witness, retained, settled)
         if first in (NavResolution.CONFLICT, NavResolution.PENDING):
             return NavReconciliation(operation_id, first)
         # Reopen originals before taking a second fresh database snapshot.
@@ -259,7 +313,16 @@ def _reconcile(
         if again is None or second is None:
             return NavReconciliation(operation_id, NavResolution.PENDING)
         require_nav(again == reservation and second == witness)
-        outcome = _observe(source, reservation, prior, applied, witness, retained)
+        outcome = _observe(source, reservation, prior, applied, witness, retained, settled)
+    if financial_research is not None and outcome is NavResolution.COMMITTED:
+        # Back on the F login. Reopen the approval, effective pointer, 140 fact-to-charge
+        # bindings and complete DB history. N never gets financial table privileges.
+        snapshot = _snapshot(financial_research, financial_research.candidate())
+        require_nav(
+            settled is not None
+            and snapshot.writer_pid == publisher
+            and snapshot.head == settled.rows[-1].digest
+        )
     return NavReconciliation(
         operation_id, outcome, second.readback if outcome is NavResolution.COMMITTED else None
     )
@@ -270,10 +333,11 @@ def reconcile_research_nav(
     operation_id: str,
     source: NavReconciliationSource,
     retained: NavReadback | None = None,
+    financial_research: ResearchFinancialAccess | None = None,
 ) -> NavReconciliation:
     """Classify one reserved ID without confirming, resubmitting or mutating it."""
     try:
-        return _reconcile(operation_id, source, retained)
+        return _reconcile(operation_id, source, retained, financial_research)
     except (DatabaseError, DataFetchError, OSError):
         outcome = NavResolution.PENDING
     except (ValueError, TypeError, AttributeError, ObjectDoesNotExist, MultipleObjectsReturned):

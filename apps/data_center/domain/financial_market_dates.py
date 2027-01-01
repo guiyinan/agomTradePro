@@ -375,6 +375,48 @@ class MarketDateContract:
         if (
             type(active_policy) is not PublicationPolicy
             or active_policy.content_hash != REVIEWED_POLICY_SHA256
+        ):
+            raise ValueError("Market notice scope or baseline drift")
+        refs, evidence_sha256 = cls.verify_inputs(
+            scope=scope,
+            active_codes=active_codes,
+            active_policy=active_policy,
+            matrix=matrix,
+            run_id=run_id,
+            as_of=as_of,
+            filings=filings,
+            facts=facts,
+            calendars=calendars,
+            resolution_calendars=resolution_calendars,
+        )
+        policy = replace(
+            active_policy,
+            policy_version=MARKET_DATE_REHEARSAL_VERSION,
+            allow_partial=False,
+            conflict_action="block",
+            required_evidence=tuple(
+                k for k in active_policy.required_evidence if k != "published_at"
+            ),
+        )
+        return cls(policy, refs, evidence_sha256)
+
+    @staticmethod
+    def verify_inputs(
+        *,
+        scope: FinancialScopeDiscoveryCandidate,
+        active_codes: tuple[str, ...],
+        active_policy: PublicationPolicy,
+        matrix: NumericTolerancePolicyV2,
+        run_id: UUID,
+        as_of: datetime,
+        filings: tuple[MarketFiling, ...],
+        facts: tuple[MarketDateFact, ...],
+        calendars: tuple[MarketCalendar, ...],
+        resolution_calendars: tuple[MarketCalendar, ...] = (),
+    ) -> tuple[tuple[PublicationFactReference, ...], str]:
+        """Verify the original evidence only. This never issues a policy or a publication."""
+        if (
+            type(active_policy) is not PublicationPolicy
             or type(scope) is not FinancialScopeDiscoveryCandidate
             or type(run_id) is not UUID
             or type(matrix) is not NumericTolerancePolicyV2
@@ -495,13 +537,4 @@ class MarketDateContract:
                     separators=(",", ":"),
                 ).encode()
             )
-        policy = replace(
-            active_policy,
-            policy_version=MARKET_DATE_REHEARSAL_VERSION,
-            allow_partial=False,
-            conflict_action="block",
-            required_evidence=tuple(
-                k for k in active_policy.required_evidence if k != "published_at"
-            ),
-        )
-        return cls(policy, refs, digest.hexdigest())
+        return refs, digest.hexdigest()

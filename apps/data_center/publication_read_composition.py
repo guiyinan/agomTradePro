@@ -5,13 +5,14 @@ from __future__ import annotations
 from collections.abc import Callable
 from contextlib import ExitStack
 from contextvars import ContextVar
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from functools import wraps
 from time import monotonic
 from typing import TYPE_CHECKING, ParamSpec, TypeVar
 
 from django.db import connections
 
+from apps.data_center.application.personal_research_financial import ResearchFinancialAccess
 from apps.data_center.domain.control_plane import CanonicalPublication, PublicationMember
 from apps.data_center.infrastructure.publication_read_snapshot import (
     MAX_PUBLICATION_READ_LOCK_SECONDS,
@@ -27,6 +28,27 @@ if TYPE_CHECKING:
 _research_read: ContextVar[tuple[PublishedResearchMarket, datetime, object] | None] = ContextVar(
     "research_market_read", default=None
 )
+
+
+def query_research_financial_group(
+    access: ResearchFinancialAccess,
+    *,
+    knowledge_cutoff: datetime,
+) -> dict[str, dict[str, object]]:
+    """Read the complete restricted group once, retaining the caller's exact PIT cutoff."""
+    from apps.data_center.infrastructure.research_financial_publication import (
+        read_research_financial_group,
+    )
+
+    if (
+        type(access) is not ResearchFinancialAccess
+        or type(knowledge_cutoff) is not datetime
+        or knowledge_cutoff.utcoffset() is None
+        or knowledge_cutoff != access.evidence.as_of
+        or knowledge_cutoff > datetime.now(UTC)
+    ):
+        raise ValueError("Explicit research financial cutoff required")
+    return read_research_financial_group(access)
 
 
 def active_research_publication(

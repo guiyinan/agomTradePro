@@ -16,6 +16,7 @@ from django.db import connections
 from apps.data_center.application.formal_exchange_calendar_publication import (
     CurrentPublishedExchangeCalendar,
 )
+from apps.data_center.application.personal_research_financial import ResearchFinancialAccess
 from apps.data_center.application.personal_research_nav_execution import (
     NavDatabaseIdentity,
     NavExecutionAction,
@@ -32,6 +33,7 @@ from apps.data_center.application.personal_research_nav_ledger import (
     NavLedgerScope,
     NavReadback,
     _validate_book,
+    replay_nav_ledger,
 )
 from apps.data_center.application.personal_research_nav_originals import NavOriginals
 from apps.data_center.application.personal_research_quote import QuoteMandate, QuoteSettlement
@@ -125,8 +127,13 @@ class ResearchMarketDay:
         )
 
 
-def _distinct_roles(q: QuoteMandate, t: TableMandate, n: NavMandate) -> None:
-    roles = (
+def _distinct_roles(
+    q: QuoteMandate,
+    t: TableMandate,
+    n: NavMandate,
+    financial: ResearchFinancialAccess | None = None,
+) -> None:
+    roles: tuple[str, ...] = (
         q.binding.writer_role,
         t.binding.writer_role,
         n.binding.writer_role,
@@ -135,6 +142,9 @@ def _distinct_roles(q: QuoteMandate, t: TableMandate, n: NavMandate) -> None:
         n.reader_role,
         t.issuer_role,
     )
+    if financial is not None:
+        scope = financial.release.scope
+        roles = (*roles, scope.binding.writer_role, scope.reader_role)
     _require(len(set(roles)) == len(roles), "research role overlap")
 
 
@@ -279,6 +289,7 @@ def open_research_market(
     nav_source: NavReconciliationSource,
     calendars: Mapping[str, CurrentPublishedExchangeCalendar],
     reopen_nav: Callable[[date, datetime], NavReadback | None],
+    financial_research: ResearchFinancialAccess | None = None,
 ) -> Iterator[ResearchMarketRead]:
     """Consume only an independently confirmed activation and active Q/T selection.
 
@@ -306,18 +317,21 @@ def open_research_market(
     nm = reservation.mandate
     for m in (qm, tm, nm):
         day.check(m)
-    _distinct_roles(qm, tm, nm)
+    _distinct_roles(qm, tm, nm, financial_research)
+    prefix = (*nm.history, nm.pending)
+    tail = () if financial_research is None else (financial_research.release.batch,)
     _require(
         tm.quote_operation_id == day.quote_operation_id
         and tm.history == (*qm.history, qs.batch)
         and nm.history == (*tm.history, ts.batch)
-        and current == history == (*nm.history, nm.pending)
+        and current == history == (*prefix, *tail)
         and retained.journal_digest == reservation.digest
         and retained.cutoff == day.cutoff
         and retained.publication == nm.pending.request.target
         and retained.publication.l1_previous_open in (None, prior_days),
         "confirmed market tail differs",
     )
+    head = replay_nav_ledger(day.book, history).rows[-1].digest
     originals = _originals(nm, retained.publication, nav_source)
     if originals.scope.l1_previous_open is not None:
         witness_reader = originals.verifier
@@ -332,7 +346,10 @@ def open_research_market(
     _check_receipts(qm, tm, originals, day.cutoff)
     _require(
         reconcile_research_nav(
-            operation_id=day.nav_operation_id, source=nav_source, retained=retained
+            operation_id=day.nav_operation_id,
+            source=nav_source,
+            retained=retained,
+            financial_research=financial_research,
         ).outcome
         is NavResolution.COMMITTED,
         "NAV commit or independent read not confirmed",
@@ -347,7 +364,7 @@ def open_research_market(
         start = _read_finished_at()
         _require(
             market.day == day.session
-            and market.journal_head == reservation.digest
+            and market.journal_head == head
             and market.quote_operation_id == day.quote_operation_id
             and market.table_operation_id == day.table_operation_id
             and retained.observed_at <= day.cutoff <= start
@@ -399,6 +416,13 @@ def open_research_market(
             )
         finally:
             _research_read.reset(token)
+    if financial_research is not None:
+        from apps.data_center.infrastructure.research_financial_publication import (
+            _reopen,
+        )
+
+        final_history, _ = _reopen(financial_research, "read")
+        _require(final_history == history, "financial authorization or ledger changed")
     _require(
         archive.reopen(day.table_operation_id) == table
         and quote_archive.reopen(day.quote_operation_id) == quote

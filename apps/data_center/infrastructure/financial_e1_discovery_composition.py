@@ -8,12 +8,13 @@ catalog entry, qualification, authority, or network policy.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import cast
 from uuid import UUID
 
-from django.db import DEFAULT_DB_ALIAS
+from django.db import DEFAULT_DB_ALIAS, connections
 
 from apps.data_center.application.financial_availability_governance_ports import (
     FinancialAvailabilityGovernanceRepositoryPort,
@@ -75,7 +76,14 @@ from apps.data_center.infrastructure.financial_response_artifact_repository impo
     FinancialResponseArtifactRepository,
 )
 from core.exceptions import DataValidationError
-from core.integration.data_center_audit import get_data_reliability_audit_writers
+from core.integration.data_center_audit import (
+    DataFetchAuditObservation,
+    SystemAuditEventOutboxCommit,
+    get_data_reliability_audit_writers,
+)
+
+from .financial_v3_current_uow import require_financial_v3_caller_owned_uow
+from .personal_research_nav_postgres_probe import NavAccountFenceIdentity
 
 
 class _AuthorityGuardedArtifactRepository:
@@ -197,6 +205,7 @@ class DjangoFinancialNativeOperation:
     writer: FinancialE1V3FactWriterReadback
     repository: FinancialFactRepository
     selection: FinancialE1PreparedSelection
+    research: _FencedResearchSync | None = None
 
 
 def build_django_financial_e1_discovery_use_case(
@@ -223,6 +232,65 @@ def build_django_financial_e1_discovery_use_case(
     ).collector
 
 
+@dataclass(slots=True)
+class _FencedResearchSync:
+    """Join the single Account transaction without adding a second atomic block."""
+
+    original: DjangoDataCenterSyncUnitOfWork
+    fence: NavAccountFenceIdentity
+    audit_writer: DataFetchAuditWriter
+    committed: SystemAuditEventOutboxCommit | None = None
+
+    @property
+    def database_alias(self) -> str:
+        """Expose only the original audited writer alias."""
+        return self.audit_writer.database_alias
+
+    def write(self, observation: DataFetchAuditObservation) -> SystemAuditEventOutboxCommit:
+        """Retain the actual same-transaction event/outbox pair for independent readback."""
+        self._check()
+        if self.committed is not None:
+            raise DataValidationError("Duplicate financial issuer audit.")
+        commit = self.audit_writer.write(observation)
+        if type(commit) is not SystemAuditEventOutboxCommit:
+            raise DataValidationError("No financial issuer audit pair.")
+        self.committed = commit
+        return commit
+
+    @property
+    def unit_of_work_key(self) -> str:
+        """Preserve the aliases validated by the regular audited sync composition."""
+        return self.original.unit_of_work_key
+
+    def _check(self) -> None:
+        require_financial_v3_caller_owned_uow()
+        db = connections[DEFAULT_DB_ALIAS]
+        if (
+            db is not self.fence.wrapper_token
+            or db.connection is not self.fence.dbapi_token
+            or self.fence.using != DEFAULT_DB_ALIAS
+            or db.needs_rollback
+        ):
+            raise DataValidationError("The financial Account session changed.")
+        with db.cursor() as cur:
+            cur.execute(
+                "SELECT pg_catalog.pg_backend_pid(),pg_catalog.pg_current_xact_id_if_assigned()::text"
+            )
+            if cur.fetchone() != (self.fence.backend_pid, self.fence.transaction_xid):
+                raise DataValidationError("The financial Account transaction changed.")
+
+    @contextmanager
+    def atomic(self) -> Iterator[None]:
+        """Require the same live RC transaction on both sides of the exact write."""
+        self._check()
+        try:
+            yield
+            self._check()
+        except BaseException:
+            connections[DEFAULT_DB_ALIAS].set_rollback(True)
+            raise
+
+
 def build_django_financial_native_operation(
     plan: FinancialE1DiscoveryPlanV2,
     *,
@@ -231,6 +299,8 @@ def build_django_financial_native_operation(
     environment: str | None = None,
     retained_review: RetainedWriteReview | None = None,
     qualification_identities: frozenset[str] | None = None,
+    research_fence: NavAccountFenceIdentity | None = None,
+    research_captures: tuple[UUID, UUID] | None = None,
 ) -> DjangoFinancialNativeOperation:
     """Build a native collector and its verified repository and writer on the same database."""
 
@@ -240,6 +310,20 @@ def build_django_financial_native_operation(
         raise TypeError("an independently reviewed official-source profile expectation is required")
     if authority_guard is None:
         raise TypeError("a current DATA02 actor/account guard is required")
+    if research_fence is not None or research_captures is not None:
+        if (
+            environment != "isolated"
+            or retained_review is not None
+            or research_fence is None
+            or type(research_captures) is not tuple
+            or len(research_captures) != 2
+            or any(type(cid) is not UUID or not cid.int for cid in research_captures)
+            or len(set(research_captures)) != 2
+        ):
+            raise DataValidationError(
+                "Research requires the exact isolated retained pair and fence."
+            )
+        require_financial_v3_caller_owned_uow()
     official_source_profile_expectation.__post_init__()
     clock = DjangoFinancialE1DatabaseClock()
 
@@ -305,14 +389,19 @@ def build_django_financial_native_operation(
         fetch_audit_writer,
         using=DEFAULT_DB_ALIAS,
     )
+    research = (
+        None
+        if research_fence is None
+        else _FencedResearchSync(sync_unit_of_work, research_fence, fetch_audit_writer)
+    )
     fact_writer = FinancialE1V3FactWriterReadback(
         repository=repository,
         witness_builder=witness_builder,
         records=runtime.records,
         owner_events=runtime.owner_events,
         source_reader=runtime.source_reader,
-        sync_unit_of_work=sync_unit_of_work,
-        data_fetch_audit_writer=fetch_audit_writer,
+        sync_unit_of_work=sync_unit_of_work if research is None else research,
+        data_fetch_audit_writer=fetch_audit_writer if research is None else research,
         run_repository=SyncRunRepository(),
         review_sha256=retained_review.digest if retained_review else None,
         authority_guard=authority_guard,
@@ -327,7 +416,7 @@ def build_django_financial_native_operation(
     )
     collector = CaptureFinancialE1DiscoveryUseCase(
         preflight=preflight,
-        retained_captures=retained_review.captures if retained_review else None,
+        retained_captures=retained_review.captures if retained_review else research_captures,
         capture_gateway=capture_gateway,
         role_replayer=role_replayer,
         qualification_resolver=qualification_resolver,
@@ -335,7 +424,7 @@ def build_django_financial_native_operation(
         clock=clock,
         authority_guard=authority_guard,
     )
-    return DjangoFinancialNativeOperation(collector, fact_writer, repository, prepared)
+    return DjangoFinancialNativeOperation(collector, fact_writer, repository, prepared, research)
 
 
 def _deployment_region() -> str:

@@ -19,7 +19,7 @@ def publication_gate_metadata(
     """Project publication identity, scope, policy, and business outcome."""
 
     publication_as_of = publication.as_of
-    return {
+    gate: dict[str, object] = {
         "publication_id": publication.publication_id,
         "dataset_key": getattr(publication, "dataset_key", requested_dataset_key),
         "publication_key": getattr(publication, "publication_key", requested_publication_key),
@@ -38,6 +38,14 @@ def publication_gate_metadata(
         "coverage_missing_count": publication.coverage.missing_count,
         "publication_outcome": ("partial" if publication.coverage.missing_count else "success"),
     }
+    if requested_publication_key == "execution":
+        gate.update(
+            contract_version="",
+            schema_version="",
+            contract_resolution=CURRENT_ACTIVE_CONTRACT_RESOLUTION,
+            execution_freshness_seconds=None,
+        )
+    return gate
 
 
 def publication_freshness_seconds(

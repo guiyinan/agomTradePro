@@ -69,7 +69,6 @@ from apps.data_center.domain.contracts import PublicationPolicy
 from apps.data_center.domain.control_plane import CanonicalPublication
 from apps.data_center.domain.entities import CapitalFlowFact
 from apps.data_center.domain.enums import AssetType, MarketExchange
-from apps.data_center.domain.execution_quotes import CURRENT_ACTIVE_CONTRACT_RESOLUTION
 from apps.data_center.domain.market_time import cn_market_date_from_observation
 from apps.data_center.domain.publication_lanes import is_research_market_key
 from apps.data_center.publication_read_composition import (
@@ -353,13 +352,6 @@ def _publication_gate(
         requested_dataset_key=dataset_key,
         requested_publication_key=publication_key,
     )
-    if publication_key == "execution":
-        gate.update(
-            contract_version="",
-            schema_version="",
-            contract_resolution=CURRENT_ACTIVE_CONTRACT_RESOLUTION,
-            execution_freshness_seconds=None,
-        )
     if publication.dataset_key != dataset_key or publication.publication_key != publication_key:
         gate.update(
             must_not_use_for_decision=True,
@@ -678,6 +670,10 @@ def query_published_financial_facts(
 ) -> dict[str, object]:
     """Read financial facts only after the current financial publication gate."""
 
+    if publication_key.startswith("research-q3-"):
+        return _blocked_publication_members_result(
+            {"freshness_status": "unverified"}, reason="research_financial_authority_required"
+        )
     gate = _publication_gate(
         "equity.financial.fact", publication_key, now=knowledge_cutoff, asset_code=asset_code
     )

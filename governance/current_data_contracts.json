@@ -5470,7 +5470,10 @@
         "apps/data_center/infrastructure/financial_date_publication.py",
         "apps/data_center/infrastructure/financial_date_rehearsal.py",
         "apps/data_center/infrastructure/financial_date_approval.py",
-        "apps/data_center/management/commands/recover_first_financial_publication.py"
+        "apps/data_center/management/commands/recover_first_financial_publication.py",
+        "apps/data_center/domain/financial_research_dates.py",
+        "apps/data_center/application/personal_research_financial.py",
+        "apps/data_center/infrastructure/research_financial_publication.py"
       ],
       "required_markers": {
         "apps/data_center/application/query_services.py": [
@@ -5617,6 +5620,19 @@
         "apps/data_center/management/commands/recover_first_financial_publication.py": [
           "open_date_recovery",
           "verify_date_rehearsal"
+        ],
+        "apps/data_center/domain/financial_research_dates.py": [
+          "class ResearchDateContract",
+          "def require_continuous_open",
+          "def require_daily_cutoff"
+        ],
+        "apps/data_center/application/personal_research_financial.py": [
+          "def review_research_dates",
+          "def research_date_rule_sha256"
+        ],
+        "apps/data_center/infrastructure/research_financial_publication.py": [
+          "def _daily_gate",
+          "def read_research_financial_group"
         ]
       },
       "required_tests": [
@@ -5794,9 +5810,19 @@
           "case": "candidate_rebind_cannot_change_operator_or_batch_content",
           "test_file": "tests/unit/data_center/test_financial_date_approval.py",
           "test_function": "test_candidate_rebind_cannot_change_operator_or_batch_content"
+        },
+        {
+          "case": "reviewed_dates_only_for_complete_isolated_daily_q3",
+          "test_file": "tests/unit/data_center/test_research_financial_publication.py",
+          "test_function": "test_reviewed_dates_only_for_complete_isolated_daily_q3"
+        },
+        {
+          "case": "q3_locked_policy_rejects_scope_drift_and_first_ten_injection",
+          "test_file": "tests/unit/data_center/test_research_financial_publication.py",
+          "test_function": "test_q3_locked_policy_rejects_scope_drift_and_first_ten_injection"
         }
       ],
-      "notes": " Explicit decision_at ports reject non-aware and future instants before query access. They preserve exact UTC cutoff and derive only the report-date upper bound in Shanghai. Legacy date-only consumers remain unchanged. This is a C2 read-boundary prerequisite; no calendar/opening qualification, source-time policy activation, provider call, current-pointer change or DATA-02/03 production acceptance is inferred. Native decimal-v2 reads additionally constrain fetched_at to the explicit knowledge cutoff before selecting the latest revision; strict numeric wire/storage reconstruction and the injected independent catalog/body verifier are required. Default composition remains blocked for v2 until a real catalog is supplied; this is not production activation. Published financial consumers reject numeric_evidence/exact_value_text fields under missing or legacy schema, including explicit nulls, before any legacy float conversion. Native v2 accepts only the public canonical value string plus its exact typed evidence; storage-only exact_value_text is rejected. Plain legacy numeric strings and legacy/v2 wire identities remain unchanged. This consumer boundary does not supply a production numeric catalog or widen current/PIT eligibility. The DB-owned numeric documentation capture/catalog/Owner lifecycle uses actual retained bytes, exact successful egress audit and normal authenticated Django superuser command writes on the default alias. Explicit PIT lookup is evidence-only; caller-owned same-alias PostgreSQL READ COMMITTED current fences hold contract/entry/capture/provider/audit locks until outer commit and reject newer Owner knowledge. Migration0116 refuses nonempty reversal after locking all three tables through DROP. These ports do not inject the eight production fact repositories, qualify Balance, seed units/configuration or grant DATA-02 production acceptance. First-ten date precision requires the original two writers, immutable scope, V3 witness and a fresh publish-only grant. No source instant is inferred. Market current is excluded."
+      "notes": " Explicit decision_at ports reject non-aware and future instants before query access. They preserve exact UTC cutoff and derive only the report-date upper bound in Shanghai. Legacy date-only consumers remain unchanged. This is a C2 read-boundary prerequisite; no calendar/opening qualification, source-time policy activation, provider call, current-pointer change or DATA-02/03 production acceptance is inferred. Native decimal-v2 reads additionally constrain fetched_at to the explicit knowledge cutoff before selecting the latest revision; strict numeric wire/storage reconstruction and the injected independent catalog/body verifier are required. Default composition remains blocked for v2 until a real catalog is supplied; this is not production activation. Published financial consumers reject numeric_evidence/exact_value_text fields under missing or legacy schema, including explicit nulls, before any legacy float conversion. Native v2 accepts only the public canonical value string plus its exact typed evidence; storage-only exact_value_text is rejected. Plain legacy numeric strings and legacy/v2 wire identities remain unchanged. This consumer boundary does not supply a production numeric catalog or widen current/PIT eligibility. The DB-owned numeric documentation capture/catalog/Owner lifecycle uses actual retained bytes, exact successful egress audit and normal authenticated Django superuser command writes on the default alias. Explicit PIT lookup is evidence-only; caller-owned same-alias PostgreSQL READ COMMITTED current fences hold contract/entry/capture/provider/audit locks until outer commit and reject newer Owner knowledge. Migration0116 refuses nonempty reversal after locking all three tables through DROP. These ports do not inject the eight production fact repositories, qualify Balance, seed units/configuration or grant DATA-02 production acceptance. First-ten date precision requires the original two writers, immutable scope, V3 witness and a fresh publish-only grant. No source instant is inferred. Market current is excluded. Personal 2026 Q3 daily research alone requires one independent rule approval, the original metered 140-member evidence seal and the unchanged active v3 digest. The source publication instant stays absent."
     },
     {
       "id": "data_center.publication_only_d7_d9",

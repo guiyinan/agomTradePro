@@ -21,6 +21,7 @@ from apps.data_center.application.financial_v3_e1_verification import (
 from apps.data_center.application.formal_exchange_calendar_publication import (
     CurrentPublishedExchangeCalendar,
 )
+from apps.data_center.application.personal_research_financial import ResearchFinancialRelease
 from apps.data_center.application.personal_research_nav_execution import (
     NavPoolKind,
     _digest,
@@ -84,6 +85,7 @@ class FrozenResearchScope:
     reopen_market: (
         Callable[[date, datetime], tuple[str, tuple[CanonicalPublication, ...]] | None] | None
     ) = None
+    financial_release: ResearchFinancialRelease | None = None
 
     def __post_init__(self) -> None:
         _require(
@@ -107,6 +109,16 @@ class FrozenResearchScope:
             and all(isinstance(k, str) and k.strip() == k and k for k in self.metrics),
             "l1_metrics",
         )
+        if self.financial_release is not None:
+            self.financial_release.__post_init__()
+            financial = self.financial_release.scope
+            _require(
+                self.nav_book == financial.book
+                and self.stocks == set(financial.codes)
+                and self.period_end == financial.period_end
+                and self.metrics == financial.metrics,
+                "l1_financial_release",
+            )
         if self.nav_book is None:
             _require(self.reopen_nav is None and self.reopen_market is None, "l1_nav_scope")
             return
@@ -493,7 +505,9 @@ def compare_research_member(
         calendar=market.calendar,
         cutoff=cutoff,
     )
-    _compare_financial_readback(market.snapshot, e, verifier=evidence.verifier)
+    _compare_financial_readback(
+        market.snapshot, e, verifier=evidence.verifier, research_release=scope.financial_release
+    )
     return DataComparison(2 + 7 + 4 + len(scope.metrics), 1, reason)
 
 

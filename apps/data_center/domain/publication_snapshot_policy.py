@@ -13,6 +13,7 @@ from .control_plane import (
 )
 from .financial_batch_dates import DATE_POLICY, FirstBatchDateContract
 from .financial_market_dates import MARKET_DATE_REHEARSAL_VERSION
+from .financial_research_dates import Q3_DATE_POLICY, ResearchDateContract
 from .market_time import cn_market_date_from_observation, cn_market_session_close_utc
 from .publication_lanes import FINANCIAL_BATCH_SECURITIES, is_financial_batch_key
 
@@ -54,7 +55,7 @@ def validate_publication_snapshot_policy(
     publication: CanonicalPublication,
     *,
     members: Sequence[PublicationMember] | None = None,
-    date_contract: FirstBatchDateContract | None = None,
+    date_contract: FirstBatchDateContract | ResearchDateContract | None = None,
 ) -> None:
     """Validate policy identity, coverage and selected-source metadata.
 
@@ -79,7 +80,19 @@ def validate_publication_snapshot_policy(
         raise ValueError("An isolated financial date candidate cannot authorize publication")
     market_suspension_scope = is_policy_authorized_market_suspension_scope(policy, publication)
     batch = is_financial_batch_key(publication.dataset_key, publication.publication_key)
-    if date_contract is not None or policy.policy_version == DATE_POLICY.policy_version:
+    if (
+        type(date_contract) is ResearchDateContract
+        or policy.policy_version == Q3_DATE_POLICY.policy_version
+    ):
+        if (
+            type(date_contract) is not ResearchDateContract
+            or policy != Q3_DATE_POLICY
+            or members is None
+            or batch
+        ):
+            raise ValueError("The Q3 date policy requires the exact reviewed research scope")
+        date_contract.validate_snapshot(publication, members)
+    elif date_contract is not None or policy.policy_version == DATE_POLICY.policy_version:
         if (
             not batch
             or type(date_contract) is not FirstBatchDateContract

@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Any, cast
+from copy import deepcopy
+from datetime import datetime
+from typing import TYPE_CHECKING, Any, cast
+
+if TYPE_CHECKING:
+    from apps.data_center.application.personal_research_financial import ResearchFinancialAccess
 
 from apps.data_center.application import public as data_center_public
 from apps.equity.application.research_snapshot import (
@@ -15,6 +20,23 @@ from core.health_checks import is_decision_ready, run_decision_readiness_checks
 
 class DataCenterEquityResearchSnapshotReader:
     """Adapt Data Center publication-only reads and strict readiness to Equity."""
+
+    def __init__(
+        self,
+        *,
+        financial_research: ResearchFinancialAccess | None = None,
+        financial_knowledge_cutoff: datetime | None = None,
+    ) -> None:
+        """Bind a single read of the approved research group to this snapshot run."""
+        self._financial_group: dict[str, dict[str, object]] | None = None
+        if financial_research is not None or financial_knowledge_cutoff is not None:
+            if financial_research is None or financial_knowledge_cutoff is None:
+                raise ValueError("Research financial access and cutoff are required together")
+            from apps.data_center.publication_read_composition import query_research_financial_group
+
+            self._financial_group = query_research_financial_group(
+                financial_research, knowledge_cutoff=financial_knowledge_cutoff
+            )
 
     def resolve_asset(self, stock_code: str) -> ReadPayload:
         """Resolve one canonical asset identity."""
@@ -64,6 +86,10 @@ class DataCenterEquityResearchSnapshotReader:
     def get_financials(self, stock_code: str, *, limit: int) -> ReadPayload:
         """Return publication-gated financial facts."""
 
+        if self._financial_group is not None:
+            if stock_code not in self._financial_group or limit < 10:
+                raise ValueError("Incomplete or out-of-scope financial read")
+            return cast(ReadPayload, deepcopy(self._financial_group[stock_code]))
         return cast(
             ReadPayload,
             data_center_public.get_published_financial_facts(stock_code, limit=limit),
@@ -86,11 +112,21 @@ class DataCenterEquityResearchSnapshotReader:
         )
 
 
-def make_equity_research_snapshot_use_case() -> EquityResearchSnapshotUseCase:
+def make_equity_research_snapshot_use_case(
+    *,
+    financial_research: ResearchFinancialAccess | None = None,
+    financial_knowledge_cutoff: datetime | None = None,
+) -> EquityResearchSnapshotUseCase:
     """Build the canonical read-only Equity snapshot use case."""
 
     return EquityResearchSnapshotUseCase(
-        cast(EquityResearchSnapshotReader, DataCenterEquityResearchSnapshotReader())
+        cast(
+            EquityResearchSnapshotReader,
+            DataCenterEquityResearchSnapshotReader(
+                financial_research=financial_research,
+                financial_knowledge_cutoff=financial_knowledge_cutoff,
+            ),
+        )
     )
 
 

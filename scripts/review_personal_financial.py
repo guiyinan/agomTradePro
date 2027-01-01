@@ -26,6 +26,7 @@ from apps.data_center.application.financial_v3_e1_verification import (
     FinancialV3FactEvidenceVerifier,
     FinancialV3FactVerificationRequest,
 )
+from apps.data_center.application.personal_research_financial import ResearchFinancialRelease
 from apps.data_center.application.publication_gate_metadata import publication_gate_metadata
 from apps.data_center.application.publication_utils import member_reference
 from apps.data_center.domain.contracts import PublicationPolicy
@@ -36,6 +37,7 @@ from apps.data_center.domain.financial_market_dates import (
     MarketDateFact,
     MarketFiling,
 )
+from apps.data_center.domain.financial_research_dates import require_continuous_open
 from apps.data_center.domain.financial_scope_discovery import FinancialScopeDiscoveryAsset
 from apps.data_center.domain.financial_source_evidence import FINANCIAL_FACT_DATASET_KEY
 from apps.data_center.domain.formal_exchange_calendar_publication import (
@@ -256,11 +258,36 @@ def _wire(value: object) -> str:
     return json.dumps(value, sort_keys=True, allow_nan=False, ensure_ascii=False)
 
 
-def _review_publication(e: FinancialReadbackEvidence) -> None:
+def _review_publication(
+    e: FinancialReadbackEvidence, research_release: ResearchFinancialRelease | None = None
+) -> None:
     p = e.publication
+    key = "current"
+    if research_release is not None:
+        research_release.__post_init__()
+        if research_release.date_contract is not None:
+            for item in e.facts:
+                require_continuous_open(item.witness)
+        bound = research_release.scope
+        request = research_release.request
+        key = bound.publication_key
+        _require(
+            p.publication_id == request.candidate_publication_id
+            and p.publication_hash == request.candidate_publication_hash
+            and p.run_id == str(e.writer) == request.audit_observation.run_id
+            and e.matrix.identity == research_release.matrix_identity
+            and e.policy.content_hash == research_release.capacity.publication_policy_sha256
+            and e.period_end == bound.period_end
+            and e.period_type is FinancialPeriodType.QUARTERLY
+            and e.metrics == bound.metrics
+            and e.asset_code in bound.codes
+            and len(e.members) == p.member_count == 140
+            and {m.natural_key.split(":", 1)[0] for m in e.members} == set(bound.codes),
+            "financial_research_release",
+        )
     _require(
         p.dataset_key == e.matrix.dataset_key == FINANCIAL_FACT_DATASET_KEY
-        and p.publication_key == "current"
+        and p.publication_key == key
         and e.policy.uses_versioned_evidence
         and bool(p.run_id.strip())
         and not p.blocked_reason
@@ -278,6 +305,7 @@ def _review_publication(e: FinancialReadbackEvidence) -> None:
         members=e.members,
         fact_content_hashes=e.fact_hashes,
         knowledge_cutoff=e.cutoff,
+        research_dates=research_release.date_contract if research_release is not None else None,
     )
     if reason:
         raise ValueError(reason)
@@ -379,6 +407,7 @@ def _compare_financial_readback(
     expected: FinancialReadbackEvidence,
     *,
     verifier: FinancialV3FactEvidenceVerifier,
+    research_release: ResearchFinancialRelease | None = None,
 ) -> None:
     """Compare only the applicable published data. The caller enforces the read scope."""
     e = expected
@@ -403,11 +432,11 @@ def _compare_financial_readback(
         and section.block_reason_code == "",
         "financial_section",
     )
-    _review_publication(e)
+    _review_publication(e, research_release)
     gate = publication_gate_metadata(
         e.publication,
         requested_dataset_key=FINANCIAL_FACT_DATASET_KEY,
-        requested_publication_key="current",
+        requested_publication_key=e.publication.publication_key,
     )
     gate.update(asset_code=e.asset_code, freshness_scope="asset", freshness_status="fresh")
     data = section.data

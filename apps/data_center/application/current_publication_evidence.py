@@ -18,6 +18,7 @@ from apps.data_center.domain.control_plane import (
     PublicationMember,
     PublicationState,
 )
+from apps.data_center.domain.financial_research_dates import ResearchDateContract
 from apps.data_center.domain.publication_evidence import validate_publication_evidence
 from apps.data_center.domain.publication_snapshot_policy import (
     validate_publication_snapshot_policy,
@@ -33,6 +34,7 @@ def current_publication_evidence_blocked_reason(
     members: Sequence[PublicationMember],
     fact_content_hashes: Mapping[tuple[str, str], str],
     knowledge_cutoff: datetime,
+    research_dates: ResearchDateContract | None = None,
 ) -> str | None:
     """Return a stable blocker reason for an unusable current publication.
 
@@ -49,6 +51,16 @@ def current_publication_evidence_blocked_reason(
         return "publication_policy_missing"
     if not isinstance(policy, PublicationPolicy):
         return "publication_policy_missing"
+    if research_dates is not None:
+        if type(research_dates) is not ResearchDateContract or not _is_aware(knowledge_cutoff):
+            return "publication_policy_violation"
+        try:
+            research_dates.require_daily_cutoff(knowledge_cutoff)
+            policy = research_dates.policy_for(
+                policy, publication.publication_key, publication.run_id, members
+            )
+        except (TypeError, ValueError, AttributeError):
+            return "publication_policy_violation"
     if publication.policy_version != policy.identity:
         return "publication_policy_changed"
     if publication.dataset_key != policy.dataset.value:
@@ -78,7 +90,9 @@ def current_publication_evidence_blocked_reason(
     if snapshot_reason is not None:
         return snapshot_reason
     try:
-        validate_publication_snapshot_policy(policy, publication, members=members)
+        validate_publication_snapshot_policy(
+            policy, publication, members=members, date_contract=research_dates
+        )
     except (TypeError, ValueError):
         return "publication_policy_violation"
     if any(

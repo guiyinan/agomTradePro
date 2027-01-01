@@ -176,6 +176,11 @@ def _read(
     frozen_at=KNOWN_AT - timedelta(seconds=90),
     repeated_seed=False,
     seed_offset=0,
+    period_end=PERIOD_END,
+    period_type=None,
+    main_fields=1,
+    opening_factory=_opening_rule,
+    calendar_ttl=600,
 ):
     binding = replace(
         _binding(),
@@ -216,22 +221,34 @@ def _read(
         exchange = {"SZ": "SZSE", "BJ": "BSE", "SH": "SSE"}[code[-2:]]
         if exchange not in calendars:
             record, pointer = _calendar(
-                exchange=exchange, start=NOTICE, end=MONDAY, open_dates=(MONDAY,)
+                exchange=exchange,
+                start=NOTICE,
+                end=MONDAY,
+                open_dates=(MONDAY,),
+                ttl_seconds=calendar_ttl,
             )
+            rule = opening_factory(exchange=exchange)
             resolved = resolve_financial_next_session_availability(
                 source_date=NOTICE,
                 known_at=KNOWN_AT,
                 calendar_record=record,
                 calendar_pointer=pointer,
-                opening_rule=_opening_rule(exchange=exchange),
+                opening_rule=rule,
             )
             calendars[exchange] = (
                 MarketCalendar(record, pointer),
                 FinancialNextSessionAvailabilityReference.from_resolved_availability(resolved),
-                _witness(exchange=exchange),
+                _witness(exchange=exchange, opening_rule=rule, ttl_seconds=calendar_ttl),
             )
         _, availability, base = calendars[exchange]
         row = base.financial_row
+        if period_type is not None:
+            ref = row.artifact_reference
+            scope = replace(ref.evidence.response_scope, period_ends=(period_end,))
+            ref = replace(ref, evidence=replace(ref.evidence, response_scope=scope))
+            row = replace(
+                row, period_end=period_end, period_type=period_type, artifact_reference=ref
+            )
         raw = row.artifact_reference
         evidence = raw.evidence
         fetched = evidence.response_completed_at
@@ -240,7 +257,7 @@ def _read(
                 code,
                 NOTICE,
                 latest_source_time(NOTICE),
-                (f"akshare:{code}:{PERIOD_END}:{NOTICE}",),
+                (f"akshare:{code}:{period_end}:{NOTICE}",),
                 f"seed-{i}",
                 _digest("seed" + code),
                 2 if repeated_seed else seed_offset + 2 * i,
@@ -267,7 +284,7 @@ def _read(
         filings.append(
             MarketFiling(
                 code,
-                PERIOD_END,
+                period_end,
                 row.period_type,
                 exchange,
                 NOTICE,
@@ -298,10 +315,10 @@ def _read(
         )
         identities = []
         for ordinal, (metric, unit) in enumerate(metrics):
-            original = original if ordinal == 0 else second
+            original = original if ordinal < main_fields else second
             endpoint = (
                 template.main_request.endpoint
-                if ordinal == 0
+                if ordinal < main_fields
                 else template.balance_request.endpoint
             )
             contract = _contract(
@@ -331,7 +348,7 @@ def _read(
                 body_sha256=original.body_sha256,
                 native_row_id=row.native_row_id,
             )
-            key = f"{code}:{PERIOD_END}:{row.period_type.value}:{metric}:akshare"
+            key = f"{code}:{period_end}:{row.period_type.value}:{metric}:akshare"
             native = replace(
                 row,
                 asset_code=code,
@@ -380,12 +397,12 @@ def _read(
                 str(artifact.capture_id), str(audit), artifact.body_sha256, artifact.body_size_bytes
             )
 
-        request = {"request_asset_code": code, "request_period_end": PERIOD_END}
+        request = {"request_asset_code": code, "request_period_end": period_end}
         plan = replace(
             template,
             provider_id=binding.provider_id,
             asset_code=code,
-            period_end=PERIOD_END,
+            period_end=period_end,
             exchange=exchange,
             calendar_dataset_key=availability.calendar.dataset_key,
             qualification_identities=tuple(identities),
