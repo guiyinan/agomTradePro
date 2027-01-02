@@ -59,6 +59,7 @@ from core.integration.data_center_audit import (
 )
 
 from .control_plane_repositories import SyncRunRepository
+from .financial_e1_capture_gateway import FinancialE1EgressRunnerPort
 from .financial_e1_discovery_composition import (
     DjangoFinancialNativeOperation,
     build_django_financial_native_operation,
@@ -406,7 +407,7 @@ def _preview(
     pair: Pair,
     guard: FinancialE1ExecutionAuthorityPort,
     run: SyncRun,
-    *,
+    capture_runner: FinancialE1EgressRunnerPort | None = None,
     balance_currency_policy: BalanceCurrencyAttributionPolicy | None = None,
 ) -> tuple[
     DjangoFinancialNativeOperation,
@@ -426,11 +427,12 @@ def _preview(
         official_source_profile_expectation=native_official_expectation(member.plan),
         qualification_identities=frozenset(plan.qualification_identities),
         research_fence=identity,
+        capture_runner=capture_runner,
+        balance_currency_policy=balance_currency_policy,
         research_captures=(
             main.retention.reference.capture_id,
             balance.retention.reference.capture_id,
         ),
-        balance_currency_policy=balance_currency_policy,
     )
     _selection(member, op.selection)
     require_physical_pair(m, plan, op.selection, pair, _read_finished_at())
@@ -455,6 +457,8 @@ def _write(
     inputs: NativeBatchInputs,
     pairs: tuple[Pair, ...],
     guard: FinancialE1ExecutionAuthorityPort,
+    *,
+    capture_runner: FinancialE1EgressRunnerPort | None = None,
     balance_currency_policy: BalanceCurrencyAttributionPolicy | None = None,
 ) -> tuple[Evidence, tuple[SystemAuditEventOutboxCommit, ...], tuple[MarketDateFact, ...]]:
     facts: list[MarketDateFact] = []
@@ -472,7 +476,8 @@ def _write(
             (main, balance),
             guard,
             run,
-            balance_currency_policy=balance_currency_policy,
+            capture_runner,
+            balance_currency_policy,
         )
         qs = op.selection.qualifications
         _require(
@@ -761,6 +766,7 @@ def forecast_research_financial(
     operation_id: str,
     authority: FinancialImportAuthority,
     capture_fence: NavAccountFenceCapture,
+    capture_runner: FinancialE1EgressRunnerPort | None = None,
     balance_currency_policy: BalanceCurrencyAttributionPolicy | None = None,
 ) -> tuple[NativeSliceForecast, ...]:
     """Seal all verified prewrite cursors atomically. Failure leaves the durable claims intact."""
@@ -783,7 +789,8 @@ def forecast_research_financial(
                     pair,
                     guard,
                     run,
-                    balance_currency_policy=balance_currency_policy,
+                    capture_runner,
+                    balance_currency_policy,
                 )[-1]
             forecast.record(selected_count=len(forecast.required_metrics))
             forecasts.append(forecast)
@@ -801,6 +808,7 @@ def ingest_research_financial(
     operation_id: str,
     authority: FinancialImportAuthority,
     capture_fence: NavAccountFenceCapture,
+    capture_runner: FinancialE1EgressRunnerPort | None = None,
     balance_currency_policy: BalanceCurrencyAttributionPolicy | None = None,
 ) -> FinancialImportSettlement:
     """Import an approved, already retained Q3 selection. No request, activation or retry."""
@@ -824,6 +832,7 @@ def ingest_research_financial(
                     inputs,
                     pairs,
                     guard,
+                    capture_runner=capture_runner,
                     balance_currency_policy=balance_currency_policy,
                 )
             at = checkpoint().observed_at

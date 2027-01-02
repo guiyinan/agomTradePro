@@ -10,7 +10,7 @@
       "celery_task": 131,
       "compatibility_facade": 95,
       "current_data_surface": 128,
-      "dynamic_import_edge": 17,
+      "dynamic_import_edge": 18,
       "management_command": 67,
       "management_command_edge": 67,
       "mcp_tool": 40,
@@ -31,12 +31,12 @@
     },
     "by_status": {
       "active_public": 989,
-      "adjacent_operational": 352,
+      "adjacent_operational": 353,
       "candidate-review": 127,
       "compatibility": 140,
       "retired_blocked": 0
     },
-    "total": 1608
+    "total": 1609
   },
   "entries": [
     {
@@ -6528,6 +6528,16 @@
       "status": "adjacent_operational",
       "symbol": "import_module",
       "target": "akshare"
+    },
+    {
+      "category": "dynamic_import_edge",
+      "evidence": "statically resolved dynamic import target",
+      "id": "dynamic_import_edge:apps/data_center/infrastructure/research_financial_import_authority.py:__import__:semantic:pickle",
+      "locator": "semantic:pickle",
+      "path": "apps/data_center/infrastructure/research_financial_import_authority.py",
+      "status": "adjacent_operational",
+      "symbol": "__import__",
+      "target": "pickle"
     },
     {
       "category": "dynamic_import_edge",

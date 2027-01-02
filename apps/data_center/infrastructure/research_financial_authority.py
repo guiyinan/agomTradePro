@@ -539,7 +539,7 @@ class PostgresResearchFinancialAuthority(ResearchFinancialAuthority):
     def verify_external_write(
         self, book: NavLedgerScope, batch: SharedBatch, item: SharedCharge
     ) -> bool:
-        """Verify same-key journal bytes and committed XID; custody pins external Q/T."""
+        """Verify same-key journal/audit/outbox bytes and committed XID plus optional custody."""
         if (
             not isinstance(book, NavLedgerScope)
             or not isinstance(batch, SharedBatch)
@@ -583,24 +583,35 @@ class PostgresResearchFinancialAuthority(ResearchFinancialAuthority):
             return self._verify_external(book, batch, item) is True
         with connections["default"].cursor() as cur:
             cur.execute(
-                "SELECT payload,digest FROM research_nav.journal WHERE operation_id=%s",
+                """SELECT j.payload,j.digest,a.digest,o.digest
+                   FROM research_nav.journal j
+                   JOIN research_nav.audit a
+                     ON a.operation_id=j.operation_id AND a.audit_id=j.audit_id
+                   JOIN research_nav.outbox o
+                     ON o.audit_id=a.audit_id AND o.digest=a.digest
+                   WHERE j.operation_id=%s""",
                 [UUID(batch.operation_id)],
             )
             jrows = cur.fetchall()
+        if len(jrows) != 1 or type(jrows[0][0]) is not str:
+            return False
+        j_payload, j_digest, audit_digest, outbox_digest = jrows[0]
         if (
-            len(jrows) != 1
-            or type(jrows[0][0]) is not str
-            or sha256(jrows[0][0].encode()).hexdigest() != jrows[0][1]
+            j_digest != audit_digest
+            or j_digest != outbox_digest
+            or sha256(j_payload.encode()).hexdigest() != j_digest
         ):
             return False
-        obj = _loads(jrows[0][0])
-        return (
-            obj is not None
-            and obj.get("policy") == book.digest
-            and _batch_from_entry(obj.get("entry")) == batch
-            and self._verify_external is not None
-            and self._verify_external(book, batch, item) is True
-        )
+        obj = _loads(j_payload)
+        if (
+            obj is None
+            or obj.get("policy") != book.digest
+            or _batch_from_entry(obj.get("entry")) != batch
+        ):
+            return False
+        if self._verify_external is None:
+            return True
+        return self._verify_external(book, batch, item) is True
 
     def charge_for(
         self, operation_id: str, *, code: str, metric: str, fact_pk: str, content_hash: str

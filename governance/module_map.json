@@ -33,6 +33,9 @@
         "dashboard": {
           "imports": 22
         },
+        "data_center": {
+          "imports": 2
+        },
         "decision_rhythm": {
           "imports": 6
         },
@@ -4219,6 +4222,15 @@
           "imports": 2
         }
       },
+      "depends_on": {
+        "account": {
+          "imports": 2,
+          "target_layers": [
+            "application",
+            "infrastructure"
+          ]
+        }
+      },
       "entrypoints": {
         "application/_market_thermometer_runtime.py": [
           "provider_timeout_overrides",
@@ -6156,10 +6168,10 @@
       "layers": {
         "application": 227,
         "domain": 79,
-        "infrastructure": 361,
+        "infrastructure": 363,
         "interface": 36,
         "management": 58,
-        "root": 63
+        "root": 64
       },
       "orm_models": {
         "infrastructure/models.py": [

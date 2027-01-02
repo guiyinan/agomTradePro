@@ -498,8 +498,14 @@ def test_charge_for_and_verify_external_write(monkeypatch):
     q_batch = s.nav_mandate.history[0]
     q_item = q_batch.charges[0]
     q_payload = _payload(s.scope.book.digest, q_batch)
-    cursor.fetchall.return_value = [(q_payload, sha256(q_payload.encode()).hexdigest())]
+    q_digest = sha256(q_payload.encode()).hexdigest()
+    cursor.fetchall.return_value = [(q_payload, q_digest, q_digest, q_digest)]
+    assert s.authority.verify_external_write(s.scope.book, q_batch, q_item) is True
+    cursor.fetchall.return_value = [(q_payload, q_digest, q_digest, "0" * 64)]
     assert s.authority.verify_external_write(s.scope.book, q_batch, q_item) is False
+    cursor.fetchall.return_value = []
+    assert s.authority.verify_external_write(s.scope.book, q_batch, q_item) is False
+    cursor.fetchall.return_value = [(q_payload, q_digest, q_digest, q_digest)]
     checked = []
     ext_auth = mod.PostgresResearchFinancialAuthority(
         mod.PinnedResearchFinancialCustody(s.retained),

@@ -218,17 +218,9 @@ class DjangoMarketDateEvidenceReader:
             raise DataValidationError(
                 "Research issuer index differs from the approved acquisition."
             )
-        return inputs, self._verify_run(
-            read, inputs, balance_currency_policy=self._balance_currency_policy
-        )
+        return inputs, self._verify_run(read, inputs)
 
-    @staticmethod
-    def _verify_run(
-        read: MarketDateRead,
-        inputs: NativeBatchInputs,
-        *,
-        balance_currency_policy: BalanceCurrencyAttributionPolicy | None = None,
-    ) -> list[_Verification]:
+    def _verify_run(self, read: MarketDateRead, inputs: NativeBatchInputs) -> list[_Verification]:
         run = SyncRunModel.objects.filter(run_id=read.run_id).first()
         if (
             run is None
@@ -324,7 +316,7 @@ class DjangoMarketDateEvidenceReader:
                 selection,
                 native_official_expectation(pair.plan),
                 qualification_identities=frozenset(plan.qualification_identities),
-                balance_currency_policy=balance_currency_policy,
+                balance_currency_policy=self._balance_currency_policy,
             )
             pending.extend(_verify_market_rows(pair, group, read.run_id, repository))
             _native_audits(item, member, read.binding, read.run_id)

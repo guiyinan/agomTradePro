@@ -7,7 +7,9 @@ from django.db import DEFAULT_DB_ALIAS
 from apps.data_center.application.financial_v3_e1_verification import (
     FinancialV3OfficialSourceProfileExpectation,
 )
-from apps.data_center.domain.financial_currency_attribution import BalanceCurrencyAttributionPolicy
+from apps.data_center.domain.financial_currency_attribution import (
+    BalanceCurrencyAttributionPolicy,
+)
 from apps.data_center.domain.financial_e1_discovery_plan import FinancialE1DiscoveryPlanV2
 from apps.data_center.domain.financial_e1_execution_plan import FinancialE1PinnedExecutionPlan
 from apps.data_center.infrastructure.financial_availability_governance_writer import (
