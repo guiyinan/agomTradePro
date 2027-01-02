@@ -1652,3 +1652,32 @@ B 负责 data_center 的日历委托、到期任务、正式准备与确认组�
 | d9009e84539f68ff7a82ded96b84d2463de487df | data_center.CalendarRenewalReceipt | added_concrete | Bind each successful delivery to its exact formal publication audit pair. | The worker reads the delivery identity before capture and writes the receipt inside the publication transaction. | Retain committed receipts with the formal audit history when disabling renewal. |
 
 B 的本地开发窗口随本批整合关闭。最终候选基于 d9009e845，源码、测试与工作流输入指纹为 6697238f311d78e68d1fbf89d41ea76a4015f301014ecd620f9ef1e4d65821ad。独立 PostgreSQL 16.15、Redis、专用队列与模拟日历响应共验收 65 项，零失败、零跳过，包含 8 项续期，6 项原 HTTP，12 项原生撤权并发，39 项 CI 工作流合同。续期测试覆盖同一成功投递跨周期重投、来源失败、确认后回执写入失败及正式 Audit/outbox 读回。操作入口与授权边界见 [日历操作合同](../api/a-share-calendar-operations.md)。本机原件位于隔离工作副本 .tmp/b 的 candidate-inputs.json、final-native.xml 与分项日志。完整 CI 排在 A 的 E1 终态之后；部署、启用任务和至少两个自然周期观察仍属于后续维护窗口。
+
+### 48.6 L1 人民币计量认定与差错更正专项鉴证契约（2027-01-02）
+
+本节实现 2026-12-19 Owner 豁免中“不再要求从原本缺少币种的同一份 Balance 响应恢复币种”的落地规则，同时保持计划 §591“待核会计鉴证、冲突和实际使用门禁不在豁免范围”。实现位置：
+
+- 领域规则：`apps/data_center/domain/financial_currency_attribution.py`（`BalanceCurrencyAttributionRule` / `BalanceCurrencyAttributionEvidence` / `BalanceCurrencyAttributionPolicy` / `BalanceCurrencyAttributionReceipt`）。
+- 数值验证接入：`apps/data_center/infrastructure/financial_numeric_qualification/balance_verifier.py` 的 `FinancialNumericQualificationAwareBalanceVerifier`（可选 `currency_policy` 参数与 `verify_currency_attribution` 方法；默认 `None` 完全保持旧行为且不产生收据）及同包 `composition.py` 的 `balance_currency_policy` 透传。
+- 差错更正鉴证：`apps/data_center/domain/financial_correction_assurance.py`、`scripts/review_personal_financial.py`（`FinancialAmendmentReview.assurance`）与 `scripts/review_personal_listing_binding.py`（`_decision_digest` 封印）。
+
+#### 48.6.1 人民币计量认定规则边界
+
+1. **范围与配置**：规则显式携带 `provider`、`balance_contract_id`（限 `akshare.stock_zcfz_em.raw.v1`）、Balance 端点、`source_fields`（限 `TOTAL_ASSETS`、`TOTAL_LIABILITIES`、`TOTAL_EQUITY`）、`report_period`（2026-09-30）、`consolidation_scope`、`pool_member_codes` 冻结池、目标币种（配置 `CNY`）、显式人民币表头与倍率对（`rmb_header_scales`，如 `人民币元→1`、`人民币千元→1000`）与纯量级表头及倍率对（`scale_only_header_scales`，如 `元→1`）、政策必需文本标记与允许的中报期间，以及生效/失效 UTC 窗口。倍率只从配置对读取，领域代码不写死业务单位映射，两组表头标签必须互斥。
+2. **两类证据依据**：
+   - `statutory_q3_rmb_header`：法定季报合并资产负债表表头明示人民币（属于 `rmb_header_scales`），不得再挂中报政策替代。
+   - `interim_rmb_policy_scale_header`：季报仅标量级单位（属于 `scale_only_header_scales`），必须附同发行人 `BalanceInterimPolicyEvidence`（中报 `body_sha256`、文档编号、`report_period_end` 在规则允许期间内、`functional_currency` 等于规则目标币种、`policy_page` 与含规则全部标记的政策原文摘录），且中报 PDF 摘要不得与季报 PDF 或 Balance 响应相同。
+3. **精确一致**：每条 `BalanceCurrencyAttributionEvidence` 绑定唯一目录资格 `qualification_identity`/`qualification_sha256`、`balance_body_sha256`、原始行 `native_row_id` 与报告页码/原文数值文本（`report_printed` 去逗号后必须精确等于 `report_decimal`）。核验时重算 `report_decimal * report_scale_to_yuan == yuan_amount == balance_value == query.raw_value`，其中 `query.raw_value` 来自已验证留存响应字节解析的精确 `Decimal`。
+4. **原始币种保留与独立审批**：原始行 `CURRENCY` 必须缺失或为 `None`（`query.source_currency is None`）；若原始响应出现非空 `CURRENCY`（即使是 `CNY`）也属形态变化，规则拒绝，不覆盖原始字段。收据 `source_currency=None`、`attributed_currency` 取自规则，另含规则身份、证据摘要、目录资格身份/摘要、`catalog_entry_id`、`owner_apply_event_id`/`owner_actor_id`。
+5. **审批与反自证**：规则哈希必须在策略构造时由外部单独传入的 `approved_rule_identities` 内；`Policy.from_payload` 只还原规则与证据并要求另行提供批准集合，载荷夹带批准键会被拒绝。目录行仍须通过 `qualification.is_eligible_at`（`recorded_at`/`approved_at`/`revoked_at`）与验证器原有的持久 Owner apply 事件、官方文档捕获、时钟、`context_requirements` 及 `source_applicability` 校验；且证据的 `statutory_document_sha256` 必须是 `qualification.source_applicability` 空白分隔词之一（沿用既有发行人季报摘要绑定）。
+6. **交叉核验定位**：`crosscheck_evidence_sha256`（Main CNY / `Main.LIABILITY` 一致性核验摘要）仅作可选审计参考，有无该值均不改变币种认定结果，Main 标签从不写入 `source_currency` 或规则条件。更正/新原件导致季报 PDF 摘要、Balance 正文摘要或目录资格哈希变化时，证据绑定自然失配并阻断。
+7. **初始化入口**：目录行沿用既有 `DjangoFinancialMetricSourceCatalogRepository.append_qualification`（需已核验的 0116 官方文档捕获、受管成功出网审计与活跃超级用户 Owner apply 事件）与既有撤销入口；规则+证据包通过 `BalanceCurrencyAttributionPolicy.to_dict()` / `from_payload()` 走 JSON 配置，由组合根传入外部独立批准的规则哈希集合后注入验证器，不新增 ORM 表或硬编码目录条目。历史负例脚本 `scripts/review_financial_hundred_dates.py` 保持原负例契约不改。
+
+#### 48.6.2 差错更正专项鉴证绑定契约
+
+1. **入口与 10 项绑定**：`FinancialAmendmentReview.assurance` 默认 `()`。`_review_report` 在核对任何指标前先调用 `verify_amendment_review`；鉴证审查未通过时全部 10 项阻断，通过时仍需逐项通过事实/发布/资格校验。`review_personal_l1` 原样返回 `review`，`bind_listing_round.checked` 重验后用 `_decision_digest` 对照外部独立 `decision_pins`：空 `assurance` 摘要逐字节不变，非空 `assurance` 全字段（含 PDF 字节哈希、摘录片段、清单行）进入封印。
+2. **真实 PDF 文本来源**：`scripts/review_personal_financial.py` 的 `_assurance_pdf_texts` 用 `pypdf.PdfReader(BytesIO(document), strict=True)` 直接从已核 PDF 字节提取文本（限 1–2000 页），传给纯领域函数 `verify_correction_assurances`；领域层核对所有非空 `scope_statement`/`numeric_statement` 去空白后确实出现在对应提取文本中，不信任调用方自报文本哈希。PDF 必须有 `%PDF-` 头、尾部 `%%EOF` 且 SHA-256 与 `document_sha256` 一致。
+3. **双遍清单与编号**：`first`/`second` 须为同资产、同窗（`period_end+1` 至当日收盘后截止时点内完成）、不同 `request_sha256`、行集合完全相等；每个鉴证/补充/延期公告在两端各精确出现一次，类型为普通主公告（SZSE `sse_file_type=None`，SSE `0`），非原三季报 URL，日期在窗口内。
+4. **首件与第二件规则**：`primary` 标题拒绝延期/进展/问询/摘要/英文等字样，`special_assurance` 角色标题必须含 `专项鉴证`，正文去空白后须含结论标记（`我们认为` 或 `鉴证结论`）及 `专项鉴证`/`会计差错`。`supplemental=None` 时 `primary` 必须同时有非空 `scope_statement` 和 `numeric_statement`（且不含 `预计`/`延期`）。`supplemental` 非空时仅当 `primary` 缺二者之一、`supplemental.reference_key` 为第二件精确标题/公告号/URL 之一且出现在首件正文中、第二件自身补齐非空 scope/numeric 且通过同样清单/PDF/时钟核验时放行；两件 PDF 字节摘要与 URL 必须互不相同且不同于原季报。预计完成日期永远不能作为结论片段。
+5. **延期上下文与其他命中**：`related_delay_notice`（如 S03 `annId=1225642197` 的再次延期公告）仅在标题含 `会计差错`+`延期`+`专项鉴证`、双遍精确命中且不晚于鉴证公告日时才被加入 `superseded_delay_urls`；任何其他或更新的延期公告、未被覆盖的 `_CHANGE`/`_SUBJECT` 命中、其他三季报标题、或与人事变动 PDF 摘要碰撞，均继续抛 `financial_amendment_hold`。
+6. **2027-01-02 离线核实状态**：S03 为 `002368.SZ`（太极股份，Q3 季报 `annId=1225642194`），受影响 10 项供应商字段为 `TOTAL_ASSETS`、`TOTAL_LIABILITIES`、`TOTAL_EQUITY`（与币种重叠 3 项）及 `TOTALOPERATEREVE`、`TOTALOPERATEREVETZ`、`PARENTNETPROFIT`、`PARENTNETPROFITTZ`、`ROEJQ`、`ZCFZL`、`ZZCJLL`。已留存原件为 `annId=1225642197` 的《太极股份：关于再次延期披露前期会计差错更正专项鉴证报告的公告》（预计 2026-12-30 前完成，PDF SHA `6c350607...`，本地 `correction109.dpapi` 留存），不是专项鉴证结论文件；本地 16 份已核深市清单响应中无该司非延期专项鉴证报告命中。本次 0 次新出网。差最后一步的前置为：主统筹在获批交易日（最早 2027-01-04 收盘后）受管窗口提供当日有效授权/审计租约/意图与受管出网审计落盘链，完成两轮完整深市清单请求以获取正式鉴证报告的精确 `annId`+`attachPath` 命中；只有“双遍命中+精确编号+既有授权仍有效+意图/审计可真实落盘”齐备后，才按最多 2 份不同官方 PDF、逐件先登记意图、首件足够即停执行。

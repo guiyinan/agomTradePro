@@ -110,6 +110,10 @@ V3 财务事实的 `report_date` 必须等于该行自身原始响应的公告�
 
 个人研究池的三季报通过 `reopen_amendments` 独立重开更正审查。核查方须认证完整请求、清单和正文，返回绑定该份发行人原件的 `FinancialAmendmentReview`。两次清单查询都须在当日收盘至研究截止时点之间完成，含两个端点。收盘前的清单只供排查，不能据此排除当日后续更正。只给布尔值、清单未覆盖核查日或两遍清单不一致均阻断。上交所同一公告编号可含一份正文和多份同日附件，逐文件比对链接和标题。深交所仍按公告编号唯一核对。顾问主办人变更须由核查方独立核实发行人、日期和正文，只能解除匹配该公告与 PDF 摘要的人事变动误报。专项鉴证延期、会计更正及其余疑点继续隔离，预计完成日不作完成证明。
 
+`FinancialAmendmentReview.assurance`（默认空元组）允许接入已核的会计差错更正专项鉴证或明确终结文件，按 `financial_correction_assurance.verify_correction_assurances` 与原审查窗口逐项复核：正式 PDF 必须在两遍完整清单中以主公告精确命中，PDF 字节摘要一致并由 `pypdf` 从原字节提取文本核对适用范围与数字片段；首件同时具备适用范围与数字即停，第二件仅在首件缺适用范围或数字且明确引用其精确标识时使用；延期公告只能作为单份 `related_delay_notice` 被有效终结证明覆盖，不能自行解除门禁，其他更正/延期/三季报标题命中仍阻断。非空 assurance 进入 `_decision_digest` 独立裁决封印，空 assurance 摘要与旧格式逐字节一致。该路径在 `_review_report` 中门禁该发行人全部 10 项指标，但不解除供应商原件、来源资格、发布或日历门禁。详细规则见财报整改计划 §48.6。
+
+Balance 原生缺失币种标签的行可使用 `BalanceCurrencyAttributionPolicy` 治理规则出具 `BalanceCurrencyAttributionReceipt`。原始 `source_currency=None` 与原始行字段保持不变，认定币种 `CNY`、规则 ID/版本/身份摘要、证据摘要、适用冻结池与报告期、目录资格身份和持久 Owner apply 事件一并绑定。规则仅在注入到 `FinancialNumericQualificationAwareBalanceVerifier` 且规则身份在外部独立批准集合 `approved_rule_identities` 内时生效；目录行仍须通过既有 Owner 审批、撤销/时钟、`context_requirements`、`source_applicability` 法定季报摘要与官方文档捕获校验。原始行出现非空 `CURRENCY`、池/期间/合同不符、表头倍率或中报人民币记账本位币政策证据不匹配、折元后逐项非精确相等、证据重复或资格撤销均阻断。Main 接口 CNY 或 `LIABILITY` 等值摘要仅作交叉核验记录，绝不跨接口补写币种标签；规则收据不豁免供应商原件出网审计、会计差错鉴证或发布门禁。
+
 原生财务事实通过 `CURRENT_PUBLICATION` 校验后，发布候选从该行绑定的 Main 或 Balance 原件读取 `raw_payload_scope`。冻结成员读回时按同一原件核对范围、行身份和摘要。旧成员保留当时记录的范围，日级公告保留空的精确发布时间。
 
 财务批次提交后，`reconcile_native_financial_batch` 在独立 PostgreSQL 事务内按运行、证券和报告期回读。每只证券引用外部固定的来源计划及写前预测摘要。`CURRENT_READ` 逐字段重验已批准的数值资格、原始响应、审计、原单位、精确值和可用时点。输出列明要求但缺少的指标，写入部分成功或仍有缺项时返回 `partial` 和非零退出码。

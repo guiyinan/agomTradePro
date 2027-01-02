@@ -7,6 +7,9 @@ from django.db import DEFAULT_DB_ALIAS
 from apps.data_center.application.financial_numeric_qualification import (
     ContextualFinancialNumericEvidenceVerifier,
 )
+from apps.data_center.domain.financial_currency_attribution import (
+    BalanceCurrencyAttributionPolicy,
+)
 from apps.data_center.infrastructure.financial_native_numeric_verifier import (
     DjangoFinancialNativeProviderIdentityResolver,
     FinancialNativeRawBodyReader,
@@ -55,6 +58,7 @@ def build_django_financial_numeric_endpoint_verifier(
     using: str = DEFAULT_DB_ALIAS,
     environment: str | None = None,
     qualification_identities: frozenset[str] | None = None,
+    balance_currency_policy: BalanceCurrencyAttributionPolicy | None = None,
 ) -> ContextualFinancialNumericEvidenceVerifier:
     """Build the Main-plus-Balance verifier over exact stores and one DB alias.
 
@@ -62,9 +66,16 @@ def build_django_financial_numeric_endpoint_verifier(
     typed source contracts. This builder supplies no units, currency,
     consolidation policy, source qualification, or Owner approval. It performs
     no provider request and cannot turn a parsed Balance candidate into a
-    qualified response.
+    qualified response. ``balance_currency_policy`` is accepted only as an
+    explicitly governed, independently approved policy; None leaves the prior
+    missing-currency behavior unchanged.
     """
 
+    if (
+        balance_currency_policy is not None
+        and type(balance_currency_policy) is not BalanceCurrencyAttributionPolicy
+    ):
+        raise TypeError("balance_currency_policy must be a typed governed policy or None")
     if type(using) is not str or using != DEFAULT_DB_ALIAS:
         raise FinancialNumericQualificationCompositionError(
             "qualified financial verification currently requires the default database alias"
@@ -116,6 +127,7 @@ def build_django_financial_numeric_endpoint_verifier(
         catalog,
         balance_body_reader,
         balance_parser_contract,
+        currency_policy=balance_currency_policy,
     )
     route_resolver = BalanceNumericEndpointRouteResolver(
         audit_repository,

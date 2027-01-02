@@ -4,7 +4,8 @@ The module is deliberately unactivated. It reuses the typed qualification
 resolver candidate and the strict one-row parser, but no Balance provider body,
 Owner event, catalog entry, currency/consolidation scope, or broad coverage has
 been verified. A successful synthetic replay is not BODY_VERIFIED evidence or
-D1/production eligibility.
+D1/production eligibility. Currency attribution is opt-in through a separately
+approved governed policy and never alters raw source fields.
 """
 
 from __future__ import annotations
@@ -33,6 +34,11 @@ from apps.data_center.application.financial_response_artifact import (
     matches_financial_response_body_digest,
 )
 from apps.data_center.domain.entities import FinancialFact, RawAudit, raw_audit_content_hash
+from apps.data_center.domain.financial_currency_attribution import (
+    BalanceCurrencyAttributionPolicy,
+    BalanceCurrencyAttributionQuery,
+    BalanceCurrencyAttributionReceipt,
+)
 from apps.data_center.domain.financial_numeric_evidence import (
     NativeFinancialMetricObservation,
 )
@@ -348,9 +354,10 @@ class FinancialNumericQualificationAwareBalanceVerifier:
 
     Metric and unit bindings are supplied through the typed parser contract and
     source qualification. This verifier contains no financial metric, unit,
-    scale, currency, consolidation, or missing-value defaults. Its successful
-    synthetic path is not a production qualification: the Balance catalog is
-    still empty and source applicability remains unproven.
+    scale, currency, consolidation, or missing-value defaults. Optional governed
+    currency attribution requires a separately approved policy and only yields
+    a receipt while raw ``source_currency`` stays None. Its successful synthetic
+    path is not a production qualification or Owner approval.
     """
 
     def __init__(
@@ -358,21 +365,32 @@ class FinancialNumericQualificationAwareBalanceVerifier:
         catalog: FinancialNumericSourceQualificationCatalogPort,
         body_reader: BalanceNumericOriginalBodyReader,
         parser_contract: BalanceCandidateContract,
+        *,
+        currency_policy: BalanceCurrencyAttributionPolicy | None = None,
     ) -> None:
-        """Bind the existing typed resolver, Balance-only body reader, and schema."""
+        """Bind the resolver, body reader, schema and optional governed currency policy."""
 
         if catalog is None or body_reader is None:
             raise TypeError("Balance qualification resolver and original-body reader are required")
+        if (
+            currency_policy is not None
+            and type(currency_policy) is not BalanceCurrencyAttributionPolicy
+        ):
+            raise TypeError(
+                "currency_policy must be a typed BalanceCurrencyAttributionPolicy or None"
+            )
         _validate_balance_parser_contract(parser_contract)
         self._catalog = catalog
         self._body_reader = body_reader
         self._parser_contract = parser_contract
+        self._currency_policy = currency_policy
 
     def verify(self, fact: FinancialFact, context: FinancialNumericVerificationContext) -> bool:
         """Return true only when the exact raw Balance field replays at known_at."""
 
         try:
-            return self._verify(fact, context)
+            result = self._evaluate(fact, context)
+            return result is True or type(result) is BalanceCurrencyAttributionReceipt
         except (
             ArithmeticError,
             AttributeError,
@@ -387,8 +405,38 @@ class FinancialNumericQualificationAwareBalanceVerifier:
         ):
             return False
 
-    def _verify(self, fact: FinancialFact, context: FinancialNumericVerificationContext) -> bool:
-        """Check artifact, contract, exact row, catalog clocks, and Decimal replay."""
+    def verify_currency_attribution(
+        self, fact: FinancialFact, context: FinancialNumericVerificationContext
+    ) -> BalanceCurrencyAttributionReceipt | None:
+        """Return an audit receipt with attributed CNY and source_currency=None or None.
+
+        Without a configured governed ``currency_policy`` this method always
+        returns None; it never fabricates an attribution from raw replay alone.
+        """
+
+        if self._currency_policy is None:
+            return None
+        try:
+            result = self._evaluate(fact, context)
+        except (
+            ArithmeticError,
+            AttributeError,
+            BalanceNumericEvidenceVerificationError,
+            DatabaseError,
+            DataFetchError,
+            DataValidationError,
+            LookupError,
+            OSError,
+            TypeError,
+            ValueError,
+        ):
+            return None
+        return result if type(result) is BalanceCurrencyAttributionReceipt else None
+
+    def _evaluate(
+        self, fact: FinancialFact, context: FinancialNumericVerificationContext
+    ) -> bool | BalanceCurrencyAttributionReceipt:
+        """Check artifact, contract, exact row, catalog clocks, Decimal replay and currency."""
 
         if (
             type(fact) is not FinancialFact
@@ -529,7 +577,44 @@ class FinancialNumericQualificationAwareBalanceVerifier:
             body_sha256=reference.body_sha256,
             native_row_id=native_row_id,
         )
-        return replayed == observation and value == Decimal(replayed.canonical_value)
+        if not (replayed == observation and value == Decimal(replayed.canonical_value)):
+            return False
+        if self._currency_policy is None:
+            return True
+        apply_events = tuple(
+            event for event in resolution.entry.owner_events if event.action == "apply"
+        )
+        if len(apply_events) != 1:
+            return False
+        apply_event = apply_events[0]
+        query = BalanceCurrencyAttributionQuery(
+            provider=resolved_contract.provider,
+            contract_id=self._parser_contract.contract_id,
+            endpoint=AKSHARE_BALANCE_FINANCIAL_DATA_ENDPOINT,
+            asset_code=fact.asset_code,
+            report_period=fact.period_end,
+            metric_code=fact.metric_code,
+            source_field=resolved_contract.source_field,
+            body_sha256=reference.body_sha256,
+            native_row_id=native_row_id,
+            source_currency=source_context.get("CURRENCY"),
+            raw_value=native_values[0].value,
+            source_response_completed_at=response_completed_at,
+            known_at=context.known_at,
+            qualification=qualification,
+            catalog_entry_id=resolution.entry.entry_id,
+            owner_apply_event_id=apply_event.event_id,
+            owner_actor_id=apply_event.actor_id,
+            recorded_at=resolution.recorded_at,
+            approved_at=resolution.approved_at,
+            revoked_at=resolution.revoked_at,
+        )
+        receipt = self._currency_policy.evaluate(query)
+        if type(receipt) is not BalanceCurrencyAttributionReceipt or not receipt.matches_query(
+            query
+        ):
+            return False
+        return receipt
 
 
 def _validate_balance_parser_contract(contract: BalanceCandidateContract) -> None:

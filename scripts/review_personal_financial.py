@@ -14,7 +14,11 @@ import unicodedata
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from io import BytesIO
 from uuid import UUID
+
+import pypdf
+import pypdf.errors
 
 from apps.data_center.application.current_publication_evidence import (
     current_publication_evidence_blocked_reason,
@@ -32,6 +36,12 @@ from apps.data_center.application.publication_utils import member_reference
 from apps.data_center.domain.contracts import PublicationPolicy
 from apps.data_center.domain.control_plane import CanonicalPublication, PublicationMember
 from apps.data_center.domain.enums import FinancialPeriodType, MarketExchange
+from apps.data_center.domain.financial_correction_assurance import (
+    AccountingCorrectionAssurance,
+    AssuranceListingPass,
+    AssuranceNotice,
+    verify_correction_assurances,
+)
 from apps.data_center.domain.financial_market_dates import (
     MarketCalendar,
     MarketDateFact,
@@ -96,6 +106,7 @@ class FinancialAmendmentReview:
     second: IssuerListingPass
     personnel: tuple[PersonnelDisposition, ...]
     cleared: bool
+    assurance: tuple[AccountingCorrectionAssurance, ...] = ()
 
 
 def _known(timestamp: datetime, cutoff: datetime) -> bool:
@@ -146,10 +157,73 @@ def verify_amendment_review(
     _screen_filing_notices(review, cutoff)
 
 
+def _assurance_pass_view(item: IssuerListingPass) -> AssuranceListingPass:
+    if type(item) is not IssuerListingPass or any(
+        type(r) is not IssuerNotice for r in item.notices
+    ):
+        raise TypeError("issuer listing pass must contain typed notices")
+    return AssuranceListingPass(
+        asset_code=item.asset_code,
+        start_on=item.start_on,
+        end_on=item.end_on,
+        request_sha256=item.request_sha256,
+        completed_at=item.completed_at,
+        notices=tuple(
+            AssuranceNotice(
+                r.announcement_id, r.title, r.published_on, r.source_url, r.sse_file_type
+            )
+            for r in item.notices
+        ),
+    )
+
+
+def _assurance_pdf_texts(
+    items: tuple[AccountingCorrectionAssurance, ...],
+) -> dict[str, str]:
+    texts: dict[str, str] = {}
+    for item in items:
+        docs = (
+            (item.primary, item.supplemental) if item.supplemental is not None else (item.primary,)
+        )
+        for doc in docs:
+            if doc.document_sha256 in texts:
+                continue
+            reader = pypdf.PdfReader(BytesIO(doc.document), strict=True)
+            _require(1 <= len(reader.pages) <= 2000, "financial_amendment_hold")
+            texts[doc.document_sha256] = "\n".join(
+                page.extract_text() or "" for page in reader.pages
+            )
+    return texts
+
+
 def _screen_filing_notices(review: FinancialAmendmentReview, cutoff: datetime) -> None:
     reason = "financial_amendment_hold"
     filing = review.filing
     a = review.first
+    session = cn_market_date_from_observation(cutoff)
+    close = cn_market_session_close_utc(session)
+    if type(review.assurance) is not tuple:
+        raise ValueError(reason)
+    try:
+        first_view = _assurance_pass_view(a)
+        second_view = _assurance_pass_view(review.second)
+        clearance = verify_correction_assurances(
+            asset_code=filing.asset_code,
+            exchange=filing.exchange,
+            original_announcement_id=filing.announcement_id,
+            original_url=review.original_url,
+            original_document_sha256=filing.document_sha256,
+            period_end=filing.period_end,
+            cutoff=cutoff,
+            session=session,
+            session_close=close,
+            first=first_view,
+            second=second_view,
+            items=review.assurance,
+            texts=_assurance_pdf_texts(review.assurance),
+        )
+    except (AttributeError, KeyError, TypeError, ValueError, pypdf.errors.PyPdfError):
+        raise ValueError(reason) from None
     primary: dict[str, date] = {}
     attachments: list[IssuerNotice] = []
     urls: set[str] = set()
@@ -191,17 +265,23 @@ def _screen_filing_notices(review: FinancialAmendmentReview, cutoff: datetime) -
             entry = filing.szse_listing
             if entry is not None:
                 _require(row.source_url == entry.source_url and row.title == entry.title, reason)
-        elif _Q3.search(title):
+        elif _Q3.search(title) and row.source_url not in clearance.cleared_urls:
             raise ValueError(reason)
-        # A delayed accounting assurance notice need not repeat the correction verb.
+        # A delay notice is context only when a verified terminal assurance supersedes it.
         if "会计差错" in title and "专项鉴证" in title and "延期" in title:
-            raise ValueError(reason)
+            _require(row.source_url in clearance.superseded_delay_urls, reason)
+            continue
         if _CHANGE.search(title) and _SUBJECT.search(title):
+            if (
+                row.source_url in clearance.cleared_urls
+                or row.source_url in clearance.superseded_delay_urls
+            ):
+                continue
             _require(title == "关于变更持续督导独立财务顾问主办人的公告", reason)
             hits.add(row)
     _require(all(primary.get(r.announcement_id) == r.published_on for r in attachments), reason)
     _require(filing.announcement_id in primary and type(review.personnel) is tuple, reason)
-    digests = {filing.document_sha256}
+    digests = {filing.document_sha256, *clearance.assurance_document_sha256s}
     for proof in review.personnel:
         _require(
             type(proof) is PersonnelDisposition

@@ -122,7 +122,10 @@ def _decision_digest(
     review: FinancialAmendmentReview, cutoff: datetime, round_id: str, bodies: tuple[str, ...]
 ) -> str:
     """Compare with an independent prior seal. Never derive the trusted pin here."""
-    value = ["issuer-review.v1", round_id, cutoff, bodies, asdict(review)]
+    review_dict = asdict(review)
+    if not review.assurance:
+        review_dict.pop("assurance", None)
+    value = ["issuer-review.v1", round_id, cutoff, bodies, review_dict]
     raw = json.dumps(
         value,
         sort_keys=True,
