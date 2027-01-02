@@ -29,6 +29,7 @@ from apps.data_center.application.publication_activation import (
     PublicationActivationAuthorityFence,
 )
 from apps.data_center.domain.control_plane import CanonicalPublication
+from apps.data_center.domain.financial_currency_attribution import BalanceCurrencyAttributionPolicy
 from apps.data_center.domain.financial_market_dates import (
     MarketCalendar,
     MarketDateFact,
@@ -105,6 +106,7 @@ def open_research_financial_access(
     *,
     cutoff: datetime,
     calendars: tuple[CurrentPublishedExchangeCalendar, ...],
+    balance_currency_policy: BalanceCurrencyAttributionPolicy | None = None,
 ) -> ResearchFinancialAccess:
     """Rebuild and DB-verify a MarketDateRead at cutoff under the independent F reader.
 
@@ -146,6 +148,7 @@ def open_research_financial_access(
         discovery_manifest_sha256=release.discovery_manifest_sha256,
         run_id=run_id,
         reviewed_filings=retained.reviewed_filings,
+        balance_currency_policy=balance_currency_policy,
     )
     ordered_calendars = tuple(
         MarketCalendar(c.record, c.pointer)

@@ -47,6 +47,7 @@ from apps.data_center.application.research_financial_settlement import (
 )
 from apps.data_center.domain.control_plane import SyncItemState, SyncRun, SyncRunStatus
 from apps.data_center.domain.entities import FinancialFact
+from apps.data_center.domain.financial_currency_attribution import BalanceCurrencyAttributionPolicy
 from apps.data_center.domain.financial_market_dates import MarketDateFact
 from apps.data_center.domain.financial_source_evidence import FINANCIAL_FACT_DATASET_KEY as DATASET
 from core.integration.data_center_audit import (
@@ -405,6 +406,8 @@ def _preview(
     pair: Pair,
     guard: FinancialE1ExecutionAuthorityPort,
     run: SyncRun,
+    *,
+    balance_currency_policy: BalanceCurrencyAttributionPolicy | None = None,
 ) -> tuple[
     DjangoFinancialNativeOperation,
     tuple[FinancialE1FactWriteCandidate, ...],
@@ -427,6 +430,7 @@ def _preview(
             main.retention.reference.capture_id,
             balance.retention.reference.capture_id,
         ),
+        balance_currency_policy=balance_currency_policy,
     )
     _selection(member, op.selection)
     require_physical_pair(m, plan, op.selection, pair, _read_finished_at())
@@ -451,6 +455,7 @@ def _write(
     inputs: NativeBatchInputs,
     pairs: tuple[Pair, ...],
     guard: FinancialE1ExecutionAuthorityPort,
+    balance_currency_policy: BalanceCurrencyAttributionPolicy | None = None,
 ) -> tuple[Evidence, tuple[SystemAuditEventOutboxCommit, ...], tuple[MarketDateFact, ...]]:
     facts: list[MarketDateFact] = []
     result = []
@@ -460,7 +465,14 @@ def _write(
         plan = member.plan.discovery_plan
         run = _run(m)
         op, candidates, raw_main, raw_balance, forecast = _preview(
-            m, identity, inputs, ordinal, (main, balance), guard, run
+            m,
+            identity,
+            inputs,
+            ordinal,
+            (main, balance),
+            guard,
+            run,
+            balance_currency_policy=balance_currency_policy,
         )
         qs = op.selection.qualifications
         _require(
@@ -745,7 +757,11 @@ def claim_research_financial(
 
 
 def forecast_research_financial(
-    *, operation_id: str, authority: FinancialImportAuthority, capture_fence: NavAccountFenceCapture
+    *,
+    operation_id: str,
+    authority: FinancialImportAuthority,
+    capture_fence: NavAccountFenceCapture,
+    balance_currency_policy: BalanceCurrencyAttributionPolicy | None = None,
 ) -> tuple[NativeSliceForecast, ...]:
     """Seal all verified prewrite cursors atomically. Failure leaves the durable claims intact."""
     with _session(operation_id, authority, capture_fence) as (m, identity, checkpoint):
@@ -759,7 +775,16 @@ def forecast_research_financial(
         for ordinal, pair in enumerate(pairs):
             checkpoint()
             with research_calendar(m.scope.book.digest, m.binding.writer_role):
-                forecast = _preview(m, identity, inputs, ordinal, pair, guard, run)[-1]
+                forecast = _preview(
+                    m,
+                    identity,
+                    inputs,
+                    ordinal,
+                    pair,
+                    guard,
+                    run,
+                    balance_currency_policy=balance_currency_policy,
+                )[-1]
             forecast.record(selected_count=len(forecast.required_metrics))
             forecasts.append(forecast)
         seal_preparation(
@@ -772,7 +797,11 @@ def forecast_research_financial(
 
 
 def ingest_research_financial(
-    *, operation_id: str, authority: FinancialImportAuthority, capture_fence: NavAccountFenceCapture
+    *,
+    operation_id: str,
+    authority: FinancialImportAuthority,
+    capture_fence: NavAccountFenceCapture,
+    balance_currency_policy: BalanceCurrencyAttributionPolicy | None = None,
 ) -> FinancialImportSettlement:
     """Import an approved, already retained Q3 selection. No request, activation or retry."""
     db = connections["default"]
@@ -789,7 +818,14 @@ def ingest_research_financial(
             _require(authority.reserve(m, observed) is True, "cannot reserve Q3")
             checkpoint()
             with research_calendar(m.scope.book.digest, m.binding.writer_role):
-                evidence, events, facts = _write(m, identity, inputs, pairs, guard)
+                evidence, events, facts = _write(
+                    m,
+                    identity,
+                    inputs,
+                    pairs,
+                    guard,
+                    balance_currency_policy=balance_currency_policy,
+                )
             at = checkpoint().observed_at
             read = authority.evidence(m, evidence, facts, at)
             _require(

@@ -32,6 +32,7 @@ from apps.data_center.calendar_publication_operations_composition import (
 )
 from apps.data_center.domain.control_plane import SyncRunStatus
 from apps.data_center.domain.entities import FinancialFact
+from apps.data_center.domain.financial_currency_attribution import BalanceCurrencyAttributionPolicy
 from apps.data_center.domain.financial_market_dates import MarketDateFact, MarketFiling
 from apps.data_center.domain.financial_source_evidence import FINANCIAL_FACT_DATASET_KEY
 from apps.data_center.infrastructure.financial_e1_discovery_runtime import (
@@ -72,6 +73,7 @@ class DjangoMarketDateEvidenceReader:
         discovery_manifest_sha256: str,
         run_id: UUID,
         reviewed_filings: tuple[tuple[MarketFiling, Path], ...],
+        balance_currency_policy: BalanceCurrencyAttributionPolicy | None = None,
     ) -> None:
         """Require the trusted discovery and execution binding source from composition."""
         self._bindings = bindings
@@ -80,6 +82,7 @@ class DjangoMarketDateEvidenceReader:
         self._discovery_manifest_sha256 = discovery_manifest_sha256
         self._run_id = run_id
         self._reviewed_filings = reviewed_filings
+        self._balance_currency_policy = balance_currency_policy
 
     def reopen(self, read: MarketDateRead) -> MarketDateBackend:
         """Bracket the formal calendar and V3 transactions with independent sealed row reads."""
@@ -215,10 +218,17 @@ class DjangoMarketDateEvidenceReader:
             raise DataValidationError(
                 "Research issuer index differs from the approved acquisition."
             )
-        return inputs, self._verify_run(read, inputs)
+        return inputs, self._verify_run(
+            read, inputs, balance_currency_policy=self._balance_currency_policy
+        )
 
     @staticmethod
-    def _verify_run(read: MarketDateRead, inputs: NativeBatchInputs) -> list[_Verification]:
+    def _verify_run(
+        read: MarketDateRead,
+        inputs: NativeBatchInputs,
+        *,
+        balance_currency_policy: BalanceCurrencyAttributionPolicy | None = None,
+    ) -> list[_Verification]:
         run = SyncRunModel.objects.filter(run_id=read.run_id).first()
         if (
             run is None
@@ -314,6 +324,7 @@ class DjangoMarketDateEvidenceReader:
                 selection,
                 native_official_expectation(pair.plan),
                 qualification_identities=frozenset(plan.qualification_identities),
+                balance_currency_policy=balance_currency_policy,
             )
             pending.extend(_verify_market_rows(pair, group, read.run_id, repository))
             _native_audits(item, member, read.binding, read.run_id)

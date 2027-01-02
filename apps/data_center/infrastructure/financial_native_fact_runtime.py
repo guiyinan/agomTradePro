@@ -7,6 +7,7 @@ from django.db import DEFAULT_DB_ALIAS
 from apps.data_center.application.financial_v3_e1_verification import (
     FinancialV3OfficialSourceProfileExpectation,
 )
+from apps.data_center.domain.financial_currency_attribution import BalanceCurrencyAttributionPolicy
 from apps.data_center.domain.financial_e1_discovery_plan import FinancialE1DiscoveryPlanV2
 from apps.data_center.domain.financial_e1_execution_plan import FinancialE1PinnedExecutionPlan
 from apps.data_center.infrastructure.financial_availability_governance_writer import (
@@ -134,6 +135,7 @@ class FinancialNativeFactRuntime:
         expectation: FinancialV3OfficialSourceProfileExpectation,
         *,
         qualification_identities: frozenset[str] | None = None,
+        balance_currency_policy: BalanceCurrencyAttributionPolicy | None = None,
     ) -> FinancialFactRepository:
         """Bind the independently supplied official profile and both endpoint contracts."""
         numeric_verifier = build_django_financial_numeric_endpoint_verifier(
@@ -141,6 +143,7 @@ class FinancialNativeFactRuntime:
             using=DEFAULT_DB_ALIAS,
             environment=self.environment,
             qualification_identities=qualification_identities,
+            balance_currency_policy=balance_currency_policy,
         )
         main_body_reader = FinancialNativeRawBodyReader(
             artifact_repository=self.artifacts,

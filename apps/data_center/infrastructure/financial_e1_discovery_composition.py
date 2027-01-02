@@ -33,6 +33,7 @@ from apps.data_center.application.financial_v3_e1_verification import (
     FinancialV3OfficialSourceProfileExpectation,
 )
 from apps.data_center.application.sync_transaction import DataFetchAuditWriter
+from apps.data_center.domain.financial_currency_attribution import BalanceCurrencyAttributionPolicy
 from apps.data_center.domain.financial_e1_discovery_plan import FinancialE1DiscoveryPlanV2
 from apps.data_center.domain.financial_next_session_witness import (
     FinancialNativeRowBinding,
@@ -301,6 +302,7 @@ def build_django_financial_native_operation(
     qualification_identities: frozenset[str] | None = None,
     research_fence: NavAccountFenceIdentity | None = None,
     research_captures: tuple[UUID, UUID] | None = None,
+    balance_currency_policy: BalanceCurrencyAttributionPolicy | None = None,
 ) -> DjangoFinancialNativeOperation:
     """Build a native collector and its verified repository and writer on the same database."""
 
@@ -371,6 +373,7 @@ def build_django_financial_native_operation(
         prepared,
         official_source_profile_expectation,
         qualification_identities=qualification_identities,
+        balance_currency_policy=balance_currency_policy,
     )
     witness_builder = DjangoFinancialE1WitnessBuilder(
         records=runtime.records,
