@@ -33,9 +33,6 @@
         "dashboard": {
           "imports": 22
         },
-        "data_center": {
-          "imports": 2
-        },
         "decision_rhythm": {
           "imports": 6
         },
@@ -4220,15 +4217,6 @@
         },
         "valuation": {
           "imports": 2
-        }
-      },
-      "depends_on": {
-        "account": {
-          "imports": 2,
-          "target_layers": [
-            "application",
-            "infrastructure"
-          ]
         }
       },
       "entrypoints": {

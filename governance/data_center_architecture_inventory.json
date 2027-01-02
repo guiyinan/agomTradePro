@@ -39,7 +39,7 @@
   "counts": {
     "approved_non_data_http_imports": 5,
     "cross_app_orm_imports": 47,
-    "current_surface_references": 8250,
+    "current_surface_references": 8251,
     "data_write_task_decorators": 66,
     "direct_data_center_imports_outside_data_center": 0,
     "external_http_imports_for_review": 0,
@@ -32733,6 +32733,10 @@
     {
       "path": "core/integration/realtime_sector_performance.py",
       "text": "from apps.realtime.application.query_services import list_sector_performance_payloads"
+    },
+    {
+      "path": "core/integration/research_financial_account_fence_bridge.py",
+      "text": "\"\"\"Read the current generation in a separate RR read-only transaction.\"\"\""
     },
     {
       "path": "core/integration/runtime_settings.py",

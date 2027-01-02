@@ -24,13 +24,9 @@ from pathlib import Path
 from typing import cast
 from uuid import UUID
 
-from django.db import DatabaseError, IntegrityError, connections, transaction
+from django.db import DatabaseError, IntegrityError, connections
 from django.db.backends.postgresql.base import DatabaseWrapper
 
-from apps.account.application.physical_account_row_observation_v2 import (
-    PhysicalAccountRowProviderIdentity,
-)
-from apps.account.infrastructure import account_authority_generation as account
 from apps.data_center.application.financial_market_date_rehearsal import (
     MarketDateRead,
     MarketNativePair,
@@ -58,6 +54,11 @@ from apps.data_center.domain.financial_scope_discovery import (
 )
 from apps.data_center.domain.financial_source_evidence import FINANCIAL_FACT_DATASET_KEY as DATASET
 from apps.data_center.domain.numeric_tolerance import NumericTolerancePolicyV2
+from core.integration.research_financial_account_fence_bridge import (
+    read_research_financial_account_generation,
+    research_financial_account_generation_fence,
+    validate_research_financial_fence_identity,
+)
 
 from .financial_market_date_reader import DjangoMarketDateEvidenceReader
 from .financial_native_batch_inputs import NativeBatchInputs
@@ -305,20 +306,8 @@ class PostgresFinancialImportAuthority(FinancialImportAuthority):
         """Read proof on a separate RR read-only connection, then lock the default fence."""
         alias = self._settings.proof_database_alias
         self._ensure_proof_alias()
-        proof_conn = connections[alias]
-        try:
-            with transaction.atomic(using=alias):
-                with proof_conn.cursor() as cursor:
-                    cursor.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-                scanned = account.read_account_authority_generation_proof(using=alias)
-            proof = account.AccountAuthorityGenerationProof(
-                using="default", generation=scanned.generation
-            )
-        finally:
-            proof_conn.close()
-        with account.caller_owned_account_authority_generation_fence(
-            proof, using="default"
-        ) as generation:
+        generation_pin = read_research_financial_account_generation(proof_alias=alias)
+        with research_financial_account_generation_fence(generation=generation_pin) as generation:
             self._generation = generation
             try:
                 yield generation
@@ -329,19 +318,18 @@ class PostgresFinancialImportAuthority(FinancialImportAuthority):
         self, operation_id: str, identity: NavAccountFenceIdentity
     ) -> FinancialImportMandate:
         """Reopen the pinned approved mandate and bind only live session identity fields."""
-        if (
-            not isinstance(identity, PhysicalAccountRowProviderIdentity)
-            or type(identity.generation) is not int
-            or self._generation != identity.generation
-        ):
+        try:
+            generation_now, identity_pid, identity_xid = validate_research_financial_fence_identity(
+                identity, using="default", generation=self._generation or -1
+            )
+        except ValueError as exc:
+            raise NavExecutionError(
+                "Approved mandate resolution requires the live default Account fence identity"
+            ) from exc
+        if self._generation != generation_now:
             raise NavExecutionError(
                 "Approved mandate resolution requires the live default Account fence identity"
             )
-        account.validate_active_account_authority_physical_provider_identity(
-            identity,
-            using="default",
-            generation=identity.generation,
-        )
         template = self.approved_mandate(operation_id)
         _require(
             template.account_generation == identity.generation
@@ -350,8 +338,8 @@ class PostgresFinancialImportAuthority(FinancialImportAuthority):
         )
         return replace(
             template,
-            backend_pid=identity.backend_pid,
-            transaction_id=identity.transaction_xid,
+            backend_pid=identity_pid,
+            transaction_id=identity_xid,
             process_id=os.getpid(),
         )
 
