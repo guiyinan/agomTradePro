@@ -6156,10 +6156,10 @@
       "layers": {
         "application": 227,
         "domain": 79,
-        "infrastructure": 360,
+        "infrastructure": 361,
         "interface": 36,
-        "management": 57,
-        "root": 61
+        "management": 58,
+        "root": 63
       },
       "orm_models": {
         "infrastructure/models.py": [

@@ -10,8 +10,8 @@
       "celery_task": 131,
       "compatibility_facade": 95,
       "current_data_surface": 128,
-      "dynamic_import_edge": 16,
-      "management_command": 66,
+      "dynamic_import_edge": 17,
+      "management_command": 67,
       "management_command_edge": 67,
       "mcp_tool": 40,
       "migration_evidence": 14,
@@ -30,13 +30,13 @@
       "workflow_step": 18
     },
     "by_status": {
-      "active_public": 988,
+      "active_public": 989,
       "adjacent_operational": 352,
-      "candidate-review": 126,
+      "candidate-review": 127,
       "compatibility": 140,
       "retired_blocked": 0
     },
-    "total": 1606
+    "total": 1608
   },
   "entries": [
     {
@@ -6581,6 +6581,16 @@
     },
     {
       "category": "dynamic_import_edge",
+      "evidence": "runtime-selected import target requires explicit registry review",
+      "id": "dynamic_import_edge:apps/data_center/management/commands/read_research_financial_pool.py:import_string:semantic:dynamic-import",
+      "locator": "semantic:dynamic-import",
+      "path": "apps/data_center/management/commands/read_research_financial_pool.py",
+      "status": "candidate-review",
+      "symbol": "import_string",
+      "target": "dynamic-import"
+    },
+    {
+      "category": "dynamic_import_edge",
       "evidence": "statically resolved dynamic import target",
       "id": "dynamic_import_edge:apps/data_center/management/commands/repair_decision_data_reliability.py:import_module:semantic:kombu.exceptions",
       "locator": "semantic:kombu.exceptions",
@@ -6987,6 +6997,16 @@
       "path": "apps/data_center/management/commands/purge_quote_snapshots_for_rebuild.py",
       "status": "active_public",
       "symbol": "purge_quote_snapshots_for_rebuild",
+      "target": ""
+    },
+    {
+      "category": "management_command",
+      "evidence": "Data Center-owned Django command",
+      "id": "management_command:apps/data_center/management/commands/read_research_financial_pool.py:read_research_financial_pool:",
+      "locator": "",
+      "path": "apps/data_center/management/commands/read_research_financial_pool.py",
+      "status": "active_public",
+      "symbol": "read_research_financial_pool",
       "target": ""
     },
     {

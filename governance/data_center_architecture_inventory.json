@@ -39,7 +39,7 @@
   "counts": {
     "approved_non_data_http_imports": 5,
     "cross_app_orm_imports": 47,
-    "current_surface_references": 8245,
+    "current_surface_references": 8250,
     "data_write_task_decorators": 66,
     "direct_data_center_imports_outside_data_center": 0,
     "external_http_imports_for_review": 0,
@@ -16449,6 +16449,26 @@
     {
       "path": "apps/data_center/published_price_source_composition.py",
       "text": "\"\"\"Keep current policy, publication members and sealed source inputs in one read boundary.\"\"\""
+    },
+    {
+      "path": "apps/data_center/research_financial_pool_read_composition.py",
+      "text": "and c.record.publication_id != current.record.publication_id"
+    },
+    {
+      "path": "apps/data_center/research_financial_pool_read_composition.py",
+      "text": "calendar=current,"
+    },
+    {
+      "path": "apps/data_center/research_financial_pool_read_composition.py",
+      "text": "current = current_calendars[filing.exchange]"
+    },
+    {
+      "path": "apps/data_center/research_financial_read_composition.py",
+      "text": "raise ValueError(\"Current calendars do not belong to the exact research cutoff\")"
+    },
+    {
+      "path": "apps/data_center/research_financial_read_composition.py",
+      "text": "the live current calendars and knowledge cutoff move to the read cutoff."
     },
     {
       "path": "apps/data_center/research_market_composition.py",
