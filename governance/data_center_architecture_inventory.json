@@ -4491,6 +4491,10 @@
       "text": "Permanent binding knowledge does not make the old physical observation current."
     },
     {
+      "path": "apps/account/production_authority_capture_components.py",
+      "text": "\"\"\"Read the current account authority generation in a read-only RR snapshot.\"\"\""
+    },
+    {
       "path": "apps/account/simulated_corporate_action_consent_composition.py",
       "text": "\"\"\"Discover one's canonical historical target without granting Current authority."
     },
@@ -32733,10 +32737,6 @@
     {
       "path": "core/integration/realtime_sector_performance.py",
       "text": "from apps.realtime.application.query_services import list_sector_performance_payloads"
-    },
-    {
-      "path": "core/integration/research_financial_account_fence_bridge.py",
-      "text": "\"\"\"Read the current generation in a separate RR read-only transaction.\"\"\""
     },
     {
       "path": "core/integration/runtime_settings.py",
