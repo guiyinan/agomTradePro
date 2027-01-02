@@ -349,3 +349,63 @@ def test_reserve_cli_requires_source_snapshot_inputs(
 
     assert exit_code == 2
     assert "S6_ATTEMPT_SOURCE_SNAPSHOT_REQUIRED" in capsys.readouterr().err
+
+
+def test_resume_reverifies_prepared_candidate_source_snapshot(tmp_path: Path) -> None:
+    workspace, candidate_sha = _candidate_workspace(tmp_path)
+    plan = build_attempt_plan(
+        candidate_sha=candidate_sha,
+        attempt_id=ATTEMPT_ID,
+        attempts_dir=tmp_path / "attempts",
+    )
+    reserve_prepared_attempt(
+        plan,
+        workspace=workspace,
+        container_gid=os.getgid() if os.name == "posix" else 0,
+    )
+    snapshot_file = Path(plan["candidate_source_snapshot_path"]) / "candidate.py"
+
+    assert resume_attempt(plan).is_file()
+
+    original_mode = stat.S_IMODE(snapshot_file.stat().st_mode)
+    snapshot_file.chmod(0o644)
+    snapshot_file.write_text("VALUE = 2\n", encoding="utf-8")
+    snapshot_file.chmod(original_mode)
+    try:
+        with pytest.raises(AttemptPlanError, match="S6_ATTEMPT_RESUME_MISMATCH"):
+            resume_attempt(plan)
+    finally:
+        snapshot_file.chmod(0o644)
+        snapshot_file.write_text("VALUE = 1\n", encoding="utf-8")
+        snapshot_file.chmod(original_mode)
+
+    receipt_path = Path(plan["candidate_source_receipt_path"])
+    receipt_path.chmod(0o644)
+    receipt_path.rename(receipt_path.with_name("moved-receipt.json"))
+    with pytest.raises(AttemptPlanError, match="S6_ATTEMPT_RESUME_MISMATCH"):
+        resume_attempt(plan)
+    receipt_path.with_name("moved-receipt.json").chmod(0o644)
+    receipt_path.with_name("moved-receipt.json").rename(receipt_path)
+    receipt_path.chmod(0o444)
+
+
+def test_resume_rejects_partial_candidate_source_snapshot(tmp_path: Path) -> None:
+    workspace, candidate_sha = _candidate_workspace(tmp_path)
+    plan = build_attempt_plan(
+        candidate_sha=candidate_sha,
+        attempt_id=ATTEMPT_ID,
+        attempts_dir=tmp_path / "attempts",
+    )
+    reserve_prepared_attempt(
+        plan,
+        workspace=workspace,
+        container_gid=os.getgid() if os.name == "posix" else 0,
+    )
+    receipt_path = Path(plan["candidate_source_receipt_path"])
+    moved = receipt_path.with_name("stashed-receipt.json")
+    receipt_path.rename(moved)
+    try:
+        with pytest.raises(AttemptPlanError, match="S6_ATTEMPT_RESUME_MISMATCH"):
+            resume_attempt(plan)
+    finally:
+        moved.rename(receipt_path)

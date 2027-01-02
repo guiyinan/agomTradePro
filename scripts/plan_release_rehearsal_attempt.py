@@ -27,6 +27,10 @@ create_candidate_source_snapshot = cast(
     Callable[..., object],
     _candidate_source_module.create_candidate_source_snapshot,
 )
+verify_candidate_source_snapshot = cast(
+    Callable[..., object],
+    _candidate_source_module.verify_candidate_source_snapshot,
+)
 
 _CANDIDATE_SHA_RE = re.compile(r"[0-9a-f]{40}\Z")
 _ATTEMPT_ID_RE = re.compile(
@@ -271,6 +275,28 @@ def resume_attempt(plan: AttemptPlan) -> Path:
         raise AttemptPlanError("S6_ATTEMPT_RESUME_MISMATCH") from exc
     if existing != raw or not read_only:
         raise AttemptPlanError("S6_ATTEMPT_RESUME_MISMATCH")
+    snapshot_dir = Path(canonical["candidate_source_snapshot_path"])
+    receipt_path = Path(canonical["candidate_source_receipt_path"])
+    snapshot_present = snapshot_dir.exists() or snapshot_dir.is_symlink()
+    receipt_present = receipt_path.exists() or receipt_path.is_symlink()
+    if snapshot_present != receipt_present:
+        raise AttemptPlanError("S6_ATTEMPT_RESUME_MISMATCH")
+    if snapshot_present and receipt_present:
+        try:
+            hint: object = json.loads(receipt_path.read_text(encoding="utf-8"))
+            if not isinstance(hint, dict):
+                raise ValueError("source receipt is not an object")
+            gid = hint.get("container_gid")
+            if isinstance(gid, bool) or not isinstance(gid, int) or gid < 0:
+                raise ValueError("invalid source receipt group")
+            verify_candidate_source_snapshot(
+                destination=snapshot_dir,
+                receipt_path=receipt_path,
+                candidate_sha=canonical["candidate_sha"],
+                container_gid=gid,
+            )
+        except (CandidateSourceSnapshotError, OSError, UnicodeError, ValueError) as exc:
+            raise AttemptPlanError("S6_ATTEMPT_RESUME_MISMATCH") from exc
     return plan_file
 
 

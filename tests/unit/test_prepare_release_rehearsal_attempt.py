@@ -173,6 +173,18 @@ def test_wrapper_consumes_only_a_reserved_plan_and_plan_bound_source() -> None:
     assert 'install -m 400 "$export_root/current-market-graph-refresh.json"' in source
 
 
+def test_wrapper_loads_helpers_from_verified_candidate_snapshot_only() -> None:
+    source = _wrapper_text()
+
+    assert (
+        'failure_helper="$candidate_source/scripts/shared/s6_candidate_export_failure.sh"' in source
+    )
+    assert 'requirements_file="$candidate_source/requirements-ops.txt"' in source
+    assert 'failure_helper="$workspace/' not in source
+    assert 'requirements_file="$workspace/' not in source
+    assert source.index("--verify-only") < source.index('source "$failure_helper"')
+
+
 def test_python_heredoc_failure_branches_do_not_use_line_continuations() -> None:
     source = _wrapper_text()
 

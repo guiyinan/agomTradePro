@@ -148,7 +148,7 @@ inputs="$root/inputs-private"
 candidate_input_staging="$root/candidate-input-staging"
 export_root="$(dirname -- "$provider_settings_export_path")"
 candidate_source_helper="$candidate_source/scripts/prepare_s6_candidate_source_snapshot.py"
-failure_helper="$workspace/scripts/shared/s6_candidate_export_failure.sh"
+failure_helper="$candidate_source/scripts/shared/s6_candidate_export_failure.sh"
 snapshot="$root/.fresh-production-snapshot.dump"
 bootstrap="$inputs/postgres-role-bootstrap.sql"
 exporter_role_bootstrap="$inputs/exporter-role-bootstrap.sql"
@@ -159,7 +159,7 @@ runner_python="$runner_venv/bin/python"
 runner_receipt="$root/runner-runtime-receipt.json"
 runner_create_log="$root/runner-venv-create.log"
 runner_install_log="$root/runner-venv-install.log"
-requirements_file="$workspace/requirements-ops.txt"
+requirements_file="$candidate_source/requirements-ops.txt"
 requirements_sha256=c31a7e1d69b84a2be0423913e439b42de5ad0542d8498a77ce1c2cce0c492743
 candidate_uid=""
 candidate_gid=""
@@ -170,7 +170,6 @@ isolated_redis_id=""
 isolated_network_id=""
 production_postgres=""
 expected_production_database=""
-source "$failure_helper" 2>/dev/null || fail S6_CANDIDATE_EXPORT_FAILURE_HELPER_INVALID
 
 finish() {
   local exit_code="$?"
@@ -303,6 +302,7 @@ python3 -B "$candidate_source_helper" --candidate-sha "$sha" --destination "$can
   --receipt "$candidate_source_receipt" --container-gid "$candidate_gid_from_receipt" \
   --verify-only > "$verify_log" 2>&1 || fail S6_CANDIDATE_SOURCE_VERIFY_FAILED
 chmod 600 "$verify_log"
+source "$failure_helper" 2>/dev/null || fail S6_CANDIDATE_EXPORT_FAILURE_HELPER_INVALID
 
 docker_root="$(docker info --format '{{.DockerRootDir}}' 2>/dev/null)" || fail S6_DOCKER_DAEMON_UNAVAILABLE
 test -n "$docker_root" && test -d "$docker_root" || fail S6_DOCKER_ROOT_INVALID
